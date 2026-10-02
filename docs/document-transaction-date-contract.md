@@ -57,19 +57,19 @@ S3/coordinator applies docs/integration-patches/document-transaction-date-quote.
 entity companion was already included by S4's 383aa08 base; this date companion
 is additional and applies on that initializer too.
 
-S1 must reserve a fresh tenant migration after 0072, then install/review the draft
-at docs/document-transaction-date-migration.sql. It replaces only the existing
+The coordinator reserved tenant migration 0073 exclusively to S2. The finalized
+SQL is backend/migrations/0073_document_transaction_dates.sql, after S4 0072. It replaces only the existing
 owned build_document_render_snapshot function with the same monetary/identity/
 accepted-offer logic plus optional frozen dates. It has no ALTER/UPDATE/DELETE,
 no historical migration modification, and no data backfill. Existing loader's
-COALESCE(stored render_document, builder) remains untouched. Migration installation
+COALESCE(stored render_document, builder) remains untouched. Source installation is complete; disposable migration execution
 and DB acceptance are pending, so DTO source alone does not claim dates already
 appear on newly posted documents.
 
 Integrator must pin the approved combined source and apply the companion and
-reserved migration before compiling/testing. Current S4 milestone3 files are
+0073 migration before compiling/testing. Current S4 milestone3 files are
 being authored in its own worktree; do not merge dirty source or overwrite them.
-S2 does not self-assign a migration ordinal or self-grant a resource slot.
+S2 uses the coordinator reservation and does not self-grant a resource slot.
 
 Reference fixture: backend/src/domain/fixtures/render_document_v1_transaction_date.json
 shows a June 1 effective date with the unchanged October 2 actual issue timestamp.
@@ -85,3 +85,38 @@ without the coordinator's slot. A temporary malformed draft patch was corrected
 before publication; the final companion passes git apply --check.
 
 No new environment variable, dependency, runtime change or manual/live data entry.
+
+
+## Reserved migration checkpoint and scoped DB regression
+
+The parent explicitly assigned 0073 in this turn. Historical migrations remain
+byte-for-byte unchanged. The finalized migration is the same narrow optional date
+projection as the reviewed draft, with its reservation header updated. No actual
+Mobitron schema/runtime is changed; it remains 0071. This source is authored atop
+S2 e7c2c23; integrator must pin the approved historical candidate containing the
+corrected S4 0072 and the S3 initializer companion, without merging dirty source.
+No newer combined base has been adopted without confirmation.
+
+Authored ignored DB regression:
+transaction_date_migration_preserves_seals_and_new_issue_provenance uses an owned
+disposable migrated database, reconstructs the pre-date builder from unchanged
+0069 before a real sale, then installs 0073. Stored JSON/hash must stay identical,
+even though the new builder can project the dated header. Real subsequent default
+and explicit-today root sales must freeze matching server_today/explicit dates,
+retain actual timestamps, seal consistently, post exactly three journals/outbox
+events, and keep every journal balanced. No guard/trigger is disabled and no sealed
+row is edited. Historical HTTP eligibility/costing remains S4's separate gate;
+this regression uses explicit today and the pure reference covers June/October.
+
+Run only in the coordinator's exclusive combined-source slot:
+
+```sh
+cd backend
+cargo test effective_date_is_optional_and_does_not_rewrite_actual_issue_time
+cargo test canonical_v1_checksum_fixture_is_stable
+cargo test transaction_date_migration_preserves_seals_and_new_issue_provenance -- --ignored --test-threads=1
+```
+
+Normal ./scripts/verify-local.sh, migrations, scoped DB test and independent review
+are pending. Current S4 0072 syntax correction is outside this lane. No fresh test
+success is claimed by authoring this fixture or installing the SQL source file.

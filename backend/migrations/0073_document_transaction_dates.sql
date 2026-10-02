@@ -1,4 +1,4 @@
--- DRAFT ONLY: S1 must reserve a fresh tenant migration ordinal after S4 0072.
+-- Coordinator reserved 0073 exclusively to S2, after S4 transaction dates 0072.
 -- No data writes/backfill; only future deferred seals gain recorded dates.
 -- The existing read path prefers stored render_document and never enriches old JSON.
 CREATE OR REPLACE FUNCTION build_document_render_snapshot(target_id TEXT)

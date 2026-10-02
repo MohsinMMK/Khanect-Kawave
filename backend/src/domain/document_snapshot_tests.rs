@@ -669,3 +669,177 @@ async fn number_series_concurrent_collision_rollback_and_schema_scope() {
     second.close().await;
     pool.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs coordinator slot and combined S4 0072 + S2 0073 source"]
+async fn transaction_date_migration_preserves_seals_and_new_issue_provenance() {
+    use crate::domain::ledger::{hash_payload, lock_idempotency};
+    use crate::domain::sale::post_sale_tx;
+    use crate::domain::transaction_date::{DateInput, admit, dated_payload};
+
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    crate::bootstrap_owner(&pool, "owner", "snapshot-date-owner-pass")
+        .await
+        .unwrap();
+    let actor: String = sqlx::query_scalar("SELECT id FROM users WHERE username='owner'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for sql in [
+        "INSERT INTO accounting_periods(id,name,starts_on,ends_on,status) VALUES('s2-period','S2 date', '1900-01-01','2200-12-31','open')",
+        "INSERT INTO parties(id,display_name,is_customer,customer_payment_terms_days) VALUES('s2-party','Date buyer',true,30)",
+        "INSERT INTO services(id,name) VALUES('s2-service','Date service')",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+
+    // Reconstruct only the old builder definition on this owned disposable DB,
+    // then issue through real posting. No seal/financial guard is disabled.
+    let (_, pre_date_builder) =
+        include_str!("../../migrations/0069_accepted_quote_invoice_snapshots.sql")
+            .split_once("CREATE OR REPLACE FUNCTION")
+            .unwrap();
+    let pre_date_builder = format!("CREATE OR REPLACE FUNCTION{pre_date_builder}");
+    sqlx::raw_sql(&pre_date_builder)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let before = post_sale(&pool, &actor, true, request("s2-date-before-migration"))
+        .await
+        .unwrap();
+    assert!(before.render_document.transaction_date.is_none());
+    let old_json: serde_json::Value = sqlx::query_scalar(
+        "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+    )
+    .bind(&before.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../migrations/0073_document_transaction_dates.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let old_read = load_document_pool(&pool, &before.id).await.unwrap();
+    assert_eq!(old_read.render_document, before.render_document);
+    assert_eq!(
+        old_read.render_document_sha256,
+        before.render_document_sha256
+    );
+    let old_stored: serde_json::Value = sqlx::query_scalar(
+        "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+    )
+    .bind(&before.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(old_stored, old_json);
+    // The live row is now date-capable, but reading a seal never enriches it.
+    let rebuilt: serde_json::Value =
+        sqlx::query_scalar("SELECT build_document_render_snapshot($1)")
+            .bind(&before.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(rebuilt.get("transaction_date").is_some());
+    assert!(old_stored.get("transaction_date").is_none());
+
+    let ordinary = post_sale(&pool, &actor, true, request("s2-date-server-today"))
+        .await
+        .unwrap();
+    assert_eq!(
+        ordinary.render_document.transaction_date_source.as_deref(),
+        Some("server_today")
+    );
+    let (date, source): (chrono::NaiveDate, String) = sqlx::query_as(
+        "SELECT transaction_date,transaction_date_source FROM documents WHERE id=$1",
+    )
+    .bind(&ordinary.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        ordinary.render_document.transaction_date.as_deref(),
+        Some(date.to_string().as_str())
+    );
+    assert_eq!(source, "server_today");
+    assert_eq!(ordinary.render_document.issued_at, ordinary.posted_at);
+
+    // Explicit today is admitted by both foundation and historical-enabled roots.
+    // A June-vs-October case is provided by the pure fixture; historical HTTP
+    // eligibility/costing is S4's independent gate, not bypassed by this test.
+    let input = DateInput {
+        transaction_date: Some(date),
+        backdate_reason: None,
+    };
+    let explicit_request = request("s2-date-explicit");
+    let hash = hash_payload(
+        &dated_payload(serde_json::to_value(&explicit_request).unwrap(), &input).unwrap(),
+    );
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        lock_idempotency(&mut tx, &actor, "s2-date-explicit", &hash)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    admit(&mut tx, &actor, &input, true).await.unwrap();
+    let explicit = post_sale_tx(
+        &mut tx,
+        &actor,
+        true,
+        false,
+        explicit_request,
+        None,
+        None,
+        Some(hash),
+        true,
+        false,
+        true,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        explicit.render_document.transaction_date,
+        ordinary.render_document.transaction_date
+    );
+    assert_eq!(
+        explicit.render_document.transaction_date_source.as_deref(),
+        Some("explicit")
+    );
+    assert_eq!(explicit.render_document.issued_at, explicit.posted_at);
+    assert_eq!(
+        explicit.render_document.amounts,
+        ordinary.render_document.amounts
+    );
+    let sealed = load_document_pool(&pool, &explicit.id).await.unwrap();
+    assert_eq!(sealed.render_document, explicit.render_document);
+    assert_eq!(
+        sealed.render_document_sha256,
+        explicit.render_document_sha256
+    );
+    assert!(
+        serde_json::to_value(&sealed.render_document)
+            .unwrap()
+            .get("transaction_sequence")
+            .is_none()
+    );
+    assert!(
+        serde_json::to_value(&sealed.render_document)
+            .unwrap()
+            .get("backdate_reason")
+            .is_none()
+    );
+    let (documents, journals, events): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM documents),(SELECT count(*) FROM journals),(SELECT count(*) FROM document_event_outbox)")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!((documents, journals, events), (3, 3, 3));
+    let imbalance: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM (SELECT journal_id FROM journal_lines GROUP BY journal_id HAVING sum(debit_amount)<>sum(credit_amount)) unbalanced")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!(imbalance, 0);
+}
