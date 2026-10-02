@@ -1,0 +1,16 @@
+//! Immutable document artifacts and durable delivery. No financial posting.
+//! Independently implemented from documented render/store/deliver patterns.
+pub mod artifact;
+pub mod contract;
+pub mod reminders;
+pub mod render;
+pub mod repository;
+pub mod sealed_notification;
+pub mod service;
+pub mod snapshot_adapter;
+pub mod transport;
+
+#[cfg(test)]
+mod live_tests;
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,482 @@
+use super::contract::*;
+use super::reminders::*;
+use super::render::*;
+use super::transport::*;
+use std::sync::Arc;
+
+pub(super) fn fixture() -> RenderSnapshot {
+    RenderSnapshot {
+        business_id: "business_alpha".into(),
+        document_id: "document_alpha".into(),
+        snapshot_version: 1,
+        snapshot_checksum: "a".repeat(64),
+        identity_provenance: "recorded_at_issue".into(),
+        document_number: "INV-000001".into(),
+        document_label: "Invoice".into(),
+        counterparty_label: "Customer".into(),
+        document_state: "Posted".into(),
+        issued_on: "2026-10-02".into(),
+        currency: "QAR".into(),
+        business_name: "Khanect Kawave".into(),
+        business_identity: vec!["Doha, Qatar".into()],
+        customer_name: None,
+        customer_identity: vec![],
+        references: vec![DisplayFact {
+            label: "PO reference".into(),
+            value: "PO-001".into(),
+        }],
+        terms: vec![DisplayFact {
+            label: "Due date".into(),
+            value: "2026-11-01".into(),
+        }],
+        lines: vec![RenderLine {
+            description: "Accessory العربية <script>alert(1)</script>".into(),
+            identity: vec!["SKU <&>".into()],
+            quantity: "1.2500".into(),
+            unit_price: "17.31".into(),
+            amount: "20.01".into(),
+        }],
+        totals: vec![
+            DisplayFact {
+                label: "Gross".into(),
+                value: "21.64".into(),
+            },
+            DisplayFact {
+                label: "Discount".into(),
+                value: "1.63".into(),
+            },
+            DisplayFact {
+                label: "Total QAR".into(),
+                value: "20.01".into(),
+            },
+        ],
+        payment_at_posting: vec![
+            DisplayFact {
+                label: "Recorded payment".into(),
+                value: "5.01".into(),
+            },
+            DisplayFact {
+                label: "On account at posting".into(),
+                value: "15.00".into(),
+            },
+        ],
+        customer_note: Some("Thank you".into()),
+    }
+}
+pub(super) fn selection() -> ArtifactSelection {
+    ArtifactSelection {
+        template: Template::Detailed,
+        template_version: 1,
+        paper: Paper::A4,
+    }
+}
+pub(super) fn fake_pdf() -> Vec<u8> {
+    b"%PDF-1.4\nsynthetic fixture only\n%%EOF\n".to_vec()
+}
+#[test]
+fn preserves_supplied_financial_strings_without_recomputation() {
+    let html = render_html(&fixture(), &selection()).unwrap();
+    for value in ["1.2500", "17.31", "20.01", "21.64", "1.63", "5.01", "15.00"] {
+        assert!(html.contains(value));
+    }
+    assert!(!html.contains("21.6375"));
+    assert!(html.contains("Historical recorded amounts"));
+}
+#[test]
+fn escapes_text_and_retains_unicode() {
+    let html = render_html(&fixture(), &selection()).unwrap();
+    assert!(html.contains("العربية"));
+    assert!(html.contains("&lt;script&gt;"));
+    assert!(!html.contains("<script>alert"));
+    assert!(html.contains("img-src 'none'"));
+    assert!(html.contains("connect-src 'none'"));
+}
+#[test]
+fn simple_and_detailed_papers_share_snapshot() {
+    for paper in [Paper::A4, Paper::A5, Paper::Thermal] {
+        for template in [Template::Simple, Template::Detailed] {
+            let html = render_html(
+                &fixture(),
+                &ArtifactSelection {
+                    paper,
+                    template,
+                    ..selection()
+                },
+            )
+            .unwrap();
+            assert!(html.contains("Walk-in customer"));
+            assert!(html.contains("20.01"));
+            assert_eq!(html.contains("PO-001"), template == Template::Detailed);
+            assert_eq!(
+                html.contains("Math.ceil(document.body.scrollHeight"),
+                paper == Paper::Thermal
+            );
+        }
+    }
+}
+#[test]
+fn long_content_stays_text_and_has_repeating_headers() {
+    let mut snapshot = fixture();
+    snapshot.lines = vec![snapshot.lines[0].clone(); 300];
+    snapshot.lines[0].description = "Unicode العربية 🛍 & <>".repeat(200);
+    let html = render_html(&snapshot, &selection()).unwrap();
+    assert!(html.contains("display:table-header-group"));
+    assert_eq!(html.matches("<tr><td>").count(), 300);
+    assert!(!html.contains("<>"));
+}
+#[test]
+fn artifact_key_binds_all_identity_dimensions() {
+    let snapshot = fixture();
+    let selected = selection();
+    let hash = checksum(&fake_pdf());
+    let original = super::artifact::storage_key(&snapshot, &selected, &hash).unwrap();
+    let mut another = snapshot.clone();
+    another.business_id = "business_beta".into();
+    assert_ne!(
+        original,
+        super::artifact::storage_key(&another, &selected, &hash).unwrap()
+    );
+    another = snapshot.clone();
+    another.document_id = "document_beta".into();
+    assert_ne!(
+        original,
+        super::artifact::storage_key(&another, &selected, &hash).unwrap()
+    );
+    another = snapshot.clone();
+    another.snapshot_version = 2;
+    assert_ne!(
+        original,
+        super::artifact::storage_key(&another, &selected, &hash).unwrap()
+    );
+    for variant in [
+        ArtifactSelection {
+            template: Template::Simple,
+            ..selected.clone()
+        },
+        ArtifactSelection {
+            paper: Paper::A5,
+            ..selected.clone()
+        },
+    ] {
+        assert_ne!(
+            original,
+            super::artifact::storage_key(&snapshot, &variant, &hash).unwrap()
+        );
+    }
+    assert!(!original.contains(&snapshot.document_number));
+}
+#[test]
+fn path_and_email_injection_rejected() {
+    let mut snapshot = fixture();
+    snapshot.business_id = "../other".into();
+    assert!(snapshot.validate().is_err());
+    for email in [
+        "a@example.invalid\r\nBcc: x@example.invalid",
+        "a@example.invalid,b@example.invalid",
+        "a@@example.invalid",
+        " a@example.invalid",
+        "a@.invalid",
+    ] {
+        assert!(
+            RecipientSnapshot {
+                email: email.into(),
+                display_name: None
+            }
+            .validate()
+            .is_err()
+        );
+    }
+    assert!(
+        RecipientSnapshot {
+            email: "staff+receipt@example.invalid".into(),
+            display_name: Some("Customer العربية".into())
+        }
+        .validate()
+        .is_ok()
+    );
+}
+#[test]
+fn attachment_corruption_or_missing_pdf_is_rejected() {
+    let pdf = fake_pdf();
+    let hash = checksum(&pdf);
+    assert!(VerifiedAttachment::new("invoice.pdf".into(), pdf.clone(), &hash).is_ok());
+    assert!(VerifiedAttachment::new("invoice.pdf".into(), pdf.clone(), &"0".repeat(64)).is_err());
+    assert!(VerifiedAttachment::new("../invoice.pdf".into(), pdf, &hash).is_err());
+    assert!(verify_pdf(b"").is_err());
+}
+fn message() -> DocumentMessage {
+    let pdf = fake_pdf();
+    let hash = checksum(&pdf);
+    DocumentMessage {
+        dedupe_key: "delivery_key_123".into(),
+        recipient: RecipientSnapshot {
+            email: "customer@example.invalid".into(),
+            display_name: None,
+        },
+        subject: "Invoice العربية".into(),
+        text: "Document INV-000001".into(),
+        attachment: VerifiedAttachment::new("invoice.pdf".into(), pdf, &hash).unwrap(),
+    }
+}
+#[test]
+fn mime_has_required_pdf_and_utf8_encoded_headers() {
+    let mime = String::from_utf8(LocalSpoolTransport::mime(&message()).unwrap()).unwrap();
+    assert!(mime.contains("multipart/mixed"));
+    assert!(mime.contains("application/pdf"));
+    assert!(mime.contains("Subject: =?UTF-8?B?"));
+    assert!(mime.contains("filename=\"invoice.pdf\""));
+}
+#[tokio::test]
+async fn local_capture_is_idempotent_and_does_not_claim_receipt() {
+    let dir = std::env::temp_dir().join(format!(
+        "kawave-spool-test-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let transport = LocalSpoolTransport::new(dir.clone(), true).unwrap();
+    let mut job = message();
+    assert_eq!(
+        transport.send(&job).await.unwrap(),
+        TransportOutcome::LocalCaptured
+    );
+    assert_eq!(
+        transport.send(&job).await.unwrap(),
+        TransportOutcome::LocalCaptured
+    );
+    job.text = "different content".into();
+    assert!(transport.send(&job).await.is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+#[tokio::test]
+async fn disabled_transport_fails_closed() {
+    assert!(matches!(
+        DisabledTransport.send(&message()).await.unwrap(),
+        TransportOutcome::Rejected {
+            code: "transport_disabled"
+        }
+    ));
+}
+#[test]
+fn local_capture_requires_server_local_configuration() {
+    assert!(
+        LocalSpoolTransport::new(std::env::temp_dir().join("not-created-kawave-test"), false)
+            .is_err()
+    );
+}
+#[test]
+fn uncertain_accepted_and_bounced_are_not_retryable() {
+    for state in [
+        DeliveryStatus::Uncertain,
+        DeliveryStatus::ProviderAccepted,
+        DeliveryStatus::DeliveredConfirmed,
+        DeliveryStatus::Bounced,
+        DeliveryStatus::Suppressed,
+    ] {
+        assert!(!state.can_retry());
+    }
+    assert!(DeliveryStatus::Failed.can_retry());
+    assert_eq!(backoff_seconds(0), 30);
+    assert_eq!(backoff_seconds(99), 3600);
+}
+#[test]
+fn reminders_require_authorization_and_fresh_positive_customer_ar() {
+    let now = chrono::Utc::now();
+    let mut eligibility = ReminderEligibility {
+        enabled: false,
+        audience_authorized: true,
+        cadence_authorized: true,
+        is_customer_ar: true,
+        posted: true,
+        due_at: Some(now),
+        has_positive_residual: true,
+        disputed: false,
+        reversed_or_cancelled: false,
+        recipient_suppressed: false,
+        current_occurrence_exists: false,
+        next_allowed_at: None,
+    };
+    assert_eq!(eligibility.evaluate(now), ReminderDecision::Disabled);
+    eligibility.enabled = true;
+    assert_eq!(eligibility.evaluate(now), ReminderDecision::Eligible);
+    eligibility.has_positive_residual = false;
+    assert_eq!(eligibility.evaluate(now), ReminderDecision::Paid);
+    eligibility.has_positive_residual = true;
+    eligibility.disputed = true;
+    assert_eq!(eligibility.evaluate(now), ReminderDecision::Disputed);
+    eligibility.disputed = false;
+    eligibility.is_customer_ar = false;
+    assert_eq!(eligibility.evaluate(now), ReminderDecision::Inapplicable);
+    eligibility.is_customer_ar = true;
+    eligibility.due_at = None;
+    assert_eq!(eligibility.evaluate(now), ReminderDecision::NotDue);
+}
+#[test]
+fn renderer_configuration_is_explicit_and_bounded() {
+    assert!(ChromeRenderer::new("chrome".into(), std::time::Duration::from_secs(10)).is_err());
+}
+#[test]
+#[ignore = "coordinator scheduled real renderer/PDF inspection"]
+fn chrome_renders_real_pdf() {
+    let executable = std::env::var_os("KHANECT_DOCUMENT_RENDERER_EXECUTABLE")
+        .expect("explicit Chrome executable");
+    let renderer = Arc::new(
+        ChromeRenderer::new(executable.into(), std::time::Duration::from_secs(30)).unwrap(),
+    );
+    let directory = std::env::var_os("KHANECT_DOCUMENT_PDF_EVIDENCE_DIR")
+        .expect("owned PDF evidence directory");
+    std::fs::create_dir_all(&directory).unwrap();
+    for paper in [Paper::A4, Paper::A5, Paper::Thermal] {
+        for template in [Template::Simple, Template::Detailed] {
+            let mut snapshot = fixture();
+            snapshot.lines = vec![snapshot.lines[0].clone(); 80];
+            let html = render_html(
+                &snapshot,
+                &ArtifactSelection {
+                    paper,
+                    template,
+                    ..selection()
+                },
+            )
+            .unwrap();
+            let pdf = renderer.render(&html).unwrap();
+            let path = std::path::Path::new(&directory).join(format!(
+                "{}-{}.pdf",
+                template.as_str(),
+                paper.as_str()
+            ));
+            std::fs::write(path, pdf).unwrap();
+        }
+    }
+}
+
+#[test]
+fn canonical_s2_fixture_hash_and_amounts_are_preserved() {
+    let document: crate::domain::ledger::document_snapshot::RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    let snapshot =
+        super::snapshot_adapter::from_render_document("legacy-public", &document).unwrap();
+    assert_eq!(
+        snapshot.snapshot_checksum,
+        "dc3e959b2f02d7e7dbe60cbdde11641d576e61602ecfd0932c4792ebc699f801"
+    );
+    assert_eq!(snapshot.lines[0].quantity, "3.0000");
+    assert_eq!(snapshot.lines[0].unit_price, "0.01");
+    assert_eq!(snapshot.lines[0].amount, "0.02");
+    assert_eq!(snapshot.totals.last().unwrap().value, "0.02");
+    let html = render_html(&snapshot, &selection()).unwrap();
+    assert!(html.contains("Fixture customer"));
+    assert!(html.contains("KW-SI-00000001"));
+}
+#[test]
+fn legacy_identity_and_missing_net_are_explicit_without_master_fallback() {
+    let mut document: crate::domain::ledger::document_snapshot::RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    document.snapshot_version = 0;
+    document.identity_provenance =
+        crate::domain::ledger::document_snapshot::IdentityProvenance::LegacyUnknown;
+    document.issuer.name = None;
+    document.customer = None;
+    document.lines[0].net_amount = None;
+    let snapshot =
+        super::snapshot_adapter::from_render_document("legacy-public", &document).unwrap();
+    assert_eq!(snapshot.snapshot_version, 0);
+    assert_eq!(snapshot.lines[0].amount, "0.03");
+    assert!(
+        snapshot.lines[0]
+            .identity
+            .iter()
+            .any(|value| value.contains("net line entitlement unavailable"))
+    );
+    let html = render_html(&snapshot, &selection()).unwrap();
+    assert!(html.contains("Historical issuer identity unavailable"));
+    assert!(html.contains("Historical party identity unavailable"));
+    assert!(html.contains("legacy_unknown"));
+    assert!(!html.contains("Walk-in customer"));
+}
+#[test]
+fn supplier_purchase_is_separate_and_noncommercial_records_rejected() {
+    let mut document: crate::domain::ledger::document_snapshot::RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    document.document_type = "supplier_purchase".into();
+    let snapshot =
+        super::snapshot_adapter::from_render_document("legacy-public", &document).unwrap();
+    assert_eq!(snapshot.counterparty_label, "Supplier");
+    assert_eq!(snapshot.document_label, "Supplier bill");
+    document.document_type = "stock_adjustment".into();
+    assert!(super::snapshot_adapter::from_render_document("legacy-public", &document).is_err());
+}
+
+#[test]
+fn quote_notification_uses_shared_encryption_and_context_binding() {
+    use super::sealed_notification::*;
+    let key = [7_u8; 32];
+    let snapshot = fixture();
+    let recipient = RecipientSnapshot {
+        email: "fixture@example.invalid".into(),
+        display_name: None,
+    };
+    let body = SecretNotificationBody {
+        subject: "Quotation approval".into(),
+        text: "Approval capability https://example.invalid/quote#secret-fixture-token".into(),
+    };
+    assert!(!format!("{body:?}").contains("secret-fixture-token"));
+    let sealed = seal_quote_notification(
+        &key,
+        &snapshot,
+        &recipient,
+        "grant_alpha",
+        1,
+        chrono::Utc::now() + chrono::Duration::hours(1),
+        body,
+    )
+    .unwrap();
+    assert!(!sealed.envelope.contains("secret-fixture-token"));
+    assert!(!format!("{sealed:?}").contains("secret-fixture-token"));
+    let now = chrono::Utc::now();
+    let delivery = DeliveryView {
+        id: sealed.delivery_id.clone(),
+        document_id: snapshot.document_id.clone(),
+        snapshot_version: 1,
+        snapshot_checksum: snapshot.snapshot_checksum.clone(),
+        artifact_id: None,
+        recipient,
+        version: 1,
+        status: DeliveryStatus::Queued,
+        attempts: 0,
+        max_attempts: 8,
+        retry_at: Some(now),
+        provider_message_id: None,
+        provider_accepted_at: None,
+        delivered_confirmed_at: None,
+        local_captured_at: None,
+        last_error_code: None,
+        created_at: now,
+        updated_at: now,
+    };
+    let mut claim = super::repository::Claim {
+        delivery,
+        business_id: snapshot.business_id.clone(),
+        actor_id: "actor_alpha".into(),
+        owner: "worker_alpha".into(),
+        claim_version: 1,
+        snapshot,
+        selection: selection(),
+        purpose: "quote_approval".into(),
+        grant_id: Some(sealed.grant_id),
+        quote_revision: Some(sealed.revision),
+        sealed_notification: Some(sealed.envelope),
+    };
+    assert!(
+        open_quote_notification(&key, &claim, now)
+            .unwrap()
+            .text
+            .contains("secret-fixture-token")
+    );
+    assert!(open_quote_notification(&[8_u8; 32], &claim, now).is_err());
+    claim.business_id = "business_beta".into();
+    assert!(open_quote_notification(&key, &claim, now).is_err());
+    claim.business_id = "business_alpha".into();
+    claim.quote_revision = Some(2);
+    assert!(open_quote_notification(&key, &claim, now).is_err());
+    claim.quote_revision = Some(1);
+    assert!(open_quote_notification(&key, &claim, now + chrono::Duration::hours(2)).is_err());
+}

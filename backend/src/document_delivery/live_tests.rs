@@ -1,0 +1,616 @@
+//! Owned disposable database checks; run only in the coordinator's slot.
+use super::tests::{fake_pdf, fixture, selection};
+use super::{
+    artifact,
+    contract::*,
+    render::PdfRenderer,
+    repository::{self, DeliveryAccess},
+    service::{self, DispatchGuard, GuardDecision, PreparedMessage},
+    transport::*,
+};
+use crate::test_support::{LIVE_DB, OwnedTestPostgres};
+use sqlx::{PgPool, Row};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
+struct Renderer {
+    fail: bool,
+}
+impl PdfRenderer for Renderer {
+    fn render(&self, _html: &str) -> DeliveryResult<Vec<u8>> {
+        if self.fail {
+            Err(DeliveryError::Render)
+        } else {
+            Ok(fake_pdf())
+        }
+    }
+}
+struct Guard {
+    suppress: bool,
+}
+impl DispatchGuard for Guard {
+    fn prepare<'a>(
+        &'a self,
+        _tx: &'a mut sqlx::Transaction<'_, sqlx::Postgres>,
+        _claim: &'a repository::Claim,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<GuardDecision>> + Send + 'a>> {
+        Box::pin(async move {
+            Ok(if self.suppress {
+                GuardDecision::Suppress("source_obsolete")
+            } else {
+                GuardDecision::Send(PreparedMessage {
+                    subject: "Invoice fixture".into(),
+                    text: "Frozen document fixture".into(),
+                })
+            })
+        })
+    }
+}
+struct Transport {
+    outcome: TransportOutcome,
+    calls: Arc<AtomicUsize>,
+}
+impl DocumentTransport for Transport {
+    fn send<'a>(
+        &'a self,
+        message: &'a DocumentMessage,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<TransportOutcome>> + Send + 'a>> {
+        Box::pin(async move {
+            message.validate()?;
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(self.outcome.clone())
+        })
+    }
+}
+fn access() -> DeliveryAccess {
+    DeliveryAccess {
+        business_id: "business_alpha".into(),
+        actor_id: "actor_alpha".into(),
+    }
+}
+fn request(key: &str) -> DeliveryRequest {
+    DeliveryRequest {
+        expected_snapshot_version: 1,
+        selection: selection(),
+        recipient: RecipientSnapshot {
+            email: "fixture@example.invalid".into(),
+            display_name: None,
+        },
+        idempotency_key: key.into(),
+    }
+}
+async fn enqueue(pool: &PgPool, key: &str) -> DeliveryView {
+    let mut tx = pool.begin().await.unwrap();
+    let view = repository::enqueue(&mut tx, &access(), &fixture(), &request(key), None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    view
+}
+async fn run(
+    pool: &PgPool,
+    outcome: TransportOutcome,
+    renderer_fail: bool,
+    suppress: bool,
+) -> (DeliveryStatus, usize) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let transport = Transport {
+        outcome,
+        calls: calls.clone(),
+    };
+    let status = service::process_one(
+        pool,
+        "business_alpha",
+        "worker_alpha",
+        Arc::new(Renderer {
+            fail: renderer_fail,
+        }),
+        &transport,
+        &Guard { suppress },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    (status, calls.load(Ordering::SeqCst))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "coordinator slot; owned disposable PostgreSQL"]
+async fn enqueue_artifacts_and_delivery_failure_boundaries() {
+    let _slot = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    for table in [
+        "document_artifacts",
+        "document_deliveries",
+        "document_delivery_attempts",
+        "document_delivery_deadletters",
+        "document_delivery_events",
+        "document_delivery_retry_requests",
+        "document_artifact_requests",
+        "document_delivery_confirmations",
+    ] {
+        // CASCADE removes foreign-key refusal as an explanation; the exact
+        // statement guard must reject even before any rows exist.
+        let error = sqlx::query(&format!("TRUNCATE {table} CASCADE"))
+            .execute(&pool)
+            .await
+            .unwrap_err();
+        let database = error.as_database_error().unwrap();
+        assert_eq!(database.code().as_deref(), Some("23514"));
+        assert_eq!(database.message(), "immutable document delivery record");
+    }
+    let baseline_documents: i64 = sqlx::query_scalar("SELECT count(*) FROM documents")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    // Same-transaction rollback leaves no delivery/event source orphan.
+    let mut tx = pool.begin().await.unwrap();
+    repository::enqueue(&mut tx, &access(), &fixture(), &request("rollback"), None)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM document_deliveries")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    let (one, two) = tokio::join!(enqueue(&pool, "duplicate"), enqueue(&pool, "duplicate"));
+    assert_eq!(one.id, two.id);
+    let mut changed = request("duplicate");
+    changed.recipient.email = "other@example.invalid".into();
+    let mut tx = pool.begin().await.unwrap();
+    assert!(matches!(
+        repository::enqueue(&mut tx, &access(), &fixture(), &changed, None).await,
+        Err(DeliveryError::IdempotencyMismatch)
+    ));
+    tx.rollback().await.unwrap();
+    let other = DeliveryAccess {
+        business_id: "business_beta".into(),
+        actor_id: "actor_alpha".into(),
+    };
+    assert!(matches!(
+        repository::get(&pool, &other, &one.document_id, &one.id).await,
+        Err(DeliveryError::NotFound)
+    ));
+    let (status, calls) = run(
+        &pool,
+        TransportOutcome::Accepted {
+            provider_message_id: "unused".into(),
+        },
+        true,
+        false,
+    )
+    .await;
+    assert_eq!(status, DeliveryStatus::Retry);
+    assert_eq!(calls, 0);
+    sqlx::query("UPDATE document_deliveries SET retry_at=now() WHERE id=$1")
+        .bind(&one.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // A required artifact storage failure cannot degrade to an attachment-free send.
+    sqlx::raw_sql("CREATE FUNCTION test_delivery_storage_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected storage failure'; END $$; CREATE TRIGGER test_delivery_storage_failure BEFORE INSERT ON document_artifacts FOR EACH ROW EXECUTE FUNCTION test_delivery_storage_failure();").execute(&pool).await.unwrap();
+    let (storage_status, storage_calls) = run(
+        &pool,
+        TransportOutcome::Accepted {
+            provider_message_id: "should_not_send".into(),
+        },
+        false,
+        false,
+    )
+    .await;
+    assert_eq!(storage_status, DeliveryStatus::Retry);
+    assert_eq!(storage_calls, 0);
+    sqlx::query("DROP TRIGGER test_delivery_storage_failure ON document_artifacts")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE document_deliveries SET retry_at=now() WHERE id=$1")
+        .bind(&one.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, calls) = run(
+        &pool,
+        TransportOutcome::Accepted {
+            provider_message_id: "provider_fixture".into(),
+        },
+        false,
+        false,
+    )
+    .await;
+    assert_eq!(status, DeliveryStatus::ProviderAccepted);
+    assert_eq!(calls, 1);
+    let accepted = repository::get(&pool, &access(), &one.document_id, &one.id)
+        .await
+        .unwrap();
+    assert!(accepted.delivered_confirmed_at.is_none());
+    assert!(accepted.provider_accepted_at.is_some());
+    // Only a verified provider boundary may record confirmation. Scope and
+    // event replay bind the exact accepted message; bounce survives reordering.
+    let confirmation = repository::ProviderConfirmation {
+        business_id: "business_alpha",
+        document_id: &one.document_id,
+        delivery_id: &one.id,
+        provider_message_id: "provider_fixture",
+        event_id: "provider_event_1",
+        status: DeliveryStatus::DeliveredConfirmed,
+        occurred_at: chrono::Utc::now(),
+    };
+    let mut tx = pool.begin().await.unwrap();
+    let confirmed = repository::record_confirmation(&mut tx, &confirmation)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(confirmed.status, DeliveryStatus::DeliveredConfirmed);
+    assert!(confirmed.delivered_confirmed_at.is_some());
+    let mut tx = pool.begin().await.unwrap();
+    let replay = repository::record_confirmation(&mut tx, &confirmation)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(replay.version, confirmed.version);
+    let mut tx = pool.begin().await.unwrap();
+    assert!(matches!(
+        repository::record_confirmation(
+            &mut tx,
+            &repository::ProviderConfirmation {
+                status: DeliveryStatus::Bounced,
+                ..confirmation
+            }
+        )
+        .await,
+        Err(DeliveryError::IdempotencyMismatch)
+    ));
+    tx.rollback().await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert!(matches!(
+        repository::record_confirmation(
+            &mut tx,
+            &repository::ProviderConfirmation {
+                business_id: "business_beta",
+                event_id: "other_business_event",
+                ..confirmation
+            }
+        )
+        .await,
+        Err(DeliveryError::NotFound)
+    ));
+    tx.rollback().await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    repository::record_confirmation(
+        &mut tx,
+        &repository::ProviderConfirmation {
+            event_id: "provider_bounce",
+            status: DeliveryStatus::Bounced,
+            ..confirmation
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let reordered = repository::record_confirmation(
+        &mut tx,
+        &repository::ProviderConfirmation {
+            event_id: "provider_late_delivery",
+            ..confirmation
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(reordered.status, DeliveryStatus::Bounced);
+    let artifact_id = accepted.artifact_id.clone().unwrap();
+    assert!(
+        artifact::download(&pool, "business_beta", &one.document_id, &artifact_id)
+            .await
+            .is_err()
+    );
+    let (metadata, bytes) =
+        artifact::download(&pool, "business_alpha", &one.document_id, &artifact_id)
+            .await
+            .unwrap();
+    assert_eq!(metadata.pdf_checksum, checksum(&bytes));
+    let mut tx = pool.begin().await.unwrap();
+    let duplicate_artifact = artifact::store(&mut tx, &fixture(), &selection(), &fake_pdf())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(duplicate_artifact.id, artifact_id);
+    assert!(
+        sqlx::query("UPDATE document_artifacts SET byte_length=16 WHERE id=$1")
+            .bind(&artifact_id)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+
+    let uncertain = enqueue(&pool, "uncertain").await;
+    let (status, calls) = run(
+        &pool,
+        TransportOutcome::Uncertain {
+            code: "provider_timeout",
+        },
+        false,
+        false,
+    )
+    .await;
+    assert_eq!(status, DeliveryStatus::Uncertain);
+    assert_eq!(calls, 1);
+    assert!(
+        repository::claim(&pool, "business_alpha", "worker_beta", 30)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        repository::retry(
+            &mut tx,
+            &access(),
+            &uncertain.document_id,
+            &uncertain.id,
+            &RetryRequest {
+                expected_delivery_version: repository::get(
+                    &pool,
+                    &access(),
+                    &uncertain.document_id,
+                    &uncertain.id
+                )
+                .await
+                .unwrap()
+                .version,
+                idempotency_key: "uncertain_retry".into(),
+                reason: "cannot duplicate".into()
+            }
+        )
+        .await
+        .is_err()
+    );
+    tx.rollback().await.unwrap();
+
+    let pre_send = enqueue(&pool, "before_acceptance").await;
+    let (status, _) = run(
+        &pool,
+        TransportOutcome::RetryableBeforeAcceptance {
+            code: "connect_failed",
+        },
+        false,
+        false,
+    )
+    .await;
+    assert_eq!(status, DeliveryStatus::Retry);
+    let current = repository::get(&pool, &access(), &pre_send.document_id, &pre_send.id)
+        .await
+        .unwrap();
+    let retry = RetryRequest {
+        expected_delivery_version: current.version,
+        idempotency_key: "retry_key".into(),
+        reason: "Known pre-send failure".into(),
+    };
+    let mut tx = pool.begin().await.unwrap();
+    let first = repository::retry(
+        &mut tx,
+        &access(),
+        &pre_send.document_id,
+        &pre_send.id,
+        &retry,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let replay = repository::retry(
+        &mut tx,
+        &access(),
+        &pre_send.document_id,
+        &pre_send.id,
+        &retry,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(first.version, replay.version);
+    let (status, calls) = run(
+        &pool,
+        TransportOutcome::Accepted {
+            provider_message_id: "suppressed_should_not_send".into(),
+        },
+        false,
+        true,
+    )
+    .await;
+    assert_eq!(status, DeliveryStatus::Suppressed);
+    assert_eq!(calls, 0);
+    let after_documents: i64 = sqlx::query_scalar("SELECT count(*) FROM documents")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(baseline_documents, after_documents);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "coordinator slot; owned disposable PostgreSQL"]
+async fn lease_expiry_exhaustion_and_deadletter_failure_retain_source() {
+    let _slot = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    let delivery = enqueue(&pool, "lease_key").await;
+    let (first, second) = tokio::join!(
+        repository::claim(&pool, "business_alpha", "worker_first", 30),
+        repository::claim(&pool, "business_alpha", "worker_second", 30)
+    );
+    assert_eq!(
+        usize::from(first.as_ref().unwrap().is_some())
+            + usize::from(second.as_ref().unwrap().is_some()),
+        1
+    );
+    let stale = first.unwrap().or(second.unwrap()).unwrap();
+    sqlx::query("UPDATE document_deliveries SET lease_until=now()-interval '1 second' WHERE id=$1")
+        .bind(&delivery.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let claim = repository::claim(&pool, "business_alpha", "worker_replacement", 30)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(claim.claim_version > stale.claim_version);
+    let mut tx = pool.begin().await.unwrap();
+    assert!(matches!(
+        repository::lock_claim(&mut tx, &stale).await,
+        Err(DeliveryError::StaleLease)
+    ));
+    tx.rollback().await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let attempt = repository::begin_attempt(&mut tx, &claim).await.unwrap();
+    let artifact = artifact::store(&mut tx, &fixture(), &selection(), &fake_pdf())
+        .await
+        .unwrap();
+    repository::mark_ready(
+        &mut tx,
+        &claim,
+        &artifact.id,
+        &artifact.pdf_checksum,
+        &attempt,
+    )
+    .await
+    .unwrap();
+    repository::mark_dispatching(&mut tx, &claim, &attempt)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    sqlx::query("UPDATE document_deliveries SET lease_until=now()-interval '1 second' WHERE id=$1")
+        .bind(&delivery.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        repository::recover_uncertain(&pool, "business_alpha")
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(
+        repository::claim(&pool, "business_alpha", "worker_again", 30)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        repository::get(&pool, &access(), &delivery.document_id, &delivery.id)
+            .await
+            .unwrap()
+            .status,
+        DeliveryStatus::Uncertain
+    );
+
+    let failed = enqueue(&pool, "dlq_key").await;
+    // Exhaust by real durable attempts; do not weaken immutable max_attempts.
+    for _ in 0..7 {
+        let claim = repository::claim(&pool, "business_alpha", "exhaust_worker", 30)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        let attempt = repository::begin_attempt(&mut tx, &claim).await.unwrap();
+        repository::finish(
+            &mut tx,
+            &claim,
+            &attempt,
+            DeliveryStatus::Retry,
+            Some("render_failed"),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        sqlx::query("UPDATE document_deliveries SET retry_at=now() WHERE id=$1")
+            .bind(&failed.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let claim = repository::claim(&pool, "business_alpha", "exhaust_worker", 30)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let attempt = repository::begin_attempt(&mut tx, &claim).await.unwrap();
+    tx.commit().await.unwrap();
+    sqlx::raw_sql("CREATE FUNCTION test_delivery_dlq_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected DLQ failure'; END $$; CREATE TRIGGER test_delivery_dlq_failure BEFORE INSERT ON document_delivery_deadletters FOR EACH ROW EXECUTE FUNCTION test_delivery_dlq_failure();").execute(&pool).await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        repository::finish(
+            &mut tx,
+            &claim,
+            &attempt,
+            DeliveryStatus::Retry,
+            Some("render_failed"),
+            None,
+            false
+        )
+        .await
+        .is_err()
+    );
+    tx.rollback().await.unwrap();
+    let retained = repository::get(&pool, &access(), &failed.document_id, &failed.id)
+        .await
+        .unwrap();
+    assert_eq!(retained.attempts, 8);
+    assert_ne!(retained.status, DeliveryStatus::Failed);
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM document_delivery_attempts WHERE id=$1 AND ended_at IS NULL",
+    )
+    .bind(&attempt)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(pending, 1);
+    sqlx::query("DROP TRIGGER test_delivery_dlq_failure ON document_delivery_deadletters")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    repository::finish(
+        &mut tx,
+        &claim,
+        &attempt,
+        DeliveryStatus::Retry,
+        Some("render_failed"),
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        repository::get(&pool, &access(), &failed.document_id, &failed.id)
+            .await
+            .unwrap()
+            .status,
+        DeliveryStatus::Failed
+    );
+    let row = sqlx::query(
+        "SELECT count(*) AS total FROM document_delivery_deadletters WHERE delivery_id=$1",
+    )
+    .bind(&failed.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(row.get::<i64, _>("total"), 1);
+    assert!(
+        sqlx::query("DELETE FROM document_deliveries WHERE id=$1")
+            .bind(&failed.id)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+}
