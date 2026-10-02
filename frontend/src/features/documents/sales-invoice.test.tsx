@@ -385,6 +385,112 @@ describe("frozen document contract v1", () => {
     expect(container).not.toHaveTextContent("Renamed business")
     expect(container).not.toHaveTextContent("PRIVATE-COST-ACCOUNT")
   })
+  it("uses the same frozen retail facts in both templates and limits rich identity, terms and references to Detailed", () => {
+    const doc = frozenInvoice()
+    const snapshot = doc.render_document!
+    snapshot.issuer = {
+      ...snapshot.issuer,
+      legal_name: "Original Business WLL",
+      contact_name: "Original billing contact",
+      phone: "+974 4000 1111",
+    }
+    snapshot.customer = {
+      ...snapshot.customer!,
+      legal_name: "Original Customer WLL",
+      contact_name: "Original purchasing contact",
+    }
+    snapshot.references.originating_document_id = "ORIGINAL-SALE-17"
+    snapshot.accepted_offer = {
+      business_id: "business",
+      quote_id: "quote",
+      revision_id: "revision",
+      snapshot_hash: "a".repeat(64),
+      offered_terms: "Approved delivery on Friday",
+      customer_reference: "CUSTOMER-PO-42",
+      payment_terms_days: 14,
+    }
+    doc.settlements = [{ ...doc.settlements[0], amount: "15.99" }]
+    const originalSnapshot = JSON.stringify(snapshot)
+    const richValues = [
+      "Original Business WLL",
+      "Original billing contact",
+      "Original business address",
+      "+974 4000 1111",
+      "billing@original.test",
+      "Original Customer WLL",
+      "Original purchasing contact",
+      "Original customer address",
+      "+974 4000 0000",
+      "customer@original.test",
+      "14 days",
+      "Due 2026-09-27",
+      "CUSTOMER-PO-42",
+      "Approved delivery on Friday",
+      "ORIGINAL-SALE-17",
+    ]
+    const props = {
+      document: {
+        ...doc,
+        doc_number: "CURRENT-NUMBER",
+        posted_at: "2026-10-02T10:00:00Z",
+      },
+      partyName: "Changed current customer",
+      shopName: "Changed current business",
+    }
+    const view = render(<CustomerInvoice {...props} template="simple" />)
+    for (const template of ["simple", "detailed", "simple"] as const) {
+      view.rerender(<CustomerInvoice {...props} template={template} />)
+      expect(
+        screen.getByRole("heading", {
+          name: template === "simple" ? "Receipt" : "Invoice",
+        })
+      ).toBeInTheDocument()
+      for (const value of richValues) {
+        if (template === "detailed")
+          expect(view.container).toHaveTextContent(value)
+        else expect(view.container).not.toHaveTextContent(value)
+      }
+      const details = screen.queryByRole("region", {
+        name: "Details recorded at issue",
+      })
+      if (template === "detailed") expect(details).toBeInTheDocument()
+      else expect(details).not.toBeInTheDocument()
+      for (const value of [
+        "Business at issue",
+        "Customer at issue",
+        "SI-TEST-42",
+        "13 September 2026",
+        "Identity recorded at issue.",
+        "Frozen cable",
+        "3 pc × QAR 7.00",
+        "QAR 21.00",
+        "QAR 1.01",
+        "QAR 19.99",
+        "Cash received",
+        "QAR 15.99",
+        "On account at sale",
+        "QAR 4.00",
+        "Later payments are not included.",
+        "No tax applied; not a tax invoice.",
+      ])
+        expect(view.container).toHaveTextContent(value)
+      expect(screen.getAllByText("QAR 19.99")).toHaveLength(3)
+      for (const value of [
+        "CURRENT-NUMBER",
+        "2 October 2026",
+        "Changed current customer",
+        "Changed current business",
+        "Posted phone",
+        "QAR 400.00",
+        "QAR 1,400.00",
+        "999.00",
+        "PRIVATE-COST-ACCOUNT",
+        "private memo",
+      ])
+        expect(view.container).not.toHaveTextContent(value)
+      expect(JSON.stringify(doc.render_document)).toBe(originalSnapshot)
+    }
+  })
   it("keeps walk-in simple receipt free of optional rich contact and terms blocks", () => {
     const doc = frozenInvoice()
     doc.party_id = null

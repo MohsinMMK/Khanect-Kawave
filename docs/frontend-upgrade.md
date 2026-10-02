@@ -210,3 +210,25 @@ pnpm exec vp test --run src/features/sales/quote-artifacts-panel.test.tsx src/li
 ```
 
 No new environment variables or dependencies. No mock or unit fixture result is claimed as end-to-end acceptance.
+
+## Simple/Detailed customer invoice visibility contract (review follow-up)
+
+The Simple receipt policy applies even when a named customer and a fully populated B2B snapshot are present. Template selection controls presentation only: it must not alter the immutable RenderDocument, its canonical digest, recorded financial amounts or later settlement behavior. Artifact metadata must still bind the reviewed template/paper selection to that same snapshot. Paper selection (A4/A5/80 mm) does not change field visibility. CustomerInvoice is used by both browser preview and its offscreen print copy; the server artifact renderer must follow the same visibility policy.
+
+| Recorded field | Simple receipt | Detailed invoice |
+| --- | --- | --- |
+| Issuer/customer display name, document number and issue date | Show sealed values; retain existing walk-in/unavailable fallbacks | Same |
+| Identity provenance and non-tax-invoice disclosure | Show | Show |
+| Frozen item/catalog identifiers, quantity, unit price and net amount | Show | Same |
+| Canonical subtotal/discount/total, recorded tenders/references and original on-account amount | Show, with historical-payment disclosure | Same; never substitute current AR |
+| Issuer and customer legal name, named contact, address, phone and email | Omit all optional rich identity values | Show only facts present in sealed identity |
+| Payment terms days and due date | Omit | Show only recorded values |
+| Accepted customer PO/reference and offered quotation terms | Omit | Show only recorded values |
+| Originating document reference | Omit | Show only recorded value |
+| Internal cost, journal accounts/memos and staff actions | Omit | Omit |
+
+Detailed never substitutes a mutable business/party profile for an absent historical field. Simple omits the entire Details recorded at issue region, including business contacts, while retaining recorded names and retail monetary facts. Accepted-offer reference/terms do not create an exception for a Simple customer invoice. Standalone quotation approval and offer-identity evidence remain subject to their separate contract; this change does not alter them.
+
+The focused regression in `frontend/src/features/documents/sales-invoice.test.tsx` uses a named customer, rich frozen issuer/customer identities, 14-day/due-date terms, accepted PO/offered terms and originating reference. It checks Simple → Detailed → Simple, all rich field values, unchanged serialized snapshot, exact canonical line/net/subtotal/discount/total amounts, recorded payment/original-account facts, current-profile exclusion and private economics exclusion. Existing legacy, walk-in, accepted-offer, artifact identity and SHA256 checks remain intact. Coordinator-owned server rendering tests must assert the same omission/inclusion policy against their snapshot fixture.
+
+Source-only follow-up under the coordinator's active verification slot: formatting and diff checks are allowed; no heavy tests are started by S6. Pending exact commands after integration/admission: `pnpm exec vp test --run src/features/documents/sales-invoice.test.tsx --maxWorkers=1 --no-file-parallelism` from frontend, then `./scripts/verify-local.sh` from the combined repository root. Actual combined browser/server PDF parity and independent review remain release gates. No new environment variables.
