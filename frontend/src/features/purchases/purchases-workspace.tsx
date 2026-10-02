@@ -1,3 +1,8 @@
+import {
+  PostingDateFields,
+  PostingDateNotice,
+} from "@/components/posting-date-fields"
+import { useTransactionDate } from "@/lib/use-transaction-date"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
@@ -547,6 +552,26 @@ function PurchaseForm() {
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
   const purchaseKey = useIdempotencyKey("po")
+  const transactionDate = useTransactionDate(periodId, {
+    workflow: "purchase",
+    variantIds: [
+      ...devices.map((line) => line.variant_id),
+      ...accessories.map((line) => line.variant_id),
+    ],
+    unsupportedReason:
+      source !== "supplier"
+        ? "Customer purchases and trade-ins support today’s transaction date only."
+        : buildSettlements(settlement, true).some(
+              (entry) =>
+                entry.method === "cash" || entry.method === "card_terminal"
+            )
+          ? "Historical purchases require bank transfer or on-account settlement."
+          : accessories.some(
+                (line) => line.supplier_lot_code || line.expiry_date
+              )
+            ? "Lot or expiry intake supports today’s transaction date only."
+            : null,
+  })
 
   const serialized = useMemo(
     () =>
@@ -575,8 +600,13 @@ function PurchaseForm() {
 
   const mutation = useMutation({
     mutationFn: postPurchase,
+    onError: () => {
+      void transactionDate.refresh()
+    },
     onSuccess: async (document) => {
       toast.success(`Posted ${document.doc_number}`)
+      transactionDate.reset()
+      void transactionDate.refresh()
       purchaseKey.rotate()
       void queryClient.invalidateQueries({
         queryKey: businessQueryKey(["documents"]),
@@ -620,6 +650,7 @@ function PurchaseForm() {
     (party) => party.id === partyId
   )
   const canPost = Boolean(
+    transactionDate.canPost &&
     periodId &&
     partyId &&
     selectedParty?.is_active &&
@@ -657,6 +688,7 @@ function PurchaseForm() {
       return
     }
     mutation.mutate({
+      ...transactionDate.prepare(),
       idempotency_key: purchaseKey.key,
       period_id: periodId,
       party_id: partyId,
@@ -758,6 +790,11 @@ function PurchaseForm() {
                 A direct purchase records stock already in hand.
               </p>
             </header>
+            <PostingDateFields
+              date={transactionDate}
+              idPrefix="purchase"
+              pending={mutation.isPending}
+            />
             <FieldGroup
               density="compact"
               className="grid @2xl/page-frame:grid-cols-2"
@@ -1288,6 +1325,7 @@ function PurchaseForm() {
               )}
             </div>
 
+            <PostingDateNotice date={transactionDate} />
             <SettlementFields
               value={settlement}
               onChange={setSettlement}
@@ -1298,8 +1336,17 @@ function PurchaseForm() {
         </StepPanel>
         <StepPanel step={2}>
           <section className="flex flex-col gap-5">
+            <PostingDateNotice date={transactionDate} />
             <PostingReview
               items={[
+                {
+                  label: "Transaction date",
+                  value: transactionDate.reviewDate,
+                },
+                {
+                  label: "Recorded time",
+                  value: "Actual server time when posted",
+                },
                 { label: "Lines", value: lineSummary },
                 {
                   label: "Draft total",

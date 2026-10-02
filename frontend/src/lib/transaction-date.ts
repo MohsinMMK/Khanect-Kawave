@@ -16,6 +16,7 @@ export const emptyTransactionDateDraft: TransactionDateDraft = {
 
 /** Calendar date only: no browser timezone or artificial posting timestamp. */
 export function isTransactionDate(value: string): boolean {
+  if (typeof value !== "string") return false
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
   if (!match) return false
   const year = Number(match[1])
@@ -82,9 +83,7 @@ export function transactionDateState(
       "You do not have permission to post an earlier transaction date."
   if (historical && !dateError) {
     if (!draft.reason.trim()) reasonError = "Explain why this date is earlier."
-    else if (
-      Array.from(draft.reason.trim()).length > rules.reasonCharacterLimit
-    )
+    else if (Array.from(draft.reason).length > rules.reasonCharacterLimit)
       reasonError = `The reason must be at most ${rules.reasonCharacterLimit} characters.`
   }
   return {
@@ -94,4 +93,40 @@ export function transactionDateState(
     reasonError,
     valid: !dateError && !reasonError,
   }
+}
+
+export type TransactionDateInput = {
+  transaction_date?: string
+  backdate_reason?: string
+}
+
+/** Never resolve an omitted date or trim the reason before hashing/replay. */
+export function transactionDateInput(
+  draft: TransactionDateDraft
+): TransactionDateInput {
+  return {
+    ...(draft.date ? { transaction_date: draft.date } : {}),
+    ...(draft.date && draft.reason ? { backdate_reason: draft.reason } : {}),
+  }
+}
+
+export type HistoricalMoneyOperation =
+  | "customer_receipt"
+  | "supplier_payment"
+  | "customer_deposit"
+  | "supplier_advance"
+export type TransactionDateWorkflow =
+  | "sale"
+  | "purchase"
+  | "opening"
+  | HistoricalMoneyOperation
+export type TransactionDateReadiness = {
+  timezone: "Asia/Qatar"
+  today: string
+  earliest_transaction_date: string | null
+  can_post_historical: boolean
+  historical_posting_enabled: boolean
+  reason_max_length: 500
+  reason_length_unit: "unicode_scalar_values"
+  historical_money_operations: HistoricalMoneyOperation[]
 }

@@ -486,6 +486,7 @@ export function MoneyWorkspace({
                   <MoneyForm
                     initialPartyId={initialPartyId}
                     title="Customer receipt"
+                    historicalOperation="customer_receipt"
                     description="Credits AR. Does not create revenue."
                     partyMode="customer"
                     allowAllocations
@@ -503,6 +504,7 @@ export function MoneyWorkspace({
                     <MoneyForm
                       initialPartyId={initialPartyId}
                       title="Customer deposit"
+                      historicalOperation="customer_deposit"
                       description="Liability, not revenue. Optional apply to a receivable."
                       partyMode="customer"
                       allowAllocations
@@ -534,6 +536,7 @@ export function MoneyWorkspace({
                   <MoneyForm
                     initialPartyId={initialPartyId}
                     title="Supplier payment"
+                    historicalOperation="supplier_payment"
                     description="Settles AP. Does not recost stock."
                     partyMode="supplier"
                     allowAllocations
@@ -551,6 +554,7 @@ export function MoneyWorkspace({
                     <MoneyForm
                       initialPartyId={initialPartyId}
                       title="Supplier advance"
+                      historicalOperation="supplier_advance"
                       description="Asset until allocated to a payable."
                       partyMode="supplier"
                       allowAllocations

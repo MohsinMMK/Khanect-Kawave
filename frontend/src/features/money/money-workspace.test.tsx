@@ -1,3 +1,4 @@
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ComponentProps } from "react"
@@ -128,6 +129,8 @@ describe("MoneyWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.endsWith("/api/cash-sessions")) return json([])
         if (url.endsWith("/api/parties")) return json([])
@@ -195,6 +198,8 @@ describe("MoneyWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.endsWith("/api/cash-sessions")) return json([])
         if (url.endsWith("/api/parties")) return json([])
@@ -220,6 +225,8 @@ describe("MoneyWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.endsWith("/api/parties")) {
           return json([
@@ -318,6 +325,8 @@ describe("MoneyWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.endsWith("/api/cash-sessions")) {
           return json([
@@ -354,6 +363,8 @@ describe("MoneyWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.endsWith("/api/cash-sessions")) {
           return json([
@@ -431,6 +442,8 @@ describe("MoneyWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         requestedUrls.push(url)
         if (url.includes("/api/due-queue?entry_kind=receivable")) {
@@ -486,6 +499,8 @@ describe("MoneyWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.endsWith("/api/cash-sessions")) return json([])
         if (url.endsWith("/api/accounts")) return json([utilitiesAccount])
@@ -529,6 +544,8 @@ describe("MoneyWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.endsWith("/api/parties")) return json([])
         if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
@@ -626,6 +643,8 @@ describe("MoneyWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.endsWith("/api/parties")) return json([])
         if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
@@ -698,6 +717,8 @@ describe("MoneyWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.endsWith("/api/parties")) {
           return json([

@@ -23,6 +23,9 @@ export const keys = {
   get homeSummary() {
     return businessQueryKey(["home-summary"] as const)
   },
+  get transactionDate() {
+    return businessQueryKey(["transaction-date"] as const)
+  },
   get readiness() {
     return businessQueryKey(["readiness"] as const)
   },

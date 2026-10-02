@@ -38,6 +38,9 @@ export function TransactionDateFields({
         .sort()
         .at(-1)
     : undefined
+  const latest = rules?.period
+    ? [rules.period.endsOn, rules.businessToday].sort().at(0)
+    : rules?.businessToday
   return (
     <FieldGroup density="form-compact">
       <Field data-invalid={Boolean(state.dateError) || undefined}>
@@ -47,7 +50,7 @@ export function TransactionDateFields({
           type="date"
           value={value.date || rules?.businessToday || ""}
           min={earliest}
-          max={rules?.businessToday}
+          max={latest}
           disabled={
             pending || !rules || !state.effectiveDate || !rules.canBackdate
           }
@@ -63,7 +66,7 @@ export function TransactionDateFields({
             ? ` Selected period: ${rules.period.startsOn} to ${rules.period.endsOn}.`
             : ""}
           {rules && !rules.canBackdate
-            ? " Your permissions allow today’s transaction date only."
+            ? " Earlier date entry is unavailable for this action."
             : ""}
           {rules?.earliestAllowedDate
             ? ` Earliest allowed date: ${rules.earliestAllowedDate}.`

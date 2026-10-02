@@ -3,6 +3,7 @@ import {
   emptyTransactionDateDraft,
   isTransactionDate,
   transactionDateState,
+  transactionDateInput,
   type TransactionDateRules,
 } from "./transaction-date"
 
@@ -128,5 +129,39 @@ describe("date-only validation", () => {
         period: null,
       }).dateError
     ).toMatch(/Choose an open period/)
+  })
+})
+
+describe("frozen v1 date envelope", () => {
+  it("leaves legacy/default payload keys omitted before and after server midnight", () => {
+    expect(transactionDateInput({ date: "", reason: "" })).toEqual({})
+    expect(
+      JSON.stringify({
+        idempotency_key: "same",
+        ...transactionDateInput(emptyTransactionDateDraft),
+      })
+    ).toBe('{"idempotency_key":"same"}')
+  })
+  it("preserves explicit date and reason including whitespace for canonical request hashing", () => {
+    expect(
+      transactionDateInput({ date: "2026-06-10", reason: "  Recorded late  " })
+    ).toEqual({
+      transaction_date: "2026-06-10",
+      backdate_reason: "  Recorded late  ",
+    })
+  })
+  it("counts whitespace as Unicode scalar values while requiring some non-whitespace content", () => {
+    expect(
+      transactionDateState(
+        { date: "2026-06-10", reason: " ".repeat(20) + "x" },
+        testDateRules
+      ).reasonError
+    ).toMatch(/20 characters/)
+    expect(
+      transactionDateState(
+        { date: "2026-06-10", reason: " ".repeat(20) },
+        testDateRules
+      ).reasonError
+    ).toMatch(/Explain/)
   })
 })
