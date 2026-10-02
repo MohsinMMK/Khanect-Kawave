@@ -14,6 +14,7 @@ mod auth;
 mod business;
 mod catalog;
 mod catalog_media;
+mod credit_notes;
 mod fulfillment;
 mod health;
 mod inventory;
@@ -318,6 +319,12 @@ pub fn router(state: AppState) -> Router {
             "/api/documents/{id}/returns",
             get(business::document_returns),
         )
+        .route("/api/credit-notes", post(credit_notes::create))
+        .route("/api/credit-notes/{id}", get(credit_notes::get))
+        .route("/api/sales/{sale_id}/credit-notes", get(credit_notes::list))
+        .route("/api/credit-notes/{id}/issue", post(credit_notes::issue))
+        .route("/api/credit-notes/{id}/cancel", post(credit_notes::cancel))
+        .route("/api/documents/{id}/balances", get(credit_notes::balances))
         .route("/api/documents/{id}", get(business::document))
         .route(
             "/api/documents/{id}/fulfillments",

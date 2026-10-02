@@ -80,6 +80,7 @@ pub struct MeResponse {
     pub id: String,
     pub username: String,
     pub role: Role,
+    pub capabilities: Vec<crate::auth::capabilities::Capability>,
     pub identity: IdentityMeta,
     pub current_business: CurrentBusinessMeta,
     pub onboarding: OnboardingMeta,
@@ -145,6 +146,7 @@ async fn legacy_login_response(
         id: user.id.clone(),
         username: user.username.clone(),
         role: user.role,
+        capabilities: crate::auth::capabilities::Capability::for_role(user.role),
         identity: IdentityMeta {
             kind: "legacy",
             email: None,
@@ -214,6 +216,9 @@ async fn managed_login_response(
         id: target.actor_user_id.clone(),
         username: target.email_normalized.clone(),
         role: Role::parse(target.canonical_role.domain_alias())?,
+        capabilities: crate::auth::capabilities::Capability::for_role(Role::parse(
+            target.canonical_role.domain_alias(),
+        )?),
         identity: IdentityMeta {
             kind: "managed",
             email: Some(target.email_normalized.clone()),
@@ -266,6 +271,7 @@ pub async fn me(
             id: user.id,
             username: user.username,
             role: user.role,
+            capabilities: crate::auth::capabilities::Capability::for_role(user.role),
             identity: IdentityMeta {
                 kind: "legacy",
                 email: None,
@@ -309,6 +315,7 @@ pub async fn me(
                 id: user.id,
                 username: email.clone(),
                 role: user.role,
+                capabilities: crate::auth::capabilities::Capability::for_role(user.role),
                 identity: IdentityMeta {
                     kind: "managed",
                     email: Some(email),
@@ -558,6 +565,9 @@ pub async fn switch_business_route(
         id: switched.meta.actor_user_id.clone(),
         username: email.clone(),
         role: Role::parse(switched.meta.canonical_role.domain_alias())?,
+        capabilities: crate::auth::capabilities::Capability::for_role(Role::parse(
+            switched.meta.canonical_role.domain_alias(),
+        )?),
         identity: IdentityMeta {
             kind: "managed",
             email: Some(email),
