@@ -280,12 +280,12 @@ async fn party_profile_http_roundtrip_clear_roles_and_legacy_migration() {
         Method::POST,
         "/api/users",
         json!({
-            "username":"profile-till","password":"party-profile-cashier-pass","role":"cashier"
+            "username":"profile_till","password":"party-profile-cashier-pass","role":"cashier"
         }),
         StatusCode::CREATED,
     )
     .await;
-    let cashier = login(&router, "profile-till", "party-profile-cashier-pass").await;
+    let cashier = login(&router, "profile_till", "party-profile-cashier-pass").await;
     let mut cashier_body = profile_body();
     cashier_body["contact_name"] = json!("New Contact");
     let cashier_party = write_profile(
@@ -499,7 +499,7 @@ async fn party_profile_new_issue_history_archive_and_audit_rollback() {
         .execute(&pool)
         .await
         .unwrap();
-    let payload: Value = sqlx::query_scalar("SELECT payload FROM audit_events WHERE entity_id=$1 AND action='party.update' ORDER BY created_at DESC,id DESC LIMIT 1").bind(id).fetch_one(&pool).await.unwrap();
+    let payload: Value = sqlx::query_scalar("SELECT payload FROM audit_events WHERE entity_id=$1 AND action='party.update' ORDER BY occurred_at DESC,id DESC LIMIT 1").bind(id).fetch_one(&pool).await.unwrap();
     assert_eq!(payload["before"]["legal_name"], "Original Legal Company");
     assert_eq!(payload["after"]["legal_name"], "Changed Legal Company");
     write_profile(

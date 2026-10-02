@@ -90,3 +90,12 @@ Scoped rustfmt/diff checks passed after the change. No heavy command was run
 while integration slot 10 was active; combined compile and DB execution remain
 pending coordinator rerun. The separate quote HTTP ArtifactView diagnostic is
 S3-owned and is not modified or certified by S2.
+
+## Coordinator full-run fixture corrections
+
+Combined 4ba5843 ran all four profile pure tests successfully. Its two owned
+profile DB cases failed in fixtures: invalid profile-till username and ordering
+audit_events by nonexistent created_at. Source now uses profile_till and the
+actual occurred_at field, preserving all assertions. The three additional
+assigned legacy test fixes are documented in fixture-compatibility-fixes.md.
+No corrected DB pass is claimed before the coordinator rerun.
