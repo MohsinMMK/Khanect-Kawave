@@ -41,6 +41,7 @@ import type {
   InventoryLocation,
   LedgerLine,
   Party,
+  PartyEntityType,
   PartyActivityPage,
   PosBootstrap,
   SellBootstrap,
@@ -760,6 +761,7 @@ export function fetchParty(id: string) {
 }
 
 export function createParty(body: {
+  entity_type?: PartyEntityType | null
   legal_name?: string | null
   address?: string | null
   contact_name?: string | null
@@ -781,6 +783,7 @@ export function createParty(body: {
 export function updateParty(
   id: string,
   body: {
+    entity_type?: PartyEntityType | null
     legal_name?: string | null
     address?: string | null
     contact_name?: string | null

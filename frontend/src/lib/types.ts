@@ -518,7 +518,10 @@ export type Period = {
 
 export type OpenPeriod = Pick<Period, "id" | "name" | "starts_on" | "ends_on">
 
+export type PartyEntityType = "person" | "company" | "unknown"
+
 export type Party = {
+  entity_type?: PartyEntityType
   legal_name?: string | null
   address?: string | null
   contact_name?: string | null

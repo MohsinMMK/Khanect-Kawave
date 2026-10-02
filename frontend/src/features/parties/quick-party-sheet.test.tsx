@@ -58,7 +58,10 @@ describe("QuickPartySheet", () => {
       },
     ])
     const user = userEvent.setup()
-    await user.type(screen.getByRole("textbox", { name: "Name" }), "Aisha")
+    await user.type(
+      screen.getByRole("textbox", { name: "Person name" }),
+      "Aisha"
+    )
     await user.type(
       screen.getByRole("textbox", { name: "Phone" }),
       "+974 5555 1234"
@@ -119,20 +122,118 @@ describe("QuickPartySheet", () => {
     const onSelected = vi.fn()
     renderSheet(onSelected)
     const user = userEvent.setup()
-    await user.type(screen.getByRole("textbox", { name: "Name" }), " Aisha ")
+    await user.type(
+      screen.getByRole("textbox", { name: "Person name" }),
+      " Aisha "
+    )
     await user.type(
       screen.getByRole("textbox", { name: "Phone" }),
       "+974 5555 1234"
     )
     await user.click(screen.getByRole("button", { name: "Save and select" }))
-    expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("")
+    expect(
+      await screen.findByRole("textbox", { name: "Person name" })
+    ).toHaveValue("")
     expect(onSelected).toHaveBeenCalledWith("new-person")
     expect(requests[0]?.body).toMatchObject({
       display_name: "Aisha",
+      entity_type: "person",
       phone: "+974 5555 1234",
       is_customer: true,
       is_supplier: true,
       source_context: "trade_in",
     })
+  })
+})
+
+describe("inline company buyer", () => {
+  it("keeps the company primary and retains contact edits after a rejected save", async () => {
+    const requests: Record<string, unknown>[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method !== "POST") return new Response("[]", { status: 200 })
+        if (typeof init.body !== "string")
+          throw new Error("Expected JSON party body")
+        requests.push(JSON.parse(init.body))
+        return requests.length === 1
+          ? new Response(
+              JSON.stringify({
+                error: {
+                  code: "validation_failed",
+                  message: "Review company details",
+                },
+              }),
+              { status: 422, headers: { "Content-Type": "application/json" } }
+            )
+          : new Response(JSON.stringify({ id: "company-1" }), {
+              status: 201,
+              headers: { "Content-Type": "application/json" },
+            })
+      })
+    )
+    const selected = vi.fn()
+    renderSheet(selected)
+    const user = userEvent.setup()
+    expect(
+      screen.queryByLabelText("Contact person (optional)")
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("radio", { name: "Company" }))
+    await user.type(
+      screen.getByRole("textbox", { name: "Company name" }),
+      "Demo Gulf Trading"
+    )
+    await user.type(
+      screen.getByLabelText("Contact person (optional)"),
+      "Demo purchasing contact"
+    )
+    await user.type(
+      screen.getByLabelText("Legal name (optional)"),
+      "Demo Gulf Trading WLL"
+    )
+    await user.click(screen.getByRole("button", { name: "Save and select" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Review company details"
+    )
+    expect(screen.getByRole("textbox", { name: "Company name" })).toHaveValue(
+      "Demo Gulf Trading"
+    )
+    expect(screen.getByLabelText("Contact person (optional)")).toHaveValue(
+      "Demo purchasing contact"
+    )
+    expect(selected).not.toHaveBeenCalled()
+    expect(requests[0]).toMatchObject({
+      entity_type: "company",
+      display_name: "Demo Gulf Trading",
+      contact_name: "Demo purchasing contact",
+      legal_name: "Demo Gulf Trading WLL",
+    })
+    await user.click(screen.getByRole("button", { name: "Save and select" }))
+    expect(selected).toHaveBeenCalledWith("company-1")
+  })
+
+  it("does not erase company facts when the draft type changes", async () => {
+    renderSheet(vi.fn())
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("radio", { name: "Company" }))
+    await user.type(
+      screen.getByRole("textbox", { name: "Company name" }),
+      "Demo company"
+    )
+    await user.type(
+      screen.getByLabelText("Contact person (optional)"),
+      "Demo contact"
+    )
+    await user.click(screen.getByRole("radio", { name: "Person" }))
+    expect(screen.getByRole("textbox", { name: "Person name" })).toHaveValue(
+      "Demo company"
+    )
+    expect(screen.getByLabelText("Contact name (optional)")).toHaveValue(
+      "Demo contact"
+    )
+    await user.click(screen.getByRole("radio", { name: "Company" }))
+    expect(screen.getByLabelText("Contact person (optional)")).toHaveValue(
+      "Demo contact"
+    )
   })
 })

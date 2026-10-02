@@ -1,5 +1,8 @@
+import type { PartyEntityType } from "./types"
+
 /** Frozen S2 document-contract v1; live settlement/capability/delivery states are separate. */
 export type DocumentIdentity = {
+  entity_type?: PartyEntityType
   legal_name?: string | null
   contact_name?: string | null
   name: string | null

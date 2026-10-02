@@ -1,5 +1,11 @@
 import type { DocumentView } from "@/lib/types"
 
+export function invoiceCustomerLabel(document: DocumentView) {
+  return document.render_document?.customer?.entity_type === "company"
+    ? "Billed company"
+    : "Customer"
+}
+
 export function invoiceCustomerName(
   document: DocumentView,
   partyName?: string

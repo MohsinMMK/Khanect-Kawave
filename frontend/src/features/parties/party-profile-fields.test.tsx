@@ -28,3 +28,32 @@ describe("optional party profile fields", () => {
     ).toBeInTheDocument()
   })
 })
+
+it("reveals company identity while keeping an empty person profile compact", () => {
+  const changed = () => {}
+  const view = render(
+    <PartyProfileFields
+      idPrefix="person"
+      value={emptyPartyProfile}
+      onChange={changed}
+      entityType="person"
+    />
+  )
+  expect(screen.getByLabelText("Address (optional)")).toBeInTheDocument()
+  expect(
+    screen.queryByLabelText("Legal name (optional)")
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByLabelText("Contact name (optional)")
+  ).not.toBeInTheDocument()
+  view.rerender(
+    <PartyProfileFields
+      idPrefix="company"
+      value={emptyPartyProfile}
+      onChange={changed}
+      entityType="company"
+    />
+  )
+  expect(screen.getByLabelText("Legal name (optional)")).not.toBeRequired()
+  expect(screen.getByLabelText("Contact person (optional)")).not.toBeRequired()
+})
