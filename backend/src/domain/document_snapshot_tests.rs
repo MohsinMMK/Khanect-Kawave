@@ -697,12 +697,13 @@ async fn transaction_date_migration_preserves_seals_and_new_issue_provenance() {
 
     // Reconstruct only the old builder definition on this owned disposable DB,
     // then issue through real posting. No seal/financial guard is disabled.
-    let (_, pre_date_builder) =
-        include_str!("../../migrations/0069_accepted_quote_invoice_snapshots.sql")
-            .split_once("CREATE OR REPLACE FUNCTION")
-            .unwrap();
-    let pre_date_builder = format!("CREATE OR REPLACE FUNCTION{pre_date_builder}");
-    sqlx::raw_sql(&pre_date_builder)
+    const PRE_DATE_MIGRATION: &str =
+        include_str!("../../migrations/0069_accepted_quote_invoice_snapshots.sql");
+    let start = PRE_DATE_MIGRATION
+        .find("CREATE OR REPLACE FUNCTION")
+        .unwrap();
+    let pre_date_builder: &'static str = &PRE_DATE_MIGRATION[start..];
+    sqlx::raw_sql(pre_date_builder)
         .execute(&pool)
         .await
         .unwrap();
