@@ -132,7 +132,6 @@ pub async fn insert_entry(
     journal_id: &str,
     amount: Decimal,
 ) -> Result<String, AppError> {
-    let id = new_id();
     let terms_days: Option<i32> = match entry_kind {
         "receivable" => {
             sqlx::query_scalar(
@@ -154,6 +153,86 @@ pub async fn insert_entry(
         }
         _ => None,
     };
+    insert_entry_snapshot(
+        tx,
+        party_id,
+        entry_kind,
+        document_id,
+        journal_id,
+        amount,
+        EntryTermsSnapshot {
+            days: terms_days,
+            source: terms_days.map(|_| "captured_at_posting"),
+        },
+    )
+    .await
+}
+
+/// A trusted internal accepted offer, never a customer SaleRequest override.
+/// `None` days means the accepted offer recorded unknown terms; it does not
+/// permit rereading the customer's current policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AcceptedQuoteTerms {
+    payment_terms_days: Option<i32>,
+}
+
+impl AcceptedQuoteTerms {
+    pub fn new(payment_terms_days: Option<i32>) -> Result<Self, AppError> {
+        if payment_terms_days.is_some_and(|days| !(0..=3650).contains(&days)) {
+            return Err(AppError::validation(
+                "accepted payment terms must be 0 to 3650 days",
+            ));
+        }
+        Ok(Self { payment_terms_days })
+    }
+}
+
+/// S2 calls only after server-loading S3's exact accepted commercial revision.
+/// Due date derives from this invoice's actual posted UTC day, never quote day.
+pub async fn insert_entry_with_accepted_terms(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: &str,
+    entry_kind: &str,
+    document_id: &str,
+    journal_id: &str,
+    amount: Decimal,
+    accepted: AcceptedQuoteTerms,
+) -> Result<String, AppError> {
+    if entry_kind != "receivable" || amount <= Decimal::ZERO {
+        return Err(AppError::validation(
+            "accepted quote terms require an original positive receivable",
+        ));
+    }
+    insert_entry_snapshot(
+        tx,
+        party_id,
+        entry_kind,
+        document_id,
+        journal_id,
+        amount,
+        EntryTermsSnapshot {
+            days: accepted.payment_terms_days,
+            source: Some("accepted_quote_revision"),
+        },
+    )
+    .await
+}
+
+struct EntryTermsSnapshot {
+    days: Option<i32>,
+    source: Option<&'static str>,
+}
+
+async fn insert_entry_snapshot(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: &str,
+    entry_kind: &str,
+    document_id: &str,
+    journal_id: &str,
+    amount: Decimal,
+    terms: EntryTermsSnapshot,
+) -> Result<String, AppError> {
+    let id = new_id();
     let inserted = sqlx::query(
         "INSERT INTO subledger_entries (
             id, party_id, entry_kind, document_id, journal_id, amount, open_amount,
@@ -162,7 +241,7 @@ pub async fn insert_entry(
          SELECT $1,$2,$3,$4,$5,$6,$6,$7,
                 CASE WHEN $7::integer IS NULL THEN NULL
                      ELSE (posted_at AT TIME ZONE 'UTC')::date + $7 END,
-                CASE WHEN $7::integer IS NULL THEN NULL ELSE 'captured_at_posting' END
+                $8
          FROM documents WHERE id = $4",
     )
     .bind(&id)
@@ -171,7 +250,8 @@ pub async fn insert_entry(
     .bind(document_id)
     .bind(journal_id)
     .bind(amount)
-    .bind(terms_days)
+    .bind(terms.days)
+    .bind(terms.source)
     .execute(&mut **tx)
     .await?;
     if inserted.rows_affected() != 1 {
@@ -349,19 +429,26 @@ pub async fn has_allocations(
     Ok(exists)
 }
 
-pub async fn open_amount_for_document(
-    tx: &mut Transaction<'_, Postgres>,
-    document_id: &str,
-) -> Result<Decimal, AppError> {
-    let amount: Option<Decimal> = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(open_amount), 0) FROM subledger_entries WHERE document_id = $1",
-    )
-    .bind(document_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    Ok(amount.unwrap_or(Decimal::ZERO))
-}
-
 #[cfg(test)]
 #[path = "../live_tests_payments_upgrade.rs"]
 mod live_tests_payments_upgrade;
+
+#[cfg(test)]
+mod accepted_terms_tests {
+    use super::*;
+
+    #[test]
+    fn accepted_terms_are_explicit_and_bounded_without_current_policy_fallback() {
+        assert_eq!(
+            AcceptedQuoteTerms::new(None).unwrap().payment_terms_days,
+            None
+        );
+        assert_eq!(
+            AcceptedQuoteTerms::new(Some(0)).unwrap().payment_terms_days,
+            Some(0)
+        );
+        assert!(AcceptedQuoteTerms::new(Some(3650)).is_ok());
+        assert!(AcceptedQuoteTerms::new(Some(-1)).is_err());
+        assert!(AcceptedQuoteTerms::new(Some(3651)).is_err());
+    }
+}
