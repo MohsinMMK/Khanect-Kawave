@@ -5,5 +5,11 @@ export const Route = createFileRoute("/quotes/$businessId/$quoteId")({
 })
 function QuotePage() {
   const { businessId, quoteId } = Route.useParams()
-  return <CustomerQuotePage businessId={businessId} quoteId={quoteId} />
+  return (
+    <CustomerQuotePage
+      key={`${businessId}:${quoteId}`}
+      businessId={businessId}
+      quoteId={quoteId}
+    />
+  )
 }

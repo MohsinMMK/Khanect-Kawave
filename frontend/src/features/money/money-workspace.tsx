@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField } from "@/components/search-field"
 import {
@@ -107,6 +108,8 @@ export function MoneyWorkspace({
   initialTab?: MoneyTask
   initialPartyId?: string
 } = {}) {
+  const businessAction = useBusinessAction()
+
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
   const queryClient = useQueryClient()
@@ -488,7 +491,9 @@ export function MoneyWorkspace({
                     allowAllocations
                     allocateKind="receivable"
                     submitLabel="Post receipt"
-                    onSubmit={(payload) => postReceipt(payload)}
+                    onSubmit={(payload) =>
+                      businessAction(() => postReceipt(payload))
+                    }
                     onBusyChange={setMoneyFormPending}
                     onDirtyChange={setMoneyFormDirty}
                   />
@@ -503,7 +508,9 @@ export function MoneyWorkspace({
                       allowAllocations
                       allocateKind="receivable"
                       submitLabel="Post deposit"
-                      onSubmit={(payload) => postDeposit(payload)}
+                      onSubmit={(payload) =>
+                        businessAction(() => postDeposit(payload))
+                      }
                       onBusyChange={setMoneyFormPending}
                       onDirtyChange={setMoneyFormDirty}
                     />
@@ -515,7 +522,9 @@ export function MoneyWorkspace({
                       partyMode="customer"
                       allowAllocations={false}
                       submitLabel="Refund deposit"
-                      onSubmit={(payload) => postDepositRefund(payload)}
+                      onSubmit={(payload) =>
+                        businessAction(() => postDepositRefund(payload))
+                      }
                       onBusyChange={setMoneyFormPending}
                       onDirtyChange={setMoneyFormDirty}
                     />
@@ -530,7 +539,9 @@ export function MoneyWorkspace({
                     allowAllocations
                     allocateKind="payable"
                     submitLabel="Post payment"
-                    onSubmit={(payload) => postPayment(payload)}
+                    onSubmit={(payload) =>
+                      businessAction(() => postPayment(payload))
+                    }
                     onBusyChange={setMoneyFormPending}
                     onDirtyChange={setMoneyFormDirty}
                   />
@@ -545,7 +556,9 @@ export function MoneyWorkspace({
                       allowAllocations
                       allocateKind="payable"
                       submitLabel="Post advance"
-                      onSubmit={(payload) => postAdvance(payload)}
+                      onSubmit={(payload) =>
+                        businessAction(() => postAdvance(payload))
+                      }
                       onBusyChange={setMoneyFormPending}
                       onDirtyChange={setMoneyFormDirty}
                     />
@@ -557,7 +570,9 @@ export function MoneyWorkspace({
                       partyMode="supplier"
                       allowAllocations={false}
                       submitLabel="Refund advance"
-                      onSubmit={(payload) => postAdvanceRefund(payload)}
+                      onSubmit={(payload) =>
+                        businessAction(() => postAdvanceRefund(payload))
+                      }
                       onBusyChange={setMoneyFormPending}
                       onDirtyChange={setMoneyFormDirty}
                     />
@@ -1066,13 +1081,15 @@ export function MoneyWorkspace({
                               }
                               setMovePending(true)
                               try {
-                                const document = await moveCash(open.id, {
-                                  idempotency_key: moveKey.key,
-                                  period_id: movePeriod,
-                                  kind: moveKind,
-                                  amount:
-                                    parseStaffMoney(moveAmount) ?? moveAmount,
-                                })
+                                const document = await businessAction(() =>
+                                  moveCash(open.id, {
+                                    idempotency_key: moveKey.key,
+                                    period_id: movePeriod,
+                                    kind: moveKind,
+                                    amount:
+                                      parseStaffMoney(moveAmount) ?? moveAmount,
+                                  })
+                                )
                                 moveKey.rotate()
                                 void queryClient.invalidateQueries({
                                   queryKey: keys.cash,
@@ -1218,12 +1235,14 @@ export function MoneyWorkspace({
                                     }
                                     setClosePending(true)
                                     try {
-                                      await closeCashSession(open.id, {
-                                        idempotency_key: closeKey.key,
-                                        period_id: closePeriod,
-                                        counted_cash:
-                                          parseStaffMoney(counted) ?? counted,
-                                      })
+                                      await businessAction(() =>
+                                        closeCashSession(open.id, {
+                                          idempotency_key: closeKey.key,
+                                          period_id: closePeriod,
+                                          counted_cash:
+                                            parseStaffMoney(counted) ?? counted,
+                                        })
+                                      )
                                       closeKey.rotate()
                                       void queryClient.invalidateQueries({
                                         queryKey: keys.cash,
@@ -1396,16 +1415,20 @@ export function MoneyWorkspace({
                             setCategoryPending(true)
                             try {
                               if (categoryEditId) {
-                                await updateExpenseCategory(categoryEditId, {
-                                  name: categoryName.trim(),
-                                  account_id: categoryAccount,
-                                })
+                                await businessAction(() =>
+                                  updateExpenseCategory(categoryEditId, {
+                                    name: categoryName.trim(),
+                                    account_id: categoryAccount,
+                                  })
+                                )
                                 toast.success("Expense category updated")
                               } else {
-                                await createExpenseCategory({
-                                  name: categoryName.trim(),
-                                  account_id: categoryAccount,
-                                })
+                                await businessAction(() =>
+                                  createExpenseCategory({
+                                    name: categoryName.trim(),
+                                    account_id: categoryAccount,
+                                  })
+                                )
                                 toast.success("Expense category created")
                               }
                               setCategoryEditId(null)
@@ -1513,11 +1536,13 @@ export function MoneyWorkspace({
                                   onClick={async () => {
                                     setCategoryPending(true)
                                     try {
-                                      await updateExpenseCategory(row.id, {
-                                        name: row.name,
-                                        account_id: row.account_id,
-                                        is_active: !row.is_active,
-                                      })
+                                      await businessAction(() =>
+                                        updateExpenseCategory(row.id, {
+                                          name: row.name,
+                                          account_id: row.account_id,
+                                          is_active: !row.is_active,
+                                        })
+                                      )
                                       await queryClient.invalidateQueries({
                                         queryKey: keys.expenseCategories,
                                       })
@@ -1559,19 +1584,21 @@ export function MoneyWorkspace({
                           onClick={async () => {
                             setExpensePending(true)
                             try {
-                              const document = await postExpense({
-                                idempotency_key: expenseKey.key,
-                                period_id: expensePeriod,
-                                amount:
-                                  parseStaffMoney(expenseAmount) ??
-                                  expenseAmount,
-                                category_id: expenseCategory || null,
-                                account_id: expenseAccount || null,
-                                settlements: buildSettlements(
-                                  expenseSettle,
-                                  false
-                                ),
-                              })
+                              const document = await businessAction(() =>
+                                postExpense({
+                                  idempotency_key: expenseKey.key,
+                                  period_id: expensePeriod,
+                                  amount:
+                                    parseStaffMoney(expenseAmount) ??
+                                    expenseAmount,
+                                  category_id: expenseCategory || null,
+                                  account_id: expenseAccount || null,
+                                  settlements: buildSettlements(
+                                    expenseSettle,
+                                    false
+                                  ),
+                                })
+                              )
                               expenseKey.rotate()
                               setCompletion({
                                 actionId: "expense",
@@ -1795,16 +1822,19 @@ export function MoneyWorkspace({
                           onClick={async () => {
                             setCardPending(true)
                             try {
-                              const settlement = await postCardSettlement({
-                                idempotency_key: cardKey.key,
-                                period_id: cardPeriod,
-                                clearing_amount:
-                                  parseStaffMoney(cardClear) ?? cardClear,
-                                fee_amount: parseStaffMoney(cardFee) ?? cardFee,
-                                bank_amount:
-                                  parseStaffMoney(cardBank) ?? cardBank,
-                                terminal_reference: cardRef || null,
-                              })
+                              const settlement = await businessAction(() =>
+                                postCardSettlement({
+                                  idempotency_key: cardKey.key,
+                                  period_id: cardPeriod,
+                                  clearing_amount:
+                                    parseStaffMoney(cardClear) ?? cardClear,
+                                  fee_amount:
+                                    parseStaffMoney(cardFee) ?? cardFee,
+                                  bank_amount:
+                                    parseStaffMoney(cardBank) ?? cardBank,
+                                  terminal_reference: cardRef || null,
+                                })
+                              )
                               cardKey.rotate()
                               setCompletion({
                                 actionId: "card-settlement",

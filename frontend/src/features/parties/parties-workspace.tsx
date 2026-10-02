@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import {
   Table,
   TableHeader,
@@ -1029,6 +1030,8 @@ function PartyCreateSheet({
   books: boolean
   customerGroups: CustomerGroup[]
 }) {
+  const businessAction = useBusinessAction()
+
   const [error, setError] = useState<string | null>(null)
   const [customerGroupId, setCustomerGroupId] = useState("")
   const [customerTerms, setCustomerTerms] = useState("")
@@ -1047,27 +1050,31 @@ function PartyCreateSheet({
     onSubmit: async ({ value }) => {
       setError(null)
       try {
-        const created = await createParty({
-          display_name: value.display_name.trim(),
-          is_customer: value.is_customer,
-          is_supplier: value.is_supplier,
-          phone: phone.trim(),
-          email: email.trim(),
-          notes: notes.trim(),
-          source_context: "directory",
-          ...(books
-            ? {
-                customer_group_id:
-                  value.is_customer && customerGroupId ? customerGroupId : null,
-                customer_payment_terms_days: value.is_customer
-                  ? parsedCustomerTerms.value
-                  : null,
-                supplier_payment_terms_days: value.is_supplier
-                  ? parsedSupplierTerms.value
-                  : null,
-              }
-            : {}),
-        })
+        const created = await businessAction(() =>
+          createParty({
+            display_name: value.display_name.trim(),
+            is_customer: value.is_customer,
+            is_supplier: value.is_supplier,
+            phone: phone.trim(),
+            email: email.trim(),
+            notes: notes.trim(),
+            source_context: "directory",
+            ...(books
+              ? {
+                  customer_group_id:
+                    value.is_customer && customerGroupId
+                      ? customerGroupId
+                      : null,
+                  customer_payment_terms_days: value.is_customer
+                    ? parsedCustomerTerms.value
+                    : null,
+                  supplier_payment_terms_days: value.is_supplier
+                    ? parsedSupplierTerms.value
+                    : null,
+                }
+              : {}),
+          })
+        )
         toast.success("Party saved")
         await onCreated(created.id)
       } catch (err) {

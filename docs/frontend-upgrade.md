@@ -98,3 +98,79 @@ Combined backend/DB/account security, live two-tab switching, rich quote-to-invo
 ## Independent interaction references
 
 Pinned Midday 51587319f26a0ffaa9dfccab1920373cb65689b7 customer form, invoice autosave, saving bar and paged list were studied for behavior only. Pinned Meteroid c72f3f05715a122c70e14b51e42fecd111b57e87 invoice action guards were studied for explicit permitted actions and irreversible consequences. Implementation is independent; no licensed source/style copying and no hosted-product dependency.
+
+## Exact additive API proposals for S2/S3
+
+These are S6 consumption requirements, **proposed until the owning lane publishes its final DTO/routes**. Keep the existing endpoints, commercial engine and QAR/non-tax scope. S6 will adapt to the owners' finalized names before combined acceptance.
+
+### S2 party profile fields
+
+Extend `GET /api/parties`, `GET /api/parties/{id}` and successful POST/PATCH Party responses with optional, nullable `legal_name`, `address` and `contact_name`. Extend `POST /api/parties` and `PATCH /api/parties/{id}` with the same optional fields. Suggested bounds: legal name 200 Unicode scalar characters, multiline address 2,000, contact name 160. Owners must publish actual validation bounds and null/empty semantics. Proposed semantics: omitted PATCH fields preserve stored values; null or trimmed empty clears; absent fields on create remain unknown. Keep `display_name` as the required familiar directory name; no email/address/legal-name/contact-name requirement for walk-ins. Existing phone/email validation, source context, customer/supplier/both roles, role-specific terms and credit fields remain intact.
+
+Example additive rich request fields:
+
+```json
+{
+  "display_name": "Doha Office Supplies",
+  "is_customer": true,
+  "is_supplier": true,
+  "legal_name": "Doha Office Supplies WLL",
+  "address": "Building 10, Street 20\nDoha, Qatar",
+  "contact_name": "Purchasing contact",
+  "phone": "+974 4000 0000",
+  "email": "orders@example.test",
+  "customer_payment_terms_days": 14,
+  "supplier_payment_terms_days": 30
+}
+```
+
+Freeze available legal name/address/contact name at new document/quote issue, then preserve them through accepted fulfillment. S3 `QuoteParty` already has `legal_name`/`address`; it needs the finalized optional contact field if added. S2 `DocumentIdentity` currently has `name/address/phone/email`; publish additive optional `legal_name`/`contact_name` or an explicitly equivalent frozen identity representation. Old snapshots keep unavailable identity rather than being backfilled from mutable profiles; omit absent additive fields if necessary to preserve old canonical digest fixtures. S6 will label profile versus recorded-at-issue contacts separately. No tax ID, country selection or regulatory claim is requested by this proposal.
+
+### S3 quote-specific staff artifact/delivery adapters
+
+Recommended route family, compatible with the existing `/api/sales-work/{id}/quote-revisions/{revision}` prefix:
+
+| Method | Proposed route suffix | Body/result |
+| --- | --- | --- |
+| GET | `/deliveries` | S5 `DocumentDelivery[]` for this exact work/revision |
+| GET | `/deliveries/{delivery}` | S5 `DocumentDelivery` |
+| POST | `/deliveries/{delivery}/retry` | S5 `DeliveryRetry` → updated `DocumentDelivery` |
+| POST | `/artifacts` | S5 `ArtifactCommand` → `DocumentArtifact` |
+| GET | `/artifacts/{artifact}` | S5 `DocumentArtifact` metadata |
+| GET | `/artifacts/{artifact}/download` | private `application/pdf` bytes |
+
+Reuse the exact DTOs in `frontend/src/lib/document-delivery.ts`; no second delivery model:
+
+- Artifact command: `{expected_snapshot_version: revision_number, selection:{template:"simple"|"detailed",template_version:1,paper:"a4"|"a5"|"thermal"},idempotency_key}`.
+- Artifact metadata: `{id,document_id:work_id,snapshot_version:revision_number,snapshot_checksum:render_document_sha256,selection,pdf_checksum,byte_length,created_at}`. The path revision UUID and numeric revision/checksum must bind the same immutable S3 RenderDocument. `snapshot_hash` for approval and canonical `render_document_sha256` for PDF identity are distinct; never substitute one for the other.
+- Delivery response: `{id,document_id:work_id,snapshot_version,snapshot_checksum,artifact_id,recipient:{email,display_name},version,status,attempts,max_attempts,retry_at,provider_message_id,provider_accepted_at,delivered_confirmed_at,local_captured_at,last_error_code,created_at,updated_at}`. Preserve the exact S5 status union.
+- Retry command: `{expected_delivery_version,idempotency_key,reason}`; same recipient/purpose/revision/artifact, with current quote/grant/authority/state eligibility rechecked. A retry never mints another approval grant or silently creates a fresh send.
+
+The existing S3 `/send` command remains the only approval-link send path and already returns `{quote_id,revision_id,grant_id,delivery_id,delivery_status,version}`. New staff reads/export must require fresh S1 tenant context and relevant `sales_document_read`, `document_export` or `delivery_request` authority, with no caller schema. Historical staff export may remain available after acceptance/supersession while new approval sends/retries fail current-state checks; publish that policy explicitly. Wrong-business/work/revision/artifact/delivery IDs must not disclose data. Downloads and errors use private/no-store/no-referrer/nosniff boundaries. Raw approval secrets and encrypted notification content never enter these staff DTOs. Expected conflicts/errors use the existing safe API envelope and retain edits.
+
+## Browser acceptance matrix for the assembled runtime
+
+Execute only after the coordinator grants the shared slot and provides the exact clean combined HEAD, owned frontend/API origin and disposable database. Starting assembly is `da4f89460b1eecfb4c81bf9ed57825da4d05f220`; it is not a tested final HEAD. Record the later exact candidate commit and fixture IDs before every acceptance pass. Use real UI and actual HTTP/backend/worker responses; no fetch stubs or synthetic preview pages. Deterministic response-delay controls may hold actual requests/responses for race testing but must not replace response data. Report any unobserved race as unverified.
+
+The coordinator prepares fictional data only: managed admin, second admin, accountant, cashier, independent customer recipient, two registered businesses with disjoint products/parties, open period/till, owned test stock and a dual-role party. Account/approval links come from the owned captured test transport. Local capture is not an inbox-delivery pass. Provider acceptance, confirmed receipt and uncertainty need the coordinator's authorized transport evidence. Keep secrets/token values out of screenshots, logs and exported traces; record only redacted request metadata and Boolean assertions about cookie/context/bearer presence.
+
+| Gate | Exact journey/actions | Required observations/evidence |
+| --- | --- | --- |
+| Account entry | Owner signup → captured setup link → password setup → sign in → save name/optional contacts/defaults → complete → sign out/in | Fragment removed immediately; generic signup response claims no account/inbox success; password/token absent from storage/history; saved profile survives reload; completed owner enters Home; optional email can remain empty; setup marker is not operational certification |
+| Invitations/access | Admin invites cashier/accountant/second admin → captured links for new and existing identity → inspect → redeem with appropriate new/current password → login | Role fixed by invitation; invalid/revoked/expired link unavailable; repeated submit is one membership; password cleared; missing `member_manage` makes no Team request; last-admin and stale-version conflict remains reviewable; dialog focus restored |
+| Session expiry | Begin an unsaved private form, invalidate its disposable session, focus tab/reconnect or trigger a real guarded read | Private editor/cache closes before reauthentication; visible checking/ended/error state; no old private data or late toast/dialog reopens the workspace; login restores only current authorized business |
+| Two tabs/business race | Same browser context, tabs A/B. Open A draft, switch B to second business; attempt A old action before and after notification. Hold actual old read or write response, switch, then release it | Server comparator rejects old cookie/context writes; client discards old responses; A rechecks authority; editors and old private cache absent; no old saved callback/file preparation/staged write dispatches into the new business; repeated switch has one effective transition |
+| Retail | Cashier Home → New sale → stocked item → skip customer → cash/card payment → post once → simple receipt | No customer email/name required; repeated clicks/lost response replay create one sale/stock movement; exact cents and QAR; print excludes cost/journal/internal memo; posted number and historical issuer correct |
+| B2B | Create rich customer/business profile → detailed quotation draft → explicit save → review keep/refresh totals → issue with future expiry, offered terms and customer PO reference → queue approval link → customer reads/consents/accepts → existing fulfillment → invoice → partial customer receipt/allocation | Issue/approval create no stock/revenue/AR/reservation; public requests omit staff cookies/CSRF and use scoped bearer; exact revision/hash/recipient/consent bound; stale/superseded links blocked; fulfillment posts once; accepted identities/terms/PO survive profile edits; live residual differs from original on-account without fabricated paid status |
+| Quote revision/history | Send revision 1 → revise → edit/save → issue revision 2 → open old/new customer URLs with Back/Forward → staff history/PDF after final adapters arrive | Earlier grant obsolete; token/consent/view state remounts for the exact URL resource; no old quote shown as the new one; history and PDFs bind work/revision/canonical hash; no ledger-document ID substitution |
+| Supplier separation | Same dual-role party → supplier PO → confirmation → receipt/purchase bill → supplier payment/allocations | Confirming PO does not post stock/AP; receipt posts once; supplier AP/payment controls remain separate from customer AR even for same party; cashier cannot retrieve supplier/cost/financial projections |
+| Corrections | Posted customer invoice → retained-item allowance draft → cancel one draft; issue another after reason/period/line amounts reviewed; then linked return for returned stock | Draft/cancel have no posting; issued allowance follows S4 entitlement/current-AR limits with version/idempotency; no stock/cost/cash-refund inference; issued credit immutable; conflicting proposals retained; refund workflow remains separate |
+| Artifact/delivery | Review simple/detailed + A4/A5/80 mm → actual server PDF → optional recipient review/send → refresh history → bounded retry | Download MIME/length/SHA256/doc/revision/selection verified; output matches historical snapshot; queued/local/provider/confirmed/uncertain states distinct; no blind retry for uncertain/accepted/bounced/exhausted records; wrong-business private download denied; unconfigured renderer fails visibly |
+| Navigation/responsiveness | Repeat affected controls at 1440×1000, 1024×768 and 390×844; Back/Forward, close/reopen, Escape, keyboard Tab/Enter and RTL/dark check | No page-wide overflow; labels/errors/status read without color alone; sensible focus order, initial error focus and dialog focus restore; pending/uncertain closure preserves commands; close/reopen does not resurrect another business draft |
+| Print/render evidence | Export actual issued simple/detailed PDF cases on A4/A5/80 mm; render pages and extract text | Actual dimensions/page count/fonts/text/bounds recorded; selectable multilingual identity/items/terms; no private costs/journal/notes; legible printer width; physical printer calibration explicitly remains untested if unavailable |
+
+Every accepted row records exact candidate HEAD, viewport/role/business, redacted real HTTP status/context assertions, screenshot or rendered PDF paths and nonzero test counts. A build or mocked component pass is not end-to-end acceptance. Independent reviewer and publication remain coordinator gates.
+
+## Static follow-up after assembled checkpoint
+
+Read-only review found existing manual form callbacks outside TanStack mutation hooks, including delayed logo/image processing, accounting opening validation then posting, CSV import and sequential image reorder. Added `useBusinessAction` pins the render-time session generation before each manual API dispatch; it complements `useBusinessMutation` and the server comparator. Old callbacks cannot borrow the current business after unmount. The public quote route now keys the review component by business/work IDs so tokens, consent and view state remount on resource navigation. Authored three manual-race regressions and static parser/format checks accompany this correction. The static inventory parsed 86 feature TSX modules and found no remaining unguarded imported manual write matching the reviewed create/update/patch/post/delete/commit/close/reopen/cash-move API set; 45 manual dispatches across 18 files are now fenced. This is a bounded source inventory, not a runtime tenant-isolation pass. Fresh type/lint/unit/build/real browser verification remains pending under the active S5 renderer slot.
