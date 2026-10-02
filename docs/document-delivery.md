@@ -204,3 +204,23 @@ asserts mutation sees accepted status, and verifies subsequent suppression.
 A separate observer connection records committed marker evidence and does not
 increase the tested worker/revoker pool's cap. These two new DB tests are
 AUTHORED, NOT RUN until the delivery grant. Worker activation remains blocked.
+
+## Focused dispatcher-admission follow-up
+
+`process_one` now takes a single nonblocking, process-wide dispatcher permit
+BEFORE recovery/query/quota/claim. A busy caller immediately defers without a
+quota reservation, attempt, renderer or pool acquisition. The RAII permit is
+held through the existing bounded dispatch and released on return/error or
+cancellation. This prevents two concurrent calls from each occupying one
+connection in the same cap=2 tenant pool. Source locks, durable marker, live-clock
+quota and uncertain outcome rules remain unchanged. S1's current deployment
+contract remains one API process/worker; multi-process leader scheduling is not
+certified by this gate.
+
+Two focused owned regressions are authored: exact cap=2 two-dispatcher contention
+checks immediate deferral and unchanged queued version/attempt while the first
+send is blocked, then successful later processing with one attempt each; a real
+five-second never-returning transport admission checks no lease/claim/attempt,
+render or send both while pending and after timeout, then proves the dispatcher
+permit is released. These are UNRUN pending the delivery slot; coordinator owns
+independent combined checks and activation stays blocked.

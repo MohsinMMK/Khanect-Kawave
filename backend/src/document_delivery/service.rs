@@ -23,6 +23,12 @@ pub trait SnapshotSource: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = DeliveryResult<RenderSnapshot>> + Send + 'a>>;
 }
 
+// One active dispatcher per API process, admitted before DB/quota/claim.
+// Busy callers defer immediately; they do not queue, reserve quota or burn an
+// attempt. The permit is released on normal return, error or cancellation.
+static DISPATCH_SLOTS: std::sync::LazyLock<Arc<tokio::sync::Semaphore>> =
+    std::sync::LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(1)));
+
 static RENDER_SLOTS: std::sync::LazyLock<Arc<tokio::sync::Semaphore>> =
     std::sync::LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(1)));
 
@@ -150,6 +156,9 @@ pub async fn process_one(
     transport: &dyn DocumentTransport,
     guard: &dyn DispatchGuard,
 ) -> DeliveryResult<Option<DeliveryStatus>> {
+    let Ok(_dispatch_permit) = DISPATCH_SLOTS.clone().try_acquire_owned() else {
+        return Ok(None);
+    };
     repository::recover_uncertain(pool, business_id).await?;
     if !repository::has_due(pool, business_id).await? {
         return Ok(None);
