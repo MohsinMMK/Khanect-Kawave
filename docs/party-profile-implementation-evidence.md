@@ -75,3 +75,18 @@ git diff --check
 No new environment variables or dependencies. No protected database/services,
 production, real email or remote push. Normal/full checks and fresh independent
 review remain pending; older S2 passes do not certify this source checkpoint.
+
+## Narrow combined compile correction
+
+Coordinator's final-combined-active-status records a normal-check compile failure
+at party_profile_tests.rs:373 on earlier combined `d4f747c`; current combined
+candidate is `7054d441d80eef6da240de477b6b61b2708473b6`. The dynamically formatted
+SQL string is rejected by SQLx 0.9. S2 replaced it with three explicit static
+statements for legal_name, contact_name and address, retaining parameterized ID /
+Unicode value and independent 201/201/2001-character SQLSTATE 23514 checks.
+Production source and migration bytes are unchanged by this correction.
+
+Scoped rustfmt/diff checks passed after the change. No heavy command was run
+while integration slot 10 was active; combined compile and DB execution remain
+pending coordinator rerun. The separate quote HTTP ArtifactView diagnostic is
+S3-owned and is not modified or certified by S2.
