@@ -10,7 +10,12 @@ import {
 } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { login } from "@/lib/api"
-import { apiRequest, SESSION_INVALIDATED_EVENT } from "@/lib/http"
+import {
+  apiRequest,
+  ApiRequestError,
+  SESSION_INVALIDATED_EVENT,
+} from "@/lib/http"
+import { BusinessScopeChangedError } from "./business-scope"
 import { keys } from "@/lib/query-keys"
 import { readCurrentSession } from "./session-api"
 import { listenForSessionChange, notifySessionChanged } from "./session-notice"
@@ -28,6 +33,23 @@ type AuthState = {
   switchError: unknown
 }
 const AuthContext = createContext<AuthState | undefined>(undefined)
+
+function confirmsBusinessSwitch(
+  user: AuthUser | null,
+  previousUser: AuthUser,
+  businessId: string
+): user is AuthUser {
+  if (!user || user.current_business?.business_id !== businessId) return false
+  const nextContext = user.business_context
+  const previousContext = previousUser.business_context
+  if (nextContext && nextContext.business_id !== businessId) return false
+  return (
+    !previousContext ||
+    (!!nextContext &&
+      nextContext.identity_id === previousContext.identity_id &&
+      nextContext.context_key !== previousContext.context_key)
+  )
+}
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [switchError, setSwitchError] = useState<unknown>(null)
@@ -106,23 +128,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     onSettled: notifySessionChanged,
   })
   const switchMutation = useMutation({
-    mutationFn: (businessId: string) => {
+    mutationFn: async (businessId: string) => {
       setSwitchError(null)
-      const previousUser = sessionRuntime.getSnapshot().user
-      const previous = previousUser?.current_business?.business_id
+      const previousSnapshot = sessionRuntime.getSnapshot()
+      const previousUser = previousSnapshot.user
+      if (!previousUser || previousSnapshot.phase !== "active")
+        throw new BusinessScopeChangedError()
+      const previous = previousUser.current_business?.business_id
       sessionRuntime.beginCheck()
-      return apiRequest<AuthUser>("POST", "/api/auth/switch", {
-        body: { business_id: businessId },
-        headers: {
-          ...(previous ? { "X-Kawave-Expected-Business": previous } : {}),
-          ...(previousUser?.business_context
-            ? {
-                "X-Kawave-Business-Context":
-                  previousUser.business_context.context_key,
-              }
-            : {}),
-        },
-      })
+      let user: AuthUser
+      try {
+        user = await apiRequest<AuthUser>("POST", "/api/auth/switch", {
+          body: { business_id: businessId },
+          headers: {
+            ...(previous ? { "X-Kawave-Expected-Business": previous } : {}),
+            ...(previousUser.business_context
+              ? {
+                  "X-Kawave-Business-Context":
+                    previousUser.business_context.context_key,
+                }
+              : {}),
+          },
+        })
+      } catch (error) {
+        if (!(error instanceof BusinessScopeChangedError)) throw error
+        // A concurrent authority read may fence off the successful POST response.
+        // Discard it; only a new server read can confirm this switch's outcome.
+        const currentUser = await refreshSession()
+        if (!confirmsBusinessSwitch(currentUser, previousUser, businessId))
+          throw error
+        return currentUser
+      }
+      if (!confirmsBusinessSwitch(user, previousUser, businessId))
+        throw new ApiRequestError(
+          "The server did not confirm the selected business.",
+          409,
+          "business_switch_not_confirmed"
+        )
+      return user
     },
     onSuccess: adopt,
     onError: async (error) => {
