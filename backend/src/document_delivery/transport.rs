@@ -95,7 +95,50 @@ pub enum TransportOutcome {
         code: &'static str,
     },
 }
+/// Non-serializable, single-use admission, created before claiming/rendering.
+/// External implementations bind this to their own instance and a short TTL.
+pub struct TransportAdmission {
+    owner: Option<String>,
+    expires: std::time::Instant,
+}
+pub enum AdmissionDecision {
+    Granted(TransportAdmission),
+    Deferred,
+}
+impl TransportAdmission {
+    pub(crate) fn external(owner: String) -> Self {
+        Self {
+            owner: Some(owner),
+            expires: std::time::Instant::now() + std::time::Duration::from_secs(300),
+        }
+    }
+    pub(crate) fn permits(&self, owner: &str) -> bool {
+        self.owner.as_deref() == Some(owner) && std::time::Instant::now() < self.expires
+    }
+}
 pub trait DocumentTransport: Send + Sync {
+    fn admit(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<AdmissionDecision>> + Send + '_>> {
+        Box::pin(async {
+            Ok(AdmissionDecision::Granted(TransportAdmission {
+                owner: None,
+                expires: std::time::Instant::now() + std::time::Duration::from_secs(300),
+            }))
+        })
+    }
+    fn send_admitted<'a>(
+        &'a self,
+        message: &'a DocumentMessage,
+        admission: TransportAdmission,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<TransportOutcome>> + Send + 'a>> {
+        Box::pin(async move {
+            if admission.owner.is_some() || std::time::Instant::now() >= admission.expires {
+                return Err(DeliveryError::Forbidden);
+            }
+            self.send(message).await
+        })
+    }
     fn send<'a>(
         &'a self,
         message: &'a DocumentMessage,

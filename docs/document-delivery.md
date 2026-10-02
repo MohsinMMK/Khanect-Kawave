@@ -45,7 +45,7 @@ let result = repository::enqueue(tx, &access, &snapshot, &request, Some(&sealed)
 
 S1 feature checkpoint `fb556a8643c11382beade05ed91bc2a324728aab` freezes the shared `QuoteNotificationBinding`/`QuoteNotificationContent` and quote-specific authenticated sealing/opening API. S5's adapter calls that exact API; lifecycle `PlainMessage` encryption and S5 custom binding hashes are superseded. No duplicate cipher or envelope is implemented here. `SealedNotification` contains preassigned delivery_id, ciphertext envelope, grant_id and i32 revision. Raw approval token/link never enters the financial snapshot, ordinary DB field, audit, Debug or error. S1 authenticated associated data binds business/document/revision/canonical snapshot digest/grant/delivery/recipient/expiry with a separate quote domain/purpose. The canonical snapshot digest includes the source version; S5 additionally validates claim snapshot identity/version consistency.
 
-S3's `DispatchGuard::prepare(tx, claim)` must lock authoritative business/actor/work/revision/grant before the delivery row, then reject obsolete/revoked/expired/accepted/cancelled revisions and recipient mismatch using a fresh DB clock. After that, `open_quote_notification(key, claim, locked_grant_expires_at, observed_at)` verifies envelope bindings and supplies decrypted subject/text in memory. Suppression records a safe code and purges ciphertext. Accepted, failed and uncertain outcomes also purge ciphertext; expiry suppression uses S3's fresh locked grant. SealedNotification keeps the four frozen fields; grant expiry comes from the locked source, without introducing a second expiry authority. The guard and durable dispatch marker share the transaction; later revocation still invalidates the capability itself. These contracts are not a claim that external send and database commit are one atomic operation.
+S3's `DispatchGuard::prepare(tx, claim)` must lock authoritative business/actor/work/revision/grant before the delivery row, then reject obsolete/revoked/expired/accepted/cancelled revisions and recipient mismatch using a fresh DB clock. After that, `open_quote_notification(key, claim, locked_grant_expires_at, observed_at)` verifies envelope bindings and supplies decrypted subject/text in memory. Suppression records a safe code and purges ciphertext. Accepted, failed and uncertain outcomes also purge ciphertext; expiry suppression uses S3's fresh locked grant. SealedNotification keeps the four frozen fields; grant expiry comes from the locked source, without introducing a second expiry authority. The read/lock-only guard transaction remains open through the bounded provider call; a separate delivery-only transaction commits the durable marker first. This requires two pinned-pool slots and consistent source→delivery lock order. Later revocation still invalidates the capability itself. These contracts are not a claim that external send and database commit are one atomic operation.
 
 S3 request-idempotency replay must resolve its existing grant before minting another grant/token. S5's retry reuses the original grant/document/recipient and never performs another financial posting.
 
@@ -75,7 +75,7 @@ Eligibility infrastructure is disabled by default and performs no external recur
 
 Standalone harness: `CARGO_BUILD_JOBS=1 cargo test --offline --manifest-path /tmp/kawave-delivery-lane5-check/Cargo.toml`; 26 tests passed (18 lane tests, 7 shared crypto tests and 1 shared capability test), 3 scheduled checks ignored on the last completed run. `CARGO_BUILD_JOBS=1 cargo clippy --offline --manifest-path /tmp/kawave-delivery-lane5-check/Cargo.toml --all-targets -- -D warnings` passed, including all seven handler signatures compiled against a temporary auth/state interface. Subsequent disabled-transport classification, guard-retry and S1 frozen quote-API alignment require the next granted slot to rerun these checks; the new S1 feature checkpoint itself is not yet compile-accepted. Temporary harness consumes S2's current types, S1's crypto/capabilities and the current error module read-only; auth, source loader and database test support are temporary compile stubs. It does not prove mounted HTTP/auth/worker integration. Repository source is formatted with `rustfmt --edition 2024 backend/src/document_delivery/*.rs backend/src/http/document_delivery.rs`.
 
-Pending: accepted foundation/S2 propagation, mounted compilation and normal `./scripts/verify-local.sh`, two coordinator-scheduled delivery DB tests plus one loopback-provider/shared-quota DB test, serialized real Chrome PDF rendering/text extraction/page-image inspection, S1 mounting/shared quota and production bridge acceptance, S3 source guard, exact combined-head independent review/browser acceptance. Real authorized mailbox receipt and received PDF are a separate release gate; local spool/provider accepted state does not satisfy it. No deployment or publication by this lane.
+Pending: accepted foundation/S2 propagation, mounted compilation and normal `./scripts/verify-local.sh`, three coordinator-scheduled delivery DB tests plus one loopback-provider/shared-quota DB test, serialized real Chrome PDF rendering/text extraction/page-image inspection, S1 mounting/shared quota and production bridge acceptance, S3 source guard, exact combined-head independent review/browser acceptance. Real authorized mailbox receipt and received PDF are a separate release gate; local spool/provider accepted state does not satisfy it. No deployment or publication by this lane.
 
 ## Independent inspiration
 
@@ -111,18 +111,61 @@ python3 backend/src/document_delivery/runtime/review_pdf_cases.py \
 
 The offline review tool requires an approved PyMuPDF runtime, records exact tool/PDF hashes, extracted text, monetary label/value pairs, page sizes/counts, glyph bounding boxes against printable margins, embedded font names and PNGs/long-page tiles. Its automated report explicitly leaves visual acceptance pending. Inspect every latest page/tile for overlaps, missing/tofu/incorrect Arabic glyphs, broken headers/rows, clipped long identity and footer/totals placement. On the Linux container, also measure peak cgroup RSS/CPU, verify network isolation and timeout/process/container cleanup under failure, and confirm all fonts and package/image hashes. No PDF/image/resource claim is made until those checks actually run.
 
-## Static dispatch-race finding awaiting shared reconciliation
+## Source-lock and durable-marker ordering
 
-The existing v1 worker releases source/authority locks when the durable dispatch-marker transaction commits, then calls the provider. A revision/revocation can commit in that gap: the link remains revoked, but stale-mail prevention cannot be claimed. Proposed narrow S3/S5 semantics: keep read-only authoritative guard locks in a separate transaction through the bounded provider call; persist the marker in a second delivery-only transaction before calling; persist result then release source locks. Marker durability still quarantines uncertain outcomes after a crash. This needs shared lock-order/lease/pool-budget agreement and a real concurrent revocation test; current implementation is not described as satisfying this stronger gate. Production sending remains disabled/unmounted pending that reconciliation.
+The worker now retains the read/lock-only authoritative guard transaction through the bounded transport call, while a second delivery-only transaction commits its marker first. A completed revision/revocation therefore cannot slip between the source check and normal provider request initiation. Marker persistence has a 5-second deadline and transport a 15-second deadline; guard transaction idle timeout is local 30 seconds. The source guard must never write source rows or lock delivery rows; it is rolled back after the outcome is durably acknowledged with a 5-second deadline. A second fresh guard check after marker persistence catches expiry during its wait. S1/S3 must consume this documented semantic requirement, retain the registered business lease and use at least two pool slots. No claim is made until a real concurrent revocation test passes.
+
+A timeout remains uncertain: external provider work may continue after cancellation, and database locks cannot order actual inbox arrival or undo an already accepted message. Durable marker recovery prevents blind resend, and revocation makes the embedded capability invalid. Production sending stays disabled until source/control authority locking, shared quota, tests and independent review pass.
 
 Static preparation checks passed for the review script's Python syntax, all bundled font/license byte hashes, the original S2 fixture digest and the six authored fixture digests. Rust, database, PDF/browser and image-build checks have not run for the latest container/font/case additions; both new pure tests and scheduled rendering require the delivery grant.
 
 ## Provider bridge contract and static findings
 
-The dedicated bridge has fixed HTTPS endpoint, redirects/proxy disabled, 3-second connection/10-second request deadlines, 16 KiB response ceiling and sensitive authorization-header redaction. A complete 2xx response with a bounded nonempty provider ID means provider accepted, never inbox receipt. Missing/malformed/truncated response, non-connection timeout/disconnect, 408/409/5xx/redirect/unknown result is uncertain; only proven connection-establishment failure, shared quota/pacing refusal or complete rate-limit rejection may safely retry. Explicit validation/auth/recipient HTTP rejection is terminal. Required-attachment validation happens before quota/network. No provider request has been executed here.
+The dedicated bridge has fixed HTTPS endpoint, redirects/proxy disabled, 3-second connection/10-second request deadlines, 16 KiB response ceiling and sensitive authorization-header redaction. A complete 2xx response with a bounded nonempty provider ID means provider accepted, never inbox receipt. Missing/malformed/truncated response, non-connection timeout/disconnect, 408/409/5xx/redirect/unknown result is uncertain; only proven connection-establishment failure, shared quota/pacing refusal or complete rate-limit rejection may safely retry. Explicit validation/auth/recipient HTTP rejection is terminal. Required-attachment validation happens before network. Shared quota admission now precedes claim/render and the final authority/expiry checks; failed rendering or suppression consumes the reservation fail-safe. No provider request has been executed here.
 
 Primary [Resend send API](https://resend.com/docs/api-reference/emails/send-email) documents Base64 attachment content and response ID. Its [attachment limitations](https://resend.com/docs/dashboard/emails/attachments) document a 40 MB email ceiling after Base64 encoding and no attachment support on the batch endpoint. Kawave uses a 10 MB PDF ceiling and the single-send endpoint. [Idempotency documentation](https://resend.com/docs/dashboard/emails/idempotency-keys) currently states 24-hour provider retention; Kawave's durable request history and uncertainty quarantine do not expire with that provider window. These are documentation observations, not verified account pricing/quota, sender status, inbox delivery or received attachment evidence.
 
 Static read-only S1 findings: lifecycle `EmailTransport::SendResult::Sent` supplies no provider ID and its existing transport cannot prove PDF attachment delivery; it must not be adapted into the dedicated accepted state. Shared `reserve_quota` currently receives caller time before its internal lock wait. S1 should assess a live post-lock DB clock for quota pacing/window behavior under contention; this lane reuses that API and does not change S1-owned modules or claim that this contention gate passed.
 
 The authored third ignored owned test uses a disposable migrated database and ephemeral `127.0.0.1:0` HTTP stub, with a dummy `.invalid` recipient/key. It checks exact required-PDF bytes and stable operation key, shared quota refusal before a second request, complete provider acceptance, accepted-but-truncated/timeout/5xx uncertainty, and connection refusal before acceptance. Test-only endpoint override is private, loopback-only and never part of production config/routes. This fixture has not run and does not contact Resend or a mailbox.
+
+## Dispatch admission correction and accepted-offer projection
+
+S1's `identity/docs/integration-patches/dispatch-lock-requirement.json` is consumed:
+`repository::has_due` is a read-only hint; `DocumentTransport::admit()` executes
+before claim/render. Deferred/spent/unavailable admission returns without claiming,
+creating an attempt or advancing delivery version. The dedicated Resend bridge
+reserves the same durable lifecycle budget once and issues a non-serializable,
+non-clone single-use instance-bound admission with a 300-second TTL. Its ordinary
+`send()` fails closed; only `send_admitted` can emit. The worker's admission,
+guard and marker waits are bounded to five seconds; transport to fifteen seconds;
+outcome acknowledgement to five seconds. Keep one worker, two tenant-pool slots
+and S1 control/business lease authority through acknowledgement. No quota DB wait
+occurs between the last live eligibility check and provider initiation. Racing
+workers can spend an unused reservation; this fail-safe overcount never deletes
+source work. Rendering/suppression failures still consume the admitted reservation.
+Runtime activation remains gated until mounted real concurrency and quota tests.
+
+S2 optional `RenderDocument.accepted_offer` is included in canonical digest and
+projected verbatim: offered_terms → `Accepted offer terms`, customer_reference →
+`Accepted customer reference`, quote_id → `Accepted quotation`. Its business_id
+must match the authorized artifact business, otherwise forbidden. Recorded money
+and invoice/date remain unchanged. The newly authored unit case checks text,
+HTML escaping, hash change, exact unchanged totals and cross-business rejection;
+it has not run until the delivery grant.
+
+Accepted-offer facts remain visible in both simple and detailed templates; simple
+layout must not silently omit the agreed terms/reference. Optional frozen agreed
+days are shown as `Accepted payment terms (days)`. No current party settings are
+consulted and no balance or day-count amount is recomputed.
+
+Mounted acceptance must additionally use the real S1 canonical guard and S3
+source commands for quote revision/revocation, member removal and business
+suspension while transport is blocked. The newly authored S5 test uses an owned
+locked source row to prove the service transaction boundary, not to certify
+those cross-owner authority commands. Quote download/print without sending also
+requires a S3-owned route/snapshot adapter; ordinary artifact routes authorize
+ledger `documents`, while quote IDs belong to `sales_work_items`. S3 may implement
+`SnapshotSource` from its frozen revision and call `create_artifact` directly;
+S1 owns mounting and S6 controls. Do not enable an email-only quotation artifact
+flow or claim that generic ledger routes cover operational quote IDs.

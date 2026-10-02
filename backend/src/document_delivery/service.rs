@@ -2,7 +2,9 @@ use super::artifact;
 use super::contract::*;
 use super::render::{PdfRenderer, render_html};
 use super::repository::{self, Claim, DeliveryAccess};
-use super::transport::{DocumentMessage, DocumentTransport, TransportOutcome, VerifiedAttachment};
+use super::transport::{
+    AdmissionDecision, DocumentMessage, DocumentTransport, TransportOutcome, VerifiedAttachment,
+};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::future::Future;
 use std::pin::Pin;
@@ -49,6 +51,10 @@ pub enum GuardDecision {
 /// authority and document eligibility in this transaction. S3 checks and locks
 /// grant/revision/expiry/recipient and decrypts S1's bound envelope here. S4
 /// supplies fresh payment/dispute suppression for future authorized reminders.
+/// This transaction is read/lock-only, retained across the bounded provider
+/// call and rolled back afterwards. Never write source rows, lock delivery
+/// rows, or assume its commit creates the dispatch marker. A separate delivery
+/// transaction persists that marker first. The worker needs two pool slots.
 /// No permissive default implementation is provided.
 pub trait DispatchGuard: Send + Sync {
     fn prepare<'a>(
@@ -145,6 +151,13 @@ pub async fn process_one(
     guard: &dyn DispatchGuard,
 ) -> DeliveryResult<Option<DeliveryStatus>> {
     repository::recover_uncertain(pool, business_id).await?;
+    if !repository::has_due(pool, business_id).await? {
+        return Ok(None);
+    }
+    let admission = match tokio::time::timeout(Duration::from_secs(5), transport.admit()).await {
+        Ok(Ok(AdmissionDecision::Granted(admission))) => admission,
+        Ok(Ok(AdmissionDecision::Deferred)) | Ok(Err(_)) | Err(_) => return Ok(None),
+    };
     let Some(claim) = repository::claim(pool, business_id, owner, 300).await? else {
         return Ok(None);
     };
@@ -199,18 +212,20 @@ pub async fn process_one(
         bytes,
         &artifact.pdf_checksum,
     )?;
-    let mut tx = pool.begin().await?;
-    // Shared lock order: authoritative business/source grant before delivery
-    // row. Grant revision/revocation and send permission recheck share this
-    // transaction with the durable dispatch marker.
+    let mut guard_tx = pool.begin().await?;
+    // Keep authoritative locks through bounded transport; do not make the
+    // dispatch marker depend on the lifetime of this transaction. Guards must
+    // only read/lock source records, never mutate or lock delivery records.
+    sqlx::query("SET LOCAL idle_in_transaction_session_timeout = '30s'")
+        .execute(&mut *guard_tx)
+        .await?;
     let prepared =
-        match tokio::time::timeout(Duration::from_secs(5), guard.prepare(&mut tx, &claim)).await {
+        match tokio::time::timeout(Duration::from_secs(5), guard.prepare(&mut guard_tx, &claim))
+            .await
+        {
             Ok(Ok(prepared)) => prepared,
             Ok(Err(_)) | Err(_) => {
-                // No transport call has occurred. Roll back any partial guard work
-                // before scheduling bounded retry; do not strand a known pre-send
-                // failure behind a five-minute lease or expose secret error text.
-                tx.rollback().await?;
+                guard_tx.rollback().await?;
                 return finish_result(
                     pool,
                     &claim,
@@ -224,28 +239,24 @@ pub async fn process_one(
                 .map(Some);
             }
         };
-    repository::mark_ready(
-        &mut tx,
-        &claim,
-        &artifact.id,
-        &artifact.pdf_checksum,
-        &attempt_id,
-    )
-    .await?;
     let prepared = match prepared {
         GuardDecision::Suppress(code) => {
-            repository::finish(
-                &mut tx,
-                &claim,
-                &attempt_id,
-                DeliveryStatus::Suppressed,
-                Some(code),
-                None,
-                false,
+            let result = tokio::time::timeout(
+                Duration::from_secs(5),
+                finish_result(
+                    pool,
+                    &claim,
+                    &attempt_id,
+                    DeliveryStatus::Suppressed,
+                    Some(code),
+                    None,
+                    false,
+                ),
             )
-            .await?;
-            tx.commit().await?;
-            return Ok(Some(DeliveryStatus::Suppressed));
+            .await
+            .map_err(|_| DeliveryError::Transport);
+            guard_tx.rollback().await?;
+            return result?.map(Some);
         }
         GuardDecision::Send(prepared) => prepared,
     };
@@ -257,7 +268,7 @@ pub async fn process_one(
         attachment,
     };
     if message.validate().is_err() {
-        tx.rollback().await?;
+        guard_tx.rollback().await?;
         return finish_result(
             pool,
             &claim,
@@ -270,11 +281,55 @@ pub async fn process_one(
         .await
         .map(Some);
     }
-    repository::mark_dispatching(&mut tx, &claim, &attempt_id).await?;
-    tx.commit().await?;
+    // A second delivery-only transaction commits the durable emission marker
+    // while the first still holds source locks. No source/authority reads or
+    // locks may occur in this delivery transaction (source -> delivery order).
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut delivery_tx = pool.begin().await?;
+        repository::mark_ready(
+            &mut delivery_tx,
+            &claim,
+            &artifact.id,
+            &artifact.pdf_checksum,
+            &attempt_id,
+        )
+        .await?;
+        repository::mark_dispatching(&mut delivery_tx, &claim, &attempt_id).await?;
+        delivery_tx.commit().await?;
+        Ok::<(), DeliveryError>(())
+    })
+    .await
+    .map_err(|_| DeliveryError::Transport)??;
+    // Marker persistence may wait. Recheck time-based eligibility after that
+    // wait, under the same authority locks, immediately before emission.
+    match tokio::time::timeout(Duration::from_secs(5), guard.prepare(&mut guard_tx, &claim)).await {
+        Ok(Ok(GuardDecision::Send(fresh))) => {
+            if fresh.subject != message.subject || fresh.text != message.text {
+                return Err(DeliveryError::Integrity);
+            }
+        }
+        decision => {
+            let (status, code) = match decision {
+                Ok(Ok(GuardDecision::Suppress(code))) => (DeliveryStatus::Suppressed, code),
+                _ => (DeliveryStatus::Retry, "source_guard_unavailable"),
+            };
+            let result = tokio::time::timeout(
+                Duration::from_secs(5),
+                finish_result(pool, &claim, &attempt_id, status, Some(code), None, false),
+            )
+            .await
+            .map_err(|_| DeliveryError::Transport);
+            guard_tx.rollback().await?;
+            return result?.map(Some);
+        }
+    }
     // Cancellation after possible provider emission is uncertain. The same
     // durable document/key is retained for explicit provider reconciliation.
-    let result = tokio::time::timeout(Duration::from_secs(15), transport.send(&message)).await;
+    let result = tokio::time::timeout(
+        Duration::from_secs(15),
+        transport.send_admitted(&message, admission),
+    )
+    .await;
     let (status, code, provider, local) = match result {
         Ok(Ok(TransportOutcome::Accepted {
             provider_message_id,
@@ -301,17 +356,24 @@ pub async fn process_one(
             false,
         ),
     };
-    finish_result(
-        pool,
-        &claim,
-        &attempt_id,
-        status,
-        code,
-        provider.as_deref(),
-        local,
+    // Persist the outcome while source locks remain held. Failed/timeout ack
+    // leaves the committed dispatch marker for uncertain recovery, never resend.
+    let acknowledged = tokio::time::timeout(
+        Duration::from_secs(5),
+        finish_result(
+            pool,
+            &claim,
+            &attempt_id,
+            status,
+            code,
+            provider.as_deref(),
+            local,
+        ),
     )
     .await
-    .map(Some)
+    .map_err(|_| DeliveryError::Transport);
+    guard_tx.rollback().await?;
+    acknowledged?.map(Some)
 }
 async fn finish_result(
     pool: &PgPool,

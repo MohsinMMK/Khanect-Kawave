@@ -653,3 +653,55 @@ fn account_only_receipt_uses_recorded_total_without_an_invoice_item_table() {
     assert!(html.contains("Total QAR"));
     assert!(html.contains("0.02"));
 }
+
+#[test]
+fn accepted_offer_terms_reference_and_business_binding_are_preserved() {
+    use crate::domain::ledger::document_snapshot::{RenderAcceptedOffer, RenderDocument};
+    let mut document: RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    let original =
+        super::snapshot_adapter::from_render_document("business_alpha", &document).unwrap();
+    document.accepted_offer = Some(RenderAcceptedOffer {
+        business_id: "business_alpha".into(),
+        quote_id: "quote_frozen".into(),
+        revision_id: "revision_frozen".into(),
+        snapshot_hash: "a".repeat(64),
+        offered_terms: Some("Agreed Arabic العربية text; deliver after approval".into()),
+        customer_reference: Some("PO<&>-42".into()),
+        payment_terms_days: Some(30),
+    });
+    let snapshot =
+        super::snapshot_adapter::from_render_document("business_alpha", &document).unwrap();
+    assert_eq!(snapshot.totals, original.totals);
+    assert_ne!(snapshot.snapshot_checksum, original.snapshot_checksum);
+    assert!(
+        snapshot
+            .terms
+            .iter()
+            .any(|fact| fact.label == "Accepted offer terms"
+                && fact.value == "Agreed Arabic العربية text; deliver after approval")
+    );
+    assert!(
+        snapshot
+            .references
+            .iter()
+            .any(|fact| fact.label == "Accepted customer reference" && fact.value == "PO<&>-42")
+    );
+    for template in [Template::Simple, Template::Detailed] {
+        let html = render_html(
+            &snapshot,
+            &ArtifactSelection {
+                template,
+                ..selection()
+            },
+        )
+        .unwrap();
+        assert!(html.contains("PO&lt;&amp;&gt;-42"));
+        assert!(html.contains("Agreed Arabic العربية text; deliver after approval"));
+        assert!(html.contains("Accepted payment terms (days)"));
+    }
+    assert!(matches!(
+        super::snapshot_adapter::from_render_document("business_other", &document),
+        Err(DeliveryError::Forbidden)
+    ));
+}

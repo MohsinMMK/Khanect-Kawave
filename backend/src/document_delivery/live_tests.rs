@@ -701,3 +701,197 @@ async fn lease_expiry_exhaustion_and_deadletter_failure_retain_source() {
             .is_err()
     );
 }
+
+struct LockedAuthorityGuard;
+impl DispatchGuard for LockedAuthorityGuard {
+    fn prepare<'a>(
+        &'a self,
+        tx: &'a mut sqlx::Transaction<'_, sqlx::Postgres>,
+        _claim: &'a repository::Claim,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<GuardDecision>> + Send + 'a>> {
+        Box::pin(async move {
+            let eligible: bool = sqlx::query_scalar(
+                "SELECT eligible FROM delivery_test_authority WHERE id=1 FOR UPDATE",
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            Ok(if eligible {
+                GuardDecision::Send(PreparedMessage {
+                    subject: "Frozen fixture".into(),
+                    text: "Exact fixture".into(),
+                })
+            } else {
+                GuardDecision::Suppress("source_revoked")
+            })
+        })
+    }
+}
+struct BlockedTransport {
+    started: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+    calls: AtomicUsize,
+}
+impl DocumentTransport for BlockedTransport {
+    fn send<'a>(
+        &'a self,
+        message: &'a DocumentMessage,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<TransportOutcome>> + Send + 'a>> {
+        Box::pin(async move {
+            message.validate()?;
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.started.notify_one();
+            tokio::time::timeout(std::time::Duration::from_secs(10), self.release.notified())
+                .await
+                .map_err(|_| DeliveryError::Transport)?;
+            Ok(TransportOutcome::Accepted {
+                provider_message_id: "bounded-fixture-accepted".into(),
+            })
+        })
+    }
+}
+struct DeferredTransport;
+impl DocumentTransport for DeferredTransport {
+    fn admit(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<AdmissionDecision>> + Send + '_>> {
+        Box::pin(async { Ok(AdmissionDecision::Deferred) })
+    }
+    fn send<'a>(
+        &'a self,
+        _message: &'a DocumentMessage,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<TransportOutcome>> + Send + 'a>> {
+        Box::pin(async { panic!("deferred quota must not send") })
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "coordinator slot; owned PostgreSQL, locked source and blocked transport fixture"]
+async fn admission_defers_without_attempt_and_source_lock_survives_dispatch_ack() {
+    let _slot = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    sqlx::query(
+        "CREATE TABLE delivery_test_authority(id integer PRIMARY KEY,eligible boolean NOT NULL)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO delivery_test_authority VALUES (1,true)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let view = enqueue(&pool, "source-lock-fixture").await;
+    assert!(
+        service::process_one(
+            &pool,
+            "business_alpha",
+            "worker_alpha",
+            Arc::new(Renderer { fail: true }),
+            &DeferredTransport,
+            &LockedAuthorityGuard
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    let untouched = repository::get(&pool, &access(), &view.document_id, &view.id)
+        .await
+        .unwrap();
+    assert_eq!(untouched.version, view.version);
+    assert_eq!(untouched.attempts, 0);
+    assert_eq!(untouched.status, DeliveryStatus::Queued);
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM document_delivery_attempts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    let transport = Arc::new(BlockedTransport {
+        started: tokio::sync::Notify::new(),
+        release: tokio::sync::Notify::new(),
+        calls: AtomicUsize::new(0),
+    });
+    let worker_pool = pool.clone();
+    let worker_transport = transport.clone();
+    let worker = tokio::spawn(async move {
+        service::process_one(
+            &worker_pool,
+            "business_alpha",
+            "worker_alpha",
+            Arc::new(Renderer { fail: false }),
+            &*worker_transport,
+            &LockedAuthorityGuard,
+        )
+        .await
+    });
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        transport.started.notified(),
+    )
+    .await
+    .unwrap();
+    // A third connection sees the COMMITTED marker while authority is locked.
+    let dispatching = repository::get(&pool, &access(), &view.document_id, &view.id)
+        .await
+        .unwrap();
+    assert_eq!(dispatching.status, DeliveryStatus::Dispatching);
+    let mutator_pool = pool.clone();
+    let delivery_id = view.id.clone();
+    let (pid_tx, pid_rx) = tokio::sync::oneshot::channel();
+    let mutator = tokio::spawn(async move {
+        let mut tx = mutator_pool.begin().await.unwrap();
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        pid_tx.send(pid).unwrap();
+        sqlx::query("UPDATE delivery_test_authority SET eligible=false WHERE id=1")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM document_deliveries WHERE id=$1")
+                .bind(delivery_id)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        tx.commit().await.unwrap();
+        status
+    });
+    let pid = pid_rx.await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            let blocked: bool = sqlx::query_scalar("SELECT cardinality(pg_blocking_pids($1))>0")
+                .bind(pid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            if blocked {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!mutator.is_finished());
+    transport.release.notify_one();
+    assert_eq!(
+        worker.await.unwrap().unwrap(),
+        Some(DeliveryStatus::ProviderAccepted)
+    );
+    // Revocation completes only after the provider outcome is persisted.
+    assert_eq!(mutator.await.unwrap(), "provider_accepted");
+    enqueue(&pool, "after-revocation").await;
+    let status = service::process_one(
+        &pool,
+        "business_alpha",
+        "worker_alpha",
+        Arc::new(Renderer { fail: false }),
+        &*transport,
+        &LockedAuthorityGuard,
+    )
+    .await
+    .unwrap();
+    assert_eq!(status, Some(DeliveryStatus::Suppressed));
+    assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+    pool.close().await;
+}

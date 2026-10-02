@@ -63,9 +63,17 @@ pub fn render_html(
         write!(html, "<p dir=\"auto\">{}</p>", escape_html(text)).unwrap();
     }
     html.push_str("</section>");
-    if selection.template == Template::Detailed {
+    let visible_facts: Vec<_> = snapshot
+        .references
+        .iter()
+        .chain(&snapshot.terms)
+        .filter(|fact| {
+            selection.template == Template::Detailed || fact.label.starts_with("Accepted ")
+        })
+        .collect();
+    if !visible_facts.is_empty() {
         html.push_str("<section><h2>References and terms</h2>");
-        for fact in snapshot.references.iter().chain(&snapshot.terms) {
+        for fact in visible_facts {
             fact_html(&mut html, &fact.label, &fact.value);
         }
         html.push_str("</section>");

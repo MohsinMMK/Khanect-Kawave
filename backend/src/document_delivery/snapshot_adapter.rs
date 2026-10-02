@@ -84,6 +84,33 @@ pub fn from_render_document(
         label: "Terms provenance".into(),
         value: document.terms.provenance.clone(),
     });
+    if let Some(offer) = &document.accepted_offer {
+        if offer.business_id != business_id {
+            return Err(DeliveryError::Forbidden);
+        }
+        if let Some(value) = &offer.offered_terms {
+            terms.push(DisplayFact {
+                label: "Accepted offer terms".into(),
+                value: value.clone(),
+            });
+        }
+        if let Some(value) = &offer.customer_reference {
+            references.push(DisplayFact {
+                label: "Accepted customer reference".into(),
+                value: value.clone(),
+            });
+        }
+        if let Some(days) = offer.payment_terms_days {
+            terms.push(DisplayFact {
+                label: "Accepted payment terms (days)".into(),
+                value: days.to_string(),
+            });
+        }
+        references.push(DisplayFact {
+            label: "Accepted quotation".into(),
+            value: offer.quote_id.clone(),
+        });
+    }
     let lines = document
         .lines
         .iter()

@@ -167,6 +167,16 @@ pub async fn event(
     Ok(())
 }
 
+/// Read-only admission hint. Racing workers may spend an unused quota
+/// reservation; source work is never claimed merely because quota is spent.
+pub async fn has_due(pool: &PgPool, business_id: &str) -> DeliveryResult<bool> {
+    if !safe_id(business_id) {
+        return Err(DeliveryError::Validation("business"));
+    }
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM document_deliveries WHERE business_id=$1 AND attempts<max_attempts AND ((status IN ('queued','retry','ready') AND retry_at<=now() AND (lease_until IS NULL OR lease_until<=now())) OR (status='rendering' AND lease_until<=now())))")
+        .bind(business_id).fetch_one(pool).await?)
+}
+
 pub async fn claim(
     pool: &PgPool,
     business_id: &str,

@@ -2,7 +2,9 @@
 //! quota; never adapts lifecycle `Sent` into a provider acceptance claim.
 //! Construct only after explicit external-delivery authorization/config review.
 use super::contract::{DeliveryError, DeliveryResult};
-use super::transport::{DocumentMessage, DocumentTransport, TransportOutcome};
+use super::transport::{
+    AdmissionDecision, DocumentMessage, DocumentTransport, TransportAdmission, TransportOutcome,
+};
 use crate::email::{EmailConfig, EmailMode, QuotaConfig, QuotaDecision, reserve_quota};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sqlx::PgPool;
@@ -20,6 +22,7 @@ pub struct ResendDocumentTransport {
     from: String,
     client: reqwest::Client,
     endpoint: String,
+    admission_owner: String,
 }
 impl std::fmt::Debug for ResendDocumentTransport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -72,6 +75,7 @@ impl ResendDocumentTransport {
             from: config.from.clone(),
             client,
             endpoint: ENDPOINT.into(),
+            admission_owner: uuid::Uuid::new_v4().to_string(),
         })
     }
     fn payload(&self, message: &DocumentMessage) -> DeliveryResult<serde_json::Value> {
@@ -83,27 +87,6 @@ impl ResendDocumentTransport {
     }
     async fn send_inner(&self, message: &DocumentMessage) -> DeliveryResult<TransportOutcome> {
         let payload = self.payload(message)?;
-        // Shared rolling quota is fail-safe: reservation counts even if the
-        // provider outcome later becomes uncertain. No parallel quota engine.
-        let decision = reserve_quota(&self.control_pool, &self.quota, chrono::Utc::now()).await;
-        match decision {
-            Ok(QuotaDecision::Reserved) => {}
-            Ok(QuotaDecision::RetryAfter(_)) => {
-                return Ok(TransportOutcome::RetryableBeforeAcceptance {
-                    code: "shared_mail_pacing",
-                });
-            }
-            Ok(QuotaDecision::Spent) => {
-                return Ok(TransportOutcome::RetryableBeforeAcceptance {
-                    code: "shared_mail_quota",
-                });
-            }
-            Err(_) => {
-                return Ok(TransportOutcome::RetryableBeforeAcceptance {
-                    code: "shared_mail_quota_unavailable",
-                });
-            }
-        }
         let response = self
             .client
             .post(&self.endpoint)
@@ -162,11 +145,41 @@ impl ResendDocumentTransport {
     }
 }
 impl DocumentTransport for ResendDocumentTransport {
+    fn admit(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<AdmissionDecision>> + Send + '_>> {
+        Box::pin(async move {
+            // Same lifecycle quota, before claim/render and the final authority
+            // check. Rendering/suppression failures still count fail-safe.
+            match reserve_quota(&self.control_pool, &self.quota, chrono::Utc::now()).await {
+                Ok(QuotaDecision::Reserved) => Ok(AdmissionDecision::Granted(
+                    TransportAdmission::external(self.admission_owner.clone()),
+                )),
+                Ok(QuotaDecision::RetryAfter(_)) | Ok(QuotaDecision::Spent) => {
+                    Ok(AdmissionDecision::Deferred)
+                }
+                Err(_) => Err(DeliveryError::Transport),
+            }
+        })
+    }
     fn send<'a>(
         &'a self,
-        message: &'a DocumentMessage,
+        _message: &'a DocumentMessage,
     ) -> Pin<Box<dyn Future<Output = DeliveryResult<TransportOutcome>> + Send + 'a>> {
-        Box::pin(async move { self.send_inner(message).await })
+        // No bypass through the ordinary transport API.
+        Box::pin(async { Err(DeliveryError::Forbidden) })
+    }
+    fn send_admitted<'a>(
+        &'a self,
+        message: &'a DocumentMessage,
+        admission: TransportAdmission,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<TransportOutcome>> + Send + 'a>> {
+        Box::pin(async move {
+            if !admission.permits(&self.admission_owner) {
+                return Err(DeliveryError::Forbidden);
+            }
+            self.send_inner(message).await
+        })
     }
 }
 pub(crate) fn classify_response(status: u16, bytes: &[u8]) -> TransportOutcome {
@@ -334,6 +347,19 @@ mod live_tests {
         transport.endpoint = format!("http://{address}/emails");
         transport
     }
+    async fn admitted_send(
+        transport: &ResendDocumentTransport,
+        message: &DocumentMessage,
+    ) -> DeliveryResult<TransportOutcome> {
+        match transport.admit().await? {
+            AdmissionDecision::Granted(admission) => {
+                transport.send_admitted(message, admission).await
+            }
+            AdmissionDecision::Deferred => Ok(TransportOutcome::RetryableBeforeAcceptance {
+                code: "shared_mail_deferred",
+            }),
+        }
+    }
     fn response(status: u16, body: &str) -> Vec<u8> {
         format!("HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).into_bytes()
     }
@@ -355,7 +381,7 @@ mod live_tests {
         let transport = local_transport(&pool, accepted.address, "shared-mail-fixture", 1);
         assert!(!format!("{transport:?}").contains("fixture-key"));
         assert_eq!(
-            transport.send(&message).await.unwrap(),
+            admitted_send(&transport, &message).await.unwrap(),
             TransportOutcome::Accepted {
                 provider_message_id: "provider-fixture-id".into()
             }
@@ -378,7 +404,7 @@ mod live_tests {
         assert_eq!(pdf, message.attachment.pdf);
         // Shared quota refusal happens before a second request (stub is closed).
         assert!(matches!(
-            transport.send(&message).await.unwrap(),
+            admitted_send(&transport, &message).await.unwrap(),
             TransportOutcome::RetryableBeforeAcceptance { .. }
         ));
         let reservations:i64=sqlx::query_scalar("SELECT count(*) FROM kawave_control.email_quota_events WHERE service='shared-mail-fixture'").fetch_one(&pool).await.unwrap();
@@ -390,7 +416,7 @@ mod live_tests {
             ("unknown-response",response(503,"unavailable"),Duration::ZERO),
         ] {
             let server=stub(raw,delay);let transport=local_transport(&pool,server.address,name,100);
-            assert!(matches!(transport.send(&message).await.unwrap(),TransportOutcome::Uncertain {..}));
+            assert!(matches!(admitted_send(&transport, &message).await.unwrap(),TransportOutcome::Uncertain {..}));
             let _=server.thread.join().unwrap();assert_eq!(server.calls.load(Ordering::SeqCst),1);
         }
         // A refused TCP connection is established evidence of no acceptance.
@@ -399,7 +425,7 @@ mod live_tests {
         drop(unused);
         let transport = local_transport(&pool, address, "before-acceptance", 100);
         assert_eq!(
-            transport.send(&message).await.unwrap(),
+            admitted_send(&transport, &message).await.unwrap(),
             TransportOutcome::RetryableBeforeAcceptance {
                 code: "provider_connect_failed"
             }
