@@ -1,31 +1,34 @@
-//! S1 encryption reuse for S3 quote sends. Raw links exist only in memory.
+//! Thin adapter to S1's frozen authenticated quote-notification contract.
+//! S3 supplies expiry from its locked grant; raw links exist only in memory.
 use super::contract::*;
 use super::repository::Claim;
 use super::service::PreparedMessage;
-use crate::email::{PlainMessage, open_message, seal_message};
+use crate::email::{
+    QuoteNotificationBinding, open_quote_notification as open_shared,
+    seal_quote_notification as seal_shared,
+};
 use chrono::{DateTime, Utc};
 
-pub struct SecretNotificationBody {
-    pub subject: String,
-    pub text: String,
-}
-impl std::fmt::Debug for SecretNotificationBody {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("SecretNotificationBody([redacted])")
-    }
-}
+pub use crate::email::QuoteNotificationContent as SecretNotificationBody;
+
 fn binding(
-    business: &str,
-    document: &str,
-    snapshot_version: i32,
-    snapshot_checksum: &str,
-    grant: &str,
+    snapshot: &RenderSnapshot,
+    recipient: &RecipientSnapshot,
+    grant_id: &str,
     revision: i32,
-    delivery: &str,
-) -> DeliveryResult<String> {
-    request_hash(
-        &serde_json::json!({"business_id":business,"document_id":document,"snapshot_version":snapshot_version,"snapshot_checksum":snapshot_checksum,"grant_id":grant,"quote_revision":revision,"delivery_id":delivery}),
-    )
+    delivery_id: &str,
+    expires_at: DateTime<Utc>,
+) -> QuoteNotificationBinding {
+    QuoteNotificationBinding {
+        business_id: snapshot.business_id.clone(),
+        document_id: snapshot.document_id.clone(),
+        revision,
+        snapshot_sha256: snapshot.snapshot_checksum.clone(),
+        grant_id: grant_id.into(),
+        delivery_id: delivery_id.into(),
+        recipient_email: recipient.email.clone(),
+        expires_unix: expires_at.timestamp(),
+    }
 }
 /// S3 calls after grant creation while still holding its caller transaction,
 /// then passes this value to repository::enqueue before committing either.
@@ -44,26 +47,15 @@ pub fn seal_quote_notification(
         return Err(DeliveryError::Validation("quote notification binding"));
     }
     let delivery_id = uuid::Uuid::new_v4().simple().to_string();
-    let dedupe = binding(
-        &snapshot.business_id,
-        &snapshot.document_id,
-        snapshot.snapshot_version,
-        &snapshot.snapshot_checksum,
+    let expected = binding(
+        snapshot,
+        recipient,
         grant_id,
         revision,
         &delivery_id,
-    )?;
-    let plain = PlainMessage {
-        purpose: "quote_approval".into(),
-        job_id: delivery_id.clone(),
-        recipient: recipient.email.clone(),
-        dedupe_key: dedupe,
-        exp_unix: expires_at.timestamp(),
-        subject: body.subject,
-        html: format!("<p>{}</p>", super::render::escape_html(&body.text)),
-        text: body.text,
-    };
-    let envelope = seal_message(key, &plain).map_err(|_| DeliveryError::Integrity)?;
+        expires_at,
+    );
+    let envelope = seal_shared(key, &expected, &body).map_err(|_| DeliveryError::Integrity)?;
     Ok(SealedNotification {
         delivery_id,
         envelope,
@@ -72,42 +64,40 @@ pub fn seal_quote_notification(
     })
 }
 /// S3's DispatchGuard first locks and validates the current grant/revision,
-/// ready business, actor and expiry; only then opens this bound envelope.
+/// ready business and actor. Expiry comes exclusively from that locked grant;
+/// observed_at is a fresh database clock after those locks, not request time.
 pub fn open_quote_notification(
     key: &[u8; 32],
     claim: &Claim,
+    expires_at: DateTime<Utc>,
     observed_at: DateTime<Utc>,
 ) -> DeliveryResult<PreparedMessage> {
-    if claim.purpose != "quote_approval" {
+    if claim.purpose != "quote_approval"
+        || claim.snapshot.business_id != claim.business_id
+        || claim.snapshot.document_id != claim.delivery.document_id
+        || claim.snapshot.snapshot_version != claim.delivery.snapshot_version
+        || claim.snapshot.snapshot_checksum != claim.delivery.snapshot_checksum
+    {
         return Err(DeliveryError::Integrity);
     }
-    let grant = claim.grant_id.as_deref().ok_or(DeliveryError::Integrity)?;
-    let revision = claim.quote_revision.ok_or(DeliveryError::Integrity)?;
-    let opened = open_message(
+    let expected = binding(
+        &claim.snapshot,
+        &claim.delivery.recipient,
+        claim.grant_id.as_deref().ok_or(DeliveryError::Integrity)?,
+        claim.quote_revision.ok_or(DeliveryError::Integrity)?,
+        &claim.delivery.id,
+        expires_at,
+    );
+    let opened = open_shared(
         key,
+        &expected,
         claim
             .sealed_notification
             .as_deref()
             .ok_or(DeliveryError::Integrity)?,
+        observed_at.timestamp(),
     )
     .map_err(|_| DeliveryError::Integrity)?;
-    if opened.purpose != "quote_approval"
-        || opened.job_id != claim.delivery.id
-        || opened.recipient != claim.delivery.recipient.email
-        || opened.exp_unix <= observed_at.timestamp()
-        || opened.dedupe_key
-            != binding(
-                &claim.business_id,
-                &claim.delivery.document_id,
-                claim.snapshot.snapshot_version,
-                &claim.snapshot.snapshot_checksum,
-                grant,
-                revision,
-                &claim.delivery.id,
-            )?
-    {
-        return Err(DeliveryError::Integrity);
-    }
     Ok(PreparedMessage {
         subject: opened.subject,
         text: opened.text,

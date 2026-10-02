@@ -428,6 +428,83 @@ async fn enqueue_artifacts_and_delivery_failure_boundaries() {
     .await;
     assert_eq!(status, DeliveryStatus::Suppressed);
     assert_eq!(calls, 0);
+    // Shared encrypted quote envelopes survive safe retries, and terminal
+    // send/suppression outcomes purge ciphertext without deleting the source.
+    for (index, outcome, suppressed) in [
+        (
+            0,
+            TransportOutcome::RetryableBeforeAcceptance {
+                code: "connect_failed",
+            },
+            false,
+        ),
+        (
+            1,
+            TransportOutcome::Accepted {
+                provider_message_id: "quote_accepted".into(),
+            },
+            false,
+        ),
+        (
+            2,
+            TransportOutcome::Rejected {
+                code: "recipient_rejected",
+            },
+            false,
+        ),
+        (
+            3,
+            TransportOutcome::Uncertain {
+                code: "accepted_timeout",
+            },
+            false,
+        ),
+        (
+            4,
+            TransportOutcome::Accepted {
+                provider_message_id: "suppressed".into(),
+            },
+            true,
+        ),
+    ] {
+        let request = request(&format!("quote_purge_{index}"));
+        let sealed = super::sealed_notification::seal_quote_notification(
+            &[7; 32],
+            &fixture(),
+            &request.recipient,
+            "grant_alpha",
+            1,
+            chrono::Utc::now() + chrono::Duration::hours(1),
+            super::sealed_notification::SecretNotificationBody {
+                subject: "Quote".into(),
+                text: "https://example.invalid/quote#fixture-secret".into(),
+            },
+        )
+        .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        let quote = repository::enqueue(&mut tx, &access(), &fixture(), &request, Some(&sealed))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let (status, _) = run(&pool, outcome, false, suppressed).await;
+        let remaining: Option<String> =
+            sqlx::query_scalar("SELECT sealed_notification FROM document_deliveries WHERE id=$1")
+                .bind(&quote.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(remaining.is_some(), status == DeliveryStatus::Retry);
+        // Keep the retry isolated from the next fixture's worker claim.
+        if status == DeliveryStatus::Retry {
+            sqlx::query(
+                "UPDATE document_deliveries SET retry_at=now()+interval '1 day' WHERE id=$1",
+            )
+            .bind(&quote.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    }
     let after_documents: i64 = sqlx::query_scalar("SELECT count(*) FROM documents")
         .fetch_one(&pool)
         .await

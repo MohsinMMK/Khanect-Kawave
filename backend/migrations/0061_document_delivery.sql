@@ -60,7 +60,7 @@ CREATE TABLE document_deliveries (
     FOREIGN KEY (business_id, document_id, artifact_id) REFERENCES document_artifacts (business_id, document_id, id),
     CHECK ((lease_owner IS NULL) = (lease_until IS NULL)),
     CHECK ((purpose = 'quote_approval') = (quote_grant_id IS NOT NULL AND quote_revision IS NOT NULL)),
-    CHECK (purpose <> 'quote_approval' OR (sealed_notification IS NOT NULL OR status IN ('provider_accepted','delivered_confirmed','bounced','suppressed')))
+    CHECK (purpose <> 'quote_approval' OR (sealed_notification IS NOT NULL OR status IN ('provider_accepted','delivered_confirmed','bounced','suppressed','failed','uncertain')))
 );
 CREATE INDEX document_deliveries_due ON document_deliveries (retry_at, created_at) WHERE status IN ('queued','ready','retry','rendering');
 CREATE INDEX document_deliveries_document ON document_deliveries (business_id, document_id, created_at DESC);

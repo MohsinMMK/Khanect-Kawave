@@ -419,16 +419,10 @@ fn quote_notification_uses_shared_encryption_and_context_binding() {
         text: "Approval capability https://example.invalid/quote#secret-fixture-token".into(),
     };
     assert!(!format!("{body:?}").contains("secret-fixture-token"));
-    let sealed = seal_quote_notification(
-        &key,
-        &snapshot,
-        &recipient,
-        "grant_alpha",
-        1,
-        chrono::Utc::now() + chrono::Duration::hours(1),
-        body,
-    )
-    .unwrap();
+    let expires = chrono::Utc::now() + chrono::Duration::hours(1);
+    let sealed =
+        seal_quote_notification(&key, &snapshot, &recipient, "grant_alpha", 1, expires, body)
+            .unwrap();
     assert!(!sealed.envelope.contains("secret-fixture-token"));
     assert!(!format!("{sealed:?}").contains("secret-fixture-token"));
     let now = chrono::Utc::now();
@@ -466,17 +460,22 @@ fn quote_notification_uses_shared_encryption_and_context_binding() {
         sealed_notification: Some(sealed.envelope),
     };
     assert!(
-        open_quote_notification(&key, &claim, now)
+        open_quote_notification(&key, &claim, expires, now)
             .unwrap()
             .text
             .contains("secret-fixture-token")
     );
-    assert!(open_quote_notification(&[8_u8; 32], &claim, now).is_err());
+    assert!(open_quote_notification(&[8_u8; 32], &claim, expires, now).is_err());
     claim.business_id = "business_beta".into();
-    assert!(open_quote_notification(&key, &claim, now).is_err());
+    assert!(open_quote_notification(&key, &claim, expires, now).is_err());
     claim.business_id = "business_alpha".into();
     claim.quote_revision = Some(2);
-    assert!(open_quote_notification(&key, &claim, now).is_err());
+    assert!(open_quote_notification(&key, &claim, expires, now).is_err());
     claim.quote_revision = Some(1);
-    assert!(open_quote_notification(&key, &claim, now + chrono::Duration::hours(2)).is_err());
+    assert!(
+        open_quote_notification(&key, &claim, expires + chrono::Duration::seconds(1), now).is_err()
+    );
+    assert!(
+        open_quote_notification(&key, &claim, expires, now + chrono::Duration::hours(2)).is_err()
+    );
 }

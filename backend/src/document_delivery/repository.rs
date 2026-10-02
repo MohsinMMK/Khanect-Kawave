@@ -299,7 +299,7 @@ pub async fn mark_dispatching(
 /// again automatically. Recovery records the attempt without deleting work.
 pub async fn recover_uncertain(pool: &PgPool, business_id: &str) -> DeliveryResult<u64> {
     let mut tx = pool.begin().await?;
-    let rows = sqlx::query("UPDATE document_deliveries SET status='uncertain',last_error_code='dispatch_lease_expired',lease_owner=NULL,lease_until=NULL,version=version+1,updated_at=now() WHERE business_id=$1 AND status='dispatching' AND lease_until<=now() RETURNING id,document_id,version").bind(business_id).fetch_all(&mut *tx).await?;
+    let rows = sqlx::query("UPDATE document_deliveries SET status='uncertain',sealed_notification=NULL,last_error_code='dispatch_lease_expired',lease_owner=NULL,lease_until=NULL,version=version+1,updated_at=now() WHERE business_id=$1 AND status='dispatching' AND lease_until<=now() RETURNING id,document_id,version").bind(business_id).fetch_all(&mut *tx).await?;
     for row in &rows {
         let id: String = row.try_get("id")?;
         sqlx::query("UPDATE document_delivery_attempts SET stage='complete',ended_at=now(),outcome='uncertain',error_code='dispatch_lease_expired' WHERE delivery_id=$1 AND ended_at IS NULL").bind(&id).execute(&mut *tx).await?;
@@ -320,7 +320,7 @@ pub async fn recover_uncertain(pool: &PgPool, business_id: &str) -> DeliveryResu
         let attempt_id:String=sqlx::query_scalar("SELECT id FROM document_delivery_attempts WHERE delivery_id=$1 AND ended_at IS NULL ORDER BY ordinal DESC LIMIT 1").bind(&id).fetch_optional(&mut *tx).await?.ok_or(DeliveryError::Integrity)?;
         sqlx::query("INSERT INTO document_delivery_deadletters(delivery_id,business_id,document_id,attempt_id,error_code) VALUES($1,$2,$3,$4,'retry_exhausted') ON CONFLICT(delivery_id) DO NOTHING").bind(&id).bind(business_id).bind(row.try_get::<String,_>("document_id")?).bind(&attempt_id).execute(&mut *tx).await?;
         sqlx::query("UPDATE document_delivery_attempts SET stage='complete',ended_at=clock_timestamp(),outcome='failed',error_code='retry_exhausted' WHERE id=$1").bind(attempt_id).execute(&mut *tx).await?;
-        sqlx::query("UPDATE document_deliveries SET status='failed',last_error_code='retry_exhausted',lease_owner=NULL,lease_until=NULL,version=version+1,updated_at=clock_timestamp() WHERE id=$1").bind(&id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE document_deliveries SET status='failed',sealed_notification=NULL,last_error_code='retry_exhausted',lease_owner=NULL,lease_until=NULL,version=version+1,updated_at=clock_timestamp() WHERE id=$1").bind(&id).execute(&mut *tx).await?;
         event(
             &mut tx,
             business_id,
@@ -357,6 +357,17 @@ pub async fn finish(
     ) {
         return Err(DeliveryError::Validation("finish status"));
     }
+    if (matches!(
+        status,
+        DeliveryStatus::ProviderAccepted | DeliveryStatus::Uncertain
+    ) || local_capture)
+        && delivery.status != DeliveryStatus::Dispatching
+        || (status == DeliveryStatus::ProviderAccepted && provider_id.is_none())
+        || (status == DeliveryStatus::Ready && !local_capture)
+        || (local_capture && status != DeliveryStatus::Ready)
+    {
+        return Err(DeliveryError::VersionConflict);
+    }
     if provider_id
         .is_some_and(|id| id.is_empty() || id.len() > 256 || id.chars().any(char::is_control))
     {
@@ -379,7 +390,7 @@ pub async fn finish(
     } else {
         None
     };
-    sqlx::query("UPDATE document_deliveries SET status=$2,last_error_code=$3,provider_message_id=COALESCE($4,provider_message_id),provider_accepted_at=CASE WHEN $2='provider_accepted' THEN now() ELSE provider_accepted_at END,local_captured_at=CASE WHEN $5 THEN now() ELSE local_captured_at END,retry_at=$6,lease_owner=NULL,lease_until=NULL,version=version+1,updated_at=now(),sealed_notification=CASE WHEN $2 IN ('provider_accepted','suppressed') THEN NULL ELSE sealed_notification END WHERE id=$1")
+    sqlx::query("UPDATE document_deliveries SET status=$2,last_error_code=$3,provider_message_id=COALESCE($4,provider_message_id),provider_accepted_at=CASE WHEN $2='provider_accepted' THEN now() ELSE provider_accepted_at END,local_captured_at=CASE WHEN $5 THEN now() ELSE local_captured_at END,retry_at=$6,lease_owner=NULL,lease_until=NULL,version=version+1,updated_at=now(),sealed_notification=CASE WHEN $2 IN ('provider_accepted','suppressed','failed','uncertain') THEN NULL ELSE sealed_notification END WHERE id=$1")
         .bind(&delivery.id).bind(status.as_str()).bind(code).bind(provider_id).bind(local_capture).bind(retry_at).execute(&mut **tx).await?;
     let count = sqlx::query("UPDATE document_delivery_attempts SET stage='complete',ended_at=now(),outcome=$2,error_code=$3,provider_message_id=$4 WHERE id=$1 AND delivery_id=$5 AND claim_version=$6 AND lease_owner=$7 AND ended_at IS NULL").bind(attempt_id).bind(if local_capture { "local_captured" } else { status.as_str() }).bind(code).bind(provider_id).bind(&delivery.id).bind(claim.claim_version).bind(&claim.owner).execute(&mut **tx).await?.rows_affected();
     if count != 1 {
