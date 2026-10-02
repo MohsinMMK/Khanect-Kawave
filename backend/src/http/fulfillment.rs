@@ -4,7 +4,6 @@ use axum::http::StatusCode;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::fulfillment::{self, FulfillmentCreate, FulfillmentTransition};
 use crate::error::AppError;
 
@@ -17,8 +16,9 @@ pub async fn list(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(fulfillment::list_for_sale(pool, &id).await?).unwrap(),
     ))
@@ -30,8 +30,9 @@ pub async fn create(
     Path(id): Path<String>,
     Json(body): Json<FulfillmentCreate>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(serde_json::to_value(fulfillment::create(pool, &user.id, &id, body).await?).unwrap()),
@@ -44,8 +45,9 @@ pub async fn transition(
     Path(id): Path<String>,
     Json(body): Json<FulfillmentTransition>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(fulfillment::transition(pool, &user.id, &id, body).await?).unwrap(),
     ))
@@ -56,8 +58,9 @@ pub async fn preview(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(fulfillment::preview(pool, &id).await?).unwrap(),
     ))

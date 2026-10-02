@@ -1,12 +1,40 @@
+//! C1 credential/session HTTP authority.
+//!
+//! `POST /api/auth/login` keeps the existing `{username,password}` slot:
+//! identifiers containing `@` take the canonical-email (managed) path and
+//! never fall through to legacy username login; all other identifiers keep
+//! the private legacy path with existing passwords. An optional
+//! `business_id` selects among several active memberships; when omitted the
+//! earliest active membership is used and the caller can list/switch after.
+//!
+//! New C1 endpoints (typed contracts in `docs/api.md`):
+//!
+//! * `GET /api/auth/me` — backward-compatible `{id,username,role}` plus
+//!   `identity` / `current_business` / `onboarding` metadata. Legacy
+//!   sessions are never reported email-verified; onboarding stays
+//!   explicitly incomplete (lane D owns it).
+//! * `GET /api/auth/sessions` + `DELETE /api/auth/sessions/{id}` —
+//!   sanitized own-session listing/revocation (no hashes, tokens, CSRF).
+//! * `GET /api/auth/businesses` + `POST /api/auth/switch` — authorized
+//!   business list and rotation to a tenant-bound session + CSRF.
+//! * `POST /api/auth/password-change` — `{current_password,new_password}`,
+//!   Origin + CSRF enforced, revokes every own session and clears cookies
+//!   so the caller signs in again.
+
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::CookieJar;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
-use crate::auth::extract::{AuthUser, ClientIp};
+use crate::auth::credentials::{is_email_identifier, normalize_email, validate_managed_password};
+use crate::auth::extract::{AuthUser, ClientIp, Role};
+use crate::auth::managed::{
+    list_authorized_businesses, list_own_sessions, managed_login, managed_session_cookies,
+    managed_throttle_key, revoke_own_session,
+};
 use crate::auth::password::verify_password_or_dummy;
 use crate::auth::rate_limit::{
     check_login_allowed, clear_login_failures, record_login_failure, throttle_key,
@@ -22,13 +50,39 @@ use crate::error::AppError;
 pub struct LoginRequest {
     pub username: String,
     pub password: String,
+    #[serde(default)]
+    pub business_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct IdentityMeta {
+    pub kind: &'static str,
+    pub email: Option<String>,
+    pub email_verified: bool,
+    pub display_name: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CurrentBusinessMeta {
+    pub business_id: String,
+    pub display_name: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct OnboardingMeta {
+    /// Always false in C1; lane D owns persisted onboarding.
+    pub complete: bool,
+    pub managed: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct MeResponse {
     pub id: String,
     pub username: String,
-    pub role: crate::auth::extract::Role,
+    pub role: Role,
+    pub identity: IdentityMeta,
+    pub current_business: CurrentBusinessMeta,
+    pub onboarding: OnboardingMeta,
 }
 
 pub async fn login(
@@ -37,11 +91,26 @@ pub async fn login(
     jar: CookieJar,
     Json(body): Json<LoginRequest>,
 ) -> Result<Response, AppError> {
-    let pool = require_pool(&state.database)?;
-    let username = body.username.trim();
-    if username.is_empty() || body.password.is_empty() {
+    let identifier = body.username.trim();
+    if identifier.is_empty() || body.password.is_empty() {
         return Err(AppError::validation("username and password are required"));
     }
+    // Canonical email identifiers take the managed path exclusively and
+    // never consult the legacy user table.
+    if is_email_identifier(identifier) {
+        return managed_login_response(state, ip, jar, body).await;
+    }
+    legacy_login_response(state, ip, jar, &body).await
+}
+
+async fn legacy_login_response(
+    state: AppState,
+    ip: Option<std::net::IpAddr>,
+    jar: CookieJar,
+    body: &LoginRequest,
+) -> Result<Response, AppError> {
+    let pool = require_pool(&state.database)?;
+    let username = body.username.trim();
     let key = throttle_key(ip, username);
     check_login_allowed(pool, &key).await?;
 
@@ -52,7 +121,7 @@ pub async fn login(
     };
     let ok = verify_password_or_dummy(&body.password, hash);
     if !ok {
-        tracing::info!(username, "login failed");
+        tracing::info!("login failed");
         record_login_failure(pool, &key).await?;
         return Err(AppError::unauthenticated());
     }
@@ -76,6 +145,89 @@ pub async fn login(
         id: user.id.clone(),
         username: user.username.clone(),
         role: user.role,
+        identity: IdentityMeta {
+            kind: "legacy",
+            email: None,
+            email_verified: false,
+            display_name: None,
+        },
+        current_business: CurrentBusinessMeta {
+            business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
+            display_name: None,
+        },
+        onboarding: OnboardingMeta {
+            complete: false,
+            managed: false,
+        },
+    });
+    Ok((StatusCode::OK, jar, body).into_response())
+}
+
+async fn managed_login_response(
+    state: AppState,
+    ip: Option<std::net::IpAddr>,
+    jar: CookieJar,
+    body: LoginRequest,
+) -> Result<Response, AppError> {
+    let control = require_pool(&state.control)?.clone();
+    let base: sqlx::postgres::PgConnectOptions = state
+        .database_url
+        .as_deref()
+        .and_then(|url| url.parse().ok())
+        .ok_or_else(AppError::unauthenticated)?;
+    let email = normalize_email(body.username.trim());
+    let key = managed_throttle_key(ip, &email);
+    let business_id = body.business_id.as_deref();
+    let (session, target, _csrf) = managed_login(
+        &control,
+        &state.tenants,
+        &base,
+        &key,
+        body.username.trim(),
+        &body.password,
+        business_id,
+        state.session_ttl,
+    )
+    .await?;
+    let max_age = state.session_ttl.as_secs() as i64;
+    let mut jar = jar;
+    for cookie in managed_session_cookies(
+        &session.raw_token,
+        &session.csrf_token,
+        max_age,
+        state.cookie_secure,
+    ) {
+        jar = jar.add(cookie);
+    }
+    let display_name = if target.display_name.is_empty() {
+        None
+    } else {
+        Some(target.display_name.clone())
+    };
+    let business_display: Option<String> = sqlx::query_scalar(
+        "SELECT display_name FROM kawave_control.businesses WHERE business_id = $1",
+    )
+    .bind(&target.business_id)
+    .fetch_optional(&control)
+    .await?;
+    let body = Json(MeResponse {
+        id: target.actor_user_id.clone(),
+        username: target.email_normalized.clone(),
+        role: Role::parse(target.canonical_role.domain_alias())?,
+        identity: IdentityMeta {
+            kind: "managed",
+            email: Some(target.email_normalized.clone()),
+            email_verified: true,
+            display_name,
+        },
+        current_business: CurrentBusinessMeta {
+            business_id: target.business_id.clone(),
+            display_name: business_display,
+        },
+        onboarding: OnboardingMeta {
+            complete: false,
+            managed: false,
+        },
     });
     Ok((StatusCode::OK, jar, body).into_response())
 }
@@ -85,8 +237,19 @@ pub async fn logout(
     user: AuthUser,
     jar: CookieJar,
 ) -> Result<Response, AppError> {
-    let pool = require_pool(&state.database)?;
-    revoke_session(pool, &user.session_id).await?;
+    // Legacy and managed sessions are separate authorities, split on the
+    // tenant binding (never on client input). Managed revocation targets
+    // the actual directory `session_id` carried by the AuthUser.
+    match &user.tenant {
+        crate::tenancy::TenantSelection::Managed(_) => {
+            let control = require_pool(&state.control)?;
+            crate::auth::session::revoke_managed_session(control, &user.session_id).await?;
+        }
+        crate::tenancy::TenantSelection::Legacy => {
+            let pool = require_pool(&state.database)?;
+            revoke_session(pool, &user.session_id).await?;
+        }
+    }
     let mut jar = jar;
     for cookie in clear_session_cookies(state.cookie_secure) {
         jar = jar.add(cookie);
@@ -94,10 +257,589 @@ pub async fn logout(
     Ok((StatusCode::NO_CONTENT, jar).into_response())
 }
 
-pub async fn me(user: AuthUser) -> Json<MeResponse> {
-    Json(MeResponse {
-        id: user.id,
-        username: user.username,
-        role: user.role,
-    })
+pub async fn me(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<MeResponse>, AppError> {
+    match &user.tenant {
+        crate::tenancy::TenantSelection::Legacy => Ok(Json(MeResponse {
+            id: user.id,
+            username: user.username,
+            role: user.role,
+            identity: IdentityMeta {
+                kind: "legacy",
+                email: None,
+                email_verified: false,
+                display_name: None,
+            },
+            current_business: CurrentBusinessMeta {
+                business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
+                display_name: None,
+            },
+            onboarding: OnboardingMeta {
+                complete: false,
+                managed: false,
+            },
+        })),
+        crate::tenancy::TenantSelection::Managed(_) => {
+            let control = require_pool(&state.control)?;
+            let identity_id = user
+                .identity_id
+                .clone()
+                .ok_or_else(AppError::unauthenticated)?;
+            let business_id = user
+                .business_id
+                .clone()
+                .ok_or_else(AppError::unauthenticated)?;
+            let row: Option<(String, String)> = sqlx::query_as(
+                "SELECT email_normalized, display_name FROM kawave_control.identities
+                 WHERE identity_id = $1",
+            )
+            .bind(&identity_id)
+            .fetch_optional(control)
+            .await?;
+            let (email, display_name) = row.ok_or_else(AppError::unauthenticated)?;
+            let business_display: Option<String> = sqlx::query_scalar(
+                "SELECT display_name FROM kawave_control.businesses WHERE business_id = $1",
+            )
+            .bind(&business_id)
+            .fetch_optional(control)
+            .await?;
+            Ok(Json(MeResponse {
+                id: user.id,
+                username: email.clone(),
+                role: user.role,
+                identity: IdentityMeta {
+                    kind: "managed",
+                    email: Some(email),
+                    email_verified: true,
+                    display_name: if display_name.is_empty() {
+                        None
+                    } else {
+                        Some(display_name)
+                    },
+                },
+                current_business: CurrentBusinessMeta {
+                    business_id,
+                    display_name: business_display,
+                },
+                onboarding: OnboardingMeta {
+                    complete: false,
+                    managed: false,
+                },
+            }))
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct SessionListResponse {
+    pub sessions: Vec<crate::auth::managed::OwnSessionView>,
+}
+
+/// Legacy own-session row: (session, created, expires, seen).
+type LegacySessionRow = (
+    String,
+    chrono::DateTime<chrono::Utc>,
+    chrono::DateTime<chrono::Utc>,
+    chrono::DateTime<chrono::Utc>,
+);
+
+/// Sanitized own-session listing. Legacy sessions carry
+/// `business_id = "legacy-public"`.
+pub async fn list_sessions(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<SessionListResponse>, AppError> {
+    match &user.tenant {
+        crate::tenancy::TenantSelection::Legacy => {
+            let pool = require_pool(&state.database)?;
+            let rows: Vec<LegacySessionRow> = sqlx::query_as(
+                "SELECT id, created_at, expires_at, last_seen_at FROM sessions
+                 WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+                 ORDER BY created_at DESC",
+            )
+            .bind(&user.id)
+            .fetch_all(pool)
+            .await?;
+            Ok(Json(SessionListResponse {
+                sessions: rows
+                    .into_iter()
+                    .map(|(session_id, created_at, expires_at, last_seen_at)| {
+                        let current = session_id == user.session_id;
+                        crate::auth::managed::OwnSessionView {
+                            session_id,
+                            business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
+                            created_at,
+                            expires_at,
+                            last_seen_at,
+                            current,
+                        }
+                    })
+                    .collect(),
+            }))
+        }
+        crate::tenancy::TenantSelection::Managed(_) => {
+            let control = require_pool(&state.control)?;
+            let identity_id = user
+                .identity_id
+                .clone()
+                .ok_or_else(AppError::unauthenticated)?;
+            Ok(Json(SessionListResponse {
+                sessions: list_own_sessions(control, &identity_id, &user.session_id).await?,
+            }))
+        }
+    }
+}
+
+/// Revoke one own session. Ownership is enforced on session id + caller
+/// identity; foreign session ids return 404. Revoking the current session
+/// clears cookies so the caller signs in again.
+pub async fn revoke_session_route(
+    State(state): State<AppState>,
+    user: AuthUser,
+    jar: CookieJar,
+    Path(session_id): Path<String>,
+) -> Result<Response, AppError> {
+    if session_id.is_empty() || session_id.len() > 128 {
+        return Err(AppError::not_found("session not found"));
+    }
+    let current = session_id == user.session_id;
+    let revoked = match &user.tenant {
+        crate::tenancy::TenantSelection::Legacy => {
+            let pool = require_pool(&state.database)?;
+            let owned: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM sessions WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+            )
+            .bind(&session_id)
+            .bind(&user.id)
+            .fetch_optional(pool)
+            .await?;
+            if owned.is_none() {
+                return Err(AppError::not_found("session not found"));
+            }
+            revoke_session(pool, &session_id).await?;
+            true
+        }
+        crate::tenancy::TenantSelection::Managed(_) => {
+            let control = require_pool(&state.control)?;
+            let identity_id = user
+                .identity_id
+                .clone()
+                .ok_or_else(AppError::unauthenticated)?;
+            if !revoke_own_session(control, &identity_id, &session_id).await? {
+                return Err(AppError::not_found("session not found"));
+            }
+            true
+        }
+    };
+    let _ = revoked;
+    if current {
+        let mut jar = jar;
+        for cookie in clear_session_cookies(state.cookie_secure) {
+            jar = jar.add(cookie);
+        }
+        return Ok((StatusCode::NO_CONTENT, jar).into_response());
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Debug, Serialize)]
+pub struct BusinessListResponse {
+    pub businesses: Vec<BusinessView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BusinessView {
+    pub business_id: String,
+    pub display_name: Option<String>,
+    pub role: String,
+}
+
+/// Authorized business list. Legacy callers see the single legacy business.
+pub async fn list_businesses(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<BusinessListResponse>, AppError> {
+    match &user.tenant {
+        crate::tenancy::TenantSelection::Legacy => Ok(Json(BusinessListResponse {
+            businesses: vec![BusinessView {
+                business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
+                display_name: None,
+                role: user.role.as_str().to_string(),
+            }],
+        })),
+        crate::tenancy::TenantSelection::Managed(_) => {
+            let control = require_pool(&state.control)?;
+            let identity_id = user
+                .identity_id
+                .clone()
+                .ok_or_else(AppError::unauthenticated)?;
+            let rows = list_authorized_businesses(control, &identity_id).await?;
+            Ok(Json(BusinessListResponse {
+                businesses: rows
+                    .into_iter()
+                    .map(|row| BusinessView {
+                        business_id: row.business_id,
+                        display_name: Some(row.display_name),
+                        role: row.role,
+                    })
+                    .collect(),
+            }))
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SwitchRequest {
+    pub business_id: String,
+}
+
+/// Authorized business switch: revokes the presenting session and rotates
+/// to a fresh tenant-bound session + CSRF for the target business.
+/// Origin + CSRF are enforced by the write-origin middleware and the
+/// `AuthUser` extractor before this handler runs.
+pub async fn switch_business_route(
+    State(state): State<AppState>,
+    user: AuthUser,
+    jar: CookieJar,
+    Json(body): Json<SwitchRequest>,
+) -> Result<Response, AppError> {
+    let identity_id = user.identity_id.clone().ok_or_else(AppError::forbidden)?;
+    if body.business_id.trim().is_empty() || body.business_id.len() > 128 {
+        return Err(AppError::validation("business_id is required"));
+    }
+    // Legacy sessions have no second business to switch to.
+    if matches!(&user.tenant, crate::tenancy::TenantSelection::Legacy) {
+        return Err(AppError::forbidden());
+    }
+    let control = require_pool(&state.control)?.clone();
+    let base: sqlx::postgres::PgConnectOptions = state
+        .database_url
+        .as_deref()
+        .and_then(|url| url.parse().ok())
+        .ok_or_else(AppError::forbidden)?;
+    let switched = crate::auth::managed::switch_business(
+        &control,
+        &state.tenants,
+        &base,
+        &identity_id,
+        &user.session_id,
+        body.business_id.trim(),
+        state.session_ttl,
+    )
+    .await?;
+    let max_age = state.session_ttl.as_secs() as i64;
+    let mut jar = jar;
+    for cookie in managed_session_cookies(
+        &switched.raw_token,
+        &switched.csrf_token,
+        max_age,
+        state.cookie_secure,
+    ) {
+        jar = jar.add(cookie);
+    }
+    let business_display: Option<String> = sqlx::query_scalar(
+        "SELECT display_name FROM kawave_control.businesses WHERE business_id = $1",
+    )
+    .bind(&switched.meta.business_id)
+    .fetch_optional(&control)
+    .await?;
+    // Display email comes from the control-plane identity row, never from
+    // the local projection username (`managed-{id}`) carried by AuthUser.
+    let email: String = sqlx::query_scalar(
+        "SELECT email_normalized FROM kawave_control.identities WHERE identity_id = $1",
+    )
+    .bind(&identity_id)
+    .fetch_optional(&control)
+    .await?
+    .ok_or_else(AppError::unauthenticated)?;
+    let body = Json(MeResponse {
+        id: switched.meta.actor_user_id.clone(),
+        username: email.clone(),
+        role: Role::parse(switched.meta.canonical_role.domain_alias())?,
+        identity: IdentityMeta {
+            kind: "managed",
+            email: Some(email),
+            email_verified: true,
+            display_name: None,
+        },
+        current_business: CurrentBusinessMeta {
+            business_id: switched.meta.business_id.clone(),
+            display_name: business_display,
+        },
+        onboarding: OnboardingMeta {
+            complete: false,
+            managed: false,
+        },
+    });
+    Ok((StatusCode::OK, jar, body).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PasswordChangeRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PasswordChangeResponse {
+    /// Always true: every own session (including the presenting one) was
+    /// revoked and cookies were cleared, so the caller signs in again.
+    pub signed_out: bool,
+}
+
+/// Authenticated password change: requires the current password, validates
+/// the new password against the shared managed policy, revokes every own
+/// session, and clears cookies. Origin + CSRF enforced before this handler.
+pub async fn password_change(
+    State(state): State<AppState>,
+    user: AuthUser,
+    jar: CookieJar,
+    Json(body): Json<PasswordChangeRequest>,
+) -> Result<Response, AppError> {
+    if body.current_password.is_empty() || body.new_password.is_empty() {
+        return Err(AppError::validation(
+            "current_password and new_password are required",
+        ));
+    }
+    validate_managed_password(&body.new_password)?;
+    match &user.tenant {
+        crate::tenancy::TenantSelection::Legacy => {
+            change_legacy_password(&state, &user, &body.current_password, &body.new_password)
+                .await?;
+        }
+        crate::tenancy::TenantSelection::Managed(_) => {
+            let control = require_pool(&state.control)?;
+            let identity_id = user
+                .identity_id
+                .clone()
+                .ok_or_else(AppError::unauthenticated)?;
+            // Sealed security notice only when delivery is configured;
+            // disabled mail queues nothing and reports nothing falsely.
+            let notice = match state.lifecycle.resolve_mail() {
+                crate::auth::lifecycle::LifecycleMail::Ready(ctx) => {
+                    let row: Option<(String, String)> = sqlx::query_as(
+                        "SELECT email_normalized, display_name
+                         FROM kawave_control.identities WHERE identity_id = $1",
+                    )
+                    .bind(&identity_id)
+                    .fetch_optional(control)
+                    .await?;
+                    row.map(
+                        |(email, display_name)| crate::auth::credentials::PasswordNotice {
+                            key: ctx.key,
+                            from: ctx.from.clone(),
+                            email,
+                            display_name,
+                        },
+                    )
+                }
+                _ => None,
+            };
+            crate::auth::managed::change_managed_password(
+                control,
+                &identity_id,
+                &body.current_password,
+                &body.new_password,
+                notice.as_ref(),
+            )
+            .await?;
+        }
+    }
+    let mut jar = jar;
+    for cookie in clear_session_cookies(state.cookie_secure) {
+        jar = jar.add(cookie);
+    }
+    Ok((
+        StatusCode::OK,
+        jar,
+        Json(PasswordChangeResponse { signed_out: true }),
+    )
+        .into_response())
+}
+
+/// Public verified-lifecycle endpoints (C2). Pre-auth: no session, so no
+/// CSRF; Origin is enforced by the router middleware. Every response is
+/// generic on account existence; syntax errors stay 400, misconfigured
+/// delivery is 503, cooldowns stay silent-generic.
+#[derive(Debug, Deserialize)]
+pub struct SignupRequest {
+    pub name: String,
+    pub email: String,
+    pub business_name: String,
+}
+
+pub async fn signup(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(body): Json<SignupRequest>,
+) -> Result<Response, AppError> {
+    let control = require_pool(&state.control)?;
+    let mail = state.lifecycle.resolve_mail();
+    let out = crate::auth::lifecycle::request_signup(
+        control,
+        &mail,
+        ip,
+        &body.name,
+        &body.email,
+        &body.business_name,
+    )
+    .await?;
+    Ok((StatusCode::ACCEPTED, Json(out)).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ResendRequest {
+    pub email: String,
+}
+
+pub async fn resend_setup(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(body): Json<ResendRequest>,
+) -> Result<Response, AppError> {
+    let control = require_pool(&state.control)?;
+    let mail = state.lifecycle.resolve_mail();
+    let out = crate::auth::lifecycle::resend_setup(control, &mail, ip, &body.email).await?;
+    Ok((StatusCode::ACCEPTED, Json(out)).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetupApproveRequest {
+    pub token: String,
+    pub password: String,
+}
+
+pub async fn setup_approve(
+    State(state): State<AppState>,
+    Json(body): Json<SetupApproveRequest>,
+) -> Result<Response, AppError> {
+    let control = require_pool(&state.control)?.clone();
+    let base: sqlx::postgres::PgConnectOptions = state
+        .database_url
+        .as_deref()
+        .and_then(|url| url.parse().ok())
+        .ok_or_else(AppError::unavailable)?;
+    let out = crate::auth::lifecycle::approve_setup(
+        &control,
+        &state.tenants,
+        &base,
+        &body.password,
+        body.token.trim(),
+    )
+    .await?;
+    Ok((StatusCode::OK, Json(out)).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ForgotRequest {
+    pub email: String,
+}
+
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(body): Json<ForgotRequest>,
+) -> Result<Response, AppError> {
+    let control = require_pool(&state.control)?;
+    let mail = state.lifecycle.resolve_mail();
+    let out = crate::auth::lifecycle::request_reset(control, &mail, ip, &body.email).await?;
+    Ok((StatusCode::ACCEPTED, Json(out)).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ResetConfirmRequest {
+    pub token: String,
+    pub new_password: String,
+}
+
+pub async fn reset_confirm(
+    State(state): State<AppState>,
+    Json(body): Json<ResetConfirmRequest>,
+) -> Result<Response, AppError> {
+    let control = require_pool(&state.control)?;
+    // Security notice only when delivery is actually configured; disabled
+    // mail resets the password without a notice (explicitly reported).
+    let mail = state.lifecycle.resolve_mail();
+    let notice = match &mail {
+        crate::auth::lifecycle::LifecycleMail::Ready(ctx) => Some(ctx),
+        _ => None,
+    };
+    let out = crate::auth::lifecycle::confirm_reset(
+        control,
+        notice,
+        &body.new_password,
+        body.token.trim(),
+    )
+    .await?;
+    Ok((StatusCode::OK, Json(out)).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InspectRequest {
+    pub token: String,
+}
+
+pub async fn inspect_capability(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(body): Json<InspectRequest>,
+) -> Result<Response, AppError> {
+    let control = require_pool(&state.control)?;
+    let out = crate::auth::lifecycle::inspect_capability(control, ip, body.token.trim()).await?;
+    Ok((StatusCode::OK, Json(out)).into_response())
+}
+
+pub async fn lifecycle_status(
+    State(state): State<AppState>,
+) -> Json<crate::auth::lifecycle::LifecycleStatus> {
+    Json(crate::auth::lifecycle::lifecycle_status(&state.lifecycle))
+}
+
+/// Legacy self-service change under the same `user-auth:{id}` advisory key
+/// as legacy login session creation: a concurrent old-password login
+/// rechecks the hash inside its transaction and fails after the change.
+async fn change_legacy_password(
+    state: &AppState,
+    user: &AuthUser,
+    current_password: &str,
+    new_password: &str,
+) -> Result<(), AppError> {
+    use crate::auth::password::{hash_password, verify_password};
+    let pool = require_pool(&state.database)?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("user-auth:{}", user.id))
+        .execute(&mut *tx)
+        .await?;
+    let row: Option<(String, bool)> =
+        sqlx::query_as("SELECT password_hash, is_active FROM users WHERE id = $1 FOR UPDATE")
+            .bind(&user.id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((stored_hash, active)) = row else {
+        return Err(AppError::unauthenticated());
+    };
+    if !active || !verify_password(current_password, &stored_hash) {
+        return Err(AppError::unauthenticated());
+    }
+    let new_hash = hash_password(new_password)?;
+    sqlx::query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1")
+        .bind(&user.id)
+        .bind(&new_hash)
+        .execute(&mut *tx)
+        .await?;
+    crate::auth::session::revoke_sessions_for_user_tx(&mut tx, &user.id).await?;
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+         VALUES ($1, $2, 'user.password_change', 'user', $3, '{}'::jsonb)",
+    )
+    .bind(crate::ids::new_id())
+    .bind(&user.id)
+    .bind(&user.id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }

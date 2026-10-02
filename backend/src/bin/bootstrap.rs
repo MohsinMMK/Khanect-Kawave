@@ -1,7 +1,10 @@
 use std::env;
 use std::io::{self, Write};
 
-use khanect_api::{DatabaseState, bootstrap_owner, connect_database, load_dotenv, migrate, seed};
+use khanect_api::{
+    DatabaseState, bootstrap_owner, connect_database, ensure_control_schema, load_dotenv, migrate,
+    seed,
+};
 
 fn main() {
     if let Err(error) = load_dotenv() {
@@ -22,6 +25,15 @@ async fn run() {
         eprintln!("DATABASE_URL is missing or unusable");
         std::process::exit(1);
     };
+
+    // Control plane on a temporary pool (closed before state use), then the
+    // legacy business path. First-owner CLI/domain rules unchanged.
+    if let Ok(url) = env::var("DATABASE_URL")
+        && ensure_control_schema(&url).await.is_err()
+    {
+        eprintln!("control-plane migration failed");
+        std::process::exit(1);
+    }
 
     if migrate(&pool).await.is_err() {
         eprintln!("database migration failed");

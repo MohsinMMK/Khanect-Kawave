@@ -97,6 +97,13 @@ pub fn parse_cookie_secure(value: Option<&str>) -> bool {
     matches!(value.map(str::trim), Some("1" | "true" | "TRUE" | "yes"))
 }
 
+/// Opt-in lifecycle registration gate. New env name for C2; default false.
+/// Never inferred from email settings: delivery configuration alone does
+/// not open public signup.
+pub fn parse_registration_enabled(value: Option<&str>) -> bool {
+    matches!(value.map(str::trim), Some("1" | "true" | "TRUE" | "yes"))
+}
+
 pub fn parse_session_ttl(value: Option<&str>) -> Duration {
     value
         .and_then(|raw| raw.parse::<u64>().ok())

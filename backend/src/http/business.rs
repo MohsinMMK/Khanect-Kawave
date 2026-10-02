@@ -7,7 +7,6 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::card::{CardSettlementRequest, post_card_settlement};
 use crate::domain::cash::{
     CloseSessionRequest, MovementRequest, OpenSessionRequest, close_session, get_session,
@@ -190,8 +189,9 @@ pub async fn create_purchase(
     user: AuthUser,
     Json(body): Json<PurchaseRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let view = post_purchase(pool, &user.id, body).await?;
     Ok(created_document(view, user.role))
 }
@@ -201,11 +201,12 @@ pub async fn create_sale(
     user: AuthUser,
     Json(body): Json<SaleRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     // Promotion review is enforced inside the sale transaction: a preview
     // token is required only when an automatic promotion actually applies,
     // so plain walk-in sales without promotions stay token-free.
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let view = post_sale_authorized(
         pool,
         &user.id,
@@ -222,10 +223,9 @@ pub async fn sale_return_preview(
     user: AuthUser,
     Json(body): Json<SaleReturnPreviewRequest>,
 ) -> Result<Json<SaleReturnPreview>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    Ok(Json(
-        preview_sale_return(require_pool(&state.database)?, body).await?,
-    ))
+    Ok(Json(preview_sale_return(&__tenant_pool, body).await?))
 }
 
 pub async fn create_sale_return(
@@ -233,8 +233,9 @@ pub async fn create_sale_return(
     user: AuthUser,
     Json(body): Json<SaleReturnRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let view = post_sale_return(pool, &user.id, body).await?;
     Ok(created_document(view, user.role))
 }
@@ -244,8 +245,9 @@ pub async fn create_purchase_return(
     user: AuthUser,
     Json(body): Json<PurchaseReturnRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let view = post_purchase_return(pool, &user.id, body).await?;
     Ok(created_document(view, user.role))
 }
@@ -255,8 +257,9 @@ pub async fn create_trade_in(
     user: AuthUser,
     Json(body): Json<TradeInRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let view = post_trade_in(pool, &user.id, user.role == Role::Owner, body).await?;
     Ok((
         StatusCode::CREATED,
@@ -269,8 +272,9 @@ pub async fn create_receipt(
     user: AuthUser,
     Json(body): Json<MoneyRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         json_document(
@@ -285,8 +289,9 @@ pub async fn create_payment(
     user: AuthUser,
     Json(body): Json<MoneyRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         json_document(
@@ -301,8 +306,9 @@ pub async fn create_deposit(
     user: AuthUser,
     Json(body): Json<MoneyRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         json_document(
@@ -317,8 +323,9 @@ pub async fn create_advance(
     user: AuthUser,
     Json(body): Json<MoneyRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         json_document(
@@ -333,8 +340,9 @@ pub async fn refund_deposit(
     user: AuthUser,
     Json(body): Json<MoneyRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         json_document(post_deposit_refund(pool, &user.id, body).await?, user.role),
@@ -346,8 +354,9 @@ pub async fn refund_advance(
     user: AuthUser,
     Json(body): Json<MoneyRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         json_document(post_advance_refund(pool, &user.id, body).await?, user.role),
@@ -359,8 +368,9 @@ pub async fn create_expense(
     user: AuthUser,
     Json(body): Json<ExpenseRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         json_document(post_expense(pool, &user.id, body).await?, user.role),
@@ -372,8 +382,9 @@ pub async fn create_opening(
     user: AuthUser,
     Json(body): Json<OpeningRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         json_document(post_opening(pool, &user.id, body).await?, user.role),
@@ -385,6 +396,7 @@ pub async fn documents(
     user: AuthUser,
     Query(query): Query<TypeQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     if user.role == Role::Cashier
         && let Some(doc_type) = query.doc_type.as_deref()
@@ -392,7 +404,7 @@ pub async fn documents(
     {
         return Err(AppError::forbidden());
     }
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let mut rows: Vec<DocumentSummary> = list_documents(pool, query.doc_type.as_deref()).await?;
     if user.role == Role::Cashier {
         rows.retain(|row| cashier_may_view_doc(&row.doc_type));
@@ -405,8 +417,9 @@ pub async fn documents_page(
     user: AuthUser,
     Query(query): Query<DocumentPageQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let page = list_document_register_page(
         pool,
         &query.scope,
@@ -426,8 +439,9 @@ pub async fn home_summary_get(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(home_summary(pool).await?).unwrap(),
     ))
@@ -438,8 +452,9 @@ pub async fn document(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let view = load_document_pool(pool, &id).await?;
     if user.role == Role::Cashier && !cashier_may_view_doc(&view.doc_type) {
         return Err(AppError::forbidden());
@@ -452,8 +467,9 @@ pub async fn document_returns(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let origin = load_document_pool(pool, &id).await?;
     if user.role == Role::Cashier && !cashier_may_view_doc(&origin.doc_type) {
         return Err(AppError::forbidden());
@@ -472,8 +488,9 @@ pub async fn reverse(
     Path(id): Path<String>,
     Json(body): Json<ReverseRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         json_document(
@@ -488,8 +505,9 @@ pub async fn devices(
     user: AuthUser,
     Query(query): Query<DeviceQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let rows = list_devices(
         pool,
         query.imei.as_deref(),
@@ -509,6 +527,7 @@ pub async fn devices_page(
     user: AuthUser,
     Query(query): Query<DevicePageQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     let limit = query.limit.unwrap_or(50);
     if !(1..=100).contains(&limit) {
@@ -522,7 +541,7 @@ pub async fn devices_page(
         return Err(AppError::validation("invalid device cursor"));
     }
     let mut page = list_device_page(
-        require_pool(&state.database)?,
+        &__tenant_pool,
         query.imei.as_deref(),
         query.serial.as_deref(),
         query.status.as_deref(),
@@ -543,8 +562,9 @@ pub async fn device(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(redact_device_for_role(
             get_device(pool, &id).await?,
@@ -560,8 +580,9 @@ pub async fn identifier_correct(
     Path(id): Path<String>,
     Json(body): Json<IdentifierCorrection>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(correct_identifier(pool, &user.id, &id, body).await?).unwrap(),
     ))
@@ -572,8 +593,9 @@ pub async fn device_release(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(release_hold(pool, &user.id, &id).await?).unwrap(),
     ))
@@ -585,8 +607,9 @@ pub async fn device_write_off(
     Path(id): Path<String>,
     Json(body): Json<WriteOffRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         json_document(write_off(pool, &user.id, &id, body).await?, user.role),
@@ -598,8 +621,9 @@ pub async fn cash_open(
     user: AuthUser,
     Json(body): Json<OpenSessionRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(serde_json::to_value(open_session(pool, &user.id, body).await?).unwrap()),
@@ -610,8 +634,9 @@ pub async fn cash_list(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let sessions = if user.role == Role::Cashier {
         list_sessions_for_user(pool, &user.id).await?
     } else {
@@ -625,8 +650,9 @@ pub async fn cash_get(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let session = if user.role == Role::Cashier {
         get_session_for_user(pool, &id, &user.id).await?
     } else {
@@ -640,8 +666,9 @@ pub async fn cash_reconciliation(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let cashier_scope = (user.role == Role::Cashier).then_some(user.id.as_str());
     Ok(Json(
         serde_json::to_value(
@@ -656,8 +683,9 @@ pub async fn expense_categories_list(
     user: AuthUser,
     Query(query): Query<ExpenseCategoryQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(
             list_expense_categories(pool, query.include_inactive.unwrap_or(false)).await?,
@@ -671,8 +699,9 @@ pub async fn expense_categories_create(
     user: AuthUser,
     Json(body): Json<ExpenseCategoryWrite>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(serde_json::to_value(create_expense_category(pool, &user.id, body).await?).unwrap()),
@@ -685,8 +714,9 @@ pub async fn expense_categories_update(
     Path(id): Path<String>,
     Json(body): Json<ExpenseCategoryWrite>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(update_expense_category(pool, &user.id, &id, body).await?).unwrap(),
     ))
@@ -697,12 +727,13 @@ pub async fn due_queue_list(
     user: AuthUser,
     Query(query): Query<DueQueueQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     let kind = query.entry_kind.as_deref().unwrap_or("receivable");
     if user.role == Role::Cashier && kind != "receivable" {
         return Err(AppError::forbidden());
     }
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(due_queue(pool, kind).await?).unwrap(),
     ))
@@ -714,8 +745,9 @@ pub async fn cash_move(
     Path(id): Path<String>,
     Json(body): Json<MovementRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     if user.role == Role::Cashier {
         get_session_for_user(pool, &id, &user.id).await?;
     }
@@ -731,8 +763,9 @@ pub async fn cash_close(
     Path(id): Path<String>,
     Json(body): Json<CloseSessionRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     if user.role == Role::Cashier {
         get_session_for_user(pool, &id, &user.id).await?;
     }
@@ -746,8 +779,9 @@ pub async fn card_settle(
     user: AuthUser,
     Json(body): Json<CardSettlementRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(serde_json::to_value(post_card_settlement(pool, &user.id, body).await?).unwrap()),
@@ -759,8 +793,9 @@ pub async fn report_trial_balance(
     user: AuthUser,
     Query(query): Query<ReportQuery>,
 ) -> Result<axum::response::Response, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let report = trial_balance(pool, query.as_of).await?;
     if query.format.as_deref() == Some("csv") {
         return Ok((
@@ -777,8 +812,9 @@ pub async fn report_pnl(
     user: AuthUser,
     Query(query): Query<ReportQuery>,
 ) -> Result<axum::response::Response, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let report = profit_and_loss(pool, query.from_date, query.to_date).await?;
     if query.format.as_deref() == Some("csv") {
         return Ok((
@@ -795,8 +831,9 @@ pub async fn report_bs(
     user: AuthUser,
     Query(query): Query<ReportQuery>,
 ) -> Result<axum::response::Response, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let report = balance_sheet(pool, query.as_of).await?;
     if query.format.as_deref() == Some("csv") {
         return Ok((
@@ -813,8 +850,9 @@ pub async fn report_gl(
     user: AuthUser,
     Query(query): Query<ReportQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(
             general_ledger(
@@ -834,8 +872,9 @@ pub async fn report_stock(
     user: AuthUser,
     Query(query): Query<ReportQuery>,
 ) -> Result<axum::response::Response, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let report = stock_valuation(pool).await?;
     if query.format.as_deref() == Some("csv") {
         return Ok(([(header::CONTENT_TYPE, "text/csv")], stock_csv(&report)).into_response());
@@ -848,8 +887,9 @@ pub async fn stock_movements(
     user: AuthUser,
     Query(query): Query<StockMovementQuery>,
 ) -> Result<axum::response::Response, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let format = query.format.clone();
     let page = list_stock_movements(
         pool,
@@ -883,8 +923,9 @@ pub async fn report_ar(
     user: AuthUser,
     Query(query): Query<ReportQuery>,
 ) -> Result<axum::response::Response, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let rows = party_open(pool, "receivable").await?;
     if query.format.as_deref() == Some("csv") {
         return Ok(([(header::CONTENT_TYPE, "text/csv")], party_csv(&rows)).into_response());
@@ -897,8 +938,9 @@ pub async fn report_ap(
     user: AuthUser,
     Query(query): Query<ReportQuery>,
 ) -> Result<axum::response::Response, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let rows = party_open(pool, "payable").await?;
     if query.format.as_deref() == Some("csv") {
         return Ok(([(header::CONTENT_TYPE, "text/csv")], party_csv(&rows)).into_response());
@@ -912,8 +954,9 @@ pub async fn operational_report_get(
     Path(kind): Path<String>,
     Query(query): Query<OperationalReportQuery>,
 ) -> Result<axum::response::Response, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let include_books = user.role != Role::Cashier;
     let format = query.format.as_deref();
     if format.is_some() && format != Some("csv") {
@@ -967,8 +1010,9 @@ pub async fn operational_alerts_get(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(operational_alerts(pool, &user.id, user.role != Role::Cashier).await?)
             .unwrap(),
@@ -980,8 +1024,9 @@ pub async fn statement(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(party_statement(pool, &id).await?).unwrap(),
     ))
@@ -993,6 +1038,7 @@ pub async fn open_documents(
     Path(id): Path<String>,
     Query(query): Query<OpenDocumentsQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     let kind = query.entry_kind.as_deref().unwrap_or("");
     if !matches!(
@@ -1006,7 +1052,7 @@ pub async fn open_documents(
     if user.role == Role::Cashier && !matches!(kind, "receivable" | "customer_deposit") {
         return Err(AppError::forbidden());
     }
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     get_party(pool, &id).await?;
     Ok(Json(
         serde_json::to_value(party_open_documents(pool, &id, kind).await?).unwrap(),
@@ -1017,8 +1063,9 @@ pub async fn device_warranties(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(list_device_warranties(pool, None).await?).unwrap(),
     ))
@@ -1028,8 +1075,9 @@ pub async fn warranty_policies_list(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(list_policies(pool).await?).unwrap(),
     ))
@@ -1040,8 +1088,9 @@ pub async fn warranty_policies_create(
     user: AuthUser,
     Json(body): Json<PolicyWrite>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(serde_json::to_value(create_policy(pool, &user.id, body).await?).unwrap()),
@@ -1052,8 +1101,9 @@ pub async fn warranty_claims_list(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(list_claims(pool).await?).unwrap(),
     ))
@@ -1072,11 +1122,12 @@ pub async fn warranty_claims_page(
     user: AuthUser,
     Query(query): Query<ClaimPageQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     Ok(Json(
         serde_json::to_value(
             list_claim_page(
-                require_pool(&state.database)?,
+                &__tenant_pool,
                 query.search.as_deref(),
                 query.status.as_deref(),
                 query.cursor.as_deref(),
@@ -1093,8 +1144,9 @@ pub async fn warranty_claims_get(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(crate::domain::warranty::get_claim(pool, &id).await?).unwrap(),
     ))
@@ -1105,8 +1157,9 @@ pub async fn warranty_claims_create(
     user: AuthUser,
     Json(body): Json<ClaimWrite>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(serde_json::to_value(create_claim(pool, &user.id, body).await?).unwrap()),
@@ -1119,8 +1172,9 @@ pub async fn warranty_claims_patch(
     Path(id): Path<String>,
     Json(body): Json<ClaimPatch>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(patch_claim(pool, &user.id, &id, body).await?).unwrap(),
     ))

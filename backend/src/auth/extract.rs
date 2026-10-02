@@ -46,9 +46,41 @@ pub struct AuthUser {
     pub role: Role,
     pub session_id: String,
     pub csrf_token: String,
+    /// Canonical identity for managed sessions; `None` for legacy sessions.
+    /// C1 session controls (list/revoke/switch/password-change) key off this,
+    /// never off client-supplied ids.
+    pub identity_id: Option<String>,
+    /// Current managed business; `None` for legacy sessions.
+    pub business_id: Option<String>,
+    /// Lane A tenant binding. Legacy sessions carry the public-schema pool;
+    /// managed sessions carry the schema-pinned pool resolved from the
+    /// control-plane directory. Never a global default: missing context is
+    /// represented by failing before an `AuthUser` exists.
+    pub tenant: crate::tenancy::TenantSelection,
 }
 
 impl AuthUser {
+    /// Authenticated business pool for every business handler (media,
+    /// imports/exports, reports, readiness included). Legacy sessions use
+    /// the legacy pool; managed sessions use their pinned tenant pool.
+    /// Fails closed (401/503), never falls back to another business.
+    pub fn tenant_pool(&self, state: &AppState) -> Result<PgPool, AppError> {
+        match &self.tenant {
+            crate::tenancy::TenantSelection::Legacy => require_pool(&state.database).cloned(),
+            crate::tenancy::TenantSelection::Managed(context) => Ok(context.pool.clone()),
+        }
+    }
+
+    /// Tenant schema for audit/projection scoping. `None` = legacy public.
+    /// Lane C/D hook (business switching, actor attribution): retained as
+    /// specified interface, hence the narrow allow until lanes consume it.
+    #[allow(dead_code)]
+    pub fn tenant_schema(&self) -> Option<&str> {
+        match &self.tenant {
+            crate::tenancy::TenantSelection::Legacy => None,
+            crate::tenancy::TenantSelection::Managed(context) => Some(&context.schema),
+        }
+    }
     pub fn require_role(&self, allowed: &[Role]) -> Result<(), AppError> {
         if allowed.contains(&self.role) {
             Ok(())
@@ -112,6 +144,9 @@ pub async fn load_user_from_cookie(pool: &PgPool, jar: &CookieJar) -> Result<Aut
         role: Role::parse(&session.role)?,
         session_id: session.session_id,
         csrf_token: session.csrf_token,
+        identity_id: None,
+        business_id: None,
+        tenant: crate::tenancy::TenantSelection::Legacy,
     })
 }
 
@@ -162,7 +197,16 @@ impl FromRequestParts<AppState> for AuthUser {
     ) -> Result<Self, Self::Rejection> {
         let pool = require_pool(&state.database)?;
         let jar = CookieJar::from_headers(&parts.headers);
-        let user = load_user_from_cookie(pool, &jar).await?;
+        // Legacy policy stays separately authorized: pre-tenancy sessions
+        // resolve against the legacy pool first and keep legacy semantics.
+        // Only an authentication miss (unknown token) falls through to the
+        // managed directory; legacy infra errors (DB outage, saturation)
+        // propagate with their own status instead of masking as 401.
+        let user = match load_user_from_cookie(pool, &jar).await {
+            Ok(user) => user,
+            Err(error) if error.is_auth_failure() => load_managed_user(state, &jar).await?,
+            Err(error) => return Err(error),
+        };
         if !matches!(
             parts.method,
             axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
@@ -171,4 +215,75 @@ impl FromRequestParts<AppState> for AuthUser {
         }
         Ok(user)
     }
+}
+
+/// Resolve a managed (control-plane directory) session into an `AuthUser`
+/// bound to a lease-pinned tenant pool. Fails closed when control is
+/// unconfigured, the token is unknown, or any authority check fails.
+/// Control infra errors (DB outage, saturation) propagate as 503/500;
+/// unknown/invalid tokens stay 401 and never select a business.
+async fn load_managed_user(state: &AppState, jar: &CookieJar) -> Result<AuthUser, AppError> {
+    let token = jar
+        .get(SESSION_COOKIE)
+        .map(|cookie| cookie.value().to_string())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(AppError::unauthenticated)?;
+    let token_hash = hash_token(&token);
+    let control = require_pool(&state.control)?;
+    // Business + schema come from the directory row, never from the client.
+    // A lightweight probe finds the owning business before opening the
+    // pinned pool, so pool construction never trusts client input.
+    let dir: Option<(String, String)> = sqlx::query_as(
+        "SELECT s.business_id, b.schema_name
+         FROM kawave_control.sessions s
+         JOIN kawave_control.businesses b ON b.business_id = s.business_id
+         WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()",
+    )
+    .bind(&token_hash)
+    .fetch_optional(control)
+    .await?;
+    let Some((business_id, schema)) = dir else {
+        return Err(AppError::unauthenticated());
+    };
+    crate::tenancy::validate_tenant_schema(&schema)?;
+    let base: sqlx::postgres::PgConnectOptions = state
+        .database_url
+        .as_deref()
+        .and_then(|url| url.parse().ok())
+        .ok_or_else(AppError::unauthenticated)?;
+    // Lease-pinned pool for the directory-owned business. The lease lives
+    // in the returned context, so eviction cannot close it mid-request.
+    let lease = state.tenants.acquire(control, &base, &business_id).await?;
+    let (meta, _role) = crate::tenancy::load_managed_session(control, &lease, &token_hash).await?;
+    let domain_role = crate::tenancy::CanonicalRole::parse(meta.canonical_role.as_str())?;
+    // Actor display identity comes from the local projection row.
+    let actor: Option<(String, String)> =
+        sqlx::query_as("SELECT id, username FROM users WHERE id = $1")
+            .bind(&meta.actor_user_id)
+            .fetch_optional(lease.pool())
+            .await?;
+    let Some((actor_id, username)) = actor else {
+        return Err(AppError::unauthenticated());
+    };
+    // CSRF token authority is the directory row (already rechecked inside
+    // load_managed_session); reload it for the response binding.
+    let csrf: Option<String> =
+        sqlx::query_scalar("SELECT csrf_token FROM kawave_control.sessions WHERE token_hash = $1")
+            .bind(&token_hash)
+            .fetch_optional(control)
+            .await?;
+    let session_id = meta.session_id.clone();
+    let managed_identity = meta.identity_id.clone();
+    let managed_business = meta.business_id.clone();
+    let context = crate::tenancy::TenantContext::from_lease(lease).with_session(meta);
+    Ok(AuthUser {
+        id: actor_id,
+        username,
+        role: Role::parse(domain_role.domain_alias())?,
+        session_id,
+        csrf_token: csrf.ok_or_else(AppError::unauthenticated)?,
+        identity_id: Some(managed_identity),
+        business_id: Some(managed_business),
+        tenant: crate::tenancy::TenantSelection::Managed(Box::new(context)),
+    })
 }

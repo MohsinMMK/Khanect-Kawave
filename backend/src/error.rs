@@ -94,11 +94,37 @@ impl AppError {
         )
     }
 
+    pub fn saturated() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "pool_saturated",
+            "server is busy; retry shortly",
+        )
+    }
+
+    /// True for authentication failures (401) only. Used to decide whether a
+    /// legacy miss may fall through to managed-session resolution; every
+    /// other error (DB outage, saturation) propagates with its own status.
+    pub fn is_auth_failure(&self) -> bool {
+        self.status == StatusCode::UNAUTHORIZED
+    }
+
     pub fn unavailable() -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "database_unavailable",
             "database is not ready",
+        )
+    }
+
+    /// Lifecycle delivery misconfigured while registration is enabled.
+    /// Same envelope code as `unavailable`; the message names the
+    /// subsystem without secrets or account detail.
+    pub fn delivery_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "database_unavailable",
+            "lifecycle delivery is not configured",
         )
     }
 
@@ -176,6 +202,7 @@ impl From<sqlx::Error> for AppError {
                 "report took too long; narrow the date range",
             ),
             sqlx::Error::RowNotFound => Self::not_found("not found"),
+            sqlx::Error::PoolTimedOut => Self::saturated(),
             _ => {
                 tracing::error!(error = %error, "database operation failed");
                 Self::internal()

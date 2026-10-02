@@ -5,7 +5,6 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::reservations::{
     self, ExtendRequest, ReleaseRequest, ReservationView, ReserveRequest,
 };
@@ -29,8 +28,9 @@ pub async fn list(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<SalesWorkSummary>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    Ok(Json(list_sales_work(require_pool(&state.database)?).await?))
+    Ok(Json(list_sales_work(&__tenant_pool).await?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,10 +47,11 @@ pub async fn page(
     user: AuthUser,
     Query(query): Query<SalesWorkPageQuery>,
 ) -> Result<Json<crate::domain::sales_work::SalesWorkPage>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     Ok(Json(
         list_sales_work_page(
-            require_pool(&state.database)?,
+            &__tenant_pool,
             query.search.as_deref(),
             query.kind.as_deref(),
             query.stage.as_deref(),
@@ -66,10 +67,9 @@ pub async fn get(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<SalesWorkView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
-    Ok(Json(
-        get_sales_work(require_pool(&state.database)?, &id).await?,
-    ))
+    Ok(Json(get_sales_work(&__tenant_pool, &id).await?))
 }
 
 pub async fn create(
@@ -77,12 +77,13 @@ pub async fn create(
     user: AuthUser,
     Json(request): Json<SalesWorkCreate>,
 ) -> Result<(StatusCode, Json<SalesWorkView>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     Ok((
         StatusCode::CREATED,
         Json(
             create_sales_work(
-                require_pool(&state.database)?,
+                &__tenant_pool,
                 &user.id,
                 user.role != Role::Cashier,
                 request,
@@ -98,10 +99,11 @@ pub async fn update(
     Path(id): Path<String>,
     Json(request): Json<SalesWorkUpdate>,
 ) -> Result<Json<SalesWorkView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     Ok(Json(
         update_sales_work(
-            require_pool(&state.database)?,
+            &__tenant_pool,
             &user.id,
             user.role != Role::Cashier,
             &id,
@@ -117,9 +119,10 @@ pub async fn issue(
     Path(id): Path<String>,
     Json(request): Json<SalesWorkTransition>,
 ) -> Result<Json<SalesWorkView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     Ok(Json(
-        issue_quotation(require_pool(&state.database)?, &user.id, &id, request).await?,
+        issue_quotation(&__tenant_pool, &user.id, &id, request).await?,
     ))
 }
 
@@ -129,9 +132,10 @@ pub async fn accept(
     Path(id): Path<String>,
     Json(request): Json<SalesWorkAccept>,
 ) -> Result<Json<SalesWorkView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok(Json(
-        accept_sales_work(require_pool(&state.database)?, &user.id, &id, request).await?,
+        accept_sales_work(&__tenant_pool, &user.id, &id, request).await?,
     ))
 }
 
@@ -141,9 +145,10 @@ pub async fn cancel(
     Path(id): Path<String>,
     Json(request): Json<SalesWorkTransition>,
 ) -> Result<Json<SalesWorkView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     Ok(Json(
-        cancel_sales_work(require_pool(&state.database)?, &user.id, &id, request).await?,
+        cancel_sales_work(&__tenant_pool, &user.id, &id, request).await?,
     ))
 }
 
@@ -153,12 +158,13 @@ pub async fn fulfill(
     Path(id): Path<String>,
     Json(request): Json<SalesWorkFulfillmentRequest>,
 ) -> Result<(StatusCode, Json<SalesWorkFulfillmentResult>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     Ok((
         StatusCode::CREATED,
         Json(
             fulfill_sales_work_authorized(
-                require_pool(&state.database)?,
+                &__tenant_pool,
                 &user.id,
                 user.role == Role::Owner,
                 &id,
@@ -174,9 +180,10 @@ pub async fn list_reservations(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Vec<ReservationView>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     Ok(Json(
-        reservations::list_reservations(require_pool(&state.database)?, &id).await?,
+        reservations::list_reservations(&__tenant_pool, &id).await?,
     ))
 }
 
@@ -186,10 +193,11 @@ pub async fn reserve(
     Path(id): Path<String>,
     Json(request): Json<ReserveRequest>,
 ) -> Result<(StatusCode, Json<Vec<ReservationView>>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(reservations::reserve(require_pool(&state.database)?, &user.id, &id, request).await?),
+        Json(reservations::reserve(&__tenant_pool, &user.id, &id, request).await?),
     ))
 }
 
@@ -199,10 +207,10 @@ pub async fn release_reservation(
     Path(id): Path<String>,
     Json(request): Json<ReleaseRequest>,
 ) -> Result<Json<ReservationView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok(Json(
-        reservations::release_reservation(require_pool(&state.database)?, &user.id, &id, request)
-            .await?,
+        reservations::release_reservation(&__tenant_pool, &user.id, &id, request).await?,
     ))
 }
 
@@ -212,10 +220,10 @@ pub async fn extend_reservation(
     Path(id): Path<String>,
     Json(request): Json<ExtendRequest>,
 ) -> Result<Json<ReservationView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok(Json(
-        reservations::extend_reservation(require_pool(&state.database)?, &user.id, &id, request)
-            .await?,
+        reservations::extend_reservation(&__tenant_pool, &user.id, &id, request).await?,
     ))
 }
 
@@ -223,7 +231,8 @@ pub async fn sweep_reservations(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let expired = reservations::sweep_expired(require_pool(&state.database)?, &user.id).await?;
+    let expired = reservations::sweep_expired(&__tenant_pool, &user.id).await?;
     Ok(Json(serde_json::json!({ "expired": expired })))
 }

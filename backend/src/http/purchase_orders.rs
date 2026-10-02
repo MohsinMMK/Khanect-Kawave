@@ -4,7 +4,6 @@ use axum::http::StatusCode;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::purchase_orders::{
     PurchaseOrderCreate, PurchaseOrderReceiptRequest, PurchaseOrderReceiptResult,
     PurchaseOrderSummary, PurchaseOrderTransition, PurchaseOrderUpdate, PurchaseOrderView,
@@ -21,10 +20,9 @@ pub async fn list(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<PurchaseOrderSummary>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    Ok(Json(
-        list_purchase_orders(require_pool(&state.database)?).await?,
-    ))
+    Ok(Json(list_purchase_orders(&__tenant_pool).await?))
 }
 
 pub async fn get(
@@ -32,10 +30,9 @@ pub async fn get(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<PurchaseOrderView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    Ok(Json(
-        get_purchase_order(require_pool(&state.database)?, &id).await?,
-    ))
+    Ok(Json(get_purchase_order(&__tenant_pool, &id).await?))
 }
 
 pub async fn create(
@@ -43,10 +40,11 @@ pub async fn create(
     user: AuthUser,
     Json(request): Json<PurchaseOrderCreate>,
 ) -> Result<(StatusCode, Json<PurchaseOrderView>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(create_purchase_order(require_pool(&state.database)?, &user.id, request).await?),
+        Json(create_purchase_order(&__tenant_pool, &user.id, request).await?),
     ))
 }
 
@@ -56,9 +54,10 @@ pub async fn update(
     Path(id): Path<String>,
     Json(request): Json<PurchaseOrderUpdate>,
 ) -> Result<Json<PurchaseOrderView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok(Json(
-        update_purchase_order(require_pool(&state.database)?, &user.id, &id, request).await?,
+        update_purchase_order(&__tenant_pool, &user.id, &id, request).await?,
     ))
 }
 
@@ -68,9 +67,10 @@ pub async fn confirm(
     Path(id): Path<String>,
     Json(request): Json<PurchaseOrderTransition>,
 ) -> Result<Json<PurchaseOrderView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok(Json(
-        confirm_purchase_order(require_pool(&state.database)?, &user.id, &id, request).await?,
+        confirm_purchase_order(&__tenant_pool, &user.id, &id, request).await?,
     ))
 }
 
@@ -80,9 +80,10 @@ pub async fn cancel(
     Path(id): Path<String>,
     Json(request): Json<PurchaseOrderTransition>,
 ) -> Result<Json<PurchaseOrderView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok(Json(
-        cancel_purchase_order(require_pool(&state.database)?, &user.id, &id, request).await?,
+        cancel_purchase_order(&__tenant_pool, &user.id, &id, request).await?,
     ))
 }
 
@@ -92,9 +93,10 @@ pub async fn receive(
     Path(id): Path<String>,
     Json(request): Json<PurchaseOrderReceiptRequest>,
 ) -> Result<(StatusCode, Json<PurchaseOrderReceiptResult>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(receive_purchase_order(require_pool(&state.database)?, &user.id, &id, request).await?),
+        Json(receive_purchase_order(&__tenant_pool, &user.id, &id, request).await?),
     ))
 }
