@@ -45,6 +45,8 @@ pub struct Party {
     pub legal_name: Option<String>,
     pub address: Option<String>,
     pub contact_name: Option<String>,
+    pub contact_email: Option<String>,
+    pub contact_role: Option<String>,
     pub is_customer: bool,
     pub is_supplier: bool,
     pub notes: String,
@@ -77,6 +79,11 @@ pub struct PartyWrite {
     pub address: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
     pub contact_name: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+    pub contact_email: Option<Option<String>>,
+    /// Descriptive human job title; never authorization or customer/supplier role.
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+    pub contact_role: Option<Option<String>>,
     pub is_customer: bool,
     pub is_supplier: bool,
     pub notes: Option<String>,
@@ -123,6 +130,7 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
         ("legal_name", &write.legal_name, 200, false),
         ("address", &write.address, 2000, true),
         ("contact_name", &write.contact_name, 200, false),
+        ("contact_role", &write.contact_role, 200, false),
     ] {
         if let Some(value) = normalized_profile_value(value) {
             if value.chars().count() > limit {
@@ -161,20 +169,10 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
         }
     }
     if let Some(email) = &write.email {
-        let email = email.trim();
-        if !email.is_empty() {
-            let (local, domain) = email
-                .split_once('@')
-                .ok_or_else(|| AppError::validation("email must be a valid address"))?;
-            if email.len() > 254
-                || local.is_empty()
-                || domain.is_empty()
-                || !domain.contains('.')
-                || email.chars().any(char::is_whitespace)
-            {
-                return Err(AppError::validation("email must be a valid address"));
-            }
-        }
+        validate_email(email, "email")?;
+    }
+    if let Some(email) = normalized_profile_value(&write.contact_email) {
+        validate_email(email, "contact_email")?;
     }
     if write.source_context.as_ref().is_some_and(|source| {
         !matches!(
@@ -243,6 +241,24 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
             return Err(AppError::validation(
                 "payment terms must be between 0 and 3650 days",
             ));
+        }
+    }
+    Ok(())
+}
+
+/// Same lightweight format/byte limits as the existing primary email contract.
+fn validate_email(email: &str, field: &str) -> Result<(), AppError> {
+    let email = email.trim();
+    if !email.is_empty() {
+        let invalid = || AppError::validation(format!("{field} must be a valid address"));
+        let (local, domain) = email.split_once('@').ok_or_else(invalid)?;
+        if email.len() > 254
+            || local.is_empty()
+            || domain.is_empty()
+            || !domain.contains('.')
+            || email.chars().any(char::is_whitespace)
+        {
+            return Err(invalid());
         }
     }
     Ok(())
@@ -322,7 +338,7 @@ pub async fn list_parties(pool: &PgPool) -> Result<Vec<Party>, AppError> {
     let rows = sqlx::query(
         "SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
                 p.phone, p.email, p.source_context, p.created_at,
-                p.legal_name, p.address, p.contact_name, p.entity_type,
+                p.legal_name, p.address, p.contact_name, p.entity_type, p.contact_email, p.contact_role,
                 p.customer_group_id, cg.name AS customer_group_name,
                 p.customer_payment_terms_days, p.customer_credit_limit,
                 cg.credit_limit AS customer_group_credit_limit,
@@ -354,7 +370,7 @@ pub async fn get_party(pool: &PgPool, id: &str) -> Result<Party, AppError> {
     let row = sqlx::query(
         "SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
                 p.phone, p.email, p.source_context, p.created_at,
-                p.legal_name, p.address, p.contact_name, p.entity_type,
+                p.legal_name, p.address, p.contact_name, p.entity_type, p.contact_email, p.contact_role,
                 p.customer_group_id, cg.name AS customer_group_name,
                 p.customer_payment_terms_days, p.customer_credit_limit,
                 cg.credit_limit AS customer_group_credit_limit,
@@ -414,8 +430,8 @@ pub async fn create_party(
             id, display_name, is_customer, is_supplier, notes, created_by_user_id,
             customer_group_id, customer_payment_terms_days, customer_credit_limit,
             supplier_payment_terms_days, phone, email, source_context,
-            legal_name, address, contact_name, entity_type
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
+            legal_name, address, contact_name, entity_type, contact_email, contact_role
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)",
     )
     .bind(&id)
     .bind(write.display_name.trim())
@@ -455,6 +471,8 @@ pub async fn create_party(
     .bind(normalized_profile_value(&write.address))
     .bind(normalized_profile_value(&write.contact_name))
     .bind(write.entity_type.unwrap_or_default().recorded_value())
+    .bind(normalized_profile_value(&write.contact_email))
+    .bind(normalized_profile_value(&write.contact_role))
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -467,7 +485,8 @@ pub async fn create_party(
                 'supplier_payment_terms_days', $7::integer,
                 'source_context', $8::text,
                 'legal_name', $9::text, 'address', $10::text, 'contact_name', $11::text,
-                'entity_type', COALESCE($12::text, 'unknown'), 'display_name', $13::text
+                'entity_type', COALESCE($12::text, 'unknown'), 'display_name', $13::text,
+                'contact_email', $14::text, 'contact_role', $15::text
             ))",
     )
     .bind(new_id())
@@ -504,6 +523,8 @@ pub async fn create_party(
     .bind(normalized_profile_value(&write.contact_name))
     .bind(write.entity_type.unwrap_or_default().recorded_value())
     .bind(write.display_name.trim())
+    .bind(normalized_profile_value(&write.contact_email))
+    .bind(normalized_profile_value(&write.contact_role))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -547,7 +568,8 @@ pub async fn update_party(
             'customer_payment_terms_days', customer_payment_terms_days,
             'customer_credit_limit', customer_credit_limit,
             'supplier_payment_terms_days', supplier_payment_terms_days,
-            'legal_name', legal_name, 'address', address, 'contact_name', contact_name
+            'legal_name', legal_name, 'address', address, 'contact_name', contact_name,
+            'contact_email', contact_email, 'contact_role', contact_role
          ) FROM parties WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -567,7 +589,7 @@ pub async fn update_party(
     }
     let result = sqlx::query(
         "UPDATE parties SET display_name = $2, is_customer = $3, is_supplier = $4,
-            notes = $5, phone = COALESCE($6, phone), email = COALESCE($7, email),
+            notes = COALESCE($5, notes), phone = COALESCE($6, phone), email = COALESCE($7, email),
             customer_group_id = CASE WHEN NOT $3 THEN NULL WHEN $8 THEN $9 ELSE customer_group_id END,
             customer_payment_terms_days = CASE WHEN NOT $3 THEN NULL WHEN $10 THEN $11 ELSE customer_payment_terms_days END,
             customer_credit_limit = CASE WHEN NOT $3 THEN NULL WHEN $12 THEN $13 ELSE customer_credit_limit END,
@@ -576,6 +598,8 @@ pub async fn update_party(
             address = CASE WHEN $18 THEN $19 ELSE address END,
             contact_name = CASE WHEN $20 THEN $21 ELSE contact_name END,
             entity_type = CASE WHEN $22 THEN $23 ELSE entity_type END,
+            contact_email = CASE WHEN $24 THEN $25 ELSE contact_email END,
+            contact_role = CASE WHEN $26 THEN $27 ELSE contact_role END,
             updated_at = now()
          WHERE id = $1",
     )
@@ -583,7 +607,7 @@ pub async fn update_party(
     .bind(write.display_name.trim())
     .bind(write.is_customer)
     .bind(write.is_supplier)
-    .bind(write.notes.as_deref().unwrap_or(""))
+    .bind(write.notes.as_deref())
     .bind(write.phone.as_ref().map(|phone| phone.trim()))
     .bind(write.email.as_ref().map(|email| email.trim()))
     .bind(write.customer_group_id.is_some())
@@ -620,6 +644,10 @@ pub async fn update_party(
     .bind(normalized_profile_value(&write.contact_name))
     .bind(write.entity_type.is_some())
     .bind(write.entity_type.and_then(PartyEntityType::recorded_value))
+    .bind(write.contact_email.is_some())
+    .bind(normalized_profile_value(&write.contact_email))
+    .bind(write.contact_role.is_some())
+    .bind(normalized_profile_value(&write.contact_role))
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
@@ -635,7 +663,8 @@ pub async fn update_party(
             'customer_payment_terms_days', customer_payment_terms_days,
             'customer_credit_limit', customer_credit_limit,
             'supplier_payment_terms_days', supplier_payment_terms_days,
-            'legal_name', legal_name, 'address', address, 'contact_name', contact_name
+            'legal_name', legal_name, 'address', address, 'contact_name', contact_name,
+            'contact_email', contact_email, 'contact_role', contact_role
          ) FROM parties WHERE id = $1",
     )
     .bind(id)
@@ -748,6 +777,8 @@ fn map_party(row: sqlx::postgres::PgRow) -> Result<Party, AppError> {
         legal_name: row.try_get("legal_name")?,
         address: row.try_get("address")?,
         contact_name: row.try_get("contact_name")?,
+        contact_email: row.try_get("contact_email")?,
+        contact_role: row.try_get("contact_role")?,
         is_customer: row.try_get("is_customer")?,
         is_supplier: row.try_get("is_supplier")?,
         notes: row.try_get("notes")?,
