@@ -111,6 +111,7 @@ pub struct PurchaseOrderReceiptSummary {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct PurchaseOrderReceiptRequest {
     pub idempotency_key: String,
     pub expected_version: i32,
@@ -420,6 +421,7 @@ pub async fn receive_purchase_order(
             order: load_purchase_order(pool, order_id).await?,
         });
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
 
     let order = sqlx::query(
         "SELECT status, version, supplier_id

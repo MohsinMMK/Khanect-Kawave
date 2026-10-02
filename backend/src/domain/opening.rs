@@ -32,6 +32,7 @@ type AccessoryRow = (
 );
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct OpeningRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -56,6 +57,7 @@ pub async fn post_opening(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let location_id = super::locations::current_stock_location(&mut tx).await?;
     let mut gl = parse_opening_lines(&request.lines)?;
     for line in &gl {

@@ -13,6 +13,7 @@ use super::posting::BalancedLine;
 use super::subledger::{has_allocations, lock_subledger_party};
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReverseRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -50,6 +51,7 @@ pub async fn reverse_document(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     super::locations::lock_location_state(&mut tx).await?;
     let header = sqlx::query(
         "SELECT id, doc_type, status, party_id, period_id FROM documents WHERE id = $1 FOR UPDATE",

@@ -1,0 +1,25 @@
+# Transaction date implementation evidence
+
+## Foundation milestone
+
+Approved base `9bedf9c9b8c3ba0589e6b0bd7398126bd7f7ed93` merged without reset at `72d752887666b5546030ea11b1887607aa584b64`. Shared conflict resolution retains the exact frozen-base source; S4 credit evidence documents retain their prior contents. Main, other worktrees, protected databases and runtime records were untouched.
+
+Authored reserved migration0072, schema-local economic cursor/context, immutable date facts and dated audit, early admission in 24 enumerated production roots, both ledger paths/stock-only backstops, nested/subledger context validation, period date bounds, strict economic request/date parsing, and current-business date readiness. Every historical HTTP request is rejected in the foundation-only stage until supported root/tender/policy validation is added. Five pure and four isolated-DB regressions are authored.
+
+Executed successfully: `cargo fmt --all --manifest-path backend/Cargo.toml`, `git diff --check`, `python3 /tmp/s4-date-static-check.py` (24 root presence/ordering checks, nine shared require-context checks, no existing financial-row rewrite, source ownership checks). Static evidence `/tmp/kawave-s4-date-foundation-static.json` contains file hashes. These checks do not prove compilation, migration execution or runtime concurrency.
+
+NOT RUN YET: Cargo pure/DB tests, Clippy, normal/full verification and independent source review. Shared heavy slot remains frontend/combined validation; S4 must receive coordinator admission before compilation/tests. Migration/backstops and authored tests are therefore unverified, not ready for runtime rollout or sample-entry acceptance. No new environment variables.
+
+Requested focused scheduled commands from backend/:
+
+```sh
+cargo test transaction_date::tests -- --skip foundation_ --nocapture
+cargo test transaction_date::tests::foundation_ -- --ignored --test-threads=1 --nocapture
+cargo clippy --all-targets -- -D warnings
+```
+
+Run required `./scripts/verify-local.sh` from root under coordinator scheduling after the implementation is complete. Full disposable-DB/compatibility suites and independent combined source/browser review remain release gates. Existing SQL-fixture tests that pretend to create legacy posted economic rows after all migrations may need their owning lane to construct pre0072 fixtures instead; never weaken the new production root-admission backstop to accommodate an undated runtime writer.
+
+## Pending supported-history milestone
+
+Supported HTTP envelope/tender/configuration gates, bank-only dated money/source allocations, frozen due dates, effective report/read DTOs, S2 snapshot projection and S5/S6 rendering/UI integration are still pending. Source authoring continues within assigned ownership; no 160-history records have been entered.

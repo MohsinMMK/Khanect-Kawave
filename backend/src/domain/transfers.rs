@@ -78,12 +78,14 @@ pub struct TransferLegInput {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TransferAction {
     pub idempotency_key: String,
     pub lines: Option<Vec<TransferLegInput>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct TransferLossRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -339,15 +341,6 @@ pub async fn dispatch_transfer(
     // final dispatch returns its idempotent result instead of a conflict.
     let dispatch_fingerprint = action_fingerprint(id, "dispatch", &[]);
     let mut tx = pool.begin().await?;
-    super::locations::lock_location_state(&mut tx).await?;
-    let header = sqlx::query(
-        "SELECT source_location_id, dest_location_id, status
-         FROM inventory_transfers WHERE id = $1 FOR UPDATE",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| AppError::not_found("transfer not found"))?;
     if replay_action(
         &mut tx,
         actor_id,
@@ -361,6 +354,16 @@ pub async fn dispatch_transfer(
         tx.commit().await?;
         return load_transfer(pool, id).await;
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
+    super::locations::lock_location_state(&mut tx).await?;
+    let header = sqlx::query(
+        "SELECT source_location_id, dest_location_id, status
+         FROM inventory_transfers WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("transfer not found"))?;
     if header.try_get::<String, _>("status")? != "draft" {
         return Err(AppError::conflict("only draft transfers can be dispatched"));
     }
@@ -726,14 +729,6 @@ pub async fn receive_transfer(
     // leg returns its idempotent result instead of a terminal conflict.
     let receive_fingerprint = action_fingerprint(id, "receive", &legs);
     let mut tx = pool.begin().await?;
-    super::locations::lock_location_state(&mut tx).await?;
-    let header = sqlx::query(
-        "SELECT dest_location_id, status FROM inventory_transfers WHERE id = $1 FOR UPDATE",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| AppError::not_found("transfer not found"))?;
     if replay_action(
         &mut tx,
         actor_id,
@@ -747,6 +742,15 @@ pub async fn receive_transfer(
         tx.commit().await?;
         return load_transfer(pool, id).await;
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
+    super::locations::lock_location_state(&mut tx).await?;
+    let header = sqlx::query(
+        "SELECT dest_location_id, status FROM inventory_transfers WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("transfer not found"))?;
     // The destination may have been deactivated after dispatch (empty
     // locations stay deactivatable); never receipt stock into it.
     let dest: String = header.try_get("dest_location_id")?;
@@ -956,14 +960,6 @@ pub async fn return_transfer(
     let legs = normalize_legs(request.lines)?;
     let return_fingerprint = action_fingerprint(id, "return", &legs);
     let mut tx = pool.begin().await?;
-    super::locations::lock_location_state(&mut tx).await?;
-    let header = sqlx::query(
-        "SELECT source_location_id, status FROM inventory_transfers WHERE id = $1 FOR UPDATE",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| AppError::not_found("transfer not found"))?;
     if replay_action(
         &mut tx,
         actor_id,
@@ -977,6 +973,15 @@ pub async fn return_transfer(
         tx.commit().await?;
         return load_transfer(pool, id).await;
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
+    super::locations::lock_location_state(&mut tx).await?;
+    let header = sqlx::query(
+        "SELECT source_location_id, status FROM inventory_transfers WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("transfer not found"))?;
     // Returns land back in the source pool, so the source gets the same
     // eligibility recheck as a receipt destination.
     let source: String = header.try_get("source_location_id")?;
@@ -1188,6 +1193,7 @@ pub async fn loss_transfer(
         tx.commit().await?;
         return load_transfer(pool, id).await;
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     super::locations::lock_location_state(&mut tx).await?;
     let header = sqlx::query("SELECT status FROM inventory_transfers WHERE id = $1 FOR UPDATE")
         .bind(id)

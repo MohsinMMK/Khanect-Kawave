@@ -144,6 +144,7 @@ pub async fn insert_stock_event_with_value(
     location_id: &str,
     location_provenance: &str,
 ) -> Result<(), AppError> {
+    super::transaction_date::require(tx).await?;
     sqlx::query(
         "INSERT INTO stock_cost_events (
             id, occurred_at, variant_id, device_id, quantity, unit_cost, value_amount,
@@ -219,6 +220,7 @@ pub async fn insert_stock_event_no_doc(
     location_id: &str,
     location_provenance: &str,
 ) -> Result<(), AppError> {
+    super::transaction_date::require(tx).await?;
     sqlx::query(
         "INSERT INTO stock_cost_events (
             id, occurred_at, variant_id, device_id, quantity, unit_cost, value_amount,

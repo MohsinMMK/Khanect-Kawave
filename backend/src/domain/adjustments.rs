@@ -159,6 +159,7 @@ pub async fn post_adjustment_document(
     device_shortages: &[(String, String, Decimal)],
     doc_prefix: &'static str,
 ) -> Result<super::ledger::PostedLedger, AppError> {
+    super::transaction_date::require(tx).await?;
     let loss = account_by_purpose(tx, "inventory_loss").await?;
     let gain = account_by_purpose(tx, "inventory_gain").await?;
     let inv_qty = account_by_purpose(tx, "inventory_accessory").await?;
@@ -341,6 +342,7 @@ pub struct AdjustmentLineInput {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct StandaloneAdjustmentRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -389,6 +391,7 @@ pub async fn post_standalone_adjustment(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     // Lock order: location state, header row intent, variants sorted, devices,
     // period (inside post_ledger).
     super::locations::lock_location_state(&mut tx).await?;

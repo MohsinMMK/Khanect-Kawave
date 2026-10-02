@@ -598,6 +598,7 @@ pub async fn post_ledger_with_issue_identity(
     post: LedgerPost,
     identity: Option<&document_snapshot::IssueIdentityOverride>,
 ) -> Result<PostedLedger, AppError> {
+    super::transaction_date::require(tx).await?;
     lock_open_period(tx, &post.period_id).await?;
     let lines = merge_balanced_lines(post.lines)?;
     let posted_at = Utc::now();
@@ -692,6 +693,7 @@ pub async fn post_zero_effect_ledger(
     actor_id: &str,
     post: LedgerPost,
 ) -> Result<PostedLedger, AppError> {
+    super::transaction_date::require(tx).await?;
     post_zero_effect_ledger_with_issue_identity(tx, actor_id, post, None).await
 }
 
@@ -701,6 +703,7 @@ pub async fn post_zero_effect_ledger_with_issue_identity(
     post: LedgerPost,
     identity: Option<&document_snapshot::IssueIdentityOverride>,
 ) -> Result<PostedLedger, AppError> {
+    super::transaction_date::require(tx).await?;
     lock_open_period(tx, &post.period_id).await?;
     let posted_at = Utc::now();
     let journal_id = new_id();

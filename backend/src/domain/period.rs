@@ -163,6 +163,16 @@ pub async fn lock_open_period(
     if period.status != "open" {
         return Err(AppError::period_closed());
     }
+    if let Some(context) = super::transaction_date::current(tx).await?
+        && (context.transaction_date < period.starts_on
+            || context.transaction_date > period.ends_on)
+    {
+        return Err(AppError::new(
+            axum::http::StatusCode::BAD_REQUEST,
+            "transaction_date_outside_period",
+            "transaction_date must be within the selected open period",
+        ));
+    }
     Ok(period)
 }
 

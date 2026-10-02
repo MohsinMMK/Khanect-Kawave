@@ -376,6 +376,7 @@ pub struct ShortageLotApproval {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ApproveStocktake {
     pub expected_version: i32,
     pub period_id: String,
@@ -432,6 +433,7 @@ pub async fn approve_and_post(
             );
         }
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let hash = hash_payload(&serde_json::json!({
         "session_id": id,
         "expected_version": request.expected_version,

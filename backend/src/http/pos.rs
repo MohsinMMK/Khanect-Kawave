@@ -94,3 +94,14 @@ pub async fn sell_bootstrap(
         cash_sessions,
     }))
 }
+
+pub async fn transaction_date_readiness(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<crate::domain::transaction_date::DateReadiness>, AppError> {
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    let pool = user.tenant_pool(&state)?;
+    Ok(Json(
+        crate::domain::transaction_date::readiness(&pool, &user.id).await?,
+    ))
+}

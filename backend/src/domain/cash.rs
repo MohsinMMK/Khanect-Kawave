@@ -27,12 +27,14 @@ pub struct CashSessionView {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct OpenSessionRequest {
     pub opening_cash: String,
     pub notes: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct MovementRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -42,6 +44,7 @@ pub struct MovementRequest {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct CloseSessionRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -136,6 +139,10 @@ pub async fn open_session(
         return Err(AppError::validation("opening_cash cannot be negative"));
     }
     let id = new_id();
+    let mut tx = pool.begin().await?;
+    if opening != Decimal::ZERO {
+        super::transaction_date::admit_today(&mut tx, actor_id).await?;
+    }
     sqlx::query(
         "INSERT INTO cash_sessions (id, opened_by_user_id, opening_cash, status, notes)
          VALUES ($1,$2,$3,'open',$4)",
@@ -144,8 +151,9 @@ pub async fn open_session(
     .bind(actor_id)
     .bind(opening)
     .bind(request.notes.unwrap_or_default())
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     get_session(pool, &id).await
 }
 
@@ -165,6 +173,7 @@ pub async fn move_cash(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let status: String =
         sqlx::query_scalar("SELECT status FROM cash_sessions WHERE id = $1 FOR UPDATE")
             .bind(session_id)
@@ -268,6 +277,7 @@ pub async fn close_session(
         tx.commit().await?;
         return get_session(pool, session_id).await;
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let row =
         sqlx::query("SELECT status, opening_cash FROM cash_sessions WHERE id = $1 FOR UPDATE")
             .bind(session_id)

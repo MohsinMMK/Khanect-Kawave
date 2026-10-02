@@ -28,6 +28,7 @@ use super::stock::{
 use super::subledger::{allocate, entry_for_document, insert_entry, lock_subledger_party};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct SaleReturnRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -75,6 +76,7 @@ pub struct SaleReturnPreview {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct PurchaseReturnRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -240,6 +242,7 @@ pub async fn post_sale_return(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     super::locations::lock_location_state(&mut tx).await?;
 
     let original = sqlx::query(
@@ -1111,6 +1114,7 @@ pub async fn post_purchase_return(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     super::locations::lock_location_state(&mut tx).await?;
     let original = sqlx::query(
         "SELECT id, doc_type, status, party_id FROM documents WHERE id = $1 FOR UPDATE",
