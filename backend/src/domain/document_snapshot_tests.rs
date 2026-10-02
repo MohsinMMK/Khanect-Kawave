@@ -379,6 +379,73 @@ async fn issue_replay_history_return_rollback_and_ordinary_role_guards() {
         );
         tx.rollback().await.unwrap();
     }
+    // Include the referencing table and explicitly grant its TRUNCATE right.
+    // A single-table failure could otherwise be only a fulfillment FK error.
+    sqlx::query("GRANT TRUNCATE ON fulfillment_record_lines TO s2_ordinary")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let line_count: i64 = sqlx::query_scalar("SELECT count(*) FROM document_lines")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(
+        line_count > 0,
+        "truncate regression requires retained issued lines"
+    );
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL ROLE s2_ordinary")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let error = sqlx::query("TRUNCATE document_lines, fulfillment_record_lines")
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    let db = error.as_database_error().unwrap();
+    assert_eq!(
+        db.code().as_deref(),
+        Some("P0001"),
+        "not an FK or privilege rejection: {error}"
+    );
+    assert_eq!(db.message(), "posted ledger rows are immutable");
+    tx.rollback().await.unwrap();
+    let retained: i64 = sqlx::query_scalar("SELECT count(*) FROM document_lines")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(retained, line_count);
+
+    // Positive control, only inside this owned DB transaction: without the
+    // statement trigger, the exact ordinary-role command must succeed. Rollback
+    // restores both rows and trigger state; never disable guards in a live DB.
+    let mut control = pool.begin().await.unwrap();
+    sqlx::query("ALTER TABLE document_lines DISABLE TRIGGER document_lines_no_truncate")
+        .execute(&mut *control)
+        .await
+        .unwrap();
+    sqlx::query("SET LOCAL ROLE s2_ordinary")
+        .execute(&mut *control)
+        .await
+        .unwrap();
+    sqlx::query("TRUNCATE document_lines, fulfillment_record_lines")
+        .execute(&mut *control)
+        .await
+        .expect("positive control proves no FK/privilege blocker");
+    let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM document_lines")
+        .fetch_one(&mut *control)
+        .await
+        .unwrap();
+    assert_eq!(empty, 0);
+    control.rollback().await.unwrap();
+    let restored: i64 = sqlx::query_scalar("SELECT count(*) FROM document_lines")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(restored, line_count);
+    let enabled: String = sqlx::query_scalar("SELECT tgenabled::text FROM pg_trigger WHERE tgname='document_lines_no_truncate' AND tgrelid='document_lines'::regclass")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!(enabled, "O", "rollback restores the statement guard");
     pool.close().await;
 }
 

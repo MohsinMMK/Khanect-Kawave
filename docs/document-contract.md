@@ -107,6 +107,8 @@ settlements and subledger writes. Failure aborts the entire financial transactio
 GET never backfills. Audit and event insertion failures must propagate.
 0050 enforces append-only audit and preserved actor ID/name/role snapshots.
 0051 seals new-document line mutation after the render snapshot exists.
+0052 independently rejects statement-level line TRUNCATE, including when all
+referencing fulfillment tables and sufficient mutation grants are present.
 
 Number series is per trusted pinned business schema/document type and locked
 through commit: `KW-{existing prefix}-{sequence, minimum 8 digits}`. Existing
