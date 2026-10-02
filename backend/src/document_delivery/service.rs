@@ -5,7 +5,7 @@ use super::repository::{self, Claim, DeliveryAccess};
 use super::transport::{
     AdmissionDecision, DocumentMessage, DocumentTransport, TransportOutcome, VerifiedAttachment,
 };
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{Acquire, PgConnection, PgPool, Postgres, Transaction};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -212,7 +212,18 @@ pub async fn process_one(
         bytes,
         &artifact.pdf_checksum,
     )?;
-    let mut guard_tx = pool.begin().await?;
+    // Reserve BOTH connections before taking any authority/source lock. A
+    // revoker may already occupy the other slot in a two-connection pool; in
+    // that case acquisition times out without holding a lock it needs. Keep
+    // the delivery connection through marker and ack instead of returning it
+    // to the pool where a waiting revoker could consume it mid-dispatch.
+    let (mut delivery_conn, mut guard_tx) = tokio::time::timeout(Duration::from_secs(5), async {
+        let delivery_conn = pool.acquire().await?;
+        let guard_tx = pool.begin().await?;
+        Ok::<_, DeliveryError>((delivery_conn, guard_tx))
+    })
+    .await
+    .map_err(|_| DeliveryError::Storage)??;
     // Keep authoritative locks through bounded transport; do not make the
     // dispatch marker depend on the lifetime of this transaction. Guards must
     // only read/lock source records, never mutate or lock delivery records.
@@ -226,8 +237,8 @@ pub async fn process_one(
             Ok(Ok(prepared)) => prepared,
             Ok(Err(_)) | Err(_) => {
                 guard_tx.rollback().await?;
-                return finish_result(
-                    pool,
+                return finish_on_connection(
+                    &mut delivery_conn,
                     &claim,
                     &attempt_id,
                     DeliveryStatus::Retry,
@@ -243,8 +254,8 @@ pub async fn process_one(
         GuardDecision::Suppress(code) => {
             let result = tokio::time::timeout(
                 Duration::from_secs(5),
-                finish_result(
-                    pool,
+                finish_on_connection(
+                    &mut delivery_conn,
                     &claim,
                     &attempt_id,
                     DeliveryStatus::Suppressed,
@@ -269,8 +280,8 @@ pub async fn process_one(
     };
     if message.validate().is_err() {
         guard_tx.rollback().await?;
-        return finish_result(
-            pool,
+        return finish_on_connection(
+            &mut delivery_conn,
             &claim,
             &attempt_id,
             DeliveryStatus::Failed,
@@ -285,7 +296,7 @@ pub async fn process_one(
     // while the first still holds source locks. No source/authority reads or
     // locks may occur in this delivery transaction (source -> delivery order).
     tokio::time::timeout(Duration::from_secs(5), async {
-        let mut delivery_tx = pool.begin().await?;
+        let mut delivery_tx = (&mut *delivery_conn).begin().await?;
         repository::mark_ready(
             &mut delivery_tx,
             &claim,
@@ -315,7 +326,15 @@ pub async fn process_one(
             };
             let result = tokio::time::timeout(
                 Duration::from_secs(5),
-                finish_result(pool, &claim, &attempt_id, status, Some(code), None, false),
+                finish_on_connection(
+                    &mut delivery_conn,
+                    &claim,
+                    &attempt_id,
+                    status,
+                    Some(code),
+                    None,
+                    false,
+                ),
             )
             .await
             .map_err(|_| DeliveryError::Transport);
@@ -360,8 +379,8 @@ pub async fn process_one(
     // leaves the committed dispatch marker for uncertain recovery, never resend.
     let acknowledged = tokio::time::timeout(
         Duration::from_secs(5),
-        finish_result(
-            pool,
+        finish_on_connection(
+            &mut delivery_conn,
             &claim,
             &attempt_id,
             status,
@@ -384,19 +403,39 @@ async fn finish_result(
     provider: Option<&str>,
     local: bool,
 ) -> DeliveryResult<DeliveryStatus> {
-    let mut tx = pool.begin().await?;
+    let mut connection = pool.acquire().await?;
+    finish_on_connection(
+        &mut connection,
+        claim,
+        attempt_id,
+        status,
+        code,
+        provider,
+        local,
+    )
+    .await
+}
+async fn finish_on_connection(
+    connection: &mut PgConnection,
+    claim: &Claim,
+    attempt_id: &str,
+    status: DeliveryStatus,
+    code: Option<&str>,
+    provider: Option<&str>,
+    local: bool,
+) -> DeliveryResult<DeliveryStatus> {
+    let mut tx = connection.begin().await?;
     repository::finish(&mut tx, claim, attempt_id, status, code, provider, local).await?;
     tx.commit().await?;
-    let access = DeliveryAccess {
-        business_id: claim.business_id.clone(),
-        actor_id: claim.actor_id.clone(),
-    };
-    Ok(repository::get(
-        pool,
-        &access,
-        &claim.delivery.document_id,
-        &claim.delivery.id,
+    // Use the reserved connection for the resulting exhausted-retry status;
+    // never acquire a third connection while authority locks remain held.
+    let actual: String = sqlx::query_scalar(
+        "SELECT status FROM document_deliveries WHERE business_id=$1 AND document_id=$2 AND id=$3",
     )
-    .await?
-    .status)
+    .bind(&claim.business_id)
+    .bind(&claim.delivery.document_id)
+    .bind(&claim.delivery.id)
+    .fetch_one(connection)
+    .await?;
+    DeliveryStatus::parse(&actual)
 }
