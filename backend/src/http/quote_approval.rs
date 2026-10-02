@@ -1074,7 +1074,10 @@ mod tests {
         let source = QuoteRevisionSnapshotSource {
             revision_id: revision.revision_id.clone(),
         };
-        let app = base_router.layer(Extension(
+        // Use the shared constructor: layering outside base_router would let
+        // its inner renderer=None Extension shadow this fixture dependency.
+        let app = crate::http::router_with_document_dependencies(
+            AppState::for_tests(crate::DatabaseState::Configured(pool.clone())),
             crate::http::document_delivery::DocumentDeliveryDependencies {
                 // Quote handlers deliberately use their exact revision source.
                 snapshot_source: Arc::new(QuoteRevisionSnapshotSource {
@@ -1082,7 +1085,7 @@ mod tests {
                 }),
                 renderer: Some(renderer.clone()),
             },
-        ));
+        );
         let path = format!(
             "/api/sales-work/{}/quote-revisions/{}",
             revision.quote_id, revision.revision_id
@@ -1212,7 +1215,20 @@ mod tests {
             assert_eq!(response.status(), StatusCode::CREATED);
             private_headers(&response);
             let bytes = response.into_body().collect().await.unwrap().to_bytes();
-            let artifact: ArtifactView = serde_json::from_slice(&bytes).unwrap();
+            // ArtifactView is a server output DTO. Decode the HTTP response as
+            // JSON and compare every field to S5's typed persisted metadata;
+            // production deserialization authority is unnecessary here.
+            let response_json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let response_id = response_json["id"].as_str().unwrap();
+            let artifact = crate::document_delivery::artifact::metadata(
+                &pool,
+                &access.business_id,
+                &revision.quote_id,
+                response_id,
+            )
+            .await
+            .unwrap();
+            assert_eq!(response_json, serde_json::to_value(&artifact).unwrap());
             assert_eq!(artifact.document_id, revision.quote_id);
             assert_eq!(artifact.snapshot_version, revision.revision_number);
             assert_eq!(artifact.snapshot_checksum, revision.snapshot_hash);
