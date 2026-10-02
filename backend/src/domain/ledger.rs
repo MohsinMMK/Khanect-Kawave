@@ -57,6 +57,9 @@ pub struct DocumentView {
     pub memo: String,
     pub offset_amount: Option<String>,
     pub posted_at: Option<String>,
+    pub transaction_date: Option<chrono::NaiveDate>,
+    pub transaction_date_source: Option<String>,
+    pub transaction_sequence: Option<i64>,
     pub journal_id: Option<String>,
     pub tax_status: String,
     pub tax_applied: bool,
@@ -83,6 +86,9 @@ pub struct DocumentSummary {
     pub total: String,
     pub item_count: i64,
     pub posted_at: Option<String>,
+    pub transaction_date: Option<chrono::NaiveDate>,
+    pub transaction_date_source: Option<String>,
+    pub transaction_sequence: Option<i64>,
     pub search_text: String,
 }
 
@@ -894,6 +900,8 @@ pub async fn load_document(
         "SELECT d.id, d.doc_type, d.status, d.doc_number, d.period_id, d.party_id,
                 d.originating_document_id, d.linked_document_id, d.currency, d.memo,
                 d.offset_amount, d.posted_at, j.id AS journal_id,
+                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,
+                CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source WHEN d.posted_at IS NOT NULL THEN 'legacy_recorded' END AS transaction_date_source,d.transaction_sequence,
                 (SELECT swf.work_item_id FROM sales_work_fulfillments swf
                  WHERE swf.sale_document_id = d.id LIMIT 1) AS sales_work_item_id,
                 d.created_at
@@ -964,6 +972,9 @@ pub async fn load_document(
         offset_amount: header
             .try_get::<Option<Decimal>, _>("offset_amount")?
             .map(money_string),
+        transaction_date: header.try_get("transaction_date")?,
+        transaction_date_source: header.try_get("transaction_date_source")?,
+        transaction_sequence: header.try_get("transaction_sequence")?,
         posted_at: header
             .try_get::<Option<DateTime<Utc>>, _>("posted_at")?
             .map(|value| value.to_rfc3339()),
@@ -1133,7 +1144,7 @@ pub async fn list_origin_returns(
     let return_ids: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM documents
          WHERE originating_document_id = $1 AND doc_type = $2 AND status = 'posted'
-         ORDER BY posted_at DESC, created_at DESC, id DESC",
+         ORDER BY COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) DESC, transaction_sequence DESC NULLS LAST, posted_at DESC, created_at DESC, id DESC",
     )
     .bind(origin_id)
     .bind(return_type)
@@ -1252,6 +1263,8 @@ async fn list_documents_page(
                      WHEN i.document_id IS NOT NULL THEN 'recorded_at_issue'
                      ELSE 'current_profile_fallback' END AS party_name_provenance,
                 d.originating_document_id, d.posted_at,
+                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,
+                CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source WHEN d.posted_at IS NOT NULL THEN 'legacy_recorded' END AS transaction_date_source,d.transaction_sequence,
                 COUNT(dl.id) FILTER (WHERE dl.line_kind <> 'account') AS item_count,
                 COALESCE(SUM(dl.line_amount) FILTER (WHERE dl.line_kind <> 'account'), 0) AS gross,
                 COALESCE(SUM(dl.line_amount) FILTER (WHERE dl.line_kind = 'account'), 0) AS discount,
@@ -1334,9 +1347,13 @@ async fn list_documents_page(
                    OR EXISTS (SELECT 1 FROM document_lines search_line
                               WHERE search_line.document_id = documents.id
                                 AND strpos(lower(search_line.identity_snapshot::text), lower($6)) > 0))
-              AND ($7::date IS NULL OR (posted_at AT TIME ZONE 'Asia/Qatar')::date >= $7)
-              AND ($8::date IS NULL OR (posted_at AT TIME ZONE 'Asia/Qatar')::date <= $8)
-            ORDER BY CASE WHEN $9::boolean THEN posted_at END ASC NULLS LAST,
+              AND ($7::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $7)
+              AND ($8::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $8)
+            ORDER BY CASE WHEN $9::boolean THEN COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) END ASC NULLS LAST,
+                     CASE WHEN NOT $9 THEN COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) END DESC NULLS LAST,
+                     CASE WHEN $9 THEN transaction_sequence END ASC NULLS FIRST,
+                     CASE WHEN NOT $9 THEN transaction_sequence END DESC NULLS LAST,
+                     CASE WHEN $9 THEN posted_at END ASC NULLS LAST,
                      CASE WHEN NOT $9 THEN posted_at END DESC NULLS LAST,
                      CASE WHEN $9 THEN created_at END ASC,
                      CASE WHEN NOT $9 THEN created_at END DESC,
@@ -1349,7 +1366,11 @@ async fn list_documents_page(
          LEFT JOIN document_issue_snapshots i ON i.document_id = d.id
          LEFT JOIN document_lines dl ON dl.document_id = d.id
          GROUP BY d.id, p.display_name, i.document_id
-         ORDER BY CASE WHEN $9 THEN d.posted_at END ASC NULLS LAST,
+         ORDER BY CASE WHEN $9 THEN COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) END ASC NULLS LAST,
+                  CASE WHEN NOT $9 THEN COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) END DESC NULLS LAST,
+                  CASE WHEN $9 THEN d.transaction_sequence END ASC NULLS FIRST,
+                  CASE WHEN NOT $9 THEN d.transaction_sequence END DESC NULLS LAST,
+                  CASE WHEN $9 THEN d.posted_at END ASC NULLS LAST,
                   CASE WHEN NOT $9 THEN d.posted_at END DESC NULLS LAST,
                   CASE WHEN $9 THEN d.created_at END ASC,
                   CASE WHEN NOT $9 THEN d.created_at END DESC,
@@ -1390,6 +1411,9 @@ async fn list_documents_page(
                 originating_document_id: row.try_get("originating_document_id")?,
                 total: money_string(total),
                 item_count: row.try_get("item_count")?,
+                transaction_date: row.try_get("transaction_date")?,
+                transaction_date_source: row.try_get("transaction_date_source")?,
+                transaction_sequence: row.try_get("transaction_sequence")?,
                 posted_at: row
                     .try_get::<Option<DateTime<Utc>>, _>("posted_at")?
                     .map(|value| value.to_rfc3339()),

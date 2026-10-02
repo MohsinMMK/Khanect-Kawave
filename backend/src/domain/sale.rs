@@ -109,6 +109,25 @@ pub async fn post_sale_authorized(
     can_override_credit: bool,
     request: SaleRequest,
 ) -> Result<DocumentView, AppError> {
+    post_sale_authorized_dated(
+        pool,
+        actor_id,
+        can_override_price,
+        can_override_credit,
+        request,
+        super::transaction_date::DateInput::default(),
+    )
+    .await
+}
+
+pub async fn post_sale_authorized_dated(
+    pool: &PgPool,
+    actor_id: &str,
+    can_override_price: bool,
+    can_override_credit: bool,
+    request: SaleRequest,
+    date_input: super::transaction_date::DateInput,
+) -> Result<DocumentView, AppError> {
     require_idempotency_key(&request.idempotency_key)?;
     if request
         .lines
@@ -117,7 +136,10 @@ pub async fn post_sale_authorized(
     {
         return Err(AppError::forbidden());
     }
-    let hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
+    let hash = hash_payload(&super::transaction_date::dated_payload(
+        serde_json::to_value(&request).map_err(|_| AppError::internal())?,
+        &date_input,
+    )?);
     let mut tx = pool.begin().await?;
     if let Some((document_id, _)) =
         lock_idempotency(&mut tx, actor_id, &request.idempotency_key, &hash).await?
@@ -126,7 +148,10 @@ pub async fn post_sale_authorized(
         tx.commit().await?;
         return Ok(view);
     }
-    super::transaction_date::admit_today(&mut tx, actor_id).await?;
+    let date_context = super::transaction_date::admit(&mut tx, actor_id, &date_input, true).await?;
+    if date_context.is_historical {
+        super::transaction_date::historical_tenders(&request.settlements, true)?;
+    }
     let view = post_sale_tx(
         &mut tx,
         actor_id,
@@ -219,6 +244,31 @@ pub async fn post_sale_tx_with_reservation_owner(
     // catalog row so policy writes (and item-price variant locks) cannot cycle.
     super::credit::lock_credit_truth(tx).await?;
     lock_pricing_truth(tx).await?;
+    let date_context = super::transaction_date::require(tx).await?;
+    if date_context.is_historical {
+        let configured: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM promotions)")
+            .fetch_one(&mut **tx)
+            .await?;
+        if configured || reservation_owner.is_some() {
+            return Err(AppError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "transaction_date_unsupported",
+                "historical configured promotions and accepted-order fulfillment are unsupported",
+            ));
+        }
+        if request.lines.iter().any(|line| line.kind == "device") {
+            let (coverage,duration): (String,Option<i32>) = sqlx::query_as("SELECT warranty_terms_text,warranty_duration_days FROM shop_settings WHERE id=1 FOR SHARE")
+                .fetch_one(&mut **tx).await?;
+            if request.warranty_policy_id.is_some() || !coverage.is_empty() || duration.is_some() {
+                return Err(AppError::new(
+                    axum::http::StatusCode::BAD_REQUEST,
+                    "transaction_date_unsupported",
+                    "historical warranty coverage is unsupported, including shop defaults",
+                ));
+            }
+        }
+    }
+
     if request.lines.is_empty() {
         return Err(AppError::validation("sale requires lines"));
     }
@@ -309,6 +359,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                 // fulfillment excludes only its own order (consumed below).
                 super::reservations::check_device_atp(tx, device_id, reservation_owner).await?;
                 let variant_id: String = row.try_get("variant_id")?;
+                super::transaction_date::reject_historical_lot(tx, &variant_id).await?;
                 let cost: Decimal = row.try_get("current_cost")?;
                 let device_location_id: String = row.try_get("location_id")?;
                 if device_location_id != location_id {
@@ -339,6 +390,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                     .as_deref()
                     .ok_or_else(|| AppError::validation("variant_id required"))?;
                 let (tracking, _, _) = lock_variant(tx, variant_id).await?;
+                super::transaction_date::reject_historical_lot(tx, variant_id).await?;
                 if tracking != "quantity" {
                     return Err(AppError::validation(
                         "accessory line needs quantity tracking",
@@ -568,6 +620,12 @@ pub async fn post_sale_tx_with_reservation_owner(
     if discount > gross {
         return Err(AppError::validation("discount cannot exceed sale total"));
     }
+    if date_context.is_historical {
+        for pricing in &mut line_pricing {
+            pricing.source_type = "historical_explicit".into();
+            pricing.source_label = "Entered historical price; current policy checked".into();
+        }
+    }
     apply_pricing(&mut prepared, line_pricing)?;
     let net = gross - discount;
     if settlements_total(&settlements) != net {
@@ -735,7 +793,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                     device_id,
                     &posted.document_id,
                     request.warranty_policy_id.as_deref(),
-                    posted.posted_at.date_naive(),
+                    date_context.transaction_date,
                     actor_id,
                 )
                 .await?;

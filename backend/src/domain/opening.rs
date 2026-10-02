@@ -47,8 +47,26 @@ pub async fn post_opening(
     actor_id: &str,
     request: OpeningRequest,
 ) -> Result<DocumentView, AppError> {
+    post_opening_dated(
+        pool,
+        actor_id,
+        request,
+        super::transaction_date::DateInput::default(),
+    )
+    .await
+}
+
+pub async fn post_opening_dated(
+    pool: &PgPool,
+    actor_id: &str,
+    request: OpeningRequest,
+    date_input: super::transaction_date::DateInput,
+) -> Result<DocumentView, AppError> {
     require_idempotency_key(&request.idempotency_key)?;
-    let hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
+    let hash = hash_payload(&super::transaction_date::dated_payload(
+        serde_json::to_value(&request).map_err(|_| AppError::internal())?,
+        &date_input,
+    )?);
     let mut tx = pool.begin().await?;
     if let Some((document_id, _)) =
         lock_idempotency(&mut tx, actor_id, &request.idempotency_key, &hash).await?
@@ -57,7 +75,7 @@ pub async fn post_opening(
         tx.commit().await?;
         return Ok(view);
     }
-    super::transaction_date::admit_today(&mut tx, actor_id).await?;
+    let date_context = super::transaction_date::admit(&mut tx, actor_id, &date_input, true).await?;
     let location_id = super::locations::current_stock_location(&mut tx).await?;
     let mut gl = parse_opening_lines(&request.lines)?;
     for line in &gl {
@@ -67,6 +85,13 @@ pub async fn post_opening(
                 .fetch_optional(&mut *tx)
                 .await?;
         let purpose = purpose.ok_or_else(|| AppError::validation("account not found"))?;
+        if date_context.is_historical && matches!(purpose.as_str(), "cash" | "card_clearing") {
+            return Err(AppError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "transaction_date_unsupported",
+                "historical cash/card opening is unsupported; use bank opening",
+            ));
+        }
         if matches!(purpose.as_str(), "inventory_device" | "inventory_accessory") {
             return Err(AppError::validation(
                 "inventory opening is taken from devices/accessories, not extra lines",
@@ -108,6 +133,7 @@ pub async fn post_opening(
 
     for device in request.devices.clone().unwrap_or_default() {
         let (tracking, required_kind, _) = lock_variant(&mut tx, &device.variant_id).await?;
+        super::transaction_date::reject_historical_lot(&mut tx, &device.variant_id).await?;
         if tracking != "serialized" {
             return Err(AppError::validation("serialized variant required"));
         }
@@ -119,6 +145,21 @@ pub async fn post_opening(
     }
     for accessory in request.accessories.clone().unwrap_or_default() {
         let (tracking, _, _) = lock_variant(&mut tx, &accessory.variant_id).await?;
+        super::transaction_date::reject_historical_lot(&mut tx, &accessory.variant_id).await?;
+        if super::transaction_date::require(&mut tx)
+            .await?
+            .is_historical
+            && (accessory.supplier_lot_code.is_some()
+                || accessory.expiry_date.is_some()
+                || accessory.supplier_id.is_some())
+        {
+            return Err(AppError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "transaction_date_unsupported",
+                "historical lot intake fields are unsupported",
+            ));
+        }
+
         if tracking != "quantity" {
             return Err(AppError::validation("quantity variant required"));
         }

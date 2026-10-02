@@ -25,17 +25,17 @@ use crate::domain::ledger::{
     DocumentSummary, DocumentView, list_document_register_page, list_documents,
     list_origin_returns, load_document_pool,
 };
-use crate::domain::opening::{OpeningRequest, post_opening};
+use crate::domain::opening::{OpeningRequest, post_opening_dated};
 use crate::domain::operational_reports::{
     OperationalReportFilter, operational_alerts, operational_report, operational_report_csv,
 };
 use crate::domain::party::get_party;
 use crate::domain::payments::{
-    ExpenseRequest, MoneyRequest, post_advance_refund, post_customer_deposit,
-    post_customer_receipt, post_deposit_refund, post_expense, post_supplier_advance,
-    post_supplier_payment,
+    ExpenseRequest, MoneyRequest, post_advance_refund, post_customer_deposit_dated,
+    post_customer_receipt_dated, post_deposit_refund, post_expense, post_supplier_advance_dated,
+    post_supplier_payment_dated,
 };
-use crate::domain::purchase::{PurchaseRequest, post_purchase};
+use crate::domain::purchase::{PurchaseRequest, post_purchase_dated};
 use crate::domain::reports::{
     balance_sheet, balance_sheet_csv, general_ledger, party_csv, party_open, party_open_documents,
     party_statement, profit_and_loss, profit_and_loss_csv, stock_csv, stock_valuation,
@@ -46,11 +46,12 @@ use crate::domain::returns::{
     post_purchase_return, post_sale_return, preview_sale_return,
 };
 use crate::domain::reversal::{ReverseRequest, reverse_document};
-use crate::domain::sale::{SaleRequest, post_sale_authorized};
+use crate::domain::sale::{SaleRequest, post_sale_authorized_dated};
 use crate::domain::stock_movements::{
     StockMovementFilter, list_stock_movements, stock_movements_csv,
 };
 use crate::domain::trade_in::{TradeInRequest, post_trade_in};
+use crate::domain::transaction_date::DatedRequest;
 use crate::domain::warranty::{
     ClaimPatch, ClaimWrite, PolicyWrite, create_claim, create_policy, list_claim_page, list_claims,
     list_device_warranties, list_policies, patch_claim,
@@ -187,19 +188,19 @@ pub struct OperationalReportQuery {
 pub async fn create_purchase(
     State(state): State<AppState>,
     user: AuthUser,
-    Json(body): Json<PurchaseRequest>,
+    body: DatedRequest<PurchaseRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     let pool = &__tenant_pool;
-    let view = post_purchase(pool, &user.id, body).await?;
+    let view = post_purchase_dated(pool, &user.id, body.command, body.date).await?;
     Ok(created_document(view, user.role))
 }
 
 pub async fn create_sale(
     State(state): State<AppState>,
     user: AuthUser,
-    Json(body): Json<SaleRequest>,
+    body: DatedRequest<SaleRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
@@ -207,12 +208,13 @@ pub async fn create_sale(
     // token is required only when an automatic promotion actually applies,
     // so plain walk-in sales without promotions stay token-free.
     let pool = &__tenant_pool;
-    let view = post_sale_authorized(
+    let view = post_sale_authorized_dated(
         pool,
         &user.id,
         user.role != Role::Cashier,
         user.role == Role::Owner,
-        body,
+        body.command,
+        body.date,
     )
     .await?;
     Ok(created_document(view, user.role))
@@ -270,7 +272,7 @@ pub async fn create_trade_in(
 pub async fn create_receipt(
     State(state): State<AppState>,
     user: AuthUser,
-    Json(body): Json<MoneyRequest>,
+    body: DatedRequest<MoneyRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
@@ -278,7 +280,7 @@ pub async fn create_receipt(
     Ok((
         StatusCode::CREATED,
         json_document(
-            post_customer_receipt(pool, &user.id, body).await?,
+            post_customer_receipt_dated(pool, &user.id, body.command, body.date).await?,
             user.role,
         ),
     ))
@@ -287,7 +289,7 @@ pub async fn create_receipt(
 pub async fn create_payment(
     State(state): State<AppState>,
     user: AuthUser,
-    Json(body): Json<MoneyRequest>,
+    body: DatedRequest<MoneyRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
@@ -295,7 +297,7 @@ pub async fn create_payment(
     Ok((
         StatusCode::CREATED,
         json_document(
-            post_supplier_payment(pool, &user.id, body).await?,
+            post_supplier_payment_dated(pool, &user.id, body.command, body.date).await?,
             user.role,
         ),
     ))
@@ -304,7 +306,7 @@ pub async fn create_payment(
 pub async fn create_deposit(
     State(state): State<AppState>,
     user: AuthUser,
-    Json(body): Json<MoneyRequest>,
+    body: DatedRequest<MoneyRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
@@ -312,7 +314,7 @@ pub async fn create_deposit(
     Ok((
         StatusCode::CREATED,
         json_document(
-            post_customer_deposit(pool, &user.id, body).await?,
+            post_customer_deposit_dated(pool, &user.id, body.command, body.date).await?,
             user.role,
         ),
     ))
@@ -321,7 +323,7 @@ pub async fn create_deposit(
 pub async fn create_advance(
     State(state): State<AppState>,
     user: AuthUser,
-    Json(body): Json<MoneyRequest>,
+    body: DatedRequest<MoneyRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
@@ -329,7 +331,7 @@ pub async fn create_advance(
     Ok((
         StatusCode::CREATED,
         json_document(
-            post_supplier_advance(pool, &user.id, body).await?,
+            post_supplier_advance_dated(pool, &user.id, body.command, body.date).await?,
             user.role,
         ),
     ))
@@ -380,14 +382,17 @@ pub async fn create_expense(
 pub async fn create_opening(
     State(state): State<AppState>,
     user: AuthUser,
-    Json(body): Json<OpeningRequest>,
+    body: DatedRequest<OpeningRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
-        json_document(post_opening(pool, &user.id, body).await?, user.role),
+        json_document(
+            post_opening_dated(pool, &user.id, body.command, body.date).await?,
+            user.role,
+        ),
     ))
 }
 

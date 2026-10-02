@@ -4,10 +4,10 @@ Source map on authorized base 9bedf9c; implemented edits pending compile/DB veri
 
 | File | Root | Boundary |
 | --- | --- | --- |
-| `opening.rs` | `post_opening` | today guarded now; historical opening milestone 2 |
-| `purchase.rs` | `post_purchase` | today guarded now; historical supplier-only milestone 2 |
-| `sale.rs` | `post_sale_authorized` | today guarded now; historical direct bank/on-account milestone 2 |
-| `payments.rs` | `post_money` | today guarded; four operation bank allowlist milestone 2; refunds remain today |
+| `opening.rs` | `post_opening` | `post_opening_dated`; bank/control/stock opening; historical cash/card rejected |
+| `purchase.rs` | `post_purchase` | `post_purchase_dated`; historical supplier bank/on-account only |
+| `sale.rs` | `post_sale_authorized` | `post_sale_authorized_dated`; historical direct bank/on-account only |
+| `payments.rs` | `post_money` | dated envelope; four historical bank operations; refunds remain today |
 | `payments.rs` | `post_expense` | today only |
 | `posting.rs` | `post_accountant_journal` | today only; separate replay canonicalization |
 | `payment_credits.rs` | `transition_credit_note` | admit only issue; draft cancel remains metadata |

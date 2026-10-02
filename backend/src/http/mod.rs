@@ -550,12 +550,26 @@ pub(crate) fn router_with_document_dependencies(
         .with_state(state)
 }
 
-/// Foundation-only gate: supported dated handlers are enabled together with
-/// eligibility validation in milestone 2. Unknown dates must never be ignored.
+/// Strict date gate for every unsupported workflow; eligible handlers use the
+/// typed DatedRequest extractor plus domain role/tender/policy validation.
 async fn reject_unmounted_transaction_dates(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Result<axum::response::Response, crate::error::AppError> {
+    let supported = request.method() == axum::http::Method::POST
+        && matches!(
+            request.uri().path(),
+            "/api/sales"
+                | "/api/purchases"
+                | "/api/opening-balances"
+                | "/api/receipts"
+                | "/api/payments"
+                | "/api/deposits"
+                | "/api/advances"
+        );
+    if supported {
+        return Ok(next.run(request).await);
+    }
     let is_json = request
         .headers()
         .get(axum::http::header::CONTENT_TYPE)
