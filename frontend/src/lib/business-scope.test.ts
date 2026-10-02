@@ -31,6 +31,17 @@ describe("business request scope", () => {
     controller.activate(null)
     expect(current.assertCurrent).toThrow(BusinessScopeChangedError)
   })
+  it("rejects late responses from a closed workspace and supports Strict Mode resumption", () => {
+    const controller = new BusinessScopeController()
+    controller.activate(a)
+    const capture = controller.capture()
+    controller.setAvailable(false)
+    expect(capture.assertCurrent).toThrow(BusinessScopeChangedError)
+    controller.setAvailable(true)
+    expect(capture.assertCurrent).not.toThrow()
+    controller.activate(b)
+    expect(capture.assertCurrent).toThrow(BusinessScopeChangedError)
+  })
   it("captures dispatch identity rather than a mutable profile reference", () => {
     const controller = new BusinessScopeController()
     const scope = { ...a }

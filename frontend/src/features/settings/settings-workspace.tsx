@@ -49,6 +49,7 @@ import { ReadinessSection } from "./settings-readiness"
 import { SystemSection } from "./settings-system"
 import { DeviceInputSection } from "./settings-device-input"
 import { TeamSection } from "./settings-team"
+import { BusinessTeamSection } from "./settings-business-team"
 import { WarrantySection } from "./settings-warranty"
 
 const SECTION_OPTIONS: {
@@ -99,6 +100,8 @@ export function SettingsWorkspace({
     }
   }, [initialSection])
   const isOwnerUser = Boolean(user && isOwner(user.role))
+  const managedBusiness =
+    user?.identity?.kind === "managed" ? user.current_business : undefined
   const visibleSections = SECTION_OPTIONS.filter(
     (section) => section.value !== "readiness" || isOwnerUser
   )
@@ -111,7 +114,8 @@ export function SettingsWorkspace({
   const users = useQuery({
     queryKey: keys.users,
     queryFn: async () => requireUsers(await fetchUsers()),
-    enabled: open && activeSection === "team" && isOwnerUser,
+    enabled:
+      open && activeSection === "team" && isOwnerUser && !managedBusiness,
   })
   const locations = useQuery({
     queryKey: keys.inventoryLocations,
@@ -239,11 +243,24 @@ export function SettingsWorkspace({
                         canEdit={isOwnerUser}
                       />
                     ) : activeSection === "team" ? (
-                      <TeamSection
-                        canManage={isOwnerUser}
-                        currentRole={user?.role}
-                        users={users}
-                      />
+                      managedBusiness ? (
+                        <BusinessTeamSection
+                          key={`${managedBusiness.business_id}:${user!.id}`}
+                          businessId={managedBusiness.business_id}
+                          staffId={user!.id}
+                          currentEmail={user?.identity?.email ?? null}
+                          canManage={
+                            user?.capabilities?.includes("member_manage") ??
+                            false
+                          }
+                        />
+                      ) : (
+                        <TeamSection
+                          canManage={isOwnerUser}
+                          currentRole={user?.role}
+                          users={users}
+                        />
+                      )
                     ) : activeSection === "appearance" ? (
                       <AppearanceSection />
                     ) : activeSection === "devices" ? (

@@ -15,6 +15,11 @@ export class BusinessScopeChangedError extends Error {
 export class BusinessScopeController {
   private generation = 0
   private scope: BusinessScope | null = null
+  private available = true
+
+  setAvailable(available: boolean) {
+    this.available = available
+  }
 
   activate(scope: BusinessScope | null) {
     this.generation += 1
@@ -31,7 +36,7 @@ export class BusinessScopeController {
           ? ["business", scope.businessId, scope.membershipId, ...key]
           : ["business", "unselected", ...key],
       assertCurrent: () => {
-        if (generation !== this.generation)
+        if (!this.available || generation !== this.generation)
           throw new BusinessScopeChangedError()
       },
     }
