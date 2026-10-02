@@ -16,14 +16,18 @@
       "name": "Khanect Kawave fixture shop",
       "address": "Doha, Qatar",
       "phone": "+974 5550 0000",
-      "email": "shop@example.invalid"
+      "email": "shop@example.invalid",
+      "legal_name": "Frozen shop trading LLC",
+      "contact_name": "Recorded shop contact"
     },
     "party_id": "fixture-customer",
     "customer": {
       "name": "Fixture customer العربية Café",
-      "address": "Fixture business address, Doha, Qatar",
+      "address": "Frozen address line one\nRecorded Doha address line two",
       "phone": "5550000",
-      "email": "fixture@example.invalid"
+      "email": "fixture@example.invalid",
+      "legal_name": "Frozen customer trading <&> LLC",
+      "contact_name": "Recorded customer contact"
     },
     "currency": "QAR",
     "issued_at": "2026-10-02T12:00:00+00:00",
@@ -82,7 +86,7 @@
     }
   },
   "expected": {
-    "canonical_sha256": "57422512fd09a66ef0e71dafd749de9443c37e0afc5beebb84bf66f41d4bd02b",
+    "canonical_sha256": "0391ff38c1f2bd79bbe3a9a57dd22277cbf602e922da087bca0aa909baaca362",
     "subtotal": "0.03",
     "discount": "0.01",
     "tax": "0.00",
@@ -103,7 +107,13 @@
       "Agreed offer: repair after approval; retain customer reference.",
       "Accepted customer reference",
       "PO-ACCEPTED-42",
-      "Accepted payment terms (days)"
+      "Accepted payment terms (days)",
+      "Legal name: Frozen shop trading LLC",
+      "Contact name: Recorded shop contact",
+      "Legal name: Frozen customer trading <&> LLC",
+      "Contact name: Recorded customer contact",
+      "Frozen address line one",
+      "Recorded Doha address line two"
     ],
     "forbidden_text": [
       "Current outstanding balance",
