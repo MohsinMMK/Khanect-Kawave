@@ -88,6 +88,64 @@ fn accepted_offer_text_and_reference_are_canonical_and_optional() {
 }
 
 #[test]
+fn effective_date_is_optional_and_does_not_rewrite_actual_issue_time() {
+    let legacy: RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    let old_hash = render_document_sha256(&legacy).unwrap();
+    assert_eq!(
+        old_hash,
+        include_str!("fixtures/render_document_v1.sha256").trim()
+    );
+    assert!(legacy.transaction_date.is_none());
+    assert!(legacy.transaction_date_source.is_none());
+    let old_json = serde_json::to_value(&legacy).unwrap();
+    assert!(old_json.get("transaction_date").is_none());
+    assert!(old_json.get("transaction_date_source").is_none());
+    let mut explicit_null = old_json.clone();
+    explicit_null["transaction_date"] = serde_json::Value::Null;
+    explicit_null["transaction_date_source"] = serde_json::Value::Null;
+    let null_legacy: RenderDocument = serde_json::from_value(explicit_null).unwrap();
+    assert_eq!(render_document_sha256(&null_legacy).unwrap(), old_hash);
+    let mut historical = legacy.clone();
+    historical.transaction_date = Some("2026-06-01".into());
+    historical.transaction_date_source = Some("explicit".into());
+    let reference: RenderDocument = serde_json::from_str(include_str!(
+        "fixtures/render_document_v1_transaction_date.json"
+    ))
+    .unwrap();
+    assert_eq!(reference, historical);
+    let historical_json = serde_json::to_value(&historical).unwrap();
+    assert_eq!(historical_json["transaction_date"], "2026-06-01");
+    assert_eq!(historical_json["transaction_date_source"], "explicit");
+    assert_eq!(historical_json["issued_at"], old_json["issued_at"]);
+    assert_eq!(historical.amounts, legacy.amounts);
+    assert_eq!(historical.lines, legacy.lines);
+    assert_eq!(historical.terms, legacy.terms);
+    assert!(historical_json.get("backdate_reason").is_none());
+    assert!(historical_json.get("transaction_sequence").is_none());
+    assert_ne!(render_document_sha256(&historical).unwrap(), old_hash);
+    assert_eq!(
+        serde_json::from_value::<RenderDocument>(historical_json).unwrap(),
+        historical
+    );
+    let mut changed = historical.clone();
+    changed.transaction_date = Some("2026-06-02".into());
+    assert_ne!(
+        render_document_sha256(&changed).unwrap(),
+        render_document_sha256(&historical).unwrap()
+    );
+    changed = historical.clone();
+    changed.transaction_date_source = Some("server_today".into());
+    assert_ne!(
+        render_document_sha256(&changed).unwrap(),
+        render_document_sha256(&historical).unwrap()
+    );
+    let mut invalid = old_json;
+    invalid["transaction_date"] = serde_json::json!("2026-02-30");
+    assert!(serde_json::from_value::<RenderDocument>(invalid).is_err());
+}
+
+#[test]
 fn credit_allowance_original_ar_uses_signed_on_account_evidence() {
     use crate::domain::ledger::{
         original_on_account_doc_eligible, original_on_account_from_evidence,
