@@ -2513,6 +2513,9 @@ mod live {
         )
         .await;
         let identity = identity_of(&pool, "bump.owner@example.com").await;
+        let _cookies = login_ok(router.clone(), "bump.owner@example.com", SETUP_PASSWORD).await;
+        let presenter: String = sqlx::query_scalar("SELECT session_id FROM kawave_control.sessions WHERE identity_id=$1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1")
+            .bind(&identity).fetch_one(&pool).await.expect("presenter session");
         // A pre-change reset cap exists (version 1).
         send(
             router.clone(),
@@ -2552,6 +2555,7 @@ mod live {
             crate::auth::managed::change_managed_password(
                 &pool_c,
                 &ident_c,
+                &presenter,
                 SETUP_PASSWORD,
                 RESET_PASSWORD,
                 None,
@@ -2915,5 +2919,73 @@ mod live {
             .await
             .expect("no schema");
         assert_eq!(businesses, 0);
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "owned disposable Docker DB; coordinator slot required"]
+    async fn suspended_reset_redemption_rolls_back_and_same_token_ready_retry_succeeds() {
+        let _guard = LIVE_DB.lock().await;
+        let db = OwnedTestPostgres::spawn();
+        let pool = db.migrated_pool().await;
+        let (state, spool) = lifecycle_state(&pool, &db.url);
+        let router = app(state.clone());
+        let (cookies, setup) = full_flow(
+            router.clone(),
+            &state,
+            &spool.0,
+            "same.token@example.com",
+            SETUP_PASSWORD,
+        )
+        .await;
+        let mail = state.lifecycle.resolve_mail();
+        crate::auth::lifecycle::request_reset(
+            &pool,
+            &mail,
+            Some("10.11.12.13".parse().unwrap()),
+            "same.token@example.com",
+        )
+        .await
+        .unwrap();
+        drain_lifecycle_once(&state).await.unwrap();
+        let raw = spool_tokens(&spool.0)
+            .into_iter()
+            .find(|token| token != &setup)
+            .unwrap();
+        let identity = identity_of(&pool, "same.token@example.com").await;
+        let before:(String,i32)=sqlx::query_as("SELECT password_hash,credential_version FROM kawave_control.identities WHERE identity_id=$1").bind(&identity).fetch_one(&pool).await.unwrap();
+        sqlx::query("UPDATE kawave_control.businesses SET status='suspended' WHERE business_id IN(SELECT business_id FROM kawave_control.memberships WHERE identity_id=$1)").bind(&identity).execute(&pool).await.unwrap();
+        assert_eq!(
+            crate::auth::lifecycle::confirm_reset(&pool, None, RESET_PASSWORD, &raw)
+                .await
+                .unwrap_err()
+                .code,
+            "unauthenticated"
+        );
+        let after:(String,i32)=sqlx::query_as("SELECT password_hash,credential_version FROM kawave_control.identities WHERE identity_id=$1").bind(&identity).fetch_one(&pool).await.unwrap();
+        assert_eq!(before, after);
+        let unconsumed:bool=sqlx::query_scalar("SELECT consumed_at IS NULL AND revoked_at IS NULL FROM kawave_control.lifecycle_caps WHERE token_hash=$1").bind(crate::auth::session::hash_token(&raw)).fetch_one(&pool).await.unwrap();
+        assert!(unconsumed);
+        let sessions:i64=sqlx::query_scalar("SELECT count(*) FROM kawave_control.sessions WHERE identity_id=$1 AND revoked_at IS NULL").bind(&identity).fetch_one(&pool).await.unwrap();
+        assert_eq!(sessions, 1);
+        sqlx::query("UPDATE kawave_control.businesses SET status='ready' WHERE business_id IN(SELECT business_id FROM kawave_control.memberships WHERE identity_id=$1)").bind(&identity).execute(&pool).await.unwrap();
+        assert!(
+            crate::auth::lifecycle::confirm_reset(&pool, None, RESET_PASSWORD, &raw)
+                .await
+                .unwrap()
+                .reset
+        );
+        assert_eq!(
+            crate::test_support::get_authed(router.clone(), "/api/auth/me", &cookies)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            crate::auth::lifecycle::confirm_reset(&pool, None, RESET_PASSWORD, &raw)
+                .await
+                .unwrap_err()
+                .code,
+            "unauthenticated"
+        );
+        let _ = login_ok(router, "same.token@example.com", RESET_PASSWORD).await;
     }
 }

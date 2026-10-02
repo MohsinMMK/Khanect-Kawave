@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
 import { StepFlow, StepPanel } from "@/components/step-flow"
@@ -6,10 +7,10 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Package01Icon } from "@hugeicons/core-free-icons"
 import {
   useInfiniteQuery,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
@@ -247,8 +248,12 @@ export function SalesWorkspace({
     onSuccess: async (document) => {
       toast.success(`Posted ${document.doc_number}`)
       setIdempotencyKey(newIdempotencyKey("sr"))
-      void queryClient.invalidateQueries({ queryKey: ["documents"] })
-      void queryClient.invalidateQueries({ queryKey: ["devices"] })
+      void queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["documents"]),
+      })
+      void queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["devices"]),
+      })
       await navigate({
         to: "/documents/$documentId",
         params: { documentId: document.id },
@@ -346,13 +351,13 @@ export function SalesWorkspace({
     original.data?.lines.some((line) => line.pricing?.net_entitlement)
   )
   const returnPreview = useQuery({
-    queryKey: [
+    queryKey: businessQueryKey([
       "sale-return-preview",
       originalId,
       selectedDevices,
       accQty,
       selectedServices,
-    ],
+    ]),
     queryFn: () =>
       previewSaleReturn({
         original_sale_id: originalId,

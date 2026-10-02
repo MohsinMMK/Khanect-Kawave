@@ -218,6 +218,8 @@ impl FromRequestParts<AppState> for AuthUser {
             Err(error) if error.is_auth_failure() => load_managed_user(state, &jar).await?,
             Err(error) => return Err(error),
         };
+        crate::auth::business_context::BusinessContext::from_user(&user)?
+            .require_expected(&parts.headers)?;
         if !matches!(
             parts.method,
             axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS

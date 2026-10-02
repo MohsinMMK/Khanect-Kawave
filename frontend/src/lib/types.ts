@@ -1,9 +1,27 @@
+import type { RenderDocument } from "./render-document"
+
 export type Role = "owner" | "accountant" | "cashier"
 
 export type AuthUser = {
   id: string
   username: string
   role: Role
+  business_context?: {
+    business_id: string
+    identity_id: string | null
+    credential_version: number | null
+    membership_version: number | null
+    context_key: string
+  }
+  capabilities?: string[]
+  current_business?: { business_id: string; display_name: string | null }
+  identity?: {
+    kind: "managed" | "legacy"
+    email: string | null
+    email_verified: boolean
+    display_name: string | null
+  }
+  onboarding?: { complete: boolean; managed: boolean }
 }
 
 export type ApiErrorBody = {
@@ -14,6 +32,13 @@ export type ApiErrorBody = {
 }
 
 export type ShopSettings = {
+  business_address?: string | null
+  business_phone?: string | null
+  business_email?: string | null
+  document_template_default?: "simple" | "detailed"
+  document_paper_default?: "a4" | "a5" | "thermal"
+  configuration_version?: number
+  onboarding_completed_at?: string | null
   shop_name: string
   base_currency: string
   money_scale: number
@@ -494,6 +519,9 @@ export type Period = {
 export type OpenPeriod = Pick<Period, "id" | "name" | "starts_on" | "ends_on">
 
 export type Party = {
+  legal_name?: string | null
+  address?: string | null
+  contact_name?: string | null
   id: string
   display_name: string
   is_customer: boolean
@@ -910,6 +938,10 @@ export type DocumentListRow = {
 }
 
 export type DocumentView = {
+  /** Additive v1 snapshot. Absent only for pre-upgrade API compatibility. */
+  render_document?: RenderDocument
+  render_document_sha256?: string
+
   id: string
   doc_type: string
   status: string

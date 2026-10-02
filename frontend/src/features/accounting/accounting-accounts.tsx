@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { SearchField } from "@/components/search-field"
 import { useEffect, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -15,6 +16,8 @@ import { keys } from "@/lib/query-keys"
 export function AccountsPanel({
   onBusyChange,
 }: { onBusyChange?: (busy: boolean) => void } = {}) {
+  const businessAction = useBusinessAction()
+
   const queryClient = useQueryClient()
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: fetchAccounts })
   const [search, setSearch] = useState("")
@@ -135,13 +138,15 @@ export function AccountsPanel({
               setError(null)
               setPending(true)
               try {
-                await createAccount({
-                  code: code.trim(),
-                  name: name.trim(),
-                  nature,
-                  report_group: reportGroup.trim(),
-                  account_purpose: purpose.trim(),
-                })
+                await businessAction(() =>
+                  createAccount({
+                    code: code.trim(),
+                    name: name.trim(),
+                    nature,
+                    report_group: reportGroup.trim(),
+                    account_purpose: purpose.trim(),
+                  })
+                )
                 toast.success("Account created")
                 setCode("")
                 setName("")

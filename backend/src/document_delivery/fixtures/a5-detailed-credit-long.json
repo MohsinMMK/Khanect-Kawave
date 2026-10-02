@@ -1,0 +1,116 @@
+{
+  "name": "a5-detailed-credit-long",
+  "selection": {
+    "template": "detailed",
+    "template_version": 1,
+    "paper": "a5"
+  },
+  "document": {
+    "contract_version": 1,
+    "document_id": "fixture-a5-detailed-credit-long",
+    "document_type": "sale_credit_note",
+    "document_number": "KW-CN-FIXTURE-0001",
+    "snapshot_version": 1,
+    "identity_provenance": "recorded_at_issue",
+    "issuer": {
+      "name": "Khanect Kawave fixture shop",
+      "address": "Doha, Qatar",
+      "phone": "+974 5550 0000",
+      "email": null
+    },
+    "party_id": "fixture-customer",
+    "customer": {
+      "name": "Fixture customer العربية Café",
+      "address": null,
+      "phone": "5550000",
+      "email": null
+    },
+    "currency": "QAR",
+    "issued_at": "2026-10-02T12:00:00+00:00",
+    "tax_status": "not_configured",
+    "tax_applied": false,
+    "lines": [
+      {
+        "line_no": 1,
+        "line_kind": "service",
+        "quantity": "3.0000",
+        "unit_price": "0.01",
+        "gross_amount": "0.03",
+        "net_amount": "0.02",
+        "identity": {
+          "recorded_at_posting": true,
+          "brand": null,
+          "product_name": null,
+          "variant_name": null,
+          "sku": null,
+          "service_name": "Recorded credit description Café العربية. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. A long frozen service description must wrap across printed pages without changing money. ",
+          "base_unit_name": null,
+          "base_unit_symbol": null,
+          "pack_name": null,
+          "pack_symbol": null,
+          "transaction_quantity": null,
+          "transaction_unit_price": null,
+          "imeis": [],
+          "serial": null
+        }
+      }
+    ],
+    "amounts": {
+      "subtotal": "0.03",
+      "discount": "0.01",
+      "tax": "0.00",
+      "total": "0.02"
+    },
+    "original_on_account": "-0.02",
+    "terms": {
+      "payment_terms_days": 30,
+      "due_on": "2026-11-01",
+      "provenance": "captured_at_posting"
+    },
+    "references": {
+      "originating_document_id": "fixture-original-sale",
+      "linked_document_id": null
+    }
+  },
+  "expected": {
+    "canonical_sha256": "0ebeee86edaa3503f4c0ff2efb1cfaf1ae1262c944bee566f4ab5da1038a5c32",
+    "subtotal": "0.03",
+    "discount": "0.01",
+    "tax": "0.00",
+    "total": "0.02",
+    "quantity": "3.0000",
+    "unit_price": "0.01",
+    "line_net": "0.02",
+    "original_on_account": "-0.02",
+    "required_text": [
+      "Non-tax document. No tax applied.",
+      "Snapshot 1",
+      "KW-CN-FIXTURE-0001",
+      "0.02",
+      "References and terms",
+      "2026-11-01",
+      "30",
+      "Credit note",
+      "-0.02",
+      "fixture-original-sale"
+    ],
+    "forbidden_text": [
+      "Current outstanding balance",
+      "Cost of goods",
+      "<script>alert"
+    ],
+    "page_count_min": 2,
+    "page_count_max": 12,
+    "width_mm": 148,
+    "height_mm": 210,
+    "roll_height_min_mm": null,
+    "roll_height_max_mm": null,
+    "content_margin_mm": 10,
+    "financial_pairs": {
+      "Subtotal QAR": "0.03",
+      "Discount QAR": "0.01",
+      "Tax QAR": "0.00",
+      "Total QAR": "0.02"
+    }
+  }
+}

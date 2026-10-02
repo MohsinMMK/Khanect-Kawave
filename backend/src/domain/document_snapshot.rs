@@ -15,10 +15,18 @@ pub enum IdentityProvenance {
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct DocumentIdentity {
+    /// Known customer type captured at issue, omitted for legacy/unknown identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_type: Option<crate::domain::party::PartyEntityType>,
     pub name: Option<String>,
     pub address: Option<String>,
     pub phone: Option<String>,
     pub email: Option<String>,
+    /// New identity facts only. Old snapshot JSON/digest stays unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legal_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -73,6 +81,29 @@ pub struct RenderReferences {
     pub linked_document_id: Option<String>,
 }
 
+/// Frozen public offer evidence linked to an accepted operational quote. These
+/// identifiers are output facts, never authority for selecting a business.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct RenderAcceptedOffer {
+    pub business_id: String,
+    pub quote_id: String,
+    pub revision_id: String,
+    pub snapshot_hash: String,
+    pub offered_terms: Option<String>,
+    pub customer_reference: Option<String>,
+    pub payment_terms_days: Option<i32>,
+}
+
+/// Trusted internal posting input, created only after S3 verifies the accepted
+/// revision and receipt under the work lock. No request Deserialize implementation.
+pub struct IssueIdentityOverride {
+    pub issuer: DocumentIdentity,
+    pub customer: Option<DocumentIdentity>,
+    pub party_id: Option<String>,
+    pub tax_status: String,
+    pub accepted_offer: RenderAcceptedOffer,
+}
+
 /// Immutable financial/identity facts. Current residual AR, permissions,
 /// delivery state and template selection belong in a separate live envelope.
 /// Business ID is supplied by the authorized S1 context, never an input header.
@@ -97,6 +128,10 @@ pub struct RenderDocument {
     pub original_on_account: String,
     pub terms: RenderTerms,
     pub references: RenderReferences,
+    /// Additive v1 extension. Omitted for direct/legacy sales and quotations so
+    /// pre-extension typed fixture digests remain byte-for-byte unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_offer: Option<RenderAcceptedOffer>,
 }
 
 /// Stable serde struct field order; no floating-point numbers or live fields.
@@ -162,13 +197,58 @@ pub async fn capture_issue_identity(
     tx: &mut Transaction<'_, Postgres>,
     document_id: &str,
 ) -> Result<(), AppError> {
+    capture_issue_identity_with_override(tx, document_id, None).await
+}
+
+pub async fn capture_issue_identity_with_override(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: &str,
+    identity: Option<&IssueIdentityOverride>,
+) -> Result<(), AppError> {
+    if let Some(identity) = identity {
+        let result = sqlx::query(
+            "INSERT INTO document_issue_snapshots
+                (document_id,issuer,customer,tax_status,tax_applied,accepted_offer)
+             SELECT id,$2,$3,$4,false,$5 FROM documents
+             WHERE id=$1 AND doc_type='sale' AND party_id IS NOT DISTINCT FROM $6",
+        )
+        .bind(document_id)
+        .bind(serde_json::to_value(&identity.issuer).map_err(|_| AppError::internal())?)
+        .bind(
+            identity
+                .customer
+                .as_ref()
+                .map(serde_json::to_value)
+                .transpose()
+                .map_err(|_| AppError::internal())?,
+        )
+        .bind(&identity.tax_status)
+        .bind(serde_json::to_value(&identity.accepted_offer).map_err(|_| AppError::internal())?)
+        .bind(&identity.party_id)
+        .execute(&mut **tx)
+        .await?;
+        if result.rows_affected() != 1 {
+            return Err(AppError::conflict(
+                "accepted quotation identity does not match sale",
+            ));
+        }
+        return Ok(());
+    }
     let result = sqlx::query(
         "INSERT INTO document_issue_snapshots (document_id, issuer, customer, tax_status, tax_applied)
          SELECT d.id,
-                jsonb_build_object('name',s.shop_name,'address',NULL,'phone',NULL,'email',NULL),
+                jsonb_build_object('name',s.shop_name,
+                    'address',NULLIF(to_jsonb(s)->>'business_address',''),
+                    'phone',NULLIF(to_jsonb(s)->>'business_phone',''),
+                    'email',NULLIF(to_jsonb(s)->>'business_email','')),
                 CASE WHEN d.party_id IS NULL THEN NULL ELSE
-                  jsonb_build_object('name',p.display_name,'address',NULL,
-                                     'phone',NULLIF(p.phone,''),'email',NULLIF(p.email,'')) END,
+                  jsonb_build_object('name',p.display_name,
+                                     'address',NULLIF(to_jsonb(p)->>'address',''),
+                                     'phone',NULLIF(p.phone,''),'email',NULLIF(p.email,''),
+                                     'legal_name',NULLIF(to_jsonb(p)->>'legal_name',''),
+                                     'contact_name',NULLIF(to_jsonb(p)->>'contact_name',''))
+                  || jsonb_strip_nulls(jsonb_build_object(
+                       'entity_type',to_jsonb(p)->>'entity_type')) END,
                 CASE WHEN s.tax_configured THEN s.tax_treatment ELSE 'not_configured' END,
                 s.tax_applied
          FROM documents d CROSS JOIN shop_settings s LEFT JOIN parties p ON p.id=d.party_id

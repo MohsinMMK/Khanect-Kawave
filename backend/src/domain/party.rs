@@ -7,10 +7,44 @@ use crate::money::money_string;
 
 use super::credit::parse_limit;
 
+/// Explicit profile classification, independent of customer/supplier roles.
+/// NULL legacy storage maps to Unknown; it is never inferred from other facts.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PartyEntityType {
+    Person,
+    Company,
+    #[default]
+    Unknown,
+}
+
+impl PartyEntityType {
+    pub fn recorded_value(self) -> Option<&'static str> {
+        match self {
+            Self::Person => Some("person"),
+            Self::Company => Some("company"),
+            Self::Unknown => None,
+        }
+    }
+
+    pub fn from_recorded_value(value: Option<&str>) -> Result<Self, AppError> {
+        match value {
+            Some("person") => Ok(Self::Person),
+            Some("company") => Ok(Self::Company),
+            None => Ok(Self::Unknown),
+            _ => Err(AppError::internal()),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Party {
+    pub entity_type: PartyEntityType,
     pub id: String,
     pub display_name: String,
+    pub legal_name: Option<String>,
+    pub address: Option<String>,
+    pub contact_name: Option<String>,
     pub is_customer: bool,
     pub is_supplier: bool,
     pub notes: String,
@@ -33,7 +67,16 @@ pub struct Party {
 
 #[derive(Debug, Deserialize)]
 pub struct PartyWrite {
+    /// Omission/null preserves on PATCH. Explicit unknown clears classification.
+    pub entity_type: Option<PartyEntityType>,
     pub display_name: String,
+    /// Omitted preserves existing profile; null/blank explicitly clears it.
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+    pub legal_name: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+    pub address: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+    pub contact_name: Option<Option<String>>,
     pub is_customer: bool,
     pub is_supplier: bool,
     pub notes: Option<String>,
@@ -75,6 +118,26 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
         return Err(AppError::validation(
             "display_name must be 1 to 200 characters",
         ));
+    }
+    for (field, value, limit, multiline) in [
+        ("legal_name", &write.legal_name, 200, false),
+        ("address", &write.address, 2000, true),
+        ("contact_name", &write.contact_name, 200, false),
+    ] {
+        if let Some(value) = normalized_profile_value(value) {
+            if value.chars().count() > limit {
+                return Err(AppError::validation(format!(
+                    "{field} must be at most {limit} characters"
+                )));
+            }
+            if value.chars().any(|character| {
+                character.is_control() && !(multiline && matches!(character, '\n' | '\r'))
+            }) {
+                return Err(AppError::validation(format!(
+                    "{field} contains unsupported control characters"
+                )));
+            }
+        }
     }
     if !write.is_customer && !write.is_supplier {
         return Err(AppError::validation(
@@ -185,6 +248,16 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
     Ok(())
 }
 
+/// A nullable profile field has three states. Keep omission separate from the
+/// normalized value so a blank/null clears while an old client preserves it.
+fn normalized_profile_value(value: &Option<Option<String>>) -> Option<&str> {
+    value
+        .as_ref()
+        .and_then(|value| value.as_deref())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
 fn has_control_write(write: &PartyWrite) -> bool {
     write.customer_group_id.is_some()
         || write.customer_payment_terms_days.is_some()
@@ -249,6 +322,7 @@ pub async fn list_parties(pool: &PgPool) -> Result<Vec<Party>, AppError> {
     let rows = sqlx::query(
         "SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
                 p.phone, p.email, p.source_context, p.created_at,
+                p.legal_name, p.address, p.contact_name, p.entity_type,
                 p.customer_group_id, cg.name AS customer_group_name,
                 p.customer_payment_terms_days, p.customer_credit_limit,
                 cg.credit_limit AS customer_group_credit_limit,
@@ -280,6 +354,7 @@ pub async fn get_party(pool: &PgPool, id: &str) -> Result<Party, AppError> {
     let row = sqlx::query(
         "SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
                 p.phone, p.email, p.source_context, p.created_at,
+                p.legal_name, p.address, p.contact_name, p.entity_type,
                 p.customer_group_id, cg.name AS customer_group_name,
                 p.customer_payment_terms_days, p.customer_credit_limit,
                 cg.credit_limit AS customer_group_credit_limit,
@@ -338,8 +413,9 @@ pub async fn create_party(
         "INSERT INTO parties (
             id, display_name, is_customer, is_supplier, notes, created_by_user_id,
             customer_group_id, customer_payment_terms_days, customer_credit_limit,
-            supplier_payment_terms_days, phone, email, source_context
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+            supplier_payment_terms_days, phone, email, source_context,
+            legal_name, address, contact_name, entity_type
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
     )
     .bind(&id)
     .bind(write.display_name.trim())
@@ -375,6 +451,10 @@ pub async fn create_party(
     .bind(write.phone.as_deref().unwrap_or("").trim())
     .bind(write.email.as_deref().unwrap_or("").trim())
     .bind(write.source_context.as_deref().unwrap_or("directory"))
+    .bind(normalized_profile_value(&write.legal_name))
+    .bind(normalized_profile_value(&write.address))
+    .bind(normalized_profile_value(&write.contact_name))
+    .bind(write.entity_type.unwrap_or_default().recorded_value())
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -385,7 +465,9 @@ pub async fn create_party(
                 'customer_payment_terms_days', $5::integer,
                 'customer_credit_limit', $6::numeric,
                 'supplier_payment_terms_days', $7::integer,
-                'source_context', $8::text
+                'source_context', $8::text,
+                'legal_name', $9::text, 'address', $10::text, 'contact_name', $11::text,
+                'entity_type', COALESCE($12::text, 'unknown'), 'display_name', $13::text
             ))",
     )
     .bind(new_id())
@@ -417,6 +499,11 @@ pub async fn create_party(
             .and_then(|value| *value),
     )
     .bind(write.source_context.as_deref().unwrap_or("directory"))
+    .bind(normalized_profile_value(&write.legal_name))
+    .bind(normalized_profile_value(&write.address))
+    .bind(normalized_profile_value(&write.contact_name))
+    .bind(write.entity_type.unwrap_or_default().recorded_value())
+    .bind(write.display_name.trim())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -452,12 +539,15 @@ pub async fn update_party(
     super::pricing::lock_pricing_truth(&mut tx).await?;
     let before = sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
+            'display_name', display_name,
+            'entity_type', COALESCE(entity_type, 'unknown'),
             'is_customer', is_customer,
             'is_supplier', is_supplier,
             'customer_group_id', customer_group_id,
             'customer_payment_terms_days', customer_payment_terms_days,
             'customer_credit_limit', customer_credit_limit,
-            'supplier_payment_terms_days', supplier_payment_terms_days
+            'supplier_payment_terms_days', supplier_payment_terms_days,
+            'legal_name', legal_name, 'address', address, 'contact_name', contact_name
          ) FROM parties WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -482,6 +572,10 @@ pub async fn update_party(
             customer_payment_terms_days = CASE WHEN NOT $3 THEN NULL WHEN $10 THEN $11 ELSE customer_payment_terms_days END,
             customer_credit_limit = CASE WHEN NOT $3 THEN NULL WHEN $12 THEN $13 ELSE customer_credit_limit END,
             supplier_payment_terms_days = CASE WHEN NOT $4 THEN NULL WHEN $14 THEN $15 ELSE supplier_payment_terms_days END,
+            legal_name = CASE WHEN $16 THEN $17 ELSE legal_name END,
+            address = CASE WHEN $18 THEN $19 ELSE address END,
+            contact_name = CASE WHEN $20 THEN $21 ELSE contact_name END,
+            entity_type = CASE WHEN $22 THEN $23 ELSE entity_type END,
             updated_at = now()
          WHERE id = $1",
     )
@@ -518,6 +612,14 @@ pub async fn update_party(
             .as_ref()
             .and_then(|value| *value),
     )
+    .bind(write.legal_name.is_some())
+    .bind(normalized_profile_value(&write.legal_name))
+    .bind(write.address.is_some())
+    .bind(normalized_profile_value(&write.address))
+    .bind(write.contact_name.is_some())
+    .bind(normalized_profile_value(&write.contact_name))
+    .bind(write.entity_type.is_some())
+    .bind(write.entity_type.and_then(PartyEntityType::recorded_value))
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
@@ -525,12 +627,15 @@ pub async fn update_party(
     }
     let after = sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
+            'display_name', display_name,
+            'entity_type', COALESCE(entity_type, 'unknown'),
             'is_customer', is_customer,
             'is_supplier', is_supplier,
             'customer_group_id', customer_group_id,
             'customer_payment_terms_days', customer_payment_terms_days,
             'customer_credit_limit', customer_credit_limit,
-            'supplier_payment_terms_days', supplier_payment_terms_days
+            'supplier_payment_terms_days', supplier_payment_terms_days,
+            'legal_name', legal_name, 'address', address, 'contact_name', contact_name
          ) FROM parties WHERE id = $1",
     )
     .bind(id)
@@ -637,6 +742,12 @@ fn map_party(row: sqlx::postgres::PgRow) -> Result<Party, AppError> {
     Ok(Party {
         id: row.try_get("id")?,
         display_name: row.try_get("display_name")?,
+        entity_type: PartyEntityType::from_recorded_value(
+            row.try_get::<Option<String>, _>("entity_type")?.as_deref(),
+        )?,
+        legal_name: row.try_get("legal_name")?,
+        address: row.try_get("address")?,
+        contact_name: row.try_get("contact_name")?,
         is_customer: row.try_get("is_customer")?,
         is_supplier: row.try_get("is_supplier")?,
         notes: row.try_get("notes")?,
@@ -667,3 +778,7 @@ fn map_party(row: sqlx::postgres::PgRow) -> Result<Party, AppError> {
         is_active: row.try_get("is_active")?,
     })
 }
+
+#[cfg(test)]
+#[path = "party_profile_tests.rs"]
+mod profile_tests;

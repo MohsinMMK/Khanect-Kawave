@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 
@@ -31,6 +32,8 @@ export function BrandPicker({
   canWrite: boolean
   requiredBrand?: boolean
 }) {
+  const businessAction = useBusinessAction()
+
   const client = useQueryClient()
   const brands = useQuery({ queryKey: keys.brands, queryFn: fetchBrands })
   const [creating, setCreating] = useState(false)
@@ -65,10 +68,12 @@ export function BrandPicker({
             reader.readAsDataURL(logo)
           })
         : undefined
-      const brand = await createBrand({
-        name: name.trim(),
-        ...(data ? { logo_base64: data, logo_mime: logo?.type } : {}),
-      })
+      const brand = await businessAction(() =>
+        createBrand({
+          name: name.trim(),
+          ...(data ? { logo_base64: data, logo_mime: logo?.type } : {}),
+        })
+      )
       await client.invalidateQueries({ queryKey: keys.brands })
       onChange(brand.id, brand.name)
       setCreating(false)

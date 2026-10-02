@@ -478,18 +478,40 @@ impl Default for QuotaConfig {
 /// the window is the trailing 24h at reservation time, aligned to
 /// nothing. Count increments only on reservation (fail-safe: failures
 /// never exceed the cap). Survives restarts via durable tables.
+/// Timestamp-directed admission retained for explicit clock simulations.
+/// Production dispatchers use `reserve_quota_live` so a lock wait cannot
+/// freeze an earlier caller clock into the pacing/window/event decisions.
 pub async fn reserve_quota(
     pool: &sqlx::PgPool,
     quota: &QuotaConfig,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<QuotaDecision, sqlx::Error> {
+    reserve_quota_at(pool, quota, Some(now)).await
+}
+
+/// Sample the authoritative DB clock only AFTER the pacing row is locked.
+/// Uses the same durable service/window accounting, never a second budget.
+pub async fn reserve_quota_live(
+    pool: &sqlx::PgPool,
+    quota: &QuotaConfig,
+) -> Result<QuotaDecision, sqlx::Error> {
+    reserve_quota_at(pool, quota, None).await
+}
+
+async fn reserve_quota_at(
+    pool: &sqlx::PgPool,
+    quota: &QuotaConfig,
+    directed_clock: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<QuotaDecision, sqlx::Error> {
+    // The insert's initial window_start is metadata, never an admission clock.
+    let initial_clock = directed_clock.unwrap_or_else(chrono::Utc::now);
     let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO kawave_control.email_quota (service, window_start, sent_count) \
          VALUES ($1, $2, 0) ON CONFLICT (service) DO NOTHING",
     )
     .bind(&quota.service)
-    .bind(now)
+    .bind(initial_clock)
     .execute(&mut *tx)
     .await?;
     let (last_send_at,): (Option<chrono::DateTime<chrono::Utc>>,) =
@@ -497,6 +519,16 @@ pub async fn reserve_quota(
             .bind(&quota.service)
             .fetch_one(&mut *tx)
             .await?;
+    // A separate statement matters: clock_timestamp in the locked row SELECT
+    // could be evaluated before PostgreSQL waits for that row's lock.
+    let now = match directed_clock {
+        Some(clock) => clock,
+        None => {
+            sqlx::query_scalar("SELECT clock_timestamp()")
+                .fetch_one(&mut *tx)
+                .await?
+        }
+    };
     if let Some(last) = last_send_at
         && (now - last).num_seconds() < quota.pace_secs
     {

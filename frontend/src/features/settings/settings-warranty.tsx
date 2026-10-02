@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Edit02Icon, InformationCircleIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -41,6 +42,8 @@ export function WarrantySection({
   settings: ShopSettings
   canEdit: boolean
 }) {
+  const businessAction = useBusinessAction()
+
   const savedDays = settings.warranty_duration_days?.toString() ?? ""
   const [editorOpen, setEditorOpen] = useState(false)
   const [stage, setStage] = useState<EditorStage>("edit")
@@ -193,12 +196,14 @@ export function WarrantySection({
                   setPending(true)
                   setRequestError(null)
                   try {
-                    await patchSettings({
-                      warranty_duration_days: days.trim()
-                        ? Number(days.trim())
-                        : null,
-                      warranty_terms_text: terms,
-                    })
+                    await businessAction(() =>
+                      patchSettings({
+                        warranty_duration_days: days.trim()
+                          ? Number(days.trim())
+                          : null,
+                        warranty_terms_text: terms,
+                      })
+                    )
                     void queryClient.invalidateQueries({
                       queryKey: keys.settings,
                     })

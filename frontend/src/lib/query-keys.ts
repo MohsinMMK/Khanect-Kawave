@@ -1,83 +1,182 @@
+import { businessQueryKey } from "./session-runtime"
+
 export const keys = {
   me: ["auth", "me"] as const,
-  posBootstrap: ["pos", "bootstrap"] as const,
-  sellCustomers: ["sell", "customers"] as const,
-  sellVariants: ["sell", "variants"] as const,
-  sellServices: ["sell", "services"] as const,
-  sellCash: ["sell", "cash"] as const,
-  settings: ["settings"] as const,
-  homeSummary: ["home-summary"] as const,
-  readiness: ["readiness"] as const,
-  inventoryLocations: ["inventory", "locations"] as const,
+  get posBootstrap() {
+    return businessQueryKey(["pos", "bootstrap"] as const)
+  },
+  get sellCustomers() {
+    return businessQueryKey(["sell", "customers"] as const)
+  },
+  get sellVariants() {
+    return businessQueryKey(["sell", "variants"] as const)
+  },
+  get sellServices() {
+    return businessQueryKey(["sell", "services"] as const)
+  },
+  get sellCash() {
+    return businessQueryKey(["sell", "cash"] as const)
+  },
+  get settings() {
+    return businessQueryKey(["settings"] as const)
+  },
+  get homeSummary() {
+    return businessQueryKey(["home-summary"] as const)
+  },
+  get readiness() {
+    return businessQueryKey(["readiness"] as const)
+  },
+  get inventoryLocations() {
+    return businessQueryKey(["inventory", "locations"] as const)
+  },
   stockMovements: (filters: Record<string, string | number | undefined>) =>
-    ["inventory", "stock-movements", filters] as const,
-  stocktakes: ["inventory", "stocktakes"] as const,
-  stocktake: (id: string) => ["inventory", "stocktakes", id] as const,
-  adjustments: ["inventory", "adjustments"] as const,
-  transfers: ["inventory", "transfers"] as const,
-  lots: ["inventory", "lots"] as const,
-  transfer: (id: string) => ["inventory", "transfers", id] as const,
-  purchaseOrders: ["purchase-orders"] as const,
-  purchaseOrder: (id: string) => ["purchase-orders", id] as const,
-  salesWork: ["sales-work"] as const,
-  salesWorkPages: (filter: string) => ["sales-work", "pages", filter] as const,
-  salesWorkItem: (id: string) => ["sales-work", id] as const,
-  reorderPlanning: ["reorder-planning"] as const,
-  users: ["users"] as const,
-  accounts: ["accounts"] as const,
-  periods: ["periods"] as const,
-  openPeriods: ["periods", "open"] as const,
-  parties: ["parties"] as const,
-  party: (id: string) => ["parties", id] as const,
-  partyStatement: (id: string) => ["parties", id, "statement"] as const,
+    businessQueryKey(["inventory", "stock-movements", filters] as const),
+  get stocktakes() {
+    return businessQueryKey(["inventory", "stocktakes"] as const)
+  },
+  stocktake: (id: string) =>
+    businessQueryKey(["inventory", "stocktakes", id] as const),
+  get adjustments() {
+    return businessQueryKey(["inventory", "adjustments"] as const)
+  },
+  get transfers() {
+    return businessQueryKey(["inventory", "transfers"] as const)
+  },
+  get lots() {
+    return businessQueryKey(["inventory", "lots"] as const)
+  },
+  transfer: (id: string) =>
+    businessQueryKey(["inventory", "transfers", id] as const),
+  get purchaseOrders() {
+    return businessQueryKey(["purchase-orders"] as const)
+  },
+  purchaseOrder: (id: string) =>
+    businessQueryKey(["purchase-orders", id] as const),
+  get salesWork() {
+    return businessQueryKey(["sales-work"] as const)
+  },
+  salesWorkPages: (filter: string) =>
+    businessQueryKey(["sales-work", "pages", filter] as const),
+  salesWorkItem: (id: string) => businessQueryKey(["sales-work", id] as const),
+  get reorderPlanning() {
+    return businessQueryKey(["reorder-planning"] as const)
+  },
+  get users() {
+    return businessQueryKey(["users"] as const)
+  },
+  get accounts() {
+    return businessQueryKey(["accounts"] as const)
+  },
+  get periods() {
+    return businessQueryKey(["periods"] as const)
+  },
+  get openPeriods() {
+    return businessQueryKey(["periods", "open"] as const)
+  },
+  get parties() {
+    return businessQueryKey(["parties"] as const)
+  },
+  party: (id: string) => businessQueryKey(["parties", id] as const),
+  partyStatement: (id: string) =>
+    businessQueryKey(["parties", id, "statement"] as const),
   partyActivity: (id: string, offset: number) =>
-    ["parties", id, "activity", offset] as const,
+    businessQueryKey(["parties", id, "activity", offset] as const),
   partyOpenDocuments: (id: string, kind: string) =>
-    ["parties", id, "open-documents", kind] as const,
-  products: ["products"] as const,
-  brands: ["brands"] as const,
-  variantImages: (id: string) => ["variants", id, "images"] as const,
-  catalogCategories: ["catalog", "categories"] as const,
-  catalogBaseUnits: ["catalog", "base-units"] as const,
-  catalogUnitProfiles: ["catalog", "unit-profiles"] as const,
-  variants: ["variants"] as const,
-  services: ["services"] as const,
-  priceGroups: ["pricing", "groups"] as const,
-  customerGroups: ["customer-groups"] as const,
+    businessQueryKey(["parties", id, "open-documents", kind] as const),
+  get products() {
+    return businessQueryKey(["products"] as const)
+  },
+  get brands() {
+    return businessQueryKey(["brands"] as const)
+  },
+  variantImages: (id: string) =>
+    businessQueryKey(["variants", id, "images"] as const),
+  get catalogCategories() {
+    return businessQueryKey(["catalog", "categories"] as const)
+  },
+  get catalogBaseUnits() {
+    return businessQueryKey(["catalog", "base-units"] as const)
+  },
+  get catalogUnitProfiles() {
+    return businessQueryKey(["catalog", "unit-profiles"] as const)
+  },
+  get variants() {
+    return businessQueryKey(["variants"] as const)
+  },
+  get services() {
+    return businessQueryKey(["services"] as const)
+  },
+  get priceGroups() {
+    return businessQueryKey(["pricing", "groups"] as const)
+  },
+  get customerGroups() {
+    return businessQueryKey(["customer-groups"] as const)
+  },
   itemPricing: (kind: string, id: string) =>
-    ["pricing", "items", kind, id] as const,
+    businessQueryKey(["pricing", "items", kind, id] as const),
   resolvedPrice: (partyId: string, kind: string, id: string) =>
-    ["pricing", "resolve", partyId || "walk-in", kind, id] as const,
-  documents: (docType?: string) => ["documents", docType ?? "all"] as const,
-  documentPages: (filter: string) => ["documents", "pages", filter] as const,
-  document: (id: string) => ["documents", "one", id] as const,
+    businessQueryKey([
+      "pricing",
+      "resolve",
+      partyId || "walk-in",
+      kind,
+      id,
+    ] as const),
+  documents: (docType?: string) =>
+    businessQueryKey(["documents", docType ?? "all"] as const),
+  documentPages: (filter: string) =>
+    businessQueryKey(["documents", "pages", filter] as const),
+  document: (id: string) => businessQueryKey(["documents", "one", id] as const),
   variantSuppliers: (id: string) =>
-    ["documents", "variant-suppliers", id] as const,
-  fulfillments: (id: string) => ["documents", id, "fulfillments"] as const,
-  fulfillmentPreview: (id: string) => ["fulfillments", id, "preview"] as const,
-  devices: (filter: string) => ["devices", filter] as const,
-  devicePages: (filter: string) => ["devices", "pages", filter] as const,
-  device: (id: string) => ["devices", "one", id] as const,
-  cash: ["cash-sessions"] as const,
+    businessQueryKey(["documents", "variant-suppliers", id] as const),
+  fulfillments: (id: string) =>
+    businessQueryKey(["documents", id, "fulfillments"] as const),
+  fulfillmentPreview: (id: string) =>
+    businessQueryKey(["fulfillments", id, "preview"] as const),
+  devices: (filter: string) => businessQueryKey(["devices", filter] as const),
+  devicePages: (filter: string) =>
+    businessQueryKey(["devices", "pages", filter] as const),
+  device: (id: string) => businessQueryKey(["devices", "one", id] as const),
+  get cash() {
+    return businessQueryKey(["cash-sessions"] as const)
+  },
   cashReconciliation: (id: string) =>
-    ["cash-sessions", id, "reconciliation"] as const,
-  expenseCategories: ["expense-categories"] as const,
-  dueQueue: (kind: string) => ["due-queue", kind] as const,
-  operationalAlerts: ["operational-alerts"] as const,
+    businessQueryKey(["cash-sessions", id, "reconciliation"] as const),
+  get expenseCategories() {
+    return businessQueryKey(["expense-categories"] as const)
+  },
+  dueQueue: (kind: string) => businessQueryKey(["due-queue", kind] as const),
+  get operationalAlerts() {
+    return businessQueryKey(["operational-alerts"] as const)
+  },
   operationalReport: (kind: string, filters: Record<string, string>) =>
-    ["reports", "operational", kind, filters] as const,
-  deviceWarranties: ["device-warranties"] as const,
-  warranties: ["warranty-policies"] as const,
-  claims: ["warranty-claims"] as const,
-  claimPages: (filter: string) => ["warranty-claims", "pages", filter] as const,
+    businessQueryKey(["reports", "operational", kind, filters] as const),
+  get deviceWarranties() {
+    return businessQueryKey(["device-warranties"] as const)
+  },
+  get warranties() {
+    return businessQueryKey(["warranty-policies"] as const)
+  },
+  get claims() {
+    return businessQueryKey(["warranty-claims"] as const)
+  },
+  claimPages: (filter: string) =>
+    businessQueryKey(["warranty-claims", "pages", filter] as const),
   reports: {
-    tb: (asOf: string) => ["reports", "tb", asOf] as const,
-    pnl: (from: string, to: string) => ["reports", "pnl", from, to] as const,
-    bs: (asOf: string) => ["reports", "bs", asOf] as const,
+    tb: (asOf: string) => businessQueryKey(["reports", "tb", asOf] as const),
+    pnl: (from: string, to: string) =>
+      businessQueryKey(["reports", "pnl", from, to] as const),
+    bs: (asOf: string) => businessQueryKey(["reports", "bs", asOf] as const),
     gl: (account: string, from: string, to: string) =>
-      ["reports", "gl", account, from, to] as const,
-    stock: ["reports", "stock"] as const,
-    ar: ["reports", "ar"] as const,
-    ap: ["reports", "ap"] as const,
+      businessQueryKey(["reports", "gl", account, from, to] as const),
+    get stock() {
+      return businessQueryKey(["reports", "stock"] as const)
+    },
+    get ar() {
+      return businessQueryKey(["reports", "ar"] as const)
+    },
+    get ap() {
+      return businessQueryKey(["reports", "ap"] as const)
+    },
   },
 }

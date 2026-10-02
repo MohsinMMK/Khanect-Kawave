@@ -1,3 +1,4 @@
+import { QuoteRevisionPanel } from "./quote-revision-panel"
 import {
   Table,
   TableHeader,
@@ -13,10 +14,10 @@ import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import {
   useInfiniteQuery,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link } from "@tanstack/react-router"
 
 import { AppSelect } from "@/components/app-select"
@@ -150,6 +151,10 @@ export function SalesPlanningWorkspace() {
   >("all")
   const [planningStageFilter, setPlanningStageFilter] =
     useState<StageFilter>("all")
+  const [revisionAvailability, setRevisionAvailability] = useState<{
+    id: string
+    availability: "frozen" | "legacy" | "unknown"
+  } | null>(null)
   const [selected, setSelected] = useState<SalesWorkItem | null>(null)
   const [editing, setEditing] = useState<SalesWorkItem | null>(null)
   const [kind, setKind] = useState<SalesWorkKind>("held_cart")
@@ -225,13 +230,17 @@ export function SalesPlanningWorkspace() {
     if (updated) setSelected(updated)
   }
 
+  async function reloadSelected() {
+    if (!selected) throw new Error("Select a saved quotation before reloading")
+    const updated = await fetchSalesWorkItem(selected.id)
+    setSelected(updated)
+    queryClient.setQueryData(keys.salesWorkItem(updated.id), updated)
+    setActionError(null)
+  }
+
   async function refreshSelected() {
-    if (!selected) return
     try {
-      const updated = await fetchSalesWorkItem(selected.id)
-      setSelected(updated)
-      queryClient.setQueryData(keys.salesWorkItem(updated.id), updated)
-      setActionError(null)
+      await reloadSelected()
     } catch (error) {
       setActionError(error)
     }
@@ -885,13 +894,19 @@ export function SalesPlanningWorkspace() {
               Edit draft
             </Button>
           ) : null}
-          {selected.kind === "quotation" && selected.status === "draft" ? (
+          {selected.kind === "quotation" &&
+          selected.status === "draft" &&
+          !user?.capabilities?.includes("sales_document_issue") ? (
             <Button onClick={() => transition.mutate({ action: "issue" })}>
               Issue quotation
             </Button>
           ) : null}
           {canAccept &&
-          ((selected.kind === "quotation" && selected.status === "issued") ||
+          ((selected.kind === "quotation" &&
+            selected.status === "issued" &&
+            (!user?.capabilities?.includes("sales_document_issue") ||
+              (revisionAvailability?.id === selected.id &&
+                revisionAvailability.availability === "legacy"))) ||
             (selected.kind === "sales_order" &&
               selected.status === "draft")) ? (
             <>
@@ -937,6 +952,26 @@ export function SalesPlanningWorkspace() {
             </Button>
           ) : null}
         </div>
+        {selected.kind === "quotation" &&
+        user?.capabilities?.includes("sales_document_read") ? (
+          <QuoteRevisionPanel
+            key={selected.id}
+            work={selected}
+            canApprove={canAccept}
+            canIssue={user.capabilities.includes("sales_document_issue")}
+            canSend={user.capabilities.includes("delivery_request")}
+            canExport={user.capabilities.includes("document_export")}
+            onChanged={reloadSelected}
+            onAvailability={(availability) =>
+              setRevisionAvailability((current) =>
+                current?.id === selected.id &&
+                current.availability === availability
+                  ? current
+                  : { id: selected.id, availability }
+              )
+            }
+          />
+        ) : null}
         <SalesReservationsPanel
           work={selected}
           canReserve={canAccept}

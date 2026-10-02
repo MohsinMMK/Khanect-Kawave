@@ -65,7 +65,7 @@ fn books(user: &AuthUser) -> Result<(), AppError> {
     user.require_role(&[Role::Owner, Role::Accountant])
 }
 
-pub(super) fn cashier_may_view_doc(doc_type: &str) -> bool {
+pub(crate) fn cashier_may_view_doc(doc_type: &str) -> bool {
     matches!(
         doc_type,
         "sale"

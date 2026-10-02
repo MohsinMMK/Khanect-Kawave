@@ -13,7 +13,7 @@ use sqlx::PgPool;
 
 use crate::auth::credentials::{
     PasswordNotice, acquire_credential_lock_tx, change_managed_credential_tx, is_email_identifier,
-    normalize_email, validate_email_shape, verify_managed_or_dummy, verify_managed_or_dummy_async,
+    normalize_email, validate_email_shape, verify_managed_or_dummy_async,
 };
 use crate::auth::rate_limit::{check_login_allowed, clear_login_failures, record_login_failure};
 use crate::auth::session::{NewSession, csrf_cookie, hash_token, random_token, session_cookie};
@@ -183,7 +183,7 @@ pub async fn managed_login(
     match actor {
         Some((role, true)) if role == target.canonical_role.domain_alias() => {}
         _ => {
-            verify_managed_or_dummy(password, None);
+            verify_managed_or_dummy_async(password.to_string(), None).await;
             return Err(fail(control, throttle_key).await);
         }
     }
@@ -278,6 +278,7 @@ pub async fn issue_managed_session(
     tx.commit().await?;
     Ok(IssuedManaged {
         session: NewSession {
+            session_id,
             raw_token,
             csrf_token: csrf_token.clone(),
         },
@@ -602,14 +603,21 @@ pub async fn switch_business(
 pub async fn change_managed_password(
     control: &PgPool,
     identity_id: &str,
+    current_session_id: &str,
     current_password: &str,
     new_password: &str,
     notice: Option<&PasswordNotice>,
 ) -> Result<(), AppError> {
+    let proof = crate::auth::credentials::prepare_credential_change(
+        control,
+        identity_id,
+        current_password,
+        new_password,
+    )
+    .await?;
     let mut tx = control.begin().await?;
     acquire_credential_lock_tx(&mut tx, identity_id).await?;
-    change_managed_credential_tx(&mut tx, identity_id, current_password, new_password, notice)
-        .await?;
+    change_managed_credential_tx(&mut tx, identity_id, current_session_id, &proof, notice).await?;
     tx.commit().await?;
     Ok(())
 }

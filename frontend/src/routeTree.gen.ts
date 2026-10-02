@@ -10,8 +10,12 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as InviteRouteImport } from './routes/invite'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
+import { Route as ResetRouteImport } from './routes/reset'
+import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountingRouteImport } from './routes/_app/accounting'
@@ -37,9 +41,20 @@ import { Route as AppDevicesDeviceIdRouteImport } from './routes/_app/devices/$d
 import { Route as AppDocumentsDocumentIdRouteImport } from './routes/_app/documents/$documentId'
 import { Route as AppPartiesIndexRouteImport } from './routes/_app/parties/index'
 import { Route as AppPartiesPartyIdRouteImport } from './routes/_app/parties/$partyId'
+import { Route as QuotesBusinessIdQuoteIdRouteImport } from './routes/quotes.$businessId.$quoteId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InviteRoute = InviteRouteImport.update({
+  id: '/invite',
+  path: '/invite',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -50,6 +65,16 @@ const LoginRoute = LoginRouteImport.update({
 const OnboardingRoute = OnboardingRouteImport.update({
   id: '/onboarding',
   path: '/onboarding',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetRoute = ResetRouteImport.update({
+  id: '/reset',
+  path: '/reset',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetupRoute = SetupRouteImport.update({
+  id: '/setup',
+  path: '/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignupRoute = SignupRouteImport.update({
@@ -177,11 +202,20 @@ const AppPartiesPartyIdRoute = AppPartiesPartyIdRouteImport.update({
   path: '/parties/$partyId',
   getParentRoute: () => AppRoute,
 } as any)
+const QuotesBusinessIdQuoteIdRoute = QuotesBusinessIdQuoteIdRouteImport.update({
+  id: '/quotes/$businessId/$quoteId',
+  path: '/quotes/$businessId/$quoteId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/reset': typeof ResetRoute
+  '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
   '/accounting': typeof AppAccountingRoute
   '/adjustments': typeof AppAdjustmentsRoute
@@ -204,12 +238,17 @@ export interface FileRoutesByFullPath {
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/parties/$partyId': typeof AppPartiesPartyIdRoute
+  '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/devices/': typeof AppDevicesIndexRoute
   '/parties/': typeof AppPartiesIndexRoute
 }
 export interface FileRoutesByTo {
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/reset': typeof ResetRoute
+  '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
   '/accounting': typeof AppAccountingRoute
   '/adjustments': typeof AppAdjustmentsRoute
@@ -233,14 +272,19 @@ export interface FileRoutesByTo {
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/parties/$partyId': typeof AppPartiesPartyIdRoute
+  '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/devices': typeof AppDevicesIndexRoute
   '/parties': typeof AppPartiesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/reset': typeof ResetRoute
+  '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
   '/_app/accounting': typeof AppAccountingRoute
   '/_app/adjustments': typeof AppAdjustmentsRoute
@@ -264,6 +308,7 @@ export interface FileRoutesById {
   '/_app/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/_app/parties/$partyId': typeof AppPartiesPartyIdRoute
+  '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/_app/devices/': typeof AppDevicesIndexRoute
   '/_app/parties/': typeof AppPartiesIndexRoute
 }
@@ -271,8 +316,12 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/forgot-password'
+    | '/invite'
     | '/login'
     | '/onboarding'
+    | '/reset'
+    | '/setup'
     | '/signup'
     | '/accounting'
     | '/adjustments'
@@ -295,12 +344,17 @@ export interface FileRouteTypes {
     | '/devices/$deviceId'
     | '/documents/$documentId'
     | '/parties/$partyId'
+    | '/quotes/$businessId/$quoteId'
     | '/devices/'
     | '/parties/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/forgot-password'
+    | '/invite'
     | '/login'
     | '/onboarding'
+    | '/reset'
+    | '/setup'
     | '/signup'
     | '/accounting'
     | '/adjustments'
@@ -324,13 +378,18 @@ export interface FileRouteTypes {
     | '/devices/$deviceId'
     | '/documents/$documentId'
     | '/parties/$partyId'
+    | '/quotes/$businessId/$quoteId'
     | '/devices'
     | '/parties'
   id:
     | '__root__'
     | '/_app'
+    | '/forgot-password'
+    | '/invite'
     | '/login'
     | '/onboarding'
+    | '/reset'
+    | '/setup'
     | '/signup'
     | '/_app/accounting'
     | '/_app/adjustments'
@@ -354,15 +413,21 @@ export interface FileRouteTypes {
     | '/_app/devices/$deviceId'
     | '/_app/documents/$documentId'
     | '/_app/parties/$partyId'
+    | '/quotes/$businessId/$quoteId'
     | '/_app/devices/'
     | '/_app/parties/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
+  InviteRoute: typeof InviteRoute
   LoginRoute: typeof LoginRoute
   OnboardingRoute: typeof OnboardingRoute
+  ResetRoute: typeof ResetRoute
+  SetupRoute: typeof SetupRoute
   SignupRoute: typeof SignupRoute
+  QuotesBusinessIdQuoteIdRoute: typeof QuotesBusinessIdQuoteIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -372,6 +437,20 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite': {
+      id: '/invite'
+      path: '/invite'
+      fullPath: '/invite'
+      preLoaderRoute: typeof InviteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -386,6 +465,20 @@ declare module '@tanstack/react-router' {
       path: '/onboarding'
       fullPath: '/onboarding'
       preLoaderRoute: typeof OnboardingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset': {
+      id: '/reset'
+      path: '/reset'
+      fullPath: '/reset'
+      preLoaderRoute: typeof ResetRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/setup': {
+      id: '/setup'
+      path: '/setup'
+      fullPath: '/setup'
+      preLoaderRoute: typeof SetupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/signup': {
@@ -563,6 +656,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPartiesPartyIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/quotes/$businessId/$quoteId': {
+      id: '/quotes/$businessId/$quoteId'
+      path: '/quotes/$businessId/$quoteId'
+      fullPath: '/quotes/$businessId/$quoteId'
+      preLoaderRoute: typeof QuotesBusinessIdQuoteIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -624,9 +724,14 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  ForgotPasswordRoute: ForgotPasswordRoute,
+  InviteRoute: InviteRoute,
   LoginRoute: LoginRoute,
   OnboardingRoute: OnboardingRoute,
+  ResetRoute: ResetRoute,
+  SetupRoute: SetupRoute,
   SignupRoute: SignupRoute,
+  QuotesBusinessIdQuoteIdRoute: QuotesBusinessIdQuoteIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -3891,16 +3891,102 @@ async fn receipt_line_identity_survives_catalog_rename_and_old_fallback() {
     .await;
     assert_eq!(cashier_source.status(), StatusCode::FORBIDDEN);
 
-    sqlx::query("UPDATE document_lines SET identity_snapshot = NULL WHERE document_id = $1")
-        .bind(&sale_id)
-        .execute(&pool)
+    // Keep the modern invoice above intact. A separate legitimately stocked
+    // device exercises the legacy NULL identity path; its line is constructed
+    // before the first sale commit rather than mutating a sealed document.
+    let (legacy_purchase_status, legacy_purchase) = post(
+        router.clone(),
+        "/api/purchases",
+        serde_json::json!({
+            "idempotency_key": "po-ident-legacy",
+            "period_id": period_id,
+            "party_id": supplier_id,
+            "source": "supplier",
+            "devices": [{
+                "variant_id": phone_id,
+                "condition": "new",
+                "unit_cost": "1000.00",
+                "identifiers": [{"identifier_type":"imei","value":"333333333333333"}]
+            }],
+            "settlements": [{"method":"cash","amount":"1000.00"}]
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(
+        legacy_purchase_status,
+        StatusCode::CREATED,
+        "{legacy_purchase}"
+    );
+    let legacy_devices =
+        json_body(get_authed(router.clone(), "/api/devices?imei=333333333333333", &owner).await)
+            .await;
+    let legacy_device_id = legacy_devices[0]["id"].as_str().unwrap().to_string();
+    let payload = serde_json::json!({
+        "idempotency_key":"si-ident-legacy",
+        "period_id":period_id,
+        "party_id":customer_id,
+        "lines":[{"kind":"device","device_id":legacy_device_id,"unit_price":"1500.00"}],
+        "settlements":[{"method":"cash","amount":"1500.00"}]
+    });
+    let request: crate::domain::sale::SaleRequest =
+        serde_json::from_value(payload.clone()).unwrap();
+    let hash = crate::domain::ledger::hash_payload(&serde_json::to_value(&request).unwrap());
+    let actor_id: String = sqlx::query_scalar("SELECT id FROM users WHERE username='owner'")
+        .fetch_one(&pool)
         .await
         .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        crate::domain::ledger::lock_idempotency(
+            &mut tx,
+            &actor_id,
+            &request.idempotency_key,
+            &hash,
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    let legacy_sale = crate::domain::sale::post_sale_tx(
+        &mut tx,
+        &actor_id,
+        true,
+        true,
+        request,
+        None,
+        None,
+        Some(hash),
+        true,
+        false,
+        true,
+    )
+    .await
+    .unwrap();
+    let legacy_sale_id = legacy_sale.id;
+    let line =
+        sqlx::query("UPDATE document_lines SET identity_snapshot = NULL WHERE document_id = $1")
+            .bind(&legacy_sale_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(line.rows_affected(), 1);
+    tx.commit().await.unwrap();
+    let modern_unchanged = json_body(
+        get_authed(
+            router.clone(),
+            &format!("/api/documents/{sale_id}"),
+            &cashier,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(modern_unchanged["render_document"], sale["render_document"]);
 
     let fallback = json_body(
         get_authed(
             router.clone(),
-            &format!("/api/documents/{sale_id}"),
+            &format!("/api/documents/{legacy_sale_id}"),
             &cashier,
         )
         .await,
@@ -3925,10 +4011,10 @@ async fn receipt_line_identity_survives_catalog_rename_and_old_fallback() {
         router.clone(),
         "/api/sales/returns",
         serde_json::json!({
-            "idempotency_key": "sr-ident-dev",
+            "idempotency_key": "sr-ident-legacy-dev",
             "period_id": period_id,
-            "original_sale_id": sale_id,
-            "devices": [{"device_id": device_id}],
+            "original_sale_id": legacy_sale_id,
+            "devices": [{"device_id": legacy_device_id}],
             "settlements": [{"method": "cash", "amount": "1500.00"}]
         }),
         &cashier,
@@ -3948,6 +4034,37 @@ async fn receipt_line_identity_survives_catalog_rename_and_old_fallback() {
     assert_ne!(sr_device["identity"]["sku"], "QA-PHONE-NEW");
     assert!(!format!("{}", sr_device["identity"]).contains("999999999999999"));
     assert!(sr_device["unit_cost"].is_null());
+    assert!(!format!("{}", sr_device["identity"]).contains("333333333333333"));
+
+    // Preserve the original modern sale's full device-return financial path;
+    // its frozen identity survives both catalogue and identifier correction.
+    let (modern_return_status, modern_return) = post(
+        router.clone(),
+        "/api/sales/returns",
+        serde_json::json!({
+            "idempotency_key": "sr-ident-dev",
+            "period_id": period_id,
+            "original_sale_id": sale_id,
+            "devices": [{"device_id": device_id}],
+            "settlements": [{"method": "cash", "amount": "1500.00"}]
+        }),
+        &cashier,
+    )
+    .await;
+    assert_eq!(modern_return_status, StatusCode::CREATED, "{modern_return}");
+    let modern_device = modern_return["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|line| line["line_kind"] == "device")
+        .unwrap();
+    assert_eq!(modern_device["identity"]["recorded_at_posting"], true);
+    assert_eq!(modern_device["identity"]["product_name"], "QA Phone");
+    assert_eq!(
+        modern_device["identity"]["imeis"],
+        serde_json::json!(["111111111111111", "222222222222222"])
+    );
+    assert!(modern_device["unit_cost"].is_null());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

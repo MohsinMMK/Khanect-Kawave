@@ -1,0 +1,70 @@
+/** Frozen S2 document-contract v1; live settlement/capability/delivery states are separate. */
+export type DocumentIdentity = {
+  legal_name?: string | null
+  contact_name?: string | null
+  name: string | null
+  address: string | null
+  phone: string | null
+  email: string | null
+}
+export type RenderLineIdentity = {
+  recorded_at_posting: boolean
+  brand: string | null
+  product_name: string | null
+  variant_name: string | null
+  sku: string | null
+  service_name: string | null
+  base_unit_name: string | null
+  base_unit_symbol: string | null
+  pack_name: string | null
+  pack_symbol: string | null
+  transaction_quantity: string | null
+  transaction_unit_price: string | null
+  imeis: string[]
+  serial: string | null
+}
+export type RenderDocument = {
+  contract_version: 1
+  document_id: string
+  document_type: string
+  document_number: string
+  snapshot_version: number
+  identity_provenance: "recorded_at_issue" | "legacy_unknown"
+  issuer: DocumentIdentity
+  party_id: string | null
+  customer: DocumentIdentity | null
+  currency: "QAR"
+  issued_at: string | null
+  tax_status: string
+  tax_applied: boolean
+  lines: {
+    line_no: number
+    line_kind: string
+    quantity: string
+    unit_price: string
+    gross_amount: string
+    net_amount: string | null
+    identity: RenderLineIdentity
+  }[]
+  amounts: { subtotal: string; discount: string; tax: string; total: string }
+  original_on_account: string
+  terms: {
+    payment_terms_days: number | null
+    due_on: string | null
+    provenance: string
+  }
+  accepted_offer?: {
+    business_id: string
+    quote_id: string
+    revision_id: string
+    snapshot_hash: string
+    offered_terms: string | null
+    customer_reference: string | null
+    payment_terms_days: number | null
+  } | null
+  references: {
+    originating_document_id: string | null
+    linked_document_id: string | null
+  }
+}
+export type DocumentTemplate = "simple" | "detailed"

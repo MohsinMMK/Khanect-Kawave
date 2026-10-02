@@ -1,6 +1,6 @@
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useMemo, useState } from "react"
-import { useMutation } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"

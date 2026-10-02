@@ -13,6 +13,11 @@ pub async fn list(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<UserRecord>>, AppError> {
+    // Managed actors are canonical membership projections, never local
+    // password users. Keep legacy user administration separately scoped.
+    if user.identity_id.is_some() {
+        return Err(AppError::forbidden());
+    }
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner])?;
     let pool = &__tenant_pool;
@@ -24,6 +29,11 @@ pub async fn create(
     user: AuthUser,
     Json(body): Json<CreateUserRequest>,
 ) -> Result<(StatusCode, Json<UserRecord>), AppError> {
+    // Managed actors are canonical membership projections, never local
+    // password users. Keep legacy user administration separately scoped.
+    if user.identity_id.is_some() {
+        return Err(AppError::forbidden());
+    }
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner])?;
     let pool = &__tenant_pool;
@@ -37,6 +47,11 @@ pub async fn patch(
     Path(id): Path<String>,
     Json(body): Json<PatchUserRequest>,
 ) -> Result<Json<UserRecord>, AppError> {
+    // Managed actors are canonical membership projections, never local
+    // password users. Keep legacy user administration separately scoped.
+    if user.identity_id.is_some() {
+        return Err(AppError::forbidden());
+    }
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner])?;
     let pool = &__tenant_pool;

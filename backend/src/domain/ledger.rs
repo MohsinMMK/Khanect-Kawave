@@ -589,6 +589,15 @@ pub async fn post_ledger(
     actor_id: &str,
     post: LedgerPost,
 ) -> Result<PostedLedger, AppError> {
+    post_ledger_with_issue_identity(tx, actor_id, post, None).await
+}
+
+pub async fn post_ledger_with_issue_identity(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    post: LedgerPost,
+    identity: Option<&document_snapshot::IssueIdentityOverride>,
+) -> Result<PostedLedger, AppError> {
     lock_open_period(tx, &post.period_id).await?;
     let lines = merge_balanced_lines(post.lines)?;
     let posted_at = Utc::now();
@@ -617,7 +626,8 @@ pub async fn post_ledger(
     .execute(&mut **tx)
     .await?;
 
-    document_snapshot::capture_issue_identity(tx, &post.document_id).await?;
+    document_snapshot::capture_issue_identity_with_override(tx, &post.document_id, identity)
+        .await?;
 
     sqlx::query(
         "INSERT INTO journals (
@@ -682,6 +692,15 @@ pub async fn post_zero_effect_ledger(
     actor_id: &str,
     post: LedgerPost,
 ) -> Result<PostedLedger, AppError> {
+    post_zero_effect_ledger_with_issue_identity(tx, actor_id, post, None).await
+}
+
+pub async fn post_zero_effect_ledger_with_issue_identity(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    post: LedgerPost,
+    identity: Option<&document_snapshot::IssueIdentityOverride>,
+) -> Result<PostedLedger, AppError> {
     lock_open_period(tx, &post.period_id).await?;
     let posted_at = Utc::now();
     let journal_id = new_id();
@@ -695,7 +714,8 @@ pub async fn post_zero_effect_ledger(
     .bind(&post.party_id).bind(&post.originating_document_id).bind(&post.linked_document_id)
     .bind(&post.memo).bind(post.offset_amount).bind(posted_at).bind(actor_id)
     .execute(&mut **tx).await?;
-    document_snapshot::capture_issue_identity(tx, &post.document_id).await?;
+    document_snapshot::capture_issue_identity_with_override(tx, &post.document_id, identity)
+        .await?;
 
     sqlx::query(
         "INSERT INTO journals (id,document_id,period_id,source,memo,reversal_of_journal_id,posted_at,posted_by_user_id)

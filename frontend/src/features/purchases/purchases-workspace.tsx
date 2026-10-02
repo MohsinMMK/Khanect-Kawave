@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
 import { StepFlow, StepPanel } from "@/components/step-flow"
@@ -12,10 +13,10 @@ import {
 } from "@hugeicons/core-free-icons"
 import {
   useInfiniteQuery,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
@@ -577,8 +578,12 @@ function PurchaseForm() {
     onSuccess: async (document) => {
       toast.success(`Posted ${document.doc_number}`)
       purchaseKey.rotate()
-      void queryClient.invalidateQueries({ queryKey: ["documents"] })
-      void queryClient.invalidateQueries({ queryKey: ["devices"] })
+      void queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["documents"]),
+      })
+      void queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["devices"]),
+      })
       await navigate({
         to: "/documents/$documentId",
         params: { documentId: document.id },
@@ -1442,7 +1447,9 @@ function PurchaseReturnForm({
     onSuccess: async (document) => {
       toast.success(`Posted ${document.doc_number}`)
       returnKey.rotate()
-      void queryClient.invalidateQueries({ queryKey: ["documents"] })
+      void queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["documents"]),
+      })
       await navigate({
         to: "/documents/$documentId",
         params: { documentId: document.id },

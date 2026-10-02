@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { useStepSheetClose } from "@/hooks/use-step-sheet-close"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { useEffect, useState } from "react"
@@ -242,7 +243,7 @@ export function MoneyForm({
                   moneyKey.rotate()
                   queryClient.setQueryData(keys.document(document.id), document)
                   void queryClient.invalidateQueries({
-                    queryKey: ["documents"],
+                    queryKey: businessQueryKey(["documents"]),
                   })
                   void queryClient.invalidateQueries({
                     queryKey: keys.party(partyId),
@@ -257,7 +258,12 @@ export function MoneyForm({
                     queryKey: keys.partyStatement(partyId),
                   })
                   void queryClient.invalidateQueries({ queryKey: keys.cash })
-                  void queryClient.invalidateQueries({ queryKey: ["reports"] })
+                  void queryClient.invalidateQueries({
+                    queryKey: businessQueryKey(["reports"]),
+                  })
+                  void queryClient.invalidateQueries({
+                    queryKey: businessQueryKey(["document-balances"]),
+                  })
                   setPosted(document)
                   toast.success(`Posted ${document.doc_number}`)
                 } catch (err) {

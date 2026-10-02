@@ -171,6 +171,77 @@ impl TenantContext {
     }
 }
 
+/// A public-resource lookup pins the registered business pool but does not
+/// authorize a document. Caller must validate its scoped resource capability.
+/// Legacy public is explicitly registered and connect-time pinned too.
+#[derive(Clone)]
+pub struct RegisteredBusinessLease {
+    business_id: String,
+    pool: PgPool,
+    managed: Option<TenantLease>,
+}
+impl RegisteredBusinessLease {
+    pub fn business_id(&self) -> &str {
+        &self.business_id
+    }
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+    pub fn schema(&self) -> &str {
+        self.managed
+            .as_ref()
+            .map_or(LEGACY_SCHEMA, TenantLease::schema)
+    }
+}
+
+/// Resolve only registered ready businesses. No caller schema/search path.
+/// This is a lease lookup, not recipient authorization or resource disclosure.
+pub async fn resolve_registered_business(
+    state: &crate::AppState,
+    business_id: &str,
+) -> Result<RegisteredBusinessLease, AppError> {
+    let control = crate::db::require_pool(&state.control)?;
+    if business_id == LEGACY_BUSINESS_ID {
+        let registered: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM kawave_control.legacy_business WHERE business_id=$1 AND schema_name='public')")
+            .bind(LEGACY_BUSINESS_ID).fetch_one(control).await?;
+        if !registered {
+            return Err(AppError::not_found("resource not found"));
+        }
+        return Ok(RegisteredBusinessLease {
+            business_id: business_id.into(),
+            pool: crate::db::require_pool(&state.database)?.clone(),
+            managed: None,
+        });
+    }
+    let id = uuid::Uuid::parse_str(business_id)
+        .map_err(|_| AppError::not_found("resource not found"))?;
+    if id.to_string() != business_id {
+        return Err(AppError::not_found("resource not found"));
+    }
+    let base: PgConnectOptions = state
+        .database_url
+        .as_deref()
+        .and_then(|url| url.parse().ok())
+        .ok_or_else(AppError::unavailable)?;
+    let lease = state
+        .tenants
+        .acquire(control, &base, business_id)
+        .await
+        .map_err(|error| {
+            if error.is_auth_failure() {
+                AppError::not_found("resource not found")
+            } else {
+                error
+            }
+        })?;
+    Ok(RegisteredBusinessLease {
+        business_id: business_id.into(),
+        pool: lease.pool().clone(),
+        managed: Some(lease),
+    })
+}
+
 /// Which business a request is bound to. Legacy sessions stay on the public
 /// schema pool with the legacy policy; managed sessions resolve via the
 /// control-plane directory. Missing context fails closed.

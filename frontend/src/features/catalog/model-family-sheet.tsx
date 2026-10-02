@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -85,6 +86,8 @@ export function ModelFamilySheet({
   canWrite: boolean
   onCommitted: () => Promise<void>
 }) {
+  const businessAction = useBusinessAction()
+
   const categories = useQuery({
     queryKey: keys.catalogCategories,
     queryFn: fetchCatalogCategories,
@@ -228,11 +231,13 @@ export function ModelFamilySheet({
     setSaving(true)
     setError(null)
     try {
-      const result = await commitCatalogImport({
-        idempotency_key: idempotencyKey,
-        preview_token: preview.preview_token,
-        rows,
-      })
+      const result = await businessAction(() =>
+        commitCatalogImport({
+          idempotency_key: idempotencyKey,
+          preview_token: preview.preview_token,
+          rows,
+        })
+      )
       toast.success(
         `Saved ${result.variants_created} sellable option${result.variants_created === 1 ? "" : "s"}`
       )

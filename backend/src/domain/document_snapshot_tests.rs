@@ -53,6 +53,41 @@ fn canonical_v1_checksum_fixture_is_stable() {
 }
 
 #[test]
+fn accepted_offer_text_and_reference_are_canonical_and_optional() {
+    let mut document: RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    assert!(document.accepted_offer.is_none());
+    assert!(
+        serde_json::to_value(&document)
+            .unwrap()
+            .get("accepted_offer")
+            .is_none()
+    );
+    document.accepted_offer = Some(RenderAcceptedOffer {
+        business_id: "authorized-business".into(),
+        quote_id: "accepted-work".into(),
+        revision_id: "accepted-revision".into(),
+        snapshot_hash: "a".repeat(64),
+        offered_terms: Some("Delivery after customer confirmation.".into()),
+        customer_reference: Some("PO-100".into()),
+        payment_terms_days: Some(30),
+    });
+    let digest = render_document_sha256(&document).unwrap();
+    let mut changed = document.clone();
+    changed.accepted_offer.as_mut().unwrap().offered_terms =
+        Some("Different accepted terms.".into());
+    assert_ne!(render_document_sha256(&changed).unwrap(), digest);
+    let mut changed = document.clone();
+    changed.accepted_offer.as_mut().unwrap().customer_reference = Some("PO-101".into());
+    assert_ne!(render_document_sha256(&changed).unwrap(), digest);
+    let serialized = serde_json::to_string(&document).unwrap();
+    assert_eq!(
+        serde_json::from_str::<RenderDocument>(&serialized).unwrap(),
+        document
+    );
+}
+
+#[test]
 fn credit_allowance_original_ar_uses_signed_on_account_evidence() {
     use crate::domain::ledger::{
         original_on_account_doc_eligible, original_on_account_from_evidence,
@@ -116,7 +151,10 @@ async fn issue_replay_history_return_rollback_and_ordinary_role_guards() {
         "INSERT INTO accounting_periods(id,name,starts_on,ends_on,status) VALUES('s2-period','S2', '2026-01-01','2026-12-31','open')",
         "INSERT INTO parties(id,display_name,is_customer,phone,email,customer_payment_terms_days) VALUES('s2-party','Original customer',true,'5550000','original@example.invalid',30)",
         "INSERT INTO services(id,name) VALUES('s2-service','Original service')",
-        "UPDATE shop_settings SET shop_name='Original issuer' WHERE id=1",
+        "ALTER TABLE shop_settings ADD COLUMN IF NOT EXISTS business_address TEXT",
+        "ALTER TABLE shop_settings ADD COLUMN IF NOT EXISTS business_phone TEXT",
+        "ALTER TABLE shop_settings ADD COLUMN IF NOT EXISTS business_email TEXT",
+        "UPDATE shop_settings SET shop_name='Original issuer',business_address='Original address',business_phone='5551000',business_email='issuer@example.invalid' WHERE id=1",
     ] {
         sqlx::query(sql).execute(&pool).await.unwrap();
     }
@@ -140,6 +178,18 @@ async fn issue_replay_history_return_rollback_and_ordinary_role_guards() {
             .all(|d| d.id == sale.id && d.doc_number == sale.doc_number)
     );
     assert_eq!(sale.doc_number, "KW-SI-00000001");
+    assert_eq!(
+        sale.render_document.issuer.address.as_deref(),
+        Some("Original address")
+    );
+    assert_eq!(
+        sale.render_document.issuer.phone.as_deref(),
+        Some("5551000")
+    );
+    assert_eq!(
+        sale.render_document.issuer.email.as_deref(),
+        Some("issuer@example.invalid")
+    );
     assert_eq!(
         sale.render_document.amounts,
         RenderAmounts {
@@ -185,7 +235,7 @@ async fn issue_replay_history_return_rollback_and_ordinary_role_guards() {
     for sql in [
         "UPDATE parties SET display_name='Current customer',phone='999',email='current@example.invalid',is_active=false WHERE id='s2-party'",
         "UPDATE services SET name='Current service' WHERE id='s2-service'",
-        "UPDATE shop_settings SET shop_name='Current issuer',tax_configured=true WHERE id=1",
+        "UPDATE shop_settings SET shop_name='Current issuer',business_address='Changed address',business_phone='9991000',business_email='changed@example.invalid',tax_configured=true WHERE id=1",
     ] {
         sqlx::query(sql).execute(&pool).await.unwrap();
     }

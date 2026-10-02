@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -27,6 +28,8 @@ import { positiveAmount, validJournalSide } from "./accounting-model"
 export function OpeningPanel({
   onBusyChange,
 }: { onBusyChange?: (busy: boolean) => void } = {}) {
+  const businessAction = useBusinessAction()
+
   const variants = useQuery({
     queryKey: keys.variants,
     queryFn: () => fetchVariants(),
@@ -119,51 +122,53 @@ export function OpeningPanel({
                     quantity: accQty,
                   })
                 }
-                const document = await postOpening({
-                  idempotency_key: openingKey.key,
-                  period_id: periodId,
-                  devices:
-                    deviceVariant && imei && deviceCost
-                      ? [
-                          {
-                            variant_id: deviceVariant,
-                            condition: "new",
-                            unit_cost:
-                              parseStaffMoney(deviceCost) ?? deviceCost,
-                            identifiers: [
-                              { identifier_type: "imei", value: imei },
-                            ],
-                          },
-                        ]
-                      : [],
-                  accessories:
-                    accVariant && accQty && accCost
-                      ? [
-                          {
-                            variant_id: accVariant,
-                            quantity: accQty,
-                            unit_cost: parseStaffMoney(accCost) ?? accCost,
-                            ...(accPackId
-                              ? { pack_version_id: accPackId }
-                              : {}),
-                          },
-                        ]
-                      : [],
-                  lines: [
-                    {
-                      account_id: a1,
-                      debit: parseStaffMoney(d1) ?? d1,
-                      credit: parseStaffMoney(c1) ?? c1,
-                      party_id: p1 || null,
-                    },
-                    {
-                      account_id: a2,
-                      debit: parseStaffMoney(d2) ?? d2,
-                      credit: parseStaffMoney(c2) ?? c2,
-                      party_id: p2 || null,
-                    },
-                  ].filter((line) => line.account_id),
-                })
+                const document = await businessAction(() =>
+                  postOpening({
+                    idempotency_key: openingKey.key,
+                    period_id: periodId,
+                    devices:
+                      deviceVariant && imei && deviceCost
+                        ? [
+                            {
+                              variant_id: deviceVariant,
+                              condition: "new",
+                              unit_cost:
+                                parseStaffMoney(deviceCost) ?? deviceCost,
+                              identifiers: [
+                                { identifier_type: "imei", value: imei },
+                              ],
+                            },
+                          ]
+                        : [],
+                    accessories:
+                      accVariant && accQty && accCost
+                        ? [
+                            {
+                              variant_id: accVariant,
+                              quantity: accQty,
+                              unit_cost: parseStaffMoney(accCost) ?? accCost,
+                              ...(accPackId
+                                ? { pack_version_id: accPackId }
+                                : {}),
+                            },
+                          ]
+                        : [],
+                    lines: [
+                      {
+                        account_id: a1,
+                        debit: parseStaffMoney(d1) ?? d1,
+                        credit: parseStaffMoney(c1) ?? c1,
+                        party_id: p1 || null,
+                      },
+                      {
+                        account_id: a2,
+                        debit: parseStaffMoney(d2) ?? d2,
+                        credit: parseStaffMoney(c2) ?? c2,
+                        party_id: p2 || null,
+                      },
+                    ].filter((line) => line.account_id),
+                  })
+                )
                 openingKey.rotate()
                 setPostedOpeningNumber(document.doc_number)
                 toast.success(`Opening ${document.doc_number}`)

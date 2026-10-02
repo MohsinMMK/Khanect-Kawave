@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 
@@ -80,6 +81,8 @@ export function VariantImageGallery({
   variantId: string
   canWrite: boolean
 }) {
+  const businessAction = useBusinessAction()
+
   const client = useQueryClient()
   const queryKey = keys.variantImages(variantId)
   const images = useQuery({
@@ -113,12 +116,16 @@ export function VariantImageGallery({
     const other = visible[targetIndex]
     if (targetIndex < 0 || targetIndex >= visible.length || !other) return
     await mutate(async () => {
-      await updateVariantImage(variantId, image.id, {
-        position: other.position,
-      })
-      await updateVariantImage(variantId, other.id, {
-        position: image.position,
-      })
+      await businessAction(() =>
+        updateVariantImage(variantId, image.id, {
+          position: other.position,
+        })
+      )
+      await businessAction(() =>
+        updateVariantImage(variantId, other.id, {
+          position: image.position,
+        })
+      )
     })
   }
 
@@ -190,9 +197,11 @@ export function VariantImageGallery({
                       disabled={busy}
                       onClick={() =>
                         void mutate(() =>
-                          updateVariantImage(variantId, image.id, {
-                            is_primary: true,
-                          })
+                          businessAction(() =>
+                            updateVariantImage(variantId, image.id, {
+                              is_primary: true,
+                            })
+                          )
                         )
                       }
                       aria-label={`Set image ${index + 1} as primary`}
@@ -229,7 +238,9 @@ export function VariantImageGallery({
                       if (confirmDeleteId === image.id) {
                         setConfirmDeleteId(null)
                         void mutate(() =>
-                          deleteVariantImage(variantId, image.id)
+                          businessAction(() =>
+                            deleteVariantImage(variantId, image.id)
+                          )
                         )
                       } else {
                         setConfirmDeleteId(image.id)
@@ -264,11 +275,13 @@ export function VariantImageGallery({
               if (file)
                 void mutate(async () => {
                   const data = await prepareImage(file)
-                  await createVariantImage(variantId, {
-                    ...data,
-                    position: visible.length,
-                    is_primary: visible.length === 0,
-                  })
+                  await businessAction(() =>
+                    createVariantImage(variantId, {
+                      ...data,
+                      position: visible.length,
+                      is_primary: visible.length === 0,
+                    })
+                  )
                 })
             }}
           />

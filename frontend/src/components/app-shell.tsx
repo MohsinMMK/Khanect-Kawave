@@ -1,3 +1,6 @@
+import { isPublicEntry } from "@/lib/public-routes"
+import { BusinessSwitcher } from "@/components/business-switcher"
+import { SessionAccessGate } from "@/components/session-access"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { SaleWorkspaceProvider } from "@/features/sell/sale-workspace-provider"
 import { GettingStartedGuide } from "@/components/getting-started-guide"
@@ -667,6 +670,7 @@ function AppSidebar({
             Khanect Kawave
           </p>
         </div>
+        <BusinessSwitcher />
         <Button
           className="w-full justify-start group-data-[collapsible=icon]:justify-center"
           aria-label="New sale"
@@ -1266,7 +1270,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { direction, setDirection } = useDirectionSetting()
   const { resolvedTheme, setTheme } = useTheme()
   const { preferences } = useAppearance()
-  const { user, logout } = useAuth()
+  const {
+    user,
+    logout,
+    isLoading: sessionLoading,
+    isError: sessionError,
+  } = useAuth()
   const settings = useQuery({
     queryKey: keys.settings,
     queryFn: fetchSettings,
@@ -1386,9 +1395,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <TooltipProvider>
-      {pathname === "/login" ||
-      pathname === "/signup" ||
-      pathname === "/onboarding" ? (
+      {isPublicEntry(pathname) ||
+      (pathname === "/onboarding" && Boolean(user)) ? (
         <div className="min-h-svh bg-background text-foreground">
           <SkipLink />
           <main id="main" tabIndex={-1}>
@@ -1495,7 +1503,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             tabIndex={-1}
             className="mx-auto w-full max-w-7xl min-w-0 flex-1 px-4 py-6 sm:py-8"
           >
-            {children}
+            <SessionAccessGate
+              userPresent={false}
+              isLoading={sessionLoading}
+              isError={sessionError}
+            >
+              {children}
+            </SessionAccessGate>
           </main>
         </div>
       )}

@@ -1,0 +1,30 @@
+{
+  "contract_version": 1,
+  "canonical_fixture": "a4-detailed-b2b.json",
+  "browser_source": "frontend/src/features/documents/customer-invoice.tsx",
+  "browser_source_verified_commit": "4ba58439335bea9fb8dc4d4eaa7113982ce73a83",
+  "scope": "CustomerInvoice Simple sales receipt versus Detailed invoice only; quotation identity and offered terms/validity/reference remain visible in either quotation template; other document kinds retain prior presentation.",
+  "visible_both": [
+    "Khanect Kawave fixture shop",
+    "Fixture customer العربية Café",
+    "KW-SI-00000001",
+    "0.02"
+  ],
+  "detailed_only": [
+    "Frozen shop trading LLC",
+    "Recorded shop contact",
+    "Doha, Qatar",
+    "+974 5550 0000",
+    "shop@example.invalid",
+    "Frozen customer trading <&> LLC",
+    "Recorded customer contact",
+    "Frozen address line one",
+    "Recorded Doha address line two",
+    "5550000",
+    "fixture@example.invalid",
+    "2026-11-01",
+    "PO-ACCEPTED-42",
+    "Agreed offer: repair after approval; retain customer reference."
+  ],
+  "browser_contract": "docs/frontend-upgrade.md at S6 81a6bd1c26e7a5f0cd5ada6416ed4c7a73a392a1"
+}

@@ -1,0 +1,105 @@
+import type { AuthUser } from "./types"
+import { BusinessScopeChangedError } from "./business-scope"
+
+export type SessionSnapshot = Readonly<{
+  user: AuthUser | null
+  epoch: number
+  phase: "uninitialized" | "checking" | "active" | "signed_out"
+}>
+function authority(user: AuthUser | null) {
+  return user
+    ? JSON.stringify([
+        user.current_business?.business_id ?? "legacy-public",
+        user.id,
+        user.business_context?.context_key ?? null,
+        user.role,
+        [...(user.capabilities ?? [])].sort(),
+      ])
+    : null
+}
+
+/** Browser-only authority observed from the server; no caller schema or role can establish access. */
+export class SessionRuntime {
+  private snapshot: SessionSnapshot = {
+    user: null,
+    epoch: 0,
+    phase: "uninitialized",
+  }
+  private listeners = new Set<() => void>()
+  getSnapshot = () => this.snapshot
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+  private publish(
+    user: AuthUser | null,
+    phase: SessionSnapshot["phase"],
+    advance: boolean
+  ) {
+    this.snapshot = {
+      user,
+      phase,
+      epoch: this.snapshot.epoch + (advance ? 1 : 0),
+    }
+    this.listeners.forEach((listener) => listener())
+  }
+  startInitialCheck() {
+    if (this.snapshot.phase === "uninitialized")
+      this.publish(null, "checking", false)
+  }
+  beginCheck() {
+    this.publish(null, "checking", true)
+  }
+  adopt(user: AuthUser | null, force = false) {
+    this.publish(
+      user,
+      user ? "active" : "signed_out",
+      force || authority(user) !== authority(this.snapshot.user)
+    )
+  }
+  capture(businessRequest = true, expectedEpoch = this.snapshot.epoch) {
+    const { user } = this.snapshot
+    const epoch = expectedEpoch
+    const businessId = user
+      ? (user.current_business?.business_id ?? "legacy-public")
+      : null
+    return {
+      businessId,
+      contextKey: user?.business_context?.context_key ?? null,
+      assertCurrent: () => {
+        if (
+          epoch !== this.snapshot.epoch ||
+          (businessRequest && this.snapshot.phase === "checking")
+        )
+          throw new BusinessScopeChangedError()
+      },
+    }
+  }
+}
+export const sessionRuntime = new SessionRuntime()
+
+export function businessQueryKey<T extends readonly unknown[]>(key: T) {
+  const { user, epoch } = sessionRuntime.getSnapshot()
+  return [
+    "business",
+    user
+      ? (user.current_business?.business_id ?? "legacy-public")
+      : "unselected",
+    user?.id ?? "unselected",
+    "session",
+    epoch,
+    ...key,
+  ] as const
+}
+
+export function isBusinessRequest(path: string) {
+  return (
+    path.startsWith("/api/") &&
+    !path.startsWith("/api/auth/") &&
+    !path.startsWith("/api/public/") &&
+    path !== "/api/health" &&
+    path !== "/api/ready"
+  )
+}
