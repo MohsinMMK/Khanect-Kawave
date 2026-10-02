@@ -1,5 +1,7 @@
 /** Frozen S2 document-contract v1; live settlement/capability/delivery states are separate. */
 export type DocumentIdentity = {
+  legal_name?: string | null
+  contact_name?: string | null
   name: string | null
   address: string | null
   phone: string | null

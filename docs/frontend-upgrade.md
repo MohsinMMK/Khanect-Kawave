@@ -40,7 +40,7 @@ S5 commercial document artifact commands bind the immutable snapshot and selecte
 
 ## Exact remaining interfaces and acceptance gates
 
-- Rich customer address, legal name and named-contact persistence are absent from the current Party/PartyWrite DTO. Existing name/phone/email, customer/supplier/both roles, credit limit and terms remain supported. Business contacts are persisted by S1 and customer PO/agreed terms by S3; UI does not pretend unsupported customer profile fields were saved. S2 owns any required additive customer profile contract.
+- S2 finalized rich customer profile persistence in `cfabde390746c2ff5b7ce68d1986b8fd892ae15f`. The narrow S6 follow-up consumes that contract in optional directory add/edit fields and frozen document output. S3 quote profile capture/shared identity literals and S5 recorded identity rendering remain their owners’ combined follow-ups; runtime acceptance is still pending. Existing quick in-flow party creation keeps its compact fields and omits the new fields rather than clearing saved facts.
 - S3 can queue approval-link delivery, but S5 staff delivery/artifact endpoints authorize ledger-document IDs. A quote-work ID does not identify a ledger document. Quote-specific staff history/status/download needs an explicit S3/S5 endpoint/guard; frontend currently shows the actual queue response and frozen revision without inventing a ledger ID.
 - Delivery UI cannot make an unconfigured renderer/worker/provider operational. Actual PDF and worker state acceptance belongs to the coordinator's configured disposable combined runtime. No real email/provider, production service, protected DB or deployment was used by S6.
 - Full two-tab, business-switch-in-flight, late responses, login expiry, Back/Forward, close/reopen, desktop/tablet/phone, dialog focus, keyboard/screen reader, walk-in sale/receipt, B2B quote/revision/approval/fulfillment/partial AR, supplier AP, credit limits and delivery/PDF acceptance must run on exact combined HEAD. Earlier synthetic print/Team evidence below does not replace it.
@@ -174,3 +174,20 @@ Every accepted row records exact candidate HEAD, viewport/role/business, redacte
 ## Static follow-up after assembled checkpoint
 
 Read-only review found existing manual form callbacks outside TanStack mutation hooks, including delayed logo/image processing, accounting opening validation then posting, CSV import and sequential image reorder. Added `useBusinessAction` pins the render-time session generation before each manual API dispatch; it complements `useBusinessMutation` and the server comparator. Old callbacks cannot borrow the current business after unmount. The public quote route now keys the review component by business/work IDs so tokens, consent and view state remount on resource navigation. Authored three manual-race regressions and static parser/format checks accompany this correction. The static inventory parsed 86 feature TSX modules and found no remaining unguarded imported manual write matching the reviewed create/update/patch/post/delete/commit/close/reopen/cash-move API set; 45 manual dispatches across 18 files are now fenced. This is a bounded source inventory, not a runtime tenant-isolation pass. Fresh type/lint/unit/build/real browser verification remains pending under the active S5 renderer slot.
+
+
+## S2 party profile frontend consumption
+
+Parent confirmed S2 `cfabde390746c2ff5b7ce68d1986b8fd892ae15f` and `documents/docs/party-profile-contract.md`. Added nullable optional fields to frontend Party/POST/PATCH and frozen DocumentIdentity types, preserving old response fixtures. A shared `PartyProfileFields` component appears after required role choice in directory add/edit, uses installed Field/Input/Textarea primitives and existing density, and keeps all rich values optional. It counts Unicode scalar characters (200/2000/200), allows address CR/LF, and rejects other normalized interior controls. No HTML UTF16 maxlength truncates valid Unicode input.
+
+Create sends only entered rich fields; edits omit unchanged facts and send null for explicit blank clearing. Dirty state and field-specific visible/accessibly described errors remain in the existing FormSheet. The current profile reader labels its mutable identity; detailed invoice output shows legal/contact facts and multiline address from the immutable server snapshot only. The quote view also labels its frozen legal/contact names separately from display name, using optional fields; S3 remains responsible for actual new-issue capture and hash compatibility. Simple receipts omit those rich blocks. Missing old fields stay absent, with existing historical provenance explanations; no current-profile inference or backfill. Compact in-flow customer creation remains optional and omits unused rich fields.
+
+Authored focused regressions cover optionality, Unicode boundaries, control validation, omitted/cleared writes, current profile versus immutable output, and old snapshot absence. They have **not run** under the active S5 renderer grant. Static parser, formatting and `git diff --check` are the current evidence; full TypeScript/lint/unit/build and actual responsive real-backend profile→quote→invoice/PDF checks remain queued.
+
+Targeted command to run after coordinator admission from `frontend/`:
+
+```sh
+pnpm exec vp test --run src/lib/party-profile.test.ts src/features/parties/party-profile-fields.test.tsx src/features/parties/parties-workspace.test.tsx src/features/documents/sales-invoice.test.tsx --maxWorkers=1 --no-file-parallelism
+```
+
+Shared DESIGN ownership is preserved. Proposed narrow party guidance is `/tmp/kawave-s6-party-profile-design.patch`; apply centrally before aggregate design/browser review. No new environment variables or dependencies.

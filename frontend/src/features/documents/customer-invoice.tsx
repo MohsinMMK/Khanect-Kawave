@@ -237,7 +237,17 @@ function IdentityContact({ identity }: { identity: DocumentIdentity | null }) {
   if (!identity) return null
   return (
     <div>
-      {identity.address ? <p dir="auto">{identity.address}</p> : null}
+      {identity.legal_name ? (
+        <p dir="auto">Legal name: {identity.legal_name}</p>
+      ) : null}
+      {identity.contact_name ? (
+        <p dir="auto">Contact: {identity.contact_name}</p>
+      ) : null}
+      {identity.address ? (
+        <p dir="auto" className="whitespace-pre-line">
+          {identity.address}
+        </p>
+      ) : null}
       {identity.phone ? <p dir="auto">{identity.phone}</p> : null}
       {identity.email ? <p dir="auto">{identity.email}</p> : null}
     </div>
