@@ -169,3 +169,8 @@ ledger `documents`, while quote IDs belong to `sales_work_items`. S3 may impleme
 `SnapshotSource` from its frozen revision and call `create_artifact` directly;
 S1 owns mounting and S6 controls. Do not enable an email-only quotation artifact
 flow or claim that generic ledger routes cover operational quote IDs.
+
+The source-lock DB regression additionally injects provider-acceptance audit
+failure after emission, asserts the committed dispatch marker remains, expires
+only that owned fixture lease, and verifies uncertainty recovery without a
+second transport call. This is authored and unrun until scheduled validation.

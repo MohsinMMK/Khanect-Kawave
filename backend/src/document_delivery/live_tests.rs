@@ -893,5 +893,68 @@ async fn admission_defers_without_attempt_and_source_lock_survives_dispatch_ack(
     .unwrap();
     assert_eq!(status, Some(DeliveryStatus::Suppressed));
     assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+    // Provider acceptance followed by failed durable acknowledgement must leave
+    // the original committed marker and recover uncertain, never emit again.
+    sqlx::query("UPDATE delivery_test_authority SET eligible=true WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let ack_view = enqueue(&pool, "failed-acknowledgement").await;
+    sqlx::query("CREATE FUNCTION delivery_test_reject_ack() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.event_kind='provider_accepted' THEN RAISE EXCEPTION 'fixture acknowledgement failure'; END IF; RETURN NEW; END $$")
+        .execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER delivery_test_reject_ack BEFORE INSERT ON document_delivery_events FOR EACH ROW EXECUTE FUNCTION delivery_test_reject_ack()")
+        .execute(&pool).await.unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let ack_transport = Transport {
+        outcome: TransportOutcome::Accepted {
+            provider_message_id: "accepted-before-failed-ack".into(),
+        },
+        calls: calls.clone(),
+    };
+    assert!(
+        service::process_one(
+            &pool,
+            "business_alpha",
+            "worker_alpha",
+            Arc::new(Renderer { fail: false }),
+            &ack_transport,
+            &LockedAuthorityGuard
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let unacknowledged = repository::get(&pool, &access(), &ack_view.document_id, &ack_view.id)
+        .await
+        .unwrap();
+    assert_eq!(unacknowledged.status, DeliveryStatus::Dispatching);
+    assert!(unacknowledged.provider_message_id.is_none());
+    sqlx::query("DROP TRIGGER delivery_test_reject_ack ON document_delivery_events")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE document_deliveries SET lease_until=now()-interval '1 second' WHERE id=$1")
+        .bind(&ack_view.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        service::process_one(
+            &pool,
+            "business_alpha",
+            "worker_alpha",
+            Arc::new(Renderer { fail: false }),
+            &ack_transport,
+            &LockedAuthorityGuard
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    let recovered = repository::get(&pool, &access(), &ack_view.document_id, &ack_view.id)
+        .await
+        .unwrap();
+    assert_eq!(recovered.status, DeliveryStatus::Uncertain);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
     pool.close().await;
 }
