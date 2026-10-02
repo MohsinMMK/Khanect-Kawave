@@ -3,10 +3,10 @@
 mod auth;
 mod config;
 mod db;
-mod domain;
-pub mod email;
 pub mod document_delivery;
 pub mod document_runtime;
+mod domain;
+pub mod email;
 mod error;
 mod http;
 mod ids;
@@ -208,6 +208,9 @@ pub async fn bootstrap_owner(
 
 /// Explicit renderer/runtime injection; standard app() is deterministic and
 /// never reads ambient document configuration or starts a worker in tests.
-pub fn app_with_document_runtime(state: AppState, runtime: &document_runtime::DocumentRuntime) -> Router {
+pub fn app_with_document_runtime(
+    state: AppState,
+    runtime: &document_runtime::DocumentRuntime,
+) -> Router {
     http::router_with_document_dependencies(state, runtime.dependencies())
 }

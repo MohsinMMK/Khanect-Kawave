@@ -18,7 +18,6 @@ mod catalog;
 mod catalog_media;
 mod credit_notes;
 pub(crate) mod document_delivery;
-pub(crate) mod quote_approval;
 mod fulfillment;
 mod health;
 mod inventory;
@@ -30,6 +29,7 @@ mod periods;
 mod pos;
 mod pricing;
 mod purchase_orders;
+pub(crate) mod quote_approval;
 mod reorder;
 mod sales_work;
 mod settings;
@@ -37,13 +37,21 @@ mod stocktakes;
 mod users;
 
 pub fn router(state: AppState) -> Router {
-    router_with_document_dependencies(state, document_delivery::DocumentDeliveryDependencies {
-        snapshot_source: std::sync::Arc::new(crate::document_delivery::snapshot_adapter::LedgerSnapshotSource),
-        renderer: None,
-    })
+    router_with_document_dependencies(
+        state,
+        document_delivery::DocumentDeliveryDependencies {
+            snapshot_source: std::sync::Arc::new(
+                crate::document_delivery::snapshot_adapter::LedgerSnapshotSource,
+            ),
+            renderer: None,
+        },
+    )
 }
 
-pub(crate) fn router_with_document_dependencies(state: AppState, dependencies: document_delivery::DocumentDeliveryDependencies) -> Router {
+pub(crate) fn router_with_document_dependencies(
+    state: AppState,
+    dependencies: document_delivery::DocumentDeliveryDependencies,
+) -> Router {
     Router::new()
         .route("/api/health", get(health::health))
         .route("/api/ready", get(health::ready))
@@ -367,12 +375,30 @@ pub(crate) fn router_with_document_dependencies(state: AppState, dependencies: d
         .route("/api/credit-notes/{id}/issue", post(credit_notes::issue))
         .route("/api/credit-notes/{id}/cancel", post(credit_notes::cancel))
         .route("/api/documents/{id}/balances", get(credit_notes::balances))
-        .route("/api/documents/{id}/artifacts", post(document_delivery::create_artifact))
-        .route("/api/documents/{id}/artifacts/{artifact_id}", get(document_delivery::artifact_status))
-        .route("/api/documents/{id}/artifacts/{artifact_id}/download", get(document_delivery::download_artifact))
-        .route("/api/documents/{id}/deliveries", get(document_delivery::list_deliveries).post(document_delivery::request_delivery))
-        .route("/api/documents/{id}/deliveries/{delivery_id}", get(document_delivery::delivery_status))
-        .route("/api/documents/{id}/deliveries/{delivery_id}/retry", post(document_delivery::retry_delivery))
+        .route(
+            "/api/documents/{id}/artifacts",
+            post(document_delivery::create_artifact),
+        )
+        .route(
+            "/api/documents/{id}/artifacts/{artifact_id}",
+            get(document_delivery::artifact_status),
+        )
+        .route(
+            "/api/documents/{id}/artifacts/{artifact_id}/download",
+            get(document_delivery::download_artifact),
+        )
+        .route(
+            "/api/documents/{id}/deliveries",
+            get(document_delivery::list_deliveries).post(document_delivery::request_delivery),
+        )
+        .route(
+            "/api/documents/{id}/deliveries/{delivery_id}",
+            get(document_delivery::delivery_status),
+        )
+        .route(
+            "/api/documents/{id}/deliveries/{delivery_id}/retry",
+            post(document_delivery::retry_delivery),
+        )
         .route("/api/documents/{id}", get(business::document))
         .route(
             "/api/documents/{id}/fulfillments",
