@@ -521,8 +521,18 @@ mod tests {
             hash_managed_password_async("fifth KDF cannot start yet".into()),
             verify_managed_bounded("no sixth KDF either".into(), None)
         );
-        assert_eq!(hash.unwrap_err().code, "saturated");
-        assert_eq!(verify.unwrap_err().code, "saturated");
+        let hash_error = hash.unwrap_err();
+        let verify_error = verify.unwrap_err();
+        assert_eq!(hash_error.code, "pool_saturated");
+        assert_eq!(verify_error.code, "pool_saturated");
+        assert_eq!(
+            hash_error.status,
+            axum::http::StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            verify_error.status,
+            axum::http::StatusCode::SERVICE_UNAVAILABLE
+        );
         assert!(start.elapsed() >= std::time::Duration::from_secs(KDF_ACQUIRE_TIMEOUT_SECS));
         assert_eq!(kdf_available_permits(), 0);
         // Release every blocking worker before assertions can strand it.

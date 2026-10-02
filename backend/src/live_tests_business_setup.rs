@@ -90,7 +90,7 @@ async fn configuration_persists_profile_completion_replay_and_me_without_posting
     let foreign = business_setup::get(&other.actor).await.unwrap();
     assert_eq!(foreign["settings"]["configuration_version"], 1);
     assert!(foreign["settings"]["onboarding_completed_at"].is_null());
-    let postings:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM documents)+(SELECT count(*) FROM journals)+(SELECT count(*) FROM stock_events)").fetch_one(&owner.actor.pool).await.unwrap();
+    let postings:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM documents)+(SELECT count(*) FROM journals)+(SELECT count(*) FROM stock_cost_events)").fetch_one(&owner.actor.pool).await.unwrap();
     assert_eq!(postings, 0);
     let count:i64=sqlx::query_scalar("SELECT count(*) FROM kawave_control.membership_commands WHERE business_id=$1 AND operation='configuration.complete'").bind(&biz).fetch_one(&pool).await.unwrap();
     assert_eq!(count, 1);

@@ -119,12 +119,11 @@ pub async fn get_settings_tx(
     tx: &mut Transaction<'_, Postgres>,
     lock: bool,
 ) -> Result<ShopSettings, AppError> {
-    let sql = if lock {
-        format!("{SETTINGS_SELECT} FOR UPDATE")
-    } else {
-        SETTINGS_SELECT.into()
-    };
-    map_settings(sqlx::query(&sql).fetch_one(&mut **tx).await?)
+    let mut query = sqlx::QueryBuilder::<Postgres>::new(SETTINGS_SELECT);
+    if lock {
+        query.push(" FOR UPDATE");
+    }
+    map_settings(query.build().fetch_one(&mut **tx).await?)
 }
 
 fn map_settings(row: sqlx::postgres::PgRow) -> Result<ShopSettings, AppError> {

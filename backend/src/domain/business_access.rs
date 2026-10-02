@@ -552,6 +552,18 @@ pub async fn mutate_invitation(
     Ok(body)
 }
 
+#[derive(sqlx::FromRow)]
+struct InvitationAdmission {
+    invitation_id: String,
+    business_id: String,
+    recipient_identity_id: String,
+    issued_by_identity_id: String,
+    password_hash: String,
+    credential_version: i32,
+    email_normalized: String,
+    version: i32,
+}
+
 pub async fn accept_invitation(
     state: &crate::AppState,
     request: InviteAcceptance,
@@ -566,11 +578,19 @@ pub async fn accept_invitation(
     }
     let control = crate::db::require_pool(&state.control)?;
     let token_hash = hash_token(&request.token);
-    let probe:Option<(String,String,String,String,String,i32,String,i32)>=sqlx::query_as(
+    let probe:Option<InvitationAdmission>=sqlx::query_as(
         "SELECT n.invitation_id,n.business_id,n.recipient_identity_id,n.issued_by_identity_id,i.password_hash,i.credential_version,n.email_normalized,n.version FROM kawave_control.invitations n JOIN kawave_control.identities i ON i.identity_id=n.recipient_identity_id WHERE n.token_hash=$1 AND n.status='pending' AND n.expires_at>clock_timestamp() AND i.is_active")
         .bind(&token_hash).fetch_optional(control).await?;
-    let (id, business, recipient, issuer, hash, credential_version, email, invitation_version) =
-        probe.ok_or_else(AppError::unauthenticated)?;
+    let InvitationAdmission {
+        invitation_id: id,
+        business_id: business,
+        recipient_identity_id: recipient,
+        issued_by_identity_id: issuer,
+        password_hash: hash,
+        credential_version,
+        email_normalized: email,
+        version: invitation_version,
+    } = probe.ok_or_else(AppError::unauthenticated)?;
     let password_ready = hash != "!" && !hash.is_empty();
     let new_hash = if password_ready {
         if request.new_password.is_some()
