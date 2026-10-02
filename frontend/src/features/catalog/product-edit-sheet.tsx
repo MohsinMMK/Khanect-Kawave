@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useState } from "react"
 import { toast } from "sonner"
 

@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField as SharedSearchField } from "@/components/search-field"
@@ -645,7 +646,11 @@ function ClaimsReader({
     visible[0] ??
     null
   const claimDetail = useQuery({
-    queryKey: ["warranty-claims", "one", selected?.claim.id ?? ""],
+    queryKey: businessQueryKey([
+      "warranty-claims",
+      "one",
+      selected?.claim.id ?? "",
+    ]),
     queryFn: () => fetchWarrantyClaim(selected?.claim.id ?? ""),
     enabled: Boolean(selected?.claim.id) && !selected?.claim.events,
   })

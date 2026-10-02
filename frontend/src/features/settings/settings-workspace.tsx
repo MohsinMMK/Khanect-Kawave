@@ -1,3 +1,4 @@
+import { BusinessProfileSection } from "./business-profile"
 import {
   PaletteIcon,
   PrinterIcon,
@@ -228,10 +229,18 @@ export function SettingsWorkspace({
                     aria-live="polite"
                   >
                     {activeSection === "shop" ? (
-                      <ShopSection
-                        settings={settings.data}
-                        canEdit={isOwnerUser}
-                      />
+                      managedBusiness && isOwnerUser ? (
+                        <BusinessProfileSection
+                          canConfigure={Boolean(
+                            user?.capabilities?.includes("business_configure")
+                          )}
+                        />
+                      ) : (
+                        <ShopSection
+                          settings={settings.data}
+                          canEdit={isOwnerUser}
+                        />
+                      )
                     ) : activeSection === "locations" ? (
                       <LocationsSection
                         locations={locations}

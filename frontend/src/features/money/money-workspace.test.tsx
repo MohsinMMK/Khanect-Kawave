@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ComponentProps } from "react"
 import { render, screen, waitFor } from "@testing-library/react"
@@ -837,6 +838,8 @@ describe("MoneyWorkspace", () => {
     expect(
       await screen.findByRole("link", { name: "View posted document" })
     ).toHaveAttribute("href", "/documents/cr-1")
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["documents"] })
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: businessQueryKey(["documents"]),
+    })
   })
 })

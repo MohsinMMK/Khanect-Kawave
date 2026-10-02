@@ -35,12 +35,15 @@ export function InvoicePrint(props: CustomerInvoiceProps) {
   const [preference] = useState(() =>
     readBrowserDocumentPrintPreference(props.preferenceScope ?? "")
   )
-  const [paper, setPaper] = useState<InvoicePaper>(preference?.paper ?? "a4")
+  const [paper, setPaper] = useState<InvoicePaper>(
+    preference?.paper ?? props.defaults?.paper ?? "a4"
+  )
   const [preferenceMessage, setPreferenceMessage] = useState("")
   const [open, setOpen] = useState(false)
   const [template, setTemplate] = useState<DocumentTemplate>(
     props.template ??
       preference?.template ??
+      props.defaults?.template ??
       (props.document.party_id ? "detailed" : "simple")
   )
   const printRoot = useRef<HTMLDivElement>(null)

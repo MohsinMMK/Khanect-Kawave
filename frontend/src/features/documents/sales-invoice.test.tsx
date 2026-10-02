@@ -432,3 +432,24 @@ describe("frozen document contract v1", () => {
     ).toBeInTheDocument()
   })
 })
+
+describe("accepted offer evidence", () => {
+  it("prints the accepted reference and offered terms only in the detailed historical template", () => {
+    const doc = frozenInvoice()
+    doc.render_document!.accepted_offer = {
+      business_id: "business",
+      quote_id: "quote",
+      revision_id: "revision",
+      snapshot_hash: "a".repeat(64),
+      offered_terms: "Approved delivery on Friday",
+      customer_reference: "CUSTOMER-PO-42",
+      payment_terms_days: 14,
+    }
+    const view = render(<CustomerInvoice document={doc} template="detailed" />)
+    expect(view.container).toHaveTextContent("CUSTOMER-PO-42")
+    expect(view.container).toHaveTextContent("Approved delivery on Friday")
+    view.rerender(<CustomerInvoice document={doc} template="simple" />)
+    expect(view.container).not.toHaveTextContent("CUSTOMER-PO-42")
+    expect(view.container).not.toHaveTextContent("Approved delivery on Friday")
+  })
+})

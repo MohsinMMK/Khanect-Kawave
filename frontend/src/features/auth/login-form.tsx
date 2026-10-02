@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useForm } from "@tanstack/react-form"
-import { useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 
 import { AccountHelp, AccountPasswordInput } from "@/components/account-fields"
 import { toFieldErrors, requiredTrimmed } from "@/components/form-utils"
@@ -35,7 +35,14 @@ export function LoginForm() {
       setServerError(null)
       try {
         const user = await login(value.username.trim(), value.password)
-        await navigate({ to: user.role === "owner" ? "/onboarding" : "/" })
+        await navigate({
+          to:
+            user.role === "owner" &&
+            user.onboarding?.managed &&
+            !user.onboarding.complete
+              ? "/onboarding"
+              : "/",
+        })
       } catch (error) {
         if (error instanceof ApiRequestError && error.status === 401) {
           setServerError({
@@ -95,12 +102,14 @@ export function LoginForm() {
                 <div className="flex min-h-6 items-center gap-2">
                   <FieldLabel htmlFor={field.name}>Username</FieldLabel>
                   <AccountHelp label="About username">
-                    Use the username supplied by your business owner. For access
-                    or a password reset, contact your owner.
+                    Use your verified account email or the username supplied by
+                    your business owner. For access or a password reset, contact
+                    your owner.
                   </AccountHelp>
                   <span id="username-hint" className="sr-only">
-                    Use the username supplied by your business owner. For access
-                    or a password reset, contact your owner.
+                    Use your verified account email or the username supplied by
+                    your business owner. For access or a password reset, contact
+                    your owner.
                   </span>
                 </div>
                 <Input
@@ -164,6 +173,9 @@ export function LoginForm() {
           )}
         </form.Subscribe>
       </FieldGroup>
+      <Button variant="link" render={<Link to="/forgot-password" />}>
+        Forgot password?
+      </Button>
     </form>
   )
 }

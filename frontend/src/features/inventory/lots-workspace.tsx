@@ -1,7 +1,9 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { AppSelect } from "@/components/app-select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useEffect, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
@@ -66,7 +68,7 @@ export function LotsWorkspace() {
     enabled: activeVariant !== null,
   })
   const settings = useQuery({
-    queryKey: [...keys.lots, "settings", activeVariant],
+    queryKey: businessQueryKey([...keys.lots, "settings", activeVariant]),
     queryFn: () => fetchLotSettings(activeVariant as string),
     enabled: activeVariant !== null,
   })
@@ -98,12 +100,12 @@ export function LotsWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeVariant, settings.data])
   const balances = useQuery({
-    queryKey: [...keys.lots, "balances", activeVariant],
+    queryKey: businessQueryKey([...keys.lots, "balances", activeVariant]),
     queryFn: () => fetchLotBalances(activeVariant as string),
     enabled: activeVariant !== null,
   })
   const alerts = useQuery({
-    queryKey: [...keys.lots, "alerts"],
+    queryKey: businessQueryKey([...keys.lots, "alerts"]),
     queryFn: () => fetchLotAlerts(),
   })
 

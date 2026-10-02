@@ -8,6 +8,7 @@ import type { AuthUser } from "@/lib/types"
 export type RouterContext = {
   queryClient: QueryClient
   authUser: AuthUser | null
+  authQueryClient?: QueryClient
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({

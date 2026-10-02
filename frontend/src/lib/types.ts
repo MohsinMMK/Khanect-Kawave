@@ -6,6 +6,13 @@ export type AuthUser = {
   id: string
   username: string
   role: Role
+  business_context?: {
+    business_id: string
+    identity_id: string | null
+    credential_version: number | null
+    membership_version: number | null
+    context_key: string
+  }
   capabilities?: string[]
   current_business?: { business_id: string; display_name: string | null }
   identity?: {
@@ -25,6 +32,13 @@ export type ApiErrorBody = {
 }
 
 export type ShopSettings = {
+  business_address?: string | null
+  business_phone?: string | null
+  business_email?: string | null
+  document_template_default?: "simple" | "detailed"
+  document_paper_default?: "a4" | "a5" | "thermal"
+  configuration_version?: number
+  onboarding_completed_at?: string | null
   shop_name: string
   base_currency: string
   money_scale: number

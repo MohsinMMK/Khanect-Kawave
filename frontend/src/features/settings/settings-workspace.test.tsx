@@ -507,7 +507,7 @@ describe("SettingsWorkspace", () => {
     })
     const user = userEvent.setup()
     renderSettings()
-    await screen.findByRole("heading", { name: "Shop" })
+    await screen.findByText("Business admin required")
     await user.click(screen.getByRole("button", { name: "Team" }))
     await screen.findByText("No members were returned.")
     expect(screen.getByRole("button", { name: "Invite member" })).toBeEnabled()

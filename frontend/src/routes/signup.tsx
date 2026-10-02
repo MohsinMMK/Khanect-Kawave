@@ -10,7 +10,7 @@ function SignupPage() {
   return (
     <AuthLayout
       title="Create your account"
-      description="Start a business as its owner, or join a team with your owner’s invitation. Business setup follows sign-in. Signup is a local design preview, not registration."
+      description="Verify your email to start a business, or open the invitation link from your business admin."
       navigation={
         <Button variant="ghost" render={<Link to="/login" />}>
           Sign in

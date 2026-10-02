@@ -24,6 +24,7 @@ export type CustomerInvoiceProps = {
   partyName?: string
   shopName?: string
   template?: DocumentTemplate
+  defaults?: { template: DocumentTemplate; paper: InvoicePaper }
   /** Device-local defaults, scoped by server-authorized business and staff. */
   preferenceScope?: string
 }
@@ -270,6 +271,20 @@ function InvoiceSnapshotDetails({ document }: { document: DocumentView }) {
             <p>{snapshot.terms.payment_terms_days} days</p>
           ) : null}
           {snapshot.terms.due_on ? <p>Due {snapshot.terms.due_on}</p> : null}
+        </div>
+      ) : null}
+      {snapshot.accepted_offer?.customer_reference ? (
+        <div>
+          <strong>Customer PO / reference</strong>
+          <p dir="auto">{snapshot.accepted_offer.customer_reference}</p>
+        </div>
+      ) : null}
+      {snapshot.accepted_offer?.offered_terms ? (
+        <div>
+          <strong>Accepted quotation terms</strong>
+          <p dir="auto" className="whitespace-pre-line">
+            {snapshot.accepted_offer.offered_terms}
+          </p>
         </div>
       ) : null}
       {snapshot.references.originating_document_id ? (

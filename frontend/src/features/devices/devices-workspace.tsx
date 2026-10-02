@@ -14,10 +14,10 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useMemo, useState, useSyncExternalStore } from "react"
 import {
   useInfiniteQuery,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link, useParams } from "@tanstack/react-router"
 import { toast } from "sonner"
 

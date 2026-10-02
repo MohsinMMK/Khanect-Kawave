@@ -51,6 +51,15 @@ export type RenderDocument = {
     due_on: string | null
     provenance: string
   }
+  accepted_offer?: {
+    business_id: string
+    quote_id: string
+    revision_id: string
+    snapshot_hash: string
+    offered_terms: string | null
+    customer_reference: string | null
+    payment_terms_days: number | null
+  } | null
   references: {
     originating_document_id: string | null
     linked_document_id: string | null

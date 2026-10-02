@@ -32,6 +32,7 @@ export function SalesInvoice({
   partyName,
   shopName,
   preferenceScope,
+  defaults,
   onReverse,
 }: CustomerInvoiceProps & { onReverse?: () => void }) {
   const totals = invoiceTotals(document)
@@ -73,6 +74,7 @@ export function SalesInvoice({
           <InvoicePrint
             key={`${preferenceScope ?? "unscoped"}:${document.id}`}
             document={document}
+            defaults={defaults}
             partyName={partyName}
             shopName={shopName}
             preferenceScope={preferenceScope}
