@@ -224,3 +224,29 @@ five-second never-returning transport admission checks no lease/claim/attempt,
 render or send both while pending and after timeout, then proves the dispatcher
 permit is released. These are UNRUN pending the delivery slot; coordinator owns
 independent combined checks and activation stays blocked.
+
+## Native renderer explicit completion correction
+
+Combined source39a64315 passed 249 Rust units, six delivery DB and two loopback
+provider DB checks (coordinator evidence `combined-delivery-inventory-results.json`),
+but CLI PDF rendering timed out: Chrome wrote a synthetic PDF yet stayed alive.
+No partial file was accepted. The correction replaces native CLI file polling
+with the official Chrome DevTools pipe protocol on owned FDs3/4, with no listening
+port. It waits for exact owned document URL/load/embedded fonts and trusted thermal
+measurement, requires correlated successful `Page.printToPDF` Base64 response,
+checks bounded output/classic xref offsets/object boundaries/catalog/nonempty
+page tree/complete EOF, and requests `Browser.close`. Cleanup kills/reaps only
+the dedicated owned process group, including error/timeout paths. Sandbox and
+cleared secrets remain; no new dependency or environment variable.
+
+Official sources: [Chrome headless lifecycle](https://developer.chrome.com/docs/automation-and-testing/headless),
+[published print/close protocol](https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/json/browser_protocol.json),
+[Chromium pipe framing specification in implementation](https://raw.githubusercontent.com/chromium/chromium/main/content/browser/devtools/devtools_pipe_handler.cc).
+Behavior is implemented independently; no licensed implementation is copied.
+The structural gate intentionally supports only standalone classic-xref Skia
+output and fails closed for unreviewed encodings; offline PyMuPDF additionally
+checks complete page traversal/text/geometry and renders every page for review.
+Two focused unit tests cover complete structure vs truncated/invalid output and
+bounded stalled/malformed protocol cleanup. Dedicated renderer-check is based
+on exact mounted39a64315; six real layouts and latest images still need execution.
+Production container/image/cgroup and real mailbox gates remain separate.

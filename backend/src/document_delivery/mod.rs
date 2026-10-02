@@ -1,6 +1,8 @@
 //! Immutable document artifacts and durable delivery. No financial posting.
 //! Independently implemented from documented render/store/deliver patterns.
 pub mod artifact;
+#[cfg(unix)]
+mod chrome_protocol;
 pub mod container_renderer;
 pub mod contract;
 pub mod provider_transport;
