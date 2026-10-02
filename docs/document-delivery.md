@@ -248,5 +248,39 @@ output and fails closed for unreviewed encodings; offline PyMuPDF additionally
 checks complete page traversal/text/geometry and renders every page for review.
 Two focused unit tests cover complete structure vs truncated/invalid output and
 bounded stalled/malformed protocol cleanup. Dedicated renderer-check is based
-on exact mounted39a64315; six real layouts and latest images still need execution.
-Production container/image/cgroup and real mailbox gates remain separate.
+on exact mounted39a64315. Native Chrome is started without a startup window;
+otherwise its startup target lifecycle can detach the explicitly created print
+session. The renderer creates and loads only its owned target through the pipe.
+
+Actual native acceptance on 2026-10-02: the selected ignored Rust test renders
+all six fixtures in 4.25 seconds. A4 simple/detailed use one page each, A5 simple
+supplier one page, A5 long credit nine pages, thermal simple one page and thermal
+Unicode long six pages (19 total). A5 has compact paper-specific spacing to
+avoid a footer-only second page for the short supplier fixture. Offline PyMuPDF
+1.28.2 traversed every page, checked exact canonical financial strings/label-value
+pairs, paper dimensions and printable bounds, and emitted page PNGs/36 long-roll
+tiles. S5 visually inspected all latest page sheets and thermal tiles: headers,
+columns, totals, footer, long content and joined Arabic/Greek/Latin remained
+legible without overlap/clipping. This is implementation-owner evidence, not
+independent final review. Full original Arabic extraction order is not certified:
+Skia ToUnicode reorders some glyph runs; the report records an exact localized
+Arabic glyph multiset fallback requiring explicit PNG word-order inspection.
+Wrapped ASCII identifiers permit whitespace only immediately after their actual
+hyphen. Neither fallback changes financial label/value matching.
+
+Verification: `cargo clippy --locked --manifest-path backend/Cargo.toml
+--all-targets -- -D warnings` passed; `cargo test --locked --manifest-path
+backend/Cargo.toml --lib document_delivery -- --test-threads=1` passed 27 pure
+checks with nine separately scheduled DB/native checks ignored. The native
+command adds `--lib chrome_renders_real_pdf -- --ignored --test-threads=1` with
+explicit local Chrome executable/evidence directory. The offline command is
+`runtime/review_pdf_cases.py --fixtures fixtures --evidence <owned-evidence>`
+from the module directory using the coordinator's existing PyMuPDF runtime.
+All heavy steps use the coordinator's delivery grant/runner. No new environment
+variables: existing `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` and
+`KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` select native test configuration/evidence.
+Read-only process inventory after rendering found no dedicated owned renderer
+profiles/helpers remaining. Fresh combined normal verification, independent
+review, production container/image/cgroup and an authorized real mailbox with
+received PDF remain separate gates; no worker activation/publication follows
+from these fixture checks.
