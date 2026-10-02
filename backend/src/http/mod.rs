@@ -11,11 +11,14 @@ use crate::config::MAX_BODY_BYTES;
 
 mod accounts;
 mod auth;
-mod business;
+pub(crate) mod business;
 mod business_access;
 mod business_setup;
 mod catalog;
 mod catalog_media;
+mod credit_notes;
+pub(crate) mod document_delivery;
+pub(crate) mod quote_approval;
 mod fulfillment;
 mod health;
 mod inventory;
@@ -34,6 +37,13 @@ mod stocktakes;
 mod users;
 
 pub fn router(state: AppState) -> Router {
+    router_with_document_dependencies(state, document_delivery::DocumentDeliveryDependencies {
+        snapshot_source: std::sync::Arc::new(crate::document_delivery::snapshot_adapter::LedgerSnapshotSource),
+        renderer: None,
+    })
+}
+
+pub(crate) fn router_with_document_dependencies(state: AppState, dependencies: document_delivery::DocumentDeliveryDependencies) -> Router {
     Router::new()
         .route("/api/health", get(health::health))
         .route("/api/ready", get(health::ready))
@@ -351,6 +361,18 @@ pub fn router(state: AppState) -> Router {
             "/api/documents/{id}/returns",
             get(business::document_returns),
         )
+        .route("/api/credit-notes", post(credit_notes::create))
+        .route("/api/credit-notes/{id}", get(credit_notes::get))
+        .route("/api/sales/{sale_id}/credit-notes", get(credit_notes::list))
+        .route("/api/credit-notes/{id}/issue", post(credit_notes::issue))
+        .route("/api/credit-notes/{id}/cancel", post(credit_notes::cancel))
+        .route("/api/documents/{id}/balances", get(credit_notes::balances))
+        .route("/api/documents/{id}/artifacts", post(document_delivery::create_artifact))
+        .route("/api/documents/{id}/artifacts/{artifact_id}", get(document_delivery::artifact_status))
+        .route("/api/documents/{id}/artifacts/{artifact_id}/download", get(document_delivery::download_artifact))
+        .route("/api/documents/{id}/deliveries", get(document_delivery::list_deliveries).post(document_delivery::request_delivery))
+        .route("/api/documents/{id}/deliveries/{delivery_id}", get(document_delivery::delivery_status))
+        .route("/api/documents/{id}/deliveries/{delivery_id}/retry", post(document_delivery::retry_delivery))
         .route("/api/documents/{id}", get(business::document))
         .route(
             "/api/documents/{id}/fulfillments",
@@ -481,10 +503,16 @@ pub fn router(state: AppState) -> Router {
             "/api/warranty-claims/{id}",
             get(business::warranty_claims_get).patch(business::warranty_claims_patch),
         )
+        .merge(quote_approval::staff_routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),
             require_write_origin,
         ))
+        // Only resource-bearer routes are merged after staff Origin middleware.
+        // Their owned router bounds commands and wraps every error in private
+        // no-store/no-referrer/nosniff headers. Staff AuthUser still enforces CSRF.
+        .merge(quote_approval::public_routes())
+        .layer(axum::Extension(dependencies))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(CompressionLayer::new().gzip(true))
         .layer(TraceLayer::new_for_http())
