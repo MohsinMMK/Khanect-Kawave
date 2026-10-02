@@ -10,6 +10,7 @@ pub mod email;
 mod error;
 mod http;
 mod ids;
+pub mod local_business_upgrade;
 mod money;
 mod seed;
 pub mod tenancy;
