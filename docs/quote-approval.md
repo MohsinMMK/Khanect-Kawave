@@ -61,15 +61,50 @@ Current staff authority gates send replay before mail configuration is loaded: d
 
 `QuoteDispatchGuard` is the S5 quote-purpose adapter. It rechecks staff authority, current pending revision, exact grant/recipient/hash, revocation and live expiry under the work lock before opening the S1 envelope. Obsolete/revoked/expired work is suppressed. S5 owns the required PDF gate, attachment transport, provider attempt marker, retry/uncertainty state and ciphertext purge. The coordinator must connect this guard to the registered pinned business lease; no network/provider experiment occurred in S3.
 
+## Staff quote artifact/history adapter (S6 gap)
+
+Source work reuses existing S5 artifact/service/repository contracts; no renderer, transport, storage or public token route is duplicated. Implemented source staff paths all bind an immutable revision ID rather than pretending the work ID is a ledger-document ID:
+
+| Method | Route | Contract |
+| --- | --- | --- |
+| GET | `/api/sales-work/{id}/quote-revisions/{revision}/deliveries` | S5 `DeliveryView[]` filtered to the exact frozen numeric revision/hash |
+| GET | `/api/sales-work/{id}/quote-revisions/{revision}/deliveries/{delivery}` | S5 `DeliveryView`, exact revision identity required |
+| POST | `/api/sales-work/{id}/quote-revisions/{revision}/artifacts` | S5 `ArtifactRequest` → `ArtifactView` (configured existing renderer required) |
+| GET | `/api/sales-work/{id}/quote-revisions/{revision}/artifacts/{artifact}` | S5 `ArtifactView`, exact revision identity required |
+| GET | `/api/sales-work/{id}/quote-revisions/{revision}/artifacts/{artifact}/download` | Verified S5 stored PDF bytes; private/no-store, PDF MIME, attachment filename and nosniff |
+
+S1/coordinator registration retains the existing `DocumentDeliveryDependencies` Extension on these staff routes; the adapter uses only its approved optional renderer. S3 supplies a quote `SnapshotSource` that loads the exact historical frozen revision through the trusted business pool and canonical projection. Superseded/cancelled/accepted history remains readable to authorized staff; no current pricing/profile lookup or financial posting occurs. Artifact identity uses the complete bound quote offer hash and frozen numeric revision. Metadata/download/status refuse mismatched revisions, hashes, foreign business/work IDs or nonexistent IDs. DocumentExport or DeliveryRequest plus SalesDocumentRead remain required; raw work views, journal/cost/internal memo, encrypted notification payloads and bearer URLs never form output. Public recipient grants do not authorize staff endpoints.
+
+### Additive saved party identity and compatibility
+
+S2 contract `cfabde3` adds saved `legal_name`/`address`/`contact_name`. NEW quote issue captures those fields into the frozen customer, then copies the complete recorded identity into the shared `DocumentIdentity` and accepted-invoice handoff. Historical snapshots never read current profiles. `QuotePublicParty.contact_name` is serde-defaulted and omitted when absent; old offer JSON/hash remains stable. The two additive canonical identity fields follow S2's same absent-field policy. Quote render facts label declared legal/contact names and reuse frozen address; no legal verification/tax claim follows. No amount, stock, ledger or accepted-offer mutation is introduced.
+
+### Narrow S5 history dependency (release blocker)
+
+S5 `repository::list` currently applies `LIMIT 100` across a work item **before** S3 filters the selected revision. More than 100 new-revision records can therefore hide an earlier revision's history. Exact requested S5 interface:
+
+```rust
+pub async fn list_for_snapshot(
+    pool: &PgPool, access: &DeliveryAccess, document_id: &str,
+    snapshot_version: i32, snapshot_checksum: &str,
+) -> DeliveryResult<Vec<DeliveryView>>;
+```
+
+Its SQL must constrain business/document/numeric revision/offer hash BEFORE ordering and limiting the most recent 100 matching records, using the existing typed row projection. S3 will replace its list call after that shared contract is approved/published; no S5 repository file is edited here. The authored fixture includes 101 newer-revision queue rows and expects the original revision's record still visible; the current adapter is expected to fail that assertion until this primitive is integrated. This is an explicit integration blocker, not a passing-history claim. No quote retry endpoint is published.
+
+Native parent-message attempts return `An earlier turn submission is not yet confirmed`; this durable handoff and automatic final notification carry the interface request. S1/coordinator must preserve the existing `DocumentDeliveryDependencies` Extension on the quote staff factory. The source loader deliberately ignores the global ledger snapshot source and uses the exact server-frozen quote revision with S5's approved renderer/service/storage.
+
 ## Evidence and remaining gates
 
 Observed on the initial baseline plus S3 source: `CARGO_TARGET_DIR=/tmp/kawave-s3-target CARGO_BUILD_JOBS=1 cargo test --offline --manifest-path backend/Cargo.toml quote_` passed nine unit tests; three ignored database tests compiled. Unit tests exercise canonical secrets, resource/scope/expiry/revocation checks, recipient and consent validation, changed-payload hashing, truthful external evidence, public-field exclusion and exact-cent/QAR/non-tax snapshot validation. Later pack-price/SQL truncate/revoked-pointer and canonical DTO/regression changes are formatted but have not completed a fresh test run. The ungranted rerun was stopped at the coordinator’s request: Cargo PID 74363 and its rustc child 74487 received SIGTERM, session exited 143, and their exit was confirmed. Named earlier PID 73832 had already exited. No further compile or DB run is permitted without an explicit shared-slot grant.
 
-The three authored real-DB tests cover frozen promotions/profile changes, nullable customer attribution, no posting/reservation on acceptance, immutable SQL facts, exact receipt and fulfillment retry, linked on-account invoice; revision/cancellation/obsolete-send and customer-vs-staff/revision/cancellation races; and expiry while waiting for the work lock. They have **not run**: they require a coordinator-scheduled isolated `OwnedTestPostgres` slot. No protected port/database/environment is used.
+The three original authored real-DB tests cover frozen promotions/profile changes, nullable customer attribution, no posting/reservation on acceptance, immutable SQL facts, exact receipt and fulfillment retry, linked on-account invoice; revision/cancellation/obsolete-send and customer-vs-staff/revision/cancellation races; and expiry while waiting for the work lock. They have **not run**: they require a coordinator-scheduled isolated `OwnedTestPostgres` slot. No protected port/database/environment is used.
 
 `cargo fmt --all -- --check` passed in the attempted required normal verification. `CARGO_TARGET_DIR=/tmp/kawave-s3-target CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true ./scripts/verify-local.sh` then stopped with exit 101 at Clippy: 57 dead-code errors from unmounted quote entry points. No blanket lint exemption was added. Quote resource identity, mutation result identity and accepted-revision recording now use named typed arguments; receipt attribution is derived from the evidence actor instead of independent nullable parameters. These source changes are not a fresh Clippy pass. Backend unit execution and frontend format/lint/type/test/build stages in that script were not reached. Detailed local logs are `/tmp/kawave-s3-unit.log` and `/tmp/kawave-s3-verify-local.log`; the final unit log contains the subsequently terminated rerun, while the earlier successful unit result is recorded here.
 
 The S2 `202db98` compatibility follow-up adds `accepted_offer:None` to the operational quotation DTO and exact custom-offer assertions to the existing financial regression. `git diff --check` passes. The following narrow issuer-contact capture and quote-to-invoice contact assertions are also source-only; fixture-only optional contact columns do not certify S1 onboarding policy. Targeted `rustfmt --edition 2024 --config skip_children=true backend/src/domain/quote_approval.rs backend/src/live_tests_quote_approval.rs` and `git diff --check` passed after the issuer-contact correction. Aggregate format/compiler/unit/DB execution remains deferred to the explicit shared slot; earlier nine unit passes do not certify these follow-ups.
+
+The fourth authored ignored test, `live_tests_quote_approval_staff_artifact_history_scope_and_redaction`, exercises real app mounting/login for owner/accountant/cashier, reused S5 artifact storage/checksum/download/private headers, offer versus canonical digest identity, exact historical revision after reissue/profile edits, foreign business/work/revision/artifact/delivery and nonexistent IDs, recipient bearer rejection at staff routes, cost/internal-note/encrypted-envelope/token exclusion, and the history-limit blocker above. It uses clearly synthetic renderer bytes and an undispatched notification envelope: it does not certify genuine browser PDF rendering, encryption dispatch or email delivery. The business-mismatch assertions use one owned pool; two-real-schema managed membership/session/browser isolation remains an aggregate gate. Added compatibility assertions prove absent contact omission and changed-contact offer hashing, and full customer identity is compared through public review and actual-sale fulfillment. These changes have not compiled or run. Narrow rustfmt and `git diff --check` pass; the coordinated heavy-slot restriction still applies.
 
 Required validation after accepted dependencies are propagated and routes mounted, **using the coordinator’s `heavy_slot.py` grant wrapper**:
 

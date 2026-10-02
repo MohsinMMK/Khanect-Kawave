@@ -3,9 +3,9 @@
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, header};
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +36,27 @@ pub fn staff_routes() -> Router<AppState> {
             "/api/sales-work/{id}/quote-grants/{grant}/revoke",
             post(revoke),
         )
+        .route(
+            "/api/sales-work/{id}/quote-revisions/{revision}/deliveries",
+            get(list_quote_deliveries),
+        )
+        .route(
+            "/api/sales-work/{id}/quote-revisions/{revision}/deliveries/{delivery}",
+            get(quote_delivery_status),
+        )
+        .route(
+            "/api/sales-work/{id}/quote-revisions/{revision}/artifacts",
+            post(create_quote_artifact),
+        )
+        .route(
+            "/api/sales-work/{id}/quote-revisions/{revision}/artifacts/{artifact}",
+            get(quote_artifact_status),
+        )
+        .route(
+            "/api/sales-work/{id}/quote-revisions/{revision}/artifacts/{artifact}/download",
+            get(download_quote_artifact),
+        )
+        .layer(middleware::from_fn(private_quote_headers))
 }
 
 const PUBLIC_QUOTE_COMMAND_MAX_BYTES: usize = 16 * 1024;
@@ -222,6 +243,258 @@ pub async fn customer_approve(
     Ok(Json(
         quotes::approve_customer_quote(&scope, &id, token, request, agent).await?,
     ))
+}
+
+/// Trusted staff context plus a specific immutable commercial revision.
+/// All existing sales roles see the same cost-free quote projection; no ledger,
+/// supplier-payment, broad party balance or raw work DTO is serialized here.
+async fn authorized_quote_revision(
+    state: &AppState,
+    user: &AuthUser,
+    quote_id: &str,
+    revision_id: &str,
+    capability: Capability,
+) -> Result<
+    (
+        sqlx::PgPool,
+        crate::document_delivery::repository::DeliveryAccess,
+        QuoteRevisionView,
+    ),
+    AppError,
+> {
+    user.require_capability(Capability::SalesDocumentRead)?;
+    user.require_capability(capability)?;
+    let business_id = match (&user.tenant, &user.business_id) {
+        (crate::tenancy::TenantSelection::Legacy, None) => "legacy-public".to_string(),
+        (crate::tenancy::TenantSelection::Managed(_), Some(id)) => id.clone(),
+        _ => return Err(AppError::forbidden()),
+    };
+    let pool = user.tenant_pool(state)?;
+    let scope = QuoteBusinessScope {
+        business_id: &business_id,
+        pool: &pool,
+    };
+    let mut tx = pool.begin().await?;
+    quotes::recheck_quote_staff_actor_tx(&mut tx, &user.id).await?;
+    let revision = quotes::get_quote_revision_tx(&mut tx, &scope, quote_id, revision_id).await?;
+    tx.commit().await?;
+    let access = crate::document_delivery::repository::DeliveryAccess {
+        business_id,
+        actor_id: user.id.clone(),
+    };
+    access.validate().map_err(delivery_error)?;
+    Ok((pool, access, revision))
+}
+
+fn same_quote_revision(
+    document_id: &str,
+    version: i32,
+    hash: &str,
+    revision: &QuoteRevisionView,
+) -> bool {
+    document_id == revision.quote_id
+        && version == revision.revision_number
+        && hash == revision.snapshot_hash
+}
+fn require_quote_artifact_identity(
+    artifact: &crate::document_delivery::contract::ArtifactView,
+    revision: &QuoteRevisionView,
+) -> Result<(), AppError> {
+    if !crate::document_delivery::contract::safe_id(&artifact.id)
+        || !same_quote_revision(
+            &artifact.document_id,
+            artifact.snapshot_version,
+            &artifact.snapshot_checksum,
+            revision,
+        )
+    {
+        return Err(AppError::not_found("quotation artifact not found"));
+    }
+    Ok(())
+}
+
+/// S5 supplies the renderer/serialization/storage. The source below supplies
+/// only the selected server-frozen quote; it never treats work as a ledger row.
+struct QuoteRevisionSnapshotSource {
+    revision_id: String,
+}
+impl crate::document_delivery::service::SnapshotSource for QuoteRevisionSnapshotSource {
+    fn load<'a>(
+        &'a self,
+        pool: &'a sqlx::PgPool,
+        access: &'a crate::document_delivery::repository::DeliveryAccess,
+        document_id: &'a str,
+        expected_version: i32,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = crate::document_delivery::contract::DeliveryResult<
+                        crate::document_delivery::contract::RenderSnapshot,
+                    >,
+                > + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            use crate::document_delivery::contract::DeliveryError;
+            access.validate()?;
+            let mut tx = pool.begin().await?;
+            quotes::recheck_quote_staff_actor_tx(&mut tx, &access.actor_id)
+                .await
+                .map_err(quote_source_error)?;
+            let scope = QuoteBusinessScope {
+                business_id: &access.business_id,
+                pool,
+            };
+            let revision =
+                quotes::get_quote_revision_tx(&mut tx, &scope, document_id, &self.revision_id)
+                    .await
+                    .map_err(quote_source_error)?;
+            if revision.revision_number != expected_version {
+                return Err(DeliveryError::VersionConflict);
+            }
+            let snapshot = render_quote_snapshot(&access.business_id, &revision)
+                .map_err(quote_source_error)?;
+            tx.commit().await?;
+            Ok(snapshot)
+        })
+    }
+}
+fn quote_source_error(error: AppError) -> crate::document_delivery::contract::DeliveryError {
+    use crate::document_delivery::contract::DeliveryError;
+    match error.code {
+        "not_found" => DeliveryError::NotFound,
+        "forbidden" => DeliveryError::Forbidden,
+        "conflict" | "quote_revision_conflict" => DeliveryError::VersionConflict,
+        _ => DeliveryError::Storage,
+    }
+}
+
+pub async fn create_quote_artifact(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Extension(dependencies): Extension<
+        crate::http::document_delivery::DocumentDeliveryDependencies,
+    >,
+    Path((id, revision_id)): Path<(String, String)>,
+    Json(request): Json<crate::document_delivery::contract::ArtifactRequest>,
+) -> Result<Response, AppError> {
+    let (pool, access, revision) =
+        authorized_quote_revision(&state, &user, &id, &revision_id, Capability::DocumentExport)
+            .await?;
+    if request.expected_snapshot_version != revision.revision_number {
+        return Err(AppError::conflict(
+            "quotation revision changed; reload and retry",
+        ));
+    }
+    let renderer = dependencies.renderer.ok_or_else(AppError::unavailable)?;
+    let source = QuoteRevisionSnapshotSource { revision_id };
+    let metadata = crate::document_delivery::service::create_artifact(
+        &pool, &access, &source, renderer, &id, &request,
+    )
+    .await
+    .map_err(delivery_error)?;
+    require_quote_artifact_identity(&metadata, &revision)?;
+    Ok((axum::http::StatusCode::CREATED, Json(metadata)).into_response())
+}
+
+pub async fn quote_artifact_status(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((id, revision_id, artifact_id)): Path<(String, String, String)>,
+) -> Result<Response, AppError> {
+    let (pool, access, revision) =
+        authorized_quote_revision(&state, &user, &id, &revision_id, Capability::DocumentExport)
+            .await?;
+    let metadata =
+        crate::document_delivery::artifact::metadata(&pool, &access.business_id, &id, &artifact_id)
+            .await
+            .map_err(delivery_error)?;
+    require_quote_artifact_identity(&metadata, &revision)?;
+    Ok(Json(metadata).into_response())
+}
+
+pub async fn download_quote_artifact(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((id, revision_id, artifact_id)): Path<(String, String, String)>,
+) -> Result<Response, AppError> {
+    let (pool, access, revision) =
+        authorized_quote_revision(&state, &user, &id, &revision_id, Capability::DocumentExport)
+            .await?;
+    let (metadata, bytes) =
+        crate::document_delivery::artifact::download(&pool, &access.business_id, &id, &artifact_id)
+            .await
+            .map_err(delivery_error)?;
+    require_quote_artifact_identity(&metadata, &revision)?;
+    let mut response = bytes.into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        "application/pdf".parse().expect("static header"),
+    );
+    response.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        axum::http::HeaderValue::from_str(&format!(
+            "attachment; filename=\"quote-{}.pdf\"",
+            metadata.id
+        ))
+        .map_err(|_| AppError::internal())?,
+    );
+    Ok(response)
+}
+
+pub async fn list_quote_deliveries(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((id, revision_id)): Path<(String, String)>,
+) -> Result<Response, AppError> {
+    let (pool, access, revision) = authorized_quote_revision(
+        &state,
+        &user,
+        &id,
+        &revision_id,
+        Capability::DeliveryRequest,
+    )
+    .await?;
+    let mut records = crate::document_delivery::repository::list(&pool, &access, &id)
+        .await
+        .map_err(delivery_error)?;
+    records.retain(|record| {
+        same_quote_revision(
+            &record.document_id,
+            record.snapshot_version,
+            &record.snapshot_checksum,
+            &revision,
+        )
+    });
+    Ok(Json(records).into_response())
+}
+
+pub async fn quote_delivery_status(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((id, revision_id, delivery_id)): Path<(String, String, String)>,
+) -> Result<Response, AppError> {
+    let (pool, access, revision) = authorized_quote_revision(
+        &state,
+        &user,
+        &id,
+        &revision_id,
+        Capability::DeliveryRequest,
+    )
+    .await?;
+    let record = crate::document_delivery::repository::get(&pool, &access, &id, &delivery_id)
+        .await
+        .map_err(delivery_error)?;
+    if !same_quote_revision(
+        &record.document_id,
+        record.snapshot_version,
+        &record.snapshot_checksum,
+        &revision,
+    ) {
+        return Err(AppError::not_found("quotation delivery not found"));
+    }
+    Ok(Json(record).into_response())
 }
 
 #[derive(Deserialize)]
@@ -421,6 +694,14 @@ fn render_quote_snapshot(
     }
     let identity = |party: &DocumentIdentity| {
         [
+            party
+                .legal_name
+                .as_ref()
+                .map(|name| format!("Legal name: {name}")),
+            party
+                .contact_name
+                .as_ref()
+                .map(|name| format!("Contact: {name}")),
             party.address.clone(),
             party.phone.clone(),
             party.email.clone(),
@@ -758,6 +1039,425 @@ mod tests {
             let response = router().oneshot(request).await.unwrap();
             assert!(response.status().is_client_error());
             private_headers(&response);
+        }
+    }
+
+    #[derive(Default)]
+    struct CapturingFixtureRenderer(std::sync::Mutex<Vec<String>>);
+    impl crate::document_delivery::render::PdfRenderer for CapturingFixtureRenderer {
+        fn render(
+            &self,
+            html: &str,
+        ) -> crate::document_delivery::contract::DeliveryResult<Vec<u8>> {
+            self.0.lock().unwrap().push(html.to_string());
+            // Explicit synthetic fixture: proves adapter/storage integrity only,
+            // never production PDF pagination, visual quality or rendering.
+            Ok(b"%PDF-1.4\nsynthetic quote adapter fixture only\n%%EOF\n".to_vec())
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "needs coordinator-scheduled owned Docker DB and combined S1/S2/S5 routes"]
+    async fn live_tests_quote_approval_staff_artifact_history_scope_and_redaction() {
+        use crate::document_delivery::contract::*;
+        use crate::document_delivery::repository::{self, DeliveryAccess};
+        use crate::document_delivery::service::SnapshotSource;
+        use crate::test_support::{self, LIVE_DB, OwnedTestPostgres};
+        use axum::http::Method;
+        use std::sync::Arc;
+
+        let _guard = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let (base_router, pool) = postgres.router().await;
+        test_support::wait_until_ready(&base_router).await;
+        let actor = quotes::tests::fixture(&pool).await;
+        let scope = QuoteBusinessScope {
+            business_id: "legacy-public",
+            pool: &pool,
+        };
+        let revision = quotes::tests::issued(&scope, &actor, "staff-artifact").await;
+        let foreign_work = quotes::tests::issued(&scope, &actor, "foreign-work").await;
+        let renderer = Arc::new(CapturingFixtureRenderer::default());
+        let source = QuoteRevisionSnapshotSource {
+            revision_id: revision.revision_id.clone(),
+        };
+        let app = base_router.layer(Extension(
+            crate::http::document_delivery::DocumentDeliveryDependencies {
+                // Quote handlers deliberately use their exact revision source.
+                snapshot_source: Arc::new(QuoteRevisionSnapshotSource {
+                    revision_id: "unused-global-source".into(),
+                }),
+                renderer: Some(renderer.clone()),
+            },
+        ));
+        let path = format!(
+            "/api/sales-work/{}/quote-revisions/{}",
+            revision.quote_id, revision.revision_id
+        );
+        let wrong_access = DeliveryAccess {
+            business_id: "foreign-business".into(),
+            actor_id: actor.clone(),
+        };
+        assert!(matches!(
+            source
+                .load(
+                    &pool,
+                    &wrong_access,
+                    &revision.quote_id,
+                    revision.revision_number
+                )
+                .await,
+            Err(DeliveryError::NotFound)
+        ));
+        let access = DeliveryAccess {
+            business_id: scope.business_id.into(),
+            actor_id: actor.clone(),
+        };
+        assert!(matches!(
+            source
+                .load(
+                    &pool,
+                    &access,
+                    &revision.quote_id,
+                    revision.revision_number + 1
+                )
+                .await,
+            Err(DeliveryError::VersionConflict)
+        ));
+
+        let selection = ArtifactSelection {
+            template: Template::Detailed,
+            template_version: 1,
+            paper: Paper::A4,
+        };
+        let snapshot = render_quote_snapshot(scope.business_id, &revision).unwrap();
+        assert_eq!(snapshot.snapshot_checksum, revision.snapshot_hash);
+        assert_ne!(snapshot.snapshot_checksum, revision.render_document_sha256);
+        let mut tx = pool.begin().await.unwrap();
+        let prepared = prepare_quote_grant_tx(
+            &mut tx,
+            &scope,
+            &actor,
+            &revision.quote_id,
+            &QuoteGrantRequest {
+                expected_version: revision.version,
+                revision_id: revision.revision_id.clone(),
+                snapshot_hash: revision.snapshot_hash.clone(),
+                recipient_email: "customer@example.com".into(),
+                scope: QuoteGrantScope::Approve,
+                expires_at: Utc::now() + chrono::Duration::minutes(30),
+            },
+        )
+        .await
+        .unwrap();
+        let queued = repository::enqueue(
+            &mut tx,
+            &access,
+            &snapshot,
+            &DeliveryRequest {
+                expected_snapshot_version: revision.revision_number,
+                selection: selection.clone(),
+                recipient: RecipientSnapshot {
+                    email: "customer@example.com".into(),
+                    display_name: Some("Frozen Customer".into()),
+                },
+                idempotency_key: "staff-history-queue".into(),
+            },
+            Some(&SealedNotification {
+                delivery_id: "synthetic-history-job".into(),
+                grant_id: prepared.grant_id.clone(),
+                revision: revision.revision_number,
+                envelope: "synthetic-private-envelope".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        // The envelope fixture is never decrypted/dispatched; no transport runs.
+        tx.commit().await.unwrap();
+
+        let mut created: Option<ArtifactView> = None;
+        let mut owner_cookies = None;
+        for role in ["owner", "accountant", "cashier"] {
+            let username = if role == "owner" {
+                "quote_owner".to_string()
+            } else {
+                let username = format!("quote_{role}");
+                sqlx::query("INSERT INTO users(id,username,password_hash,role) SELECT $1,$2,password_hash,$3 FROM users WHERE id=$4")
+                    .bind(format!("quote-{role}")).bind(&username).bind(role).bind(&actor).execute(&pool).await.unwrap();
+                username
+            };
+            let login = test_support::send(
+                app.clone(),
+                test_support::json_request(
+                    Method::POST,
+                    "/api/auth/login",
+                    serde_json::json!({"username":username,"password":"correct-horse-battery"}),
+                    None,
+                    true,
+                ),
+            )
+            .await;
+            assert_eq!(login.status(), StatusCode::OK);
+            let cookies = test_support::cookies_from(&login);
+            if role == "owner" {
+                owner_cookies = Some(test_support::cookies_from(&login));
+            }
+            let response = test_support::send(
+                app.clone(),
+                test_support::json_request(
+                    Method::POST,
+                    &format!("{path}/artifacts"),
+                    serde_json::json!({
+                        "expected_snapshot_version":revision.revision_number,"selection":selection,
+                        "idempotency_key":format!("staff-artifact-{role}")
+                    }),
+                    Some(&cookies),
+                    true,
+                ),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::CREATED);
+            private_headers(&response);
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let artifact: ArtifactView = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(artifact.document_id, revision.quote_id);
+            assert_eq!(artifact.snapshot_version, revision.revision_number);
+            assert_eq!(artifact.snapshot_checksum, revision.snapshot_hash);
+            assert_eq!(artifact.selection, selection);
+            if let Some(first) = &created {
+                assert_eq!(artifact.id, first.id);
+            }
+            created = Some(artifact.clone());
+            let response = test_support::get_authed(
+                app.clone(),
+                &format!("{path}/artifacts/{}/download", artifact.id),
+                &cookies,
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            private_headers(&response);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "application/pdf");
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(checksum(&bytes), artifact.pdf_checksum);
+            assert_eq!(bytes.len() as i64, artifact.byte_length);
+            for suffix in [
+                "deliveries".to_string(),
+                format!("deliveries/{}", queued.id),
+            ] {
+                let response =
+                    test_support::get_authed(app.clone(), &format!("{path}/{suffix}"), &cookies)
+                        .await;
+                assert_eq!(response.status(), StatusCode::OK);
+                private_headers(&response);
+                let bytes = response.into_body().collect().await.unwrap().to_bytes();
+                let text = String::from_utf8(bytes.to_vec()).unwrap();
+                for forbidden in [
+                    "INTERNAL SECRET",
+                    "unit_cost",
+                    "password_hash",
+                    "sealed_notification",
+                    "synthetic-private-envelope",
+                    prepared.secret.delivery_secret(),
+                ] {
+                    assert!(!text.contains(forbidden), "private quote field leaked");
+                }
+                let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                let item = if suffix == "deliveries" {
+                    assert_eq!(value.as_array().unwrap().len(), 1);
+                    &value[0]
+                } else {
+                    &value
+                };
+                assert_eq!(item["id"], queued.id);
+                assert_eq!(item["snapshot_checksum"], revision.snapshot_hash);
+            }
+        }
+        let cookies = owner_cookies.unwrap();
+        let artifact = created.unwrap();
+        assert!(matches!(
+            crate::document_delivery::artifact::metadata(
+                &pool,
+                &wrong_access.business_id,
+                &revision.quote_id,
+                &artifact.id
+            )
+            .await,
+            Err(DeliveryError::NotFound)
+        ));
+        assert!(matches!(
+            repository::get(&pool, &wrong_access, &revision.quote_id, &queued.id).await,
+            Err(DeliveryError::NotFound)
+        ));
+        // Mutable profiles and pricing do not rewrite an older revision's PDF.
+        sqlx::raw_sql("UPDATE shop_settings SET shop_name='Changed Shop',business_email='changed@example.com'; UPDATE parties SET display_name='Changed Customer',legal_name='Changed Legal',address='Changed address',contact_name='Changed Contact',customer_payment_terms_days=1 WHERE id='quote-customer'; UPDATE services SET name='Changed Service',base_selling_price=99 WHERE id='quote-service'").execute(&pool).await.unwrap();
+        revise_quote(
+            &scope,
+            &actor,
+            &revision.quote_id,
+            QuoteRevisionMutation {
+                idempotency_key: "staff-history-revise".into(),
+                expected_version: revision.version,
+                revision_id: revision.revision_id.clone(),
+                snapshot_hash: revision.snapshot_hash.clone(),
+                reason: "New offer needed".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let draft = crate::domain::sales_work::get_sales_work(&pool, &revision.quote_id)
+            .await
+            .unwrap();
+        let next = issue_quote_revision(
+            &scope,
+            &actor,
+            &revision.quote_id,
+            QuoteIssueRequest {
+                idempotency_key: "staff-history-reissue".into(),
+                expected_version: draft.version,
+                revalidation_token: draft.revalidation_token,
+                price_action: "keep".into(),
+                expires_at: Utc::now() + chrono::Duration::hours(1),
+                terms: Some("New terms".into()),
+                customer_reference: Some("PO-101".into()),
+            },
+        )
+        .await
+        .unwrap();
+        // A busy newer revision must not consume the older revision's 100-row
+        // history budget. This currently exposes the pending S5 list primitive.
+        let next_snapshot = render_quote_snapshot(scope.business_id, &next).unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        for index in 0..101 {
+            repository::enqueue(
+                &mut tx,
+                &access,
+                &next_snapshot,
+                &DeliveryRequest {
+                    expected_snapshot_version: next.revision_number,
+                    selection: selection.clone(),
+                    recipient: RecipientSnapshot {
+                        email: "customer@example.com".into(),
+                        display_name: None,
+                    },
+                    idempotency_key: format!("next-revision-history-{index}"),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        let history =
+            test_support::get_authed(app.clone(), &format!("{path}/deliveries"), &cookies).await;
+        assert_eq!(history.status(), StatusCode::OK);
+        let history = test_support::json_body(history).await;
+        assert_eq!(
+            history.as_array().unwrap().len(),
+            1,
+            "old revision history must survive newer revision activity"
+        );
+        assert_eq!(history[0]["id"], queued.id);
+        let frozen = source
+            .load(&pool, &access, &revision.quote_id, revision.revision_number)
+            .await
+            .unwrap();
+        assert_eq!(frozen, snapshot);
+        let response = test_support::get_authed(
+            app.clone(),
+            &format!("{path}/artifacts/{}/download", artifact.id),
+            &cookies,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        private_headers(&response);
+        let next_path = format!(
+            "/api/sales-work/{}/quote-revisions/{}",
+            revision.quote_id, next.revision_id
+        );
+        for suffix in [
+            format!("artifacts/{}", artifact.id),
+            format!("artifacts/{}/download", artifact.id),
+            format!("deliveries/{}", queued.id),
+        ] {
+            let response =
+                test_support::get_authed(app.clone(), &format!("{next_path}/{suffix}"), &cookies)
+                    .await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            private_headers(&response);
+        }
+        let response =
+            test_support::get_authed(app.clone(), &format!("{next_path}/deliveries"), &cookies)
+                .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let next_history = test_support::json_body(response).await;
+        assert_eq!(next_history.as_array().unwrap().len(), 100);
+        assert!(next_history.as_array().unwrap().iter().all(|row| {
+            row["id"] != queued.id && row["snapshot_checksum"] == next.snapshot_hash
+        }));
+        for invalid in [
+            format!("{path}/artifacts/nonexistent"),
+            format!("{path}/deliveries/nonexistent"),
+            format!(
+                "/api/sales-work/{}/quote-revisions/{}/artifacts/{}",
+                foreign_work.quote_id, revision.revision_id, artifact.id
+            ),
+            format!(
+                "/api/sales-work/{}/quote-revisions/nonexistent/artifacts/{}",
+                revision.quote_id, artifact.id
+            ),
+            format!(
+                "/api/sales-work/nonexistent/quote-revisions/{}/deliveries",
+                revision.revision_id
+            ),
+        ] {
+            let response = test_support::get_authed(app.clone(), &invalid, &cookies).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            private_headers(&response);
+        }
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("{path}/deliveries"))
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", prepared.secret.delivery_secret()),
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        private_headers(&response);
+        let html = renderer.0.lock().unwrap();
+        assert!(!html.is_empty());
+        for rendered in html.iter() {
+            for expected in [
+                "Frozen Shop",
+                "Frozen Customer",
+                "Professional service",
+                "Frozen Legal",
+                "Frozen Contact",
+                "Frozen customer address",
+                "PO-100",
+                "18.90",
+            ] {
+                assert!(rendered.contains(expected));
+            }
+            for forbidden in [
+                "INTERNAL SECRET",
+                "unit_cost",
+                "Changed Shop",
+                "Changed Customer",
+                "Changed Service",
+                "Changed Legal",
+                "Changed Contact",
+                "Changed address",
+                prepared.secret.delivery_secret(),
+            ] {
+                assert!(!rendered.contains(forbidden));
+            }
         }
     }
 }
