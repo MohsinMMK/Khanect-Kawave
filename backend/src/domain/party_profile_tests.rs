@@ -91,7 +91,8 @@ fn public_profile_identity_is_optional_and_excludes_internal_facts() {
     let rich: DocumentIdentity = serde_json::from_value(json!({
         "name":"Display","entity_type":"company","legal_name":"Declared Legal Co","contact_name":"Fatima",
         "address":"Doha","phone":null,"email":null,
-        "notes":"Internal staff note","tax_id":"not in approved scope"
+        "notes":"Internal staff note","tax_id":"not in approved scope",
+        "contact_email":"profile-only@example.invalid","contact_role":"profile-only role"
     }))
     .unwrap();
     let public = serde_json::to_value(rich).unwrap();
@@ -101,6 +102,8 @@ fn public_profile_identity_is_optional_and_excludes_internal_facts() {
     assert_eq!(public["contact_name"], "Fatima");
     assert!(public.get("notes").is_none());
     assert!(public.get("tax_id").is_none());
+    assert!(public.get("contact_email").is_none());
+    assert!(public.get("contact_role").is_none());
 }
 
 #[test]
@@ -773,4 +776,330 @@ async fn party_entity_type_http_roles_compatibility_and_explicit_unknown() {
     )
     .await;
     assert_eq!(legacy["entity_type"], "unknown");
+}
+
+#[test]
+fn contact_fields_are_optional_nullable_bounded_and_not_auth_roles() {
+    let missing: PartyWrite = serde_json::from_value(profile_body()).unwrap();
+    assert!(missing.contact_email.is_none() && missing.contact_role.is_none());
+    for value in [Value::Null, json!(" \n ")] {
+        let mut body = profile_body();
+        body["contact_email"] = value.clone();
+        body["contact_role"] = value;
+        let write: PartyWrite = serde_json::from_value(body).unwrap();
+        assert!(write.contact_email.is_some() && write.contact_role.is_some());
+        assert!(normalized_profile_value(&write.contact_email).is_none());
+        assert!(normalized_profile_value(&write.contact_role).is_none());
+        assert!(validate(&write).is_ok());
+    }
+    let notes = "  Existing notes\nContact: preserve verbatim 📝  ";
+    let mut body = profile_body();
+    body["contact_email"] = json!("  contact@example.invalid  ");
+    body["contact_role"] = json!(" owner ");
+    body["notes"] = json!(notes);
+    let write: PartyWrite = serde_json::from_value(body.clone()).unwrap();
+    assert_eq!(
+        normalized_profile_value(&write.contact_email),
+        Some("contact@example.invalid")
+    );
+    assert_eq!(normalized_profile_value(&write.contact_role), Some("owner"));
+    assert_eq!(write.notes.as_deref(), Some(notes));
+    assert!(validate(&write).is_ok());
+    assert!(!has_control_write(&write));
+    body["contact_role"] = json!("م".repeat(200));
+    assert!(validate(&serde_json::from_value(body.clone()).unwrap()).is_ok());
+    for role in [
+        "م".repeat(201),
+        "Accounts\nManager".into(),
+        "A\u{0000}B".into(),
+    ] {
+        body["contact_role"] = json!(role);
+        assert!(validate(&serde_json::from_value(body.clone()).unwrap()).is_err());
+    }
+    for field in ["contact_email", "contact_role"] {
+        for invalid in [json!(123), json!(false), json!(["value"])] {
+            let mut bad = profile_body();
+            bad[field] = invalid;
+            assert!(serde_json::from_value::<PartyWrite>(bad).is_err());
+        }
+    }
+    for email in [
+        "not-email".to_string(),
+        "@domain.invalid".into(),
+        "name@domain".into(),
+        "a b@domain.invalid".into(),
+        format!("{}@domain.invalid", "x".repeat(254)),
+    ] {
+        for field in ["email", "contact_email"] {
+            let mut bad = profile_body();
+            bad[field] = json!(email);
+            assert!(validate(&serde_json::from_value(bad).unwrap()).is_err());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs coordinator contacts 0074 owned DB slot only"]
+async fn party_contact_details_roundtrip_preservation_clear_audit_and_no_backfill() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    crate::bootstrap_owner(&pool, "owner", "contact-owner-pass")
+        .await
+        .unwrap();
+    let owner = login(&router, "owner", "contact-owner-pass").await;
+    let notes = "  Existing notes\nContact: not parsed 📝  ";
+    let body = json!({"display_name":"Billed Company","entity_type":"company",
+        "is_customer":true,"is_supplier":true,"email":"billing@example.invalid",
+        "contact_name":"Human Contact","contact_email":"  human@example.invalid  ",
+        "contact_role":"  Accounts Manager  ","notes":notes});
+    let created = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        "/api/parties",
+        body.clone(),
+        StatusCode::CREATED,
+    )
+    .await;
+    let id = created["id"].as_str().unwrap();
+    let path = format!("/api/parties/{id}");
+    assert_eq!(created["contact_email"], "human@example.invalid");
+    assert_eq!(created["contact_role"], "Accounts Manager");
+    assert_eq!(created["email"], "billing@example.invalid");
+    assert_eq!(created["notes"], notes);
+    assert_eq!(
+        json_body(get_authed(router.clone(), &path, &owner).await).await,
+        created
+    );
+    for route in ["/api/parties", "/api/pos/bootstrap"] {
+        let value = json_body(get_authed(router.clone(), route, &owner).await).await;
+        let values = if route.ends_with("bootstrap") {
+            &value["parties"]
+        } else {
+            &value
+        };
+        let row = values
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == id)
+            .unwrap();
+        assert_eq!(row["contact_email"], "human@example.invalid");
+        assert_eq!(row["contact_role"], "Accounts Manager");
+    }
+    let compatible = json!({"display_name":"Billed Company","is_customer":true,"is_supplier":true});
+    let preserved = write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        compatible.clone(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(preserved, created);
+    let mut null_notes = compatible.clone();
+    null_notes["notes"] = Value::Null;
+    assert_eq!(
+        write_profile(
+            &router,
+            &owner,
+            Method::PATCH,
+            &path,
+            null_notes,
+            StatusCode::OK
+        )
+        .await,
+        created
+    );
+    // A full existing UI payload keeps primary email and notes byte-for-byte.
+    let mut corrected = body.clone();
+    corrected["contact_email"] = json!("new-contact@example.invalid");
+    corrected["contact_role"] = json!("owner");
+    let corrected = write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        corrected,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(corrected["contact_role"], "owner");
+    assert_eq!(corrected["is_customer"], true);
+    assert_eq!(corrected["is_supplier"], true);
+    assert_eq!(corrected["notes"], notes);
+    assert_eq!(corrected["email"], "billing@example.invalid");
+    write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        "/api/users",
+        json!({"username":"contact_till","password":"contact-cashier-pass","role":"cashier"}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let cashier = login(&router, "contact_till", "contact-cashier-pass").await;
+    let mut cashier_write = compatible.clone();
+    cashier_write["contact_role"] = json!("owner");
+    write_profile(
+        &router,
+        &cashier,
+        Method::PATCH,
+        &path,
+        cashier_write.clone(),
+        StatusCode::OK,
+    )
+    .await;
+    cashier_write["customer_credit_limit"] = json!("1000.00");
+    write_profile(
+        &router,
+        &cashier,
+        Method::PATCH,
+        &path,
+        cashier_write,
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    let actual_role: String =
+        sqlx::query_scalar("SELECT role FROM users WHERE username='contact_till'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(actual_role, "cashier");
+    let audit: Value = sqlx::query_scalar(
+        "SELECT payload FROM audit_events WHERE entity_id=$1 AND action='party.create'",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit["contact_email"], "human@example.invalid");
+    assert_eq!(audit["contact_role"], "Accounts Manager");
+    let audits: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload FROM audit_events WHERE entity_id=$1 AND action='party.update'",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(
+        audits
+            .iter()
+            .any(|p| p["before"]["contact_role"] == "Accounts Manager"
+                && p["after"]["contact_role"] == "owner")
+    );
+    let mut invalid = compatible.clone();
+    invalid["contact_email"] = json!("not-an-email");
+    write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        invalid,
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    assert_eq!(
+        json_body(get_authed(router.clone(), &path, &owner).await).await,
+        corrected
+    );
+    // Required audit failure must roll back contact and notes together.
+    sqlx::raw_sql("CREATE FUNCTION contact_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='party.update' THEN RAISE EXCEPTION 'forced contact audit failure'; END IF; RETURN NEW; END; $$; CREATE TRIGGER contact_fail_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION contact_fail_audit();").execute(&pool).await.unwrap();
+    let mut failed = compatible.clone();
+    failed["contact_email"] = json!("rollback@example.invalid");
+    failed["notes"] = json!("must roll back");
+    write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        failed,
+        StatusCode::INTERNAL_SERVER_ERROR,
+    )
+    .await;
+    assert_eq!(
+        json_body(get_authed(router.clone(), &path, &owner).await).await,
+        corrected
+    );
+    sqlx::query("DROP TRIGGER contact_fail_audit ON audit_events")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut clearing = compatible.clone();
+    clearing["contact_email"] = Value::Null;
+    clearing["contact_role"] = json!(" \n ");
+    let cleared = write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        clearing,
+        StatusCode::OK,
+    )
+    .await;
+    assert!(cleared["contact_email"].is_null() && cleared["contact_role"].is_null());
+    assert_eq!(cleared["notes"], notes);
+    assert_eq!(cleared["email"], "billing@example.invalid");
+    let mut empty_notes = compatible;
+    empty_notes["notes"] = json!("");
+    assert_eq!(
+        write_profile(
+            &router,
+            &owner,
+            Method::PATCH,
+            &path,
+            empty_notes,
+            StatusCode::OK
+        )
+        .await["notes"],
+        ""
+    );
+    let legacy = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        "/api/parties",
+        profile_body(),
+        StatusCode::CREATED,
+    )
+    .await;
+    assert!(legacy["contact_email"].is_null() && legacy["contact_role"].is_null());
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("CREATE SCHEMA contact_legacy_fixture")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SET LOCAL search_path TO contact_legacy_fixture,public")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("CREATE TABLE parties(id TEXT PRIMARY KEY,email TEXT,notes TEXT)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO parties VALUES('old','billing@example.invalid','Unparsed human@example.invalid, owner')").execute(&mut *tx).await.unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../migrations/0074_party_contact_details.sql"
+    ))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let row: (String, String, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT email,notes,contact_email,contact_role FROM parties WHERE id='old'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(
+        row,
+        (
+            "billing@example.invalid".into(),
+            "Unparsed human@example.invalid, owner".into(),
+            None,
+            None
+        )
+    );
+    tx.rollback().await.unwrap();
 }
