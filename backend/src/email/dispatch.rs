@@ -13,7 +13,7 @@
 use super::crypto::open_message;
 use super::outbox::{
     Ack, LeaseClaim, QuotaConfig, QuotaDecision, backoff_secs, claim_due, purge_expired,
-    reserve_quota,
+    reserve_quota_live,
 };
 use super::transport::{EmailJob, EmailTransport, SendResult};
 
@@ -103,7 +103,7 @@ async fn send_claimed(
     // 3. Durable quota reserve before transport. One pace stall sleeps once.
     let mut reserved = false;
     for _ in 0..2 {
-        match reserve_quota(pool, quota, chrono::Utc::now()).await? {
+        match reserve_quota_live(pool, quota).await? {
             QuotaDecision::Reserved => {
                 reserved = true;
                 break;

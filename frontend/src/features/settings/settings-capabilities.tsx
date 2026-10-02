@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Edit02Icon, InformationCircleIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -93,6 +94,8 @@ export function CapabilitiesSection({
   settings: ShopSettings
   canEdit: boolean
 }) {
+  const businessAction = useBusinessAction()
+
   const [editorOpen, setEditorOpen] = useState(false)
   const [stage, setStage] = useState<EditorStage>("edit")
   const [profile, setProfile] = useState<Profile>(settings.business_profile)
@@ -269,10 +272,12 @@ export function CapabilitiesSection({
                   setPending(true)
                   setRequestError(null)
                   try {
-                    await patchSettings({
-                      business_profile: profile,
-                      capabilities,
-                    })
+                    await businessAction(() =>
+                      patchSettings({
+                        business_profile: profile,
+                        capabilities,
+                      })
+                    )
                     void queryClient.invalidateQueries({
                       queryKey: keys.settings,
                     })

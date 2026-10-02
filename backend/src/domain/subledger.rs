@@ -1,8 +1,128 @@
 use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Row, Transaction};
 
 use crate::error::AppError;
 use crate::ids::new_id;
+use crate::money::money_string;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AllocationDirection {
+    Source,
+    Target,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct BalanceAllocation {
+    pub allocation_id: String,
+    pub amount: String,
+    pub direction: AllocationDirection,
+    pub document_id: Option<String>,
+    pub counterpart_document_id: String,
+    pub counterpart_entry_kind: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct DocumentBalance {
+    pub entry_id: String,
+    pub entry_kind: String,
+    pub original_amount: String,
+    pub open_amount: String,
+    pub allocated_amount: String,
+    pub allocations: Vec<BalanceAllocation>,
+}
+
+/// Live, authorized staff facts, separate from S2's immutable render snapshot.
+/// A zero balance may result from reversal; only persisted allocations count
+/// as allocated, and neither proves cash was refunded or a provider charged.
+pub async fn document_balances(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: &str,
+) -> Result<Vec<DocumentBalance>, AppError> {
+    let rows = sqlx::query(
+        "SELECT s.id, s.entry_kind, s.amount, s.open_amount,
+                COALESCE(a.allocated_amount,0) AS allocated_amount,
+                COALESCE(a.allocations,'[]'::jsonb) AS allocations
+         FROM subledger_entries s
+         LEFT JOIN LATERAL (
+           SELECT SUM(a.amount) AS allocated_amount,
+                  jsonb_agg(jsonb_build_object(
+                    'allocation_id',a.id,'amount',a.amount::text,
+                    'direction',CASE WHEN a.source_entry_id=s.id THEN 'source' ELSE 'target' END,
+                    'document_id',a.document_id,
+                    'counterpart_document_id',other.document_id,
+                    'counterpart_entry_kind',other.entry_kind
+                  ) ORDER BY a.created_at,a.id) AS allocations
+           FROM allocations a JOIN subledger_entries other ON other.id=
+             CASE WHEN a.source_entry_id=s.id THEN a.target_entry_id ELSE a.source_entry_id END
+           WHERE a.source_entry_id=s.id OR a.target_entry_id=s.id
+         ) a ON TRUE WHERE s.document_id=$1 ORDER BY s.entry_kind,s.id",
+    )
+    .bind(document_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(DocumentBalance {
+                entry_id: row.try_get("id")?,
+                entry_kind: row.try_get("entry_kind")?,
+                original_amount: money_string(row.try_get("amount")?),
+                open_amount: money_string(row.try_get("open_amount")?),
+                allocated_amount: money_string(row.try_get("allocated_amount")?),
+                allocations: serde_json::from_value(row.try_get("allocations")?)
+                    .map_err(|_| AppError::internal())?,
+            })
+        })
+        .collect()
+}
+
+/// Existing document locks precede subledger, period and tender locks. All
+/// allocation callers share this boundary with linked reversal.
+pub async fn lock_allocation_documents(
+    tx: &mut Transaction<'_, Postgres>,
+    document_ids: &[String],
+) -> Result<(), AppError> {
+    let mut ids = document_ids.to_vec();
+    ids.sort();
+    ids.dedup();
+    for id in ids {
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM documents WHERE id=$1 FOR UPDATE")
+                .bind(&id)
+                .fetch_optional(&mut **tx)
+                .await?
+                .ok_or_else(|| AppError::not_found("allocation document not found"))?;
+        let reversed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM documents WHERE originating_document_id=$1
+             AND doc_type='reversal' AND status='posted')",
+        )
+        .bind(&id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if status != "posted" || reversed {
+            return Err(AppError::conflict(
+                "cannot allocate an unposted or reversed document",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Take the FK/party read guard before period and tender locks. Sale credit
+/// validation holds this party FOR UPDATE before its period, so a late implicit
+/// INSERT foreign-key lock could otherwise invert that order.
+pub async fn lock_subledger_party(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: &str,
+) -> Result<(), AppError> {
+    sqlx::query("SELECT id FROM parties WHERE id=$1 FOR SHARE")
+        .bind(party_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("subledger party not found"))?;
+    Ok(())
+}
 
 pub async fn insert_entry(
     tx: &mut Transaction<'_, Postgres>,
@@ -12,7 +132,6 @@ pub async fn insert_entry(
     journal_id: &str,
     amount: Decimal,
 ) -> Result<String, AppError> {
-    let id = new_id();
     let terms_days: Option<i32> = match entry_kind {
         "receivable" => {
             sqlx::query_scalar(
@@ -34,7 +153,87 @@ pub async fn insert_entry(
         }
         _ => None,
     };
-    sqlx::query(
+    insert_entry_snapshot(
+        tx,
+        party_id,
+        entry_kind,
+        document_id,
+        journal_id,
+        amount,
+        EntryTermsSnapshot {
+            days: terms_days,
+            source: terms_days.map(|_| "captured_at_posting"),
+        },
+    )
+    .await
+}
+
+/// A trusted internal accepted offer, never a customer SaleRequest override.
+/// `None` days means the accepted offer recorded unknown terms; it does not
+/// permit rereading the customer's current policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AcceptedQuoteTerms {
+    payment_terms_days: Option<i32>,
+}
+
+impl AcceptedQuoteTerms {
+    pub fn new(payment_terms_days: Option<i32>) -> Result<Self, AppError> {
+        if payment_terms_days.is_some_and(|days| !(0..=3650).contains(&days)) {
+            return Err(AppError::validation(
+                "accepted payment terms must be 0 to 3650 days",
+            ));
+        }
+        Ok(Self { payment_terms_days })
+    }
+}
+
+/// S2 calls only after server-loading S3's exact accepted commercial revision.
+/// Due date derives from this invoice's actual posted UTC day, never quote day.
+pub async fn insert_entry_with_accepted_terms(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: &str,
+    entry_kind: &str,
+    document_id: &str,
+    journal_id: &str,
+    amount: Decimal,
+    accepted: AcceptedQuoteTerms,
+) -> Result<String, AppError> {
+    if entry_kind != "receivable" || amount <= Decimal::ZERO {
+        return Err(AppError::validation(
+            "accepted quote terms require an original positive receivable",
+        ));
+    }
+    insert_entry_snapshot(
+        tx,
+        party_id,
+        entry_kind,
+        document_id,
+        journal_id,
+        amount,
+        EntryTermsSnapshot {
+            days: accepted.payment_terms_days,
+            source: Some("accepted_quote_revision"),
+        },
+    )
+    .await
+}
+
+struct EntryTermsSnapshot {
+    days: Option<i32>,
+    source: Option<&'static str>,
+}
+
+async fn insert_entry_snapshot(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: &str,
+    entry_kind: &str,
+    document_id: &str,
+    journal_id: &str,
+    amount: Decimal,
+    terms: EntryTermsSnapshot,
+) -> Result<String, AppError> {
+    let id = new_id();
+    let inserted = sqlx::query(
         "INSERT INTO subledger_entries (
             id, party_id, entry_kind, document_id, journal_id, amount, open_amount,
             payment_terms_days_snapshot, due_on, payment_terms_snapshot_source
@@ -42,7 +241,7 @@ pub async fn insert_entry(
          SELECT $1,$2,$3,$4,$5,$6,$6,$7,
                 CASE WHEN $7::integer IS NULL THEN NULL
                      ELSE (posted_at AT TIME ZONE 'UTC')::date + $7 END,
-                CASE WHEN $7::integer IS NULL THEN NULL ELSE 'captured_at_posting' END
+                $8
          FROM documents WHERE id = $4",
     )
     .bind(&id)
@@ -51,9 +250,13 @@ pub async fn insert_entry(
     .bind(document_id)
     .bind(journal_id)
     .bind(amount)
-    .bind(terms_days)
+    .bind(terms.days)
+    .bind(terms.source)
     .execute(&mut **tx)
     .await?;
+    if inserted.rows_affected() != 1 {
+        return Err(AppError::not_found("subledger document not found"));
+    }
     Ok(id)
 }
 
@@ -84,6 +287,7 @@ pub async fn entry_for_document(
     entry_kind: &str,
     party_id: &str,
 ) -> Result<(String, Decimal), AppError> {
+    lock_allocation_documents(tx, &[document_id.to_owned()]).await?;
     let rows = sqlx::query(
         "SELECT id, open_amount FROM subledger_entries
          WHERE document_id = $1 AND entry_kind = $2 AND party_id = $3 FOR UPDATE",
@@ -118,6 +322,24 @@ pub async fn allocate(
     if amount <= Decimal::ZERO {
         return Err(AppError::validation("allocation amount must be positive"));
     }
+    if source_id == target_id {
+        return Err(AppError::validation("cannot allocate an entry to itself"));
+    }
+    let document_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT document_id FROM subledger_entries WHERE id = ANY($1) ORDER BY document_id",
+    )
+    .bind(vec![source_id, target_id])
+    .fetch_all(&mut **tx)
+    .await?;
+    if document_ids.len() != 2 {
+        return Err(AppError::not_found("subledger entry not found"));
+    }
+    lock_allocation_documents(tx, &document_ids).await?;
+    // Prelock both entries in a stable order before inspecting their balances.
+    sqlx::query("SELECT id FROM subledger_entries WHERE id = ANY($1) ORDER BY id FOR UPDATE")
+        .bind(vec![source_id, target_id])
+        .fetch_all(&mut **tx)
+        .await?;
     let (source_id, source_party, source_kind, _source_amount, source_open) =
         lock_entry(tx, source_id).await?;
     let (target_id, target_party, target_kind, _target_amount, target_open) =
@@ -155,16 +377,25 @@ pub async fn allocate(
     } else {
         target_open - amount
     };
-    sqlx::query("UPDATE subledger_entries SET open_amount = $2 WHERE id = $1")
-        .bind(&source_id)
-        .bind(new_source)
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query("UPDATE subledger_entries SET open_amount = $2 WHERE id = $1")
-        .bind(&target_id)
-        .bind(new_target)
-        .execute(&mut **tx)
-        .await?;
+    let source_update = sqlx::query(
+        "UPDATE subledger_entries SET open_amount = $2 WHERE id = $1 AND open_amount = $3",
+    )
+    .bind(&source_id)
+    .bind(new_source)
+    .bind(source_open)
+    .execute(&mut **tx)
+    .await?;
+    let target_update = sqlx::query(
+        "UPDATE subledger_entries SET open_amount = $2 WHERE id = $1 AND open_amount = $3",
+    )
+    .bind(&target_id)
+    .bind(new_target)
+    .bind(target_open)
+    .execute(&mut **tx)
+    .await?;
+    if source_update.rows_affected() != 1 || target_update.rows_affected() != 1 {
+        return Err(AppError::conflict("allocation balance changed"));
+    }
     sqlx::query(
         "INSERT INTO allocations (
             id, source_entry_id, target_entry_id, amount, document_id, created_by_user_id
@@ -198,15 +429,26 @@ pub async fn has_allocations(
     Ok(exists)
 }
 
-pub async fn open_amount_for_document(
-    tx: &mut Transaction<'_, Postgres>,
-    document_id: &str,
-) -> Result<Decimal, AppError> {
-    let amount: Option<Decimal> = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(open_amount), 0) FROM subledger_entries WHERE document_id = $1",
-    )
-    .bind(document_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    Ok(amount.unwrap_or(Decimal::ZERO))
+#[cfg(test)]
+#[path = "../live_tests_payments_upgrade.rs"]
+mod live_tests_payments_upgrade;
+
+#[cfg(test)]
+mod accepted_terms_tests {
+    use super::*;
+
+    #[test]
+    fn accepted_terms_are_explicit_and_bounded_without_current_policy_fallback() {
+        assert_eq!(
+            AcceptedQuoteTerms::new(None).unwrap().payment_terms_days,
+            None
+        );
+        assert_eq!(
+            AcceptedQuoteTerms::new(Some(0)).unwrap().payment_terms_days,
+            Some(0)
+        );
+        assert!(AcceptedQuoteTerms::new(Some(3650)).is_ok());
+        assert!(AcceptedQuoteTerms::new(Some(-1)).is_err());
+        assert!(AcceptedQuoteTerms::new(Some(3651)).is_err());
+    }
 }

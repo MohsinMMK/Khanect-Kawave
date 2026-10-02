@@ -1,73 +1,105 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createMemoryHistory,
   createRootRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
-
 import { SignupForm } from "./signup-form"
-
 afterEach(() => vi.unstubAllGlobals())
-
 function renderSignup() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   const router = createRouter({
     routeTree: createRootRoute({ component: SignupForm }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   })
-  return render(<RouterProvider router={router} />)
+  return render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
 }
-
-describe("Signup preview", () => {
-  it("validates and focuses first invalid field", async () => {
-    const user = userEvent.setup()
-    renderSignup()
-    await user.click(
-      await screen.findByRole("button", { name: "Preview owner account" })
+const json = (value: unknown, status = 200) =>
+  new Response(JSON.stringify(value), { status })
+describe("verified business registration", () => {
+  it("validates and focuses the first invalid field without requesting registration", async () => {
+    const fetch = vi.fn(async () =>
+      json({
+        signup_open: true,
+        registration_enabled: true,
+        email_configured: true,
+      })
     )
-    expect(screen.getByText("Enter your full name.")).toBeInTheDocument()
-    expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument()
-    expect(screen.getByLabelText("Full name")).toHaveFocus()
-  })
-
-  it("reviews account without requests or persisted password", async () => {
-    const fetch = vi.fn()
     vi.stubGlobal("fetch", fetch)
-    const user = userEvent.setup()
     renderSignup()
-    await user.type(await screen.findByLabelText("Full name"), "Alex Owner")
-    await user.type(screen.getByLabelText("Email address"), "alex@example.com")
-    await user.type(screen.getByLabelText("Password"), "Sample-password-2026!")
-    await user.click(screen.getByRole("button", { name: "Show password" }))
-    expect(screen.getByLabelText("Password")).toHaveAttribute("type", "text")
-    await user.click(
-      screen.getByRole("button", { name: "Preview owner account" })
-    )
-    expect(await screen.findByText("No account created")).toBeInTheDocument()
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { name: "Account preview ready" })
-      ).toHaveFocus()
-    )
-    expect(fetch).not.toHaveBeenCalled()
-    await user.click(screen.getByRole("button", { name: "Edit preview" }))
-    expect(screen.getByLabelText("Password")).toHaveValue("")
-    expect(screen.getByLabelText("Full name")).toHaveValue("Alex Owner")
+    await userEvent
+      .setup()
+      .click(
+        await screen.findByRole("button", { name: "Request business setup" })
+      )
+    expect(screen.getByText("Enter your full name.")).toBeInTheDocument()
+    expect(screen.getByLabelText("Full name")).toHaveFocus()
+    expect(fetch).toHaveBeenCalledOnce()
   })
-
-  it("requires invitation for staff and never offers role selection", async () => {
-    const user = userEvent.setup()
+  it("submits only the S1 registration fields without a password or staff cookies", async () => {
+    const fetch = vi.fn(async (path: string) =>
+      path.endsWith("lifecycle-status")
+        ? json({ signup_open: true })
+        : json({ accepted: true }, 202)
+    )
+    vi.stubGlobal("fetch", fetch)
     renderSignup()
-    await user.click(await screen.findByRole("tab", { name: "Join a team" }))
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText("Full name"), "Alex Owner")
+    await user.type(screen.getByLabelText("Email address"), "alex@example.test")
+    await user.type(screen.getByLabelText("Business name"), "Example Shop")
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument()
     await user.click(
-      screen.getByRole("button", { name: "Preview staff account" })
+      screen.getByRole("button", { name: "Request business setup" })
     )
     expect(
-      screen.getByText("Enter the invitation code from your business owner.")
+      await screen.findByRole("heading", { name: "Check your email" })
     ).toBeInTheDocument()
-    expect(screen.getByLabelText("Invitation code")).toHaveFocus()
+    expect(fetch.mock.calls).toEqual(
+      expect.arrayContaining([
+        [
+          "/api/auth/signup",
+          expect.objectContaining({
+            credentials: "omit",
+            body: JSON.stringify({
+              name: "Alex Owner",
+              email: "alex@example.test",
+              business_name: "Example Shop",
+            }),
+          }),
+        ],
+      ])
+    )
+    expect(screen.queryByText(/Account created/)).not.toBeInTheDocument()
+  })
+  it("keeps registration closed when the server reports unavailable and never offers staff role selection", async () => {
+    const fetch = vi.fn(async () =>
+      json({
+        signup_open: false,
+        registration_enabled: true,
+        email_configured: false,
+      })
+    )
+    vi.stubGlobal("fetch", fetch)
+    renderSignup()
+    expect(
+      await screen.findByText("Registration unavailable")
+    ).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("tab", { name: "Join a team" }))
+    expect(screen.getByText("Open your invitation email")).toBeInTheDocument()
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Invitation code")).not.toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledOnce()
   })
 })

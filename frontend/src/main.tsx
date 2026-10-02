@@ -1,10 +1,12 @@
+import { WorkspaceRouter } from "@/components/workspace-router"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { RouterProvider, createRouter } from "@tanstack/react-router"
+import { createRouter } from "@tanstack/react-router"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 
 import { ThemeProvider } from "@/components/theme-provider"
 import { AuthProvider } from "@/lib/auth"
+import { SessionWorkspaceBoundary } from "@/lib/session-workspace"
 import { AppDirectionProvider } from "@/lib/direction-context"
 import { createAppQueryClient } from "@/lib/query-client"
 import { STALE } from "@/lib/query-policy"
@@ -25,6 +27,7 @@ const router = createRouter({
   context: {
     queryClient,
     authUser: null,
+    authQueryClient: queryClient,
   },
 })
 
@@ -45,7 +48,15 @@ createRoot(rootElement).render(
       <ThemeProvider>
         <AppDirectionProvider>
           <AuthProvider>
-            <RouterProvider router={router} />
+            <SessionWorkspaceBoundary>
+              {(client) => (
+                <WorkspaceRouter
+                  client={client}
+                  authClient={queryClient}
+                  router={router}
+                />
+              )}
+            </SessionWorkspaceBoundary>
           </AuthProvider>
         </AppDirectionProvider>
       </ThemeProvider>

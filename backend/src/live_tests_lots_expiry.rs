@@ -508,8 +508,16 @@ async fn legacy_stock_is_quarantined_and_attribution_is_audited() {
 async fn expired_lots_cannot_be_sold_and_alerts_list_them() {
     let _guard = LIVE_DB.lock().await;
     let postgres = OwnedTestPostgres::spawn();
-    let (router, _pool, owner, supplier, customer, variant, period) = setup(&postgres).await;
+    let (router, pool, owner, supplier, customer, variant, period) = setup(&postgres).await;
     enable_lots(router.clone(), &owner, &variant, true).await;
+    // Match the production expiry calendar instead of a dated fixture.
+    let (soon, fresh): (String, String) = sqlx::query_as(
+        "SELECT ((clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date + 1)::text,
+                ((clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date + 365)::text",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     // Far-future lot sells fine; near lot created via attribution with past
     // expiry is impossible (intake rejects past dates), so expire by update.
     assert_eq!(
@@ -521,7 +529,7 @@ async fn expired_lots_cannot_be_sold_and_alerts_list_them() {
             &variant,
             "2",
             "FRESH",
-            Some("2028-01-01"),
+            Some(&fresh),
             &owner,
         )
         .await
@@ -537,7 +545,7 @@ async fn expired_lots_cannot_be_sold_and_alerts_list_them() {
             &variant,
             "1",
             "SOON",
-            Some("2026-10-01"),
+            Some(&soon),
             &owner,
         )
         .await
@@ -554,7 +562,7 @@ async fn expired_lots_cannot_be_sold_and_alerts_list_them() {
             .any(|row| row["supplier_lot_code"] == "SOON")
     );
 
-    // Sale of 3 drains SOON then FRESH (both unexpired on Qatar calendar).
+    // Sale of 2 drains SOON then FRESH (both unexpired on Qatar calendar).
     assert_eq!(
         sell(
             router.clone(),

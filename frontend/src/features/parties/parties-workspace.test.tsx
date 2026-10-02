@@ -527,3 +527,47 @@ describe("PartiesListPage", () => {
     expect(customerGroup).toHaveTextContent("Default or base price")
   })
 })
+
+describe("saved commercial party profile", () => {
+  it("shows current identity and submits explicit clearing without overwriting untouched rich facts", async () => {
+    const saved = {
+      ...supplier,
+      legal_name: "Acme WLL",
+      address: "Building 10\nDoha",
+      contact_name: "Purchasing contact",
+    }
+    const patches: Record<string, unknown>[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/parties/p1")) {
+          if (init?.method === "PATCH") {
+            if (typeof init.body !== "string")
+              throw new Error("Expected the party PATCH body to be JSON text")
+            patches.push(JSON.parse(init.body) as Record<string, unknown>)
+          }
+          return json(saved)
+        }
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderParty()
+    expect(await screen.findByText("Acme WLL")).toBeInTheDocument()
+    expect(screen.getByText("Purchasing contact")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Current profile. Issued documents preserve their recorded details."
+      )
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Edit party" }))
+    const address = await screen.findByLabelText("Address (optional)")
+    await user.clear(address)
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect(patches[0]).toMatchObject({ address: null })
+    expect(patches[0]).not.toHaveProperty("legal_name")
+    expect(patches[0]).not.toHaveProperty("contact_name")
+  })
+})

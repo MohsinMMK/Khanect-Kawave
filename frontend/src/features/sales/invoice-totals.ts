@@ -2,6 +2,7 @@ import { subMoney, sumMoney } from "@/lib/money"
 import type { DocumentView } from "@/lib/types"
 
 export function invoiceTotals(document: DocumentView) {
+  if (document.render_document) return document.render_document.amounts
   const subtotal = sumMoney(
     document.lines
       .filter((line) => line.line_kind !== "account")

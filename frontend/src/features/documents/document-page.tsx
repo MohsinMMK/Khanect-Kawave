@@ -1,3 +1,7 @@
+import { DocumentDeliveryPanel } from "./document-delivery-panel"
+import { LiveBalances } from "./live-balances"
+import { CreditNotesPanel } from "./credit-notes-panel"
+import { businessQueryKey } from "@/lib/session-runtime"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowLeft01Icon,
@@ -5,7 +9,8 @@ import {
   PrinterIcon,
 } from "@hugeicons/core-free-icons"
 import { useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link, useParams } from "@tanstack/react-router"
 import { toast } from "sonner"
 
@@ -76,7 +81,9 @@ export function DocumentPage() {
       setReverseOpen(false)
       setPeriodId("")
       queryClient.setQueryData(keys.document(result.id), result)
-      void queryClient.invalidateQueries({ queryKey: ["documents"] })
+      void queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["documents"]),
+      })
     },
   })
 
@@ -249,6 +256,20 @@ export function DocumentPage() {
                 document={doc}
                 partyName={partyName}
                 shopName={settings.data?.shop_name}
+                defaults={
+                  settings.data?.document_template_default &&
+                  settings.data.document_paper_default
+                    ? {
+                        template: settings.data.document_template_default,
+                        paper: settings.data.document_paper_default,
+                      }
+                    : undefined
+                }
+                preferenceScope={
+                  user
+                    ? `${user.current_business?.business_id ?? "legacy-public"}:${user.id}`
+                    : undefined
+                }
                 onReverse={
                   documentCanReverse ? () => setReverseOpen(true) : undefined
                 }
@@ -261,6 +282,44 @@ export function DocumentPage() {
                 presentation="page"
               />
             )}
+            {[
+              "sale",
+              "sale_credit_note",
+              "sale_return",
+              "supplier_purchase",
+              "customer_purchase",
+              "purchase_return",
+              "customer_receipt",
+              "customer_deposit",
+              "customer_deposit_refund",
+              "supplier_payment",
+              "supplier_advance",
+              "supplier_advance_refund",
+            ].includes(doc.doc_type) &&
+            user?.capabilities &&
+            (user.capabilities.includes("document_export") ||
+              user.capabilities.includes("delivery_request")) ? (
+              <DocumentDeliveryPanel
+                key={`${doc.id}:${doc.render_document_sha256 ?? "unavailable"}`}
+                document={doc}
+                canExport={user.capabilities.includes("document_export")}
+                canSend={user.capabilities.includes("delivery_request")}
+                defaults={
+                  settings.data?.document_template_default &&
+                  settings.data.document_paper_default
+                    ? {
+                        template: settings.data.document_template_default,
+                        paper: settings.data.document_paper_default,
+                      }
+                    : undefined
+                }
+                onReload={async () => {
+                  const result = await document.refetch()
+                  if (result.error) throw result.error
+                  return result.data
+                }}
+              />
+            ) : null}
             {doc.doc_type !== "sale" && (
               <div className="no-print flex flex-wrap items-center gap-2">
                 <CopyableId value={doc.id} label="Document ID" />
@@ -268,6 +327,39 @@ export function DocumentPage() {
             )}
             {doc.doc_type === "sale" ? (
               <AfterSalesPanel documentId={doc.id} />
+            ) : null}
+            {[
+              "sale",
+              "sale_return",
+              "sale_credit_note",
+              "customer_receipt",
+              "customer_deposit",
+              "customer_deposit_refund",
+              "supplier_purchase",
+              "supplier_payment",
+              "supplier_advance",
+              "supplier_advance_refund",
+              "purchase_return",
+            ].includes(doc.doc_type) ? (
+              <LiveBalances
+                documentId={doc.id}
+                partyId={doc.party_id}
+                customerSide={
+                  ![
+                    "supplier_purchase",
+                    "supplier_payment",
+                    "supplier_advance",
+                    "supplier_advance_refund",
+                    "purchase_return",
+                  ].includes(doc.doc_type)
+                }
+              />
+            ) : null}
+            {doc.doc_type === "sale" &&
+            user &&
+            isBooksRole(user.role) &&
+            (user.capabilities?.includes("correction_issue") ?? true) ? (
+              <CreditNotesPanel document={doc} />
             ) : null}
             {canReverse ? (
               <FormSheet

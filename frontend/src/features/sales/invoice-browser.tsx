@@ -30,6 +30,11 @@ import { fetchDocument } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
 import { invoiceTotals } from "./invoice-totals"
+import {
+  invoiceCustomerName,
+  invoiceIdentityNote,
+} from "@/features/documents/invoice-labels"
+import { invoiceDisplayLines } from "@/features/documents/invoice-lines"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DocumentListRow, DocumentView, Party } from "@/lib/types"
 
@@ -91,7 +96,7 @@ function InvoiceReceipt({
 }) {
   const totals = invoiceTotals(document)
   const isSale = document.doc_type === "sale"
-  const items = document.lines.filter((line) => line.line_kind !== "account")
+  const items = invoiceDisplayLines(document)
   return (
     <section
       aria-label={`Receipt ${document.doc_number}`}
@@ -129,12 +134,15 @@ function InvoiceReceipt({
           </div>
         </div>
         <p className="mt-3 text-sm break-words text-foreground/80">
-          {customer}
+          {invoiceCustomerName(document, customer)}
         </p>
         <p dir="auto" className="mt-1 text-sm text-foreground/70">
           {formatPostedOn(document.posted_at)}
         </p>
       </header>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {invoiceIdentityNote(document)}
+      </p>
       <div className="flex justify-between gap-4 border-b py-3 text-xs text-foreground/70">
         <span>Item</span>
         <span>Qty · Total</span>

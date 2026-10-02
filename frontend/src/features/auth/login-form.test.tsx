@@ -80,10 +80,48 @@ describe("LoginForm", () => {
         "Sample-password-2026!"
       )
       await user.click(screen.getByRole("button", { name: "Sign in" }))
-      expect(
-        await screen.findByText(
-          role === "owner" ? "Onboarding preview" : "Home"
+      expect(await screen.findByText("Home")).toBeInTheDocument()
+    }
+  )
+
+  it.each([false, true])(
+    "uses the saved managed onboarding state (%s)",
+    async (complete) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string) =>
+          input.includes("/api/auth/me")
+            ? new Response("", { status: 401 })
+            : new Response(
+                JSON.stringify({
+                  id: "owner",
+                  username: "verified@example.test",
+                  role: "owner",
+                  identity: {
+                    kind: "managed",
+                    email: "verified@example.test",
+                    email_verified: true,
+                    display_name: "Owner",
+                  },
+                  onboarding: { managed: true, complete },
+                }),
+                { status: 200 }
+              )
         )
+      )
+      const user = userEvent.setup()
+      renderLogin()
+      await user.type(
+        await screen.findByLabelText("Username"),
+        "verified@example.test"
+      )
+      await user.type(
+        screen.getByLabelText("Password"),
+        "Sample-password-2026!"
+      )
+      await user.click(screen.getByRole("button", { name: "Sign in" }))
+      expect(
+        await screen.findByText(complete ? "Home" : "Onboarding preview")
       ).toBeInTheDocument()
     }
   )

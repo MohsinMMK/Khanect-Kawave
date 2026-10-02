@@ -1,0 +1,43 @@
+import { apiRequest } from "./http"
+import type { ShopSettings } from "./types"
+import type { DocumentTemplate } from "./render-document"
+export type BusinessConfigurationSettings = ShopSettings & {
+  configuration_version: number
+  onboarding_completed_at: string | null
+  business_address: string | null
+  business_phone: string | null
+  business_email: string | null
+  document_template_default: DocumentTemplate
+  document_paper_default: "a4" | "a5" | "thermal"
+}
+export type BusinessConfiguration = {
+  business_id: string
+  settings: BusinessConfigurationSettings
+}
+export type BusinessProfilePatch = Pick<
+  BusinessConfigurationSettings,
+  | "shop_name"
+  | "business_address"
+  | "business_phone"
+  | "business_email"
+  | "document_template_default"
+  | "document_paper_default"
+>
+export type ConfigurationCommand = {
+  expected_version: number
+  idempotency_key: string
+  settings: BusinessProfilePatch
+}
+export const fetchBusinessConfiguration = (signal?: AbortSignal) =>
+  apiRequest<BusinessConfiguration>("GET", "/api/business/onboarding", {
+    signal,
+  })
+export const saveBusinessConfiguration = (
+  command: ConfigurationCommand,
+  complete: boolean
+) =>
+  apiRequest<BusinessConfiguration>(
+    complete ? "POST" : "PUT",
+    complete ? "/api/business/onboarding/complete" : "/api/business/onboarding",
+    { body: command }
+  )

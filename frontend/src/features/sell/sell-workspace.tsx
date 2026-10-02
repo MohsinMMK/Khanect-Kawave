@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { cn } from "@/lib/utils"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
@@ -24,7 +25,8 @@ import {
   Search01Icon,
   ShoppingCart01Icon,
 } from "@hugeicons/core-free-icons"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 
@@ -642,7 +644,11 @@ export function SellWorkspace({
   }, [cartKey, partyId])
   const cartSettled = cartKey === debouncedCartKey
   const promotionPreview = useQuery({
-    queryKey: ["promotion-preview", partyId, debouncedCartKey],
+    queryKey: businessQueryKey([
+      "promotion-preview",
+      partyId,
+      debouncedCartKey,
+    ]),
     queryFn: () =>
       previewPromotions({
         party_id: partyId || null,
@@ -689,7 +695,9 @@ export function SellWorkspace({
       if (isStalePromotionPreview(error)) {
         setPromotionReviewRequired(true)
         setCheckoutStep(1)
-        void queryClient.invalidateQueries({ queryKey: ["promotion-preview"] })
+        void queryClient.invalidateQueries({
+          queryKey: businessQueryKey(["promotion-preview"]),
+        })
       }
     },
     onSuccess: async (document) => {

@@ -1,3 +1,12 @@
+import { PartyProfileFields } from "./party-profile-fields"
+import {
+  emptyPartyProfile,
+  partyProfile,
+  partyProfileErrors,
+  partyProfileFields,
+  partyProfilePatch,
+} from "@/lib/party-profile"
+import { useBusinessAction } from "@/lib/use-business-action"
 import {
   Table,
   TableHeader,
@@ -21,7 +30,8 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useForm } from "@tanstack/react-form"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link, useParams } from "@tanstack/react-router"
 import { toast } from "sonner"
 
@@ -602,6 +612,33 @@ function PartyAccountPanel({
             No contact details recorded.
           </p>
         )}
+        {party.legal_name || party.address || party.contact_name ? (
+          <section
+            className="mt-3 text-sm"
+            aria-label="Current business identity"
+          >
+            <dl className="grid gap-3 sm:grid-cols-2">
+              {partyProfileFields.map(({ name, label }) =>
+                party[name] ? (
+                  <div key={name}>
+                    <dt className="text-xs font-medium text-foreground/60">
+                      {label}
+                    </dt>
+                    <dd
+                      dir="auto"
+                      className="mt-1 break-words whitespace-pre-line text-foreground/80"
+                    >
+                      {party[name]}
+                    </dd>
+                  </div>
+                ) : null
+              )}
+            </dl>
+            <p className="mt-3 text-muted-foreground">
+              Current profile. Issued documents preserve their recorded details.
+            </p>
+          </section>
+        ) : null}
         <dl className="mt-3 text-sm">
           <div>
             <dt className="text-xs font-medium text-foreground/60">
@@ -700,7 +737,7 @@ function PartyAccountPanel({
         )}
       </div>
       <PartyEditSheet
-        key={`${party.id}:${party.display_name}:${party.is_customer}:${party.is_supplier}:${party.is_active}:${party.notes}:${party.phone}:${party.email}:${editOpen}`}
+        key={`${party.id}:${party.display_name}:${party.is_customer}:${party.is_supplier}:${party.is_active}:${party.notes}:${party.phone}:${party.email}:${party.legal_name}:${party.address}:${party.contact_name}:${editOpen}`}
         party={party}
         books={books}
         customerGroups={customerGroups.data ?? []}
@@ -1028,6 +1065,8 @@ function PartyCreateSheet({
   books: boolean
   customerGroups: CustomerGroup[]
 }) {
+  const businessAction = useBusinessAction()
+
   const [error, setError] = useState<string | null>(null)
   const [customerGroupId, setCustomerGroupId] = useState("")
   const [customerTerms, setCustomerTerms] = useState("")
@@ -1035,6 +1074,8 @@ function PartyCreateSheet({
   const [phone, setPhone] = useState("")
   const [email, setEmail] = useState("")
   const [notes, setNotes] = useState("")
+  const [commercialProfile, setCommercialProfile] = useState(emptyPartyProfile)
+  const commercialErrors = partyProfileErrors(commercialProfile)
   const parsedCustomerTerms = parseTermsDays(customerTerms)
   const parsedSupplierTerms = parseTermsDays(supplierTerms)
   const form = useForm({
@@ -1045,28 +1086,34 @@ function PartyCreateSheet({
     },
     onSubmit: async ({ value }) => {
       setError(null)
+      if (Object.keys(commercialErrors).length) return
       try {
-        const created = await createParty({
-          display_name: value.display_name.trim(),
-          is_customer: value.is_customer,
-          is_supplier: value.is_supplier,
-          phone: phone.trim(),
-          email: email.trim(),
-          notes: notes.trim(),
-          source_context: "directory",
-          ...(books
-            ? {
-                customer_group_id:
-                  value.is_customer && customerGroupId ? customerGroupId : null,
-                customer_payment_terms_days: value.is_customer
-                  ? parsedCustomerTerms.value
-                  : null,
-                supplier_payment_terms_days: value.is_supplier
-                  ? parsedSupplierTerms.value
-                  : null,
-              }
-            : {}),
-        })
+        const created = await businessAction(() =>
+          createParty({
+            display_name: value.display_name.trim(),
+            is_customer: value.is_customer,
+            is_supplier: value.is_supplier,
+            phone: phone.trim(),
+            email: email.trim(),
+            notes: notes.trim(),
+            source_context: "directory",
+            ...partyProfilePatch(commercialProfile),
+            ...(books
+              ? {
+                  customer_group_id:
+                    value.is_customer && customerGroupId
+                      ? customerGroupId
+                      : null,
+                  customer_payment_terms_days: value.is_customer
+                    ? parsedCustomerTerms.value
+                    : null,
+                  supplier_payment_terms_days: value.is_supplier
+                    ? parsedSupplierTerms.value
+                    : null,
+                }
+              : {}),
+          })
+        )
         toast.success("Party saved")
         await onCreated(created.id)
       } catch (err) {
@@ -1089,7 +1136,8 @@ function PartyCreateSheet({
         supplierTerms !== "" ||
         phone !== "" ||
         email !== "" ||
-        notes !== ""
+        notes !== "" ||
+        Object.values(commercialProfile).some(Boolean)
       }
       pending={form.state.isSubmitting}
       footer={
@@ -1109,7 +1157,8 @@ function PartyCreateSheet({
                 isSubmitting ||
                 (!isCustomer && !isSupplier) ||
                 !parsedCustomerTerms.valid ||
-                !parsedSupplierTerms.valid
+                !parsedSupplierTerms.valid ||
+                Object.keys(commercialErrors).length > 0
               }
             >
               Save party
@@ -1194,6 +1243,11 @@ function PartyCreateSheet({
             }
           </form.Subscribe>
         </FieldSet>
+        <PartyProfileFields
+          idPrefix="party-profile"
+          value={commercialProfile}
+          onChange={setCommercialProfile}
+        />
         <FieldSet density="form">
           <FieldLegend variant="label">Contact</FieldLegend>
           <Field>
@@ -1368,6 +1422,10 @@ function PartyEditSheet({
   books: boolean
   customerGroups: CustomerGroup[]
 }) {
+  const [commercialProfile, setCommercialProfile] = useState(() =>
+    partyProfile(party)
+  )
+  const commercialErrors = partyProfileErrors(commercialProfile)
   const [name, setName] = useState(party.display_name)
   const [isCustomer, setIsCustomer] = useState(party.is_customer)
   const [isSupplier, setIsSupplier] = useState(party.is_supplier)
@@ -1395,6 +1453,7 @@ function PartyEditSheet({
         notes,
         phone: phone.trim(),
         email: email.trim(),
+        ...partyProfilePatch(commercialProfile, partyProfile(party)),
         ...(books
           ? {
               customer_group_id:
@@ -1421,6 +1480,8 @@ function PartyEditSheet({
     notes !== party.notes ||
     phone !== (party.phone ?? "") ||
     email !== (party.email ?? "") ||
+    Object.keys(partyProfilePatch(commercialProfile, partyProfile(party)))
+      .length > 0 ||
     (books &&
       (customerGroupId !== (party.customer_group_id ?? "") ||
         customerTerms !==
@@ -1445,7 +1506,8 @@ function PartyEditSheet({
             roleError ||
             nameError ||
             !parsedCustomerTerms.valid ||
-            !parsedSupplierTerms.valid
+            !parsedSupplierTerms.valid ||
+            Object.keys(commercialErrors).length > 0
           }
           onClick={() => save.mutate()}
         >
@@ -1490,6 +1552,11 @@ function PartyEditSheet({
             </p>
           ) : null}
         </FieldSet>
+        <PartyProfileFields
+          idPrefix="edit-profile"
+          value={commercialProfile}
+          onChange={setCommercialProfile}
+        />
         <FieldSet density="form">
           <FieldLegend variant="label">Contact</FieldLegend>
           <Field>

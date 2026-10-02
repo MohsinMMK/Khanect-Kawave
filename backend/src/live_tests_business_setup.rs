@@ -1,0 +1,347 @@
+//! Essential configuration transaction and authority regressions.
+use super::*;
+use crate::domain::{business_setup, settings};
+use http_body_util::BodyExt;
+
+fn command(
+    version: i32,
+    key: &str,
+    settings: serde_json::Value,
+) -> business_setup::ConfigurationCommand {
+    serde_json::from_value(
+        serde_json::json!({"expected_version":version,"idempotency_key":key,"settings":settings}),
+    )
+    .unwrap()
+}
+async fn response_json(response: axum::response::Response) -> serde_json::Value {
+    serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap()
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "owned disposable DB; coordinator slot required"]
+async fn configuration_persists_profile_completion_replay_and_me_without_postings() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let pool = db.migrated_pool().await;
+    let state =
+        AppState::for_tests_with_url(crate::DatabaseState::Configured(pool.clone()), &db.url);
+    let biz = business(&state, "Config original").await;
+    let foreign = business(&state, "Untouched foreign").await;
+    let owner = fixture(
+        &state,
+        &biz,
+        "config.owner@example.com",
+        CanonicalRole::Admin,
+    )
+    .await;
+    let other = fixture(
+        &state,
+        &foreign,
+        "config.foreign@example.com",
+        CanonicalRole::Admin,
+    )
+    .await;
+    let router = app(state.clone());
+    let first = business_setup::get(&owner.actor).await.unwrap();
+    assert_eq!(first["settings"]["configuration_version"], 1);
+    let payload = serde_json::json!({"shop_name":"Saved Qatar Shop","business_profile":"general_retail","warranty_terms_text":"Saved terms","business_address":"Doha\nFictional shop address","business_phone":"+974 0000 0000","business_email":"issuer@example.test","document_template_default":"detailed","document_paper_default":"a5"});
+    let saved = business_setup::save(
+        &owner.actor,
+        command(1, "saved-complete", payload.clone()),
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(saved["settings"]["shop_name"], "Saved Qatar Shop");
+    assert_eq!(saved["settings"]["configuration_version"], 2);
+    assert!(!saved["settings"]["onboarding_completed_at"].is_null());
+    assert_eq!(saved["settings"]["base_currency"], "QAR");
+    assert_eq!(saved["settings"]["tax_applied"], false);
+    assert_eq!(saved["settings"]["capabilities"]["device_identity"], false);
+    let again = business_setup::save(&owner.actor, command(1, "saved-complete", payload), true)
+        .await
+        .unwrap();
+    assert_eq!(saved, again);
+    let changed = business_setup::save(
+        &owner.actor,
+        command(
+            1,
+            "saved-complete",
+            serde_json::json!({"shop_name":"Changed"}),
+        ),
+        true,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(changed.code, "idempotency_mismatch");
+    let stale = business_setup::save(
+        &owner.actor,
+        command(1, "new-stale", serde_json::json!({})),
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(stale.code, "version_conflict");
+    let me = crate::test_support::get_authed(router.clone(), "/api/auth/me", &owner.cookies).await;
+    assert_eq!(me.status(), StatusCode::OK);
+    let me = response_json(me).await;
+    assert_eq!(me["onboarding"]["complete"], true);
+    assert_eq!(me["onboarding"]["managed"], true);
+    assert_eq!(me["current_business"]["display_name"], "Saved Qatar Shop");
+    let foreign = business_setup::get(&other.actor).await.unwrap();
+    assert_eq!(foreign["settings"]["configuration_version"], 1);
+    assert!(foreign["settings"]["onboarding_completed_at"].is_null());
+    let postings:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM documents)+(SELECT count(*) FROM journals)+(SELECT count(*) FROM stock_cost_events)").fetch_one(&owner.actor.pool).await.unwrap();
+    assert_eq!(postings, 0);
+    let count:i64=sqlx::query_scalar("SELECT count(*) FROM kawave_control.membership_commands WHERE business_id=$1 AND operation='configuration.complete'").bind(&biz).fetch_one(&pool).await.unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(saved["settings"]["business_email"], "issuer@example.test");
+    assert_eq!(saved["settings"]["document_template_default"], "detailed");
+    assert_eq!(saved["settings"]["document_paper_default"], "a5");
+    let saved_time = saved["settings"]["onboarding_completed_at"].clone();
+    let next = business_setup::save(
+        &owner.actor,
+        command(
+            2,
+            "save-later",
+            serde_json::json!({"warranty_terms_text":"Later terms"}),
+        ),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(next["settings"]["onboarding_completed_at"], saved_time);
+    let denied = send(
+        router.clone(),
+        json_request(
+            Method::PUT,
+            "/api/business/onboarding",
+            serde_json::json!({"expected_version":3,"idempotency_key":"csrf","settings":{}}),
+            Some(&owner.cookies),
+            false,
+        ),
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "owned disposable DB; coordinator slot required"]
+async fn configuration_concurrent_admin_compare_and_set_has_one_winner() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let pool = db.migrated_pool().await;
+    let state =
+        AppState::for_tests_with_url(crate::DatabaseState::Configured(pool.clone()), &db.url);
+    let biz = business(&state, "Concurrent configuration").await;
+    let a = fixture(&state, &biz, "config.a@example.com", CanonicalRole::Admin).await;
+    let b = fixture(&state, &biz, "config.b@example.com", CanonicalRole::Admin).await;
+    let (ra, rb) = tokio::join!(
+        business_setup::save(
+            &a.actor,
+            command(1, "config-a", serde_json::json!({"shop_name":"Config A"})),
+            false
+        ),
+        business_setup::save(
+            &b.actor,
+            command(1, "config-b", serde_json::json!({"shop_name":"Config B"})),
+            false
+        )
+    );
+    assert_eq!(usize::from(ra.is_ok()) + usize::from(rb.is_ok()), 1);
+    assert_eq!(
+        ra.as_ref().err().or(rb.as_ref().err()).unwrap().code,
+        "version_conflict"
+    );
+    let settings = settings::get_settings(&a.actor.pool).await.unwrap();
+    assert_eq!(settings.configuration_version, 2);
+    let directory: String = sqlx::query_scalar(
+        "SELECT display_name FROM kawave_control.businesses WHERE business_id=$1",
+    )
+    .bind(&biz)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(directory, settings.shop_name);
+    let receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM kawave_control.membership_commands WHERE business_id=$1",
+    )
+    .bind(&biz)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(receipts, 1);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "owned disposable DB; coordinator slot required"]
+async fn configuration_audit_failure_rolls_back_completion_name_version_and_receipt() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let pool = db.migrated_pool().await;
+    let state =
+        AppState::for_tests_with_url(crate::DatabaseState::Configured(pool.clone()), &db.url);
+    let biz = business(&state, "Atomic configuration").await;
+    let owner = fixture(
+        &state,
+        &biz,
+        "config.rollback@example.com",
+        CanonicalRole::Admin,
+    )
+    .await;
+    let before = settings::get_settings(&owner.actor.pool).await.unwrap();
+    sqlx::query("CREATE FUNCTION reject_configuration_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='configuration.complete' THEN RAISE EXCEPTION 'fixture configuration audit rejection'; END IF; RETURN NEW; END $$").execute(&owner.actor.pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_configuration_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_configuration_audit()").execute(&owner.actor.pool).await.unwrap();
+    assert!(
+        business_setup::save(
+            &owner.actor,
+            command(
+                1,
+                "must-rollback",
+                serde_json::json!({"shop_name":"Must Roll Back"})
+            ),
+            true
+        )
+        .await
+        .is_err()
+    );
+    let after = settings::get_settings(&owner.actor.pool).await.unwrap();
+    assert_eq!(before.shop_name, after.shop_name);
+    assert_eq!(after.configuration_version, 1);
+    assert!(after.onboarding_completed_at.is_none());
+    let directory: String = sqlx::query_scalar(
+        "SELECT display_name FROM kawave_control.businesses WHERE business_id=$1",
+    )
+    .bind(&biz)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(directory, "Atomic configuration");
+    let effects:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM audit_events)+(SELECT count(*) FROM kawave_control.membership_commands WHERE business_id=$1)").bind(&biz).fetch_one(&owner.actor.pool).await.unwrap();
+    assert_eq!(effects, 0);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "owned disposable DB; coordinator slot required"]
+async fn configuration_denies_staff_and_revoked_admin_compatible_patch_stays_atomic() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let pool = db.migrated_pool().await;
+    let state =
+        AppState::for_tests_with_url(crate::DatabaseState::Configured(pool.clone()), &db.url);
+    let biz = business(&state, "Configuration access").await;
+    let owner = fixture(
+        &state,
+        &biz,
+        "config.admin@example.com",
+        CanonicalRole::Admin,
+    )
+    .await;
+    let other = fixture(
+        &state,
+        &biz,
+        "config.other@example.com",
+        CanonicalRole::Admin,
+    )
+    .await;
+    let staff = fixture(
+        &state,
+        &biz,
+        "config.staff@example.com",
+        CanonicalRole::Cashier,
+    )
+    .await;
+    let router = app(state.clone());
+    for path in [
+        "/api/business/onboarding",
+        "/api/business/onboarding/complete",
+        "/api/settings",
+    ] {
+        let method = if path == "/api/settings" {
+            Method::PATCH
+        } else if path.ends_with("complete") {
+            Method::POST
+        } else {
+            Method::PUT
+        };
+        let response=send(router.clone(),json_request(method,path,serde_json::json!({"shop_name":"Denied","expected_version":1,"idempotency_key":"denied","settings":{}}),Some(&staff.cookies),true)).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+    let response = send(
+        router.clone(),
+        json_request(
+            Method::PATCH,
+            "/api/settings",
+            serde_json::json!({"shop_name":"Compatible Saved"}),
+            Some(&owner.cookies),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let saved = response_json(response).await;
+    assert_eq!(saved["configuration_version"], 2);
+    business_access::patch_member(
+        &other.actor,
+        &owner.user.id,
+        patch(Some("cashier"), None, "demote-config"),
+        false,
+    )
+    .await
+    .unwrap();
+    let denied = business_setup::save(
+        &owner.actor,
+        command(
+            2,
+            "old-authority",
+            serde_json::json!({"shop_name":"No stale write"}),
+        ),
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(denied.code, "unauthenticated");
+    assert_eq!(
+        settings::get_settings(&owner.actor.pool)
+            .await
+            .unwrap()
+            .shop_name,
+        "Compatible Saved"
+    );
+    crate::bootstrap_owner(&pool, "legacyconfig", PASSWORD)
+        .await
+        .unwrap();
+    let legacy: String = sqlx::query_scalar("SELECT id FROM users WHERE username='legacyconfig'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let p1 = settings::patch_settings(
+        &pool,
+        &legacy,
+        serde_json::from_value(serde_json::json!({"shop_name":"Legacy Saved"})).unwrap(),
+    );
+    let p2 = settings::patch_settings(
+        &pool,
+        &legacy,
+        serde_json::from_value(serde_json::json!({"warranty_terms_text":"Parallel legacy terms"}))
+            .unwrap(),
+    );
+    let (r1, r2) = tokio::join!(p1, p2);
+    r1.unwrap();
+    r2.unwrap();
+    let result = settings::get_settings(&pool).await.unwrap();
+    assert_eq!(result.shop_name, "Legacy Saved");
+    assert_eq!(result.warranty_terms_text, "Parallel legacy terms");
+    assert_eq!(result.configuration_version, 3);
+    sqlx::query("CREATE FUNCTION reject_legacy_settings_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='settings.patch' THEN RAISE EXCEPTION 'fixture settings audit rejection'; END IF; RETURN NEW; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_legacy_settings_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_legacy_settings_audit()").execute(&pool).await.unwrap();
+    assert!(
+        settings::patch_settings(
+            &pool,
+            &legacy,
+            serde_json::from_value(serde_json::json!({"shop_name":"Legacy rollback"})).unwrap()
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(
+        settings::get_settings(&pool).await.unwrap().shop_name,
+        "Legacy Saved"
+    );
+}

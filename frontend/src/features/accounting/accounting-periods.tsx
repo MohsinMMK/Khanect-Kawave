@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -32,6 +33,8 @@ export function PeriodsPanel({
 }: {
   initialCreating?: boolean
 }) {
+  const businessAction = useBusinessAction()
+
   const queryClient = useQueryClient()
   const periods = useQuery({ queryKey: keys.periods, queryFn: fetchPeriods })
   const [creating, setCreating] = useState(initialCreating)
@@ -87,7 +90,9 @@ export function PeriodsPanel({
             <Button
               type="button"
               onClick={async () => {
-                await createPeriod({ name, starts_on: start, ends_on: end })
+                await businessAction(() =>
+                  createPeriod({ name, starts_on: start, ends_on: end })
+                )
                 toast.success("Period opened")
                 setName("")
                 setStart("")
@@ -157,7 +162,7 @@ export function PeriodsPanel({
                             <AlertDialogCancel>Cancel</AlertDialogCancel>
                             <AlertDialogAction
                               onClick={async () => {
-                                await closePeriod(row.id)
+                                await businessAction(() => closePeriod(row.id))
                                 toast.success("Period closed")
                                 void queryClient.invalidateQueries({
                                   queryKey: keys.periods,
@@ -174,7 +179,7 @@ export function PeriodsPanel({
                         size="sm"
                         variant="outline"
                         onClick={async () => {
-                          await reopenPeriod(row.id)
+                          await businessAction(() => reopenPeriod(row.id))
                           toast.success("Period reopened")
                           void queryClient.invalidateQueries({
                             queryKey: keys.periods,

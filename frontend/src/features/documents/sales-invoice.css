@@ -498,6 +498,9 @@
 .invoice-paper-meta strong {
   font-weight: 500;
 }
+.invoice-paper-details {
+  break-inside: avoid;
+}
 .invoice-paper-columns {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.7fr);
@@ -597,12 +600,12 @@
   padding-bottom: 6mm;
 }
 .invoice-paper-a5 .invoice-paper-meta {
-  padding-block: 5mm;
+  padding-block: 4mm;
 }
 .invoice-paper-a5 .invoice-paper-columns {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
   gap: 6mm;
-  margin-top: 6mm;
+  margin-top: 5mm;
 }
 .invoice-paper-a5 .invoice-paper-columns h2 {
   padding-bottom: 3mm;
@@ -627,8 +630,23 @@
   width: 38%;
   padding-inline-start: 2mm;
 }
+/* Rich snapshot identity adds a block; keep the existing A5 variant compact. */
+.invoice-paper-a5 .invoice-paper-details {
+  padding-block: 4mm;
+}
+.invoice-paper-a5 .invoice-paper-total {
+  margin-bottom: 3mm;
+}
+.invoice-paper-a5 .invoice-paper-note {
+  margin-top: 3mm;
+}
 .invoice-paper-a5 .invoice-paper-footer {
-  margin-top: 9mm;
+  margin-top: 5mm;
+  padding-top: 3mm;
+}
+.invoice-paper-a5 .invoice-paper-footer svg {
+  width: 14mm;
+  height: 14mm;
 }
 .invoice-paper-thermal .customer-invoice {
   font-size: 9pt;

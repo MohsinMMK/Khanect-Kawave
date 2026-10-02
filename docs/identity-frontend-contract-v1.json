@@ -1,0 +1,31 @@
+{
+  "status": "Configuration complete and verified in feature83DB+200unit atbbc2b9f; context comparator source afterbbc2b9f passed202unit+14business/context DB+13credentialDB with stable hashes. Commit reference will be latest S1 context commit.",
+  "owner": "S1 server context and settings; S6 all frontend; S2 rich shared document snapshots and sales/party mutation contracts; S3 accepted quote terms",
+  "auth": {
+    "existing": "GET /api/auth/me and login/switch have id,username,role,capabilities,identity,current_business:{business_id,display_name},onboarding:{managed,complete}",
+    "additive_business_context": {
+      "business_id": "server directory authorized UUID or legacy-public",
+      "identity_id": "managed canonical identity UUID or null for legacy",
+      "credential_version": "managed session pinned i32 or null",
+      "membership_version": "managed session pinned i32 or null",
+      "context_key": "opaque lowercase SHA256 v1 binding kind,canonical business,identity,actor,actual session identifier,canonical role,credential/membership versions; never bearer token"
+    },
+    "request_assertion": "X-Kawave-Business-Context optional for legacy compatibility, mandatory in new S6 authenticated API wrapper. Server compares exact canonical context after current session/authority resolution and before handler. Mismatch409 business_context_changed; never selects a schema/business. Bootstrap me fetch omits assertion. Switch sends currently active assertion; returned new key applies only after response. In-flight old requests fail409 when switched cookie reaches server. UI discards old-context responses even if server completed before switch."
+  },
+  "configuration": {
+    "GET /api/business/onboarding": "{business_id,settings:ShopSettings}; active managed admin only",
+    "PUT /api/business/onboarding": "{expected_version:i32,idempotency_key:string,settings:SettingsPatch}",
+    "POST /api/business/onboarding/complete": "same command; saved first completion instant",
+    "settings_new": {
+      "configuration_version": 1,
+      "onboarding_completed_at": null,
+      "business_address": null,
+      "business_phone": null,
+      "business_email": null,
+      "document_template_default": "simple",
+      "document_paper_default": "a4"
+    },
+    "settings_patch": "prior optional shop_name/business_profile/capabilities/warranty/tax flags; optional new business_address (2000 chars, line breaks permitted), business_phone (80), business_email (254 valid optional), document_template_default simple|detailed,document_paper_default a4|a5|thermal. Omitted fields preserved; empty contact string clears. No mandatory email. No country/tax/Jurisdiction expansion. Managed /api/settings PATCH preserved and fresh canonical admin checked under transaction locks.409 version_conflict details.current_version; idempotent replay exact scoped response and mismatched reuse409 idempotency_mismatch."
+  },
+  "snapshot_vs_live": "Configuration settings are mutable defaults for future issue/artifact selections. Never rewrite existing S2 issue snapshots, accepted quote revisions or stored S5 PDF bytes. S2 must freeze business_address/phone/email for future issuer snapshots; older snapshots preserved. Customer contacts/terms and customer PO/document reference belong S2 document/party APIs, not new S1 business configuration fields; supplier identities/AP remain separate even dual-role party."
+}

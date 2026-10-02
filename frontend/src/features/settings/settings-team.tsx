@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField } from "@/components/search-field"
 import {
@@ -386,6 +387,8 @@ export function UserActions({
   row: UserRecord
   onViewAccess: () => void
 }) {
+  const businessAction = useBusinessAction()
+
   const [resetOpen, setResetOpen] = useState(false)
   const [confirmStatusOpen, setConfirmStatusOpen] = useState(false)
   const [statusPending, setStatusPending] = useState(false)
@@ -396,7 +399,9 @@ export function UserActions({
     setStatusPending(true)
     setStatusError(null)
     try {
-      await patchUser(row.id, { is_active: !row.is_active })
+      await businessAction(() =>
+        patchUser(row.id, { is_active: !row.is_active })
+      )
       void queryClient.invalidateQueries({ queryKey: keys.users })
       setConfirmStatusOpen(false)
       toast.success(row.is_active ? "User disabled" : "User enabled")
@@ -547,6 +552,8 @@ export function ResetPasswordSheet({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const businessAction = useBusinessAction()
+
   const [stage, setStage] = useState<EditorStage>("edit")
   const [password, setPassword] = useState("")
   const [pending, setPending] = useState(false)
@@ -625,7 +632,7 @@ export function ResetPasswordSheet({
                 setPending(true)
                 setRequestError(null)
                 try {
-                  await patchUser(row.id, { password })
+                  await businessAction(() => patchUser(row.id, { password }))
                   setPassword("")
                   setStage("success")
                   toast.success("Password reset. Sessions revoked.")
@@ -727,6 +734,8 @@ export function CreateUserSheet({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const businessAction = useBusinessAction()
+
   const [stage, setStage] = useState<EditorStage>("edit")
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
@@ -816,11 +825,13 @@ export function CreateUserSheet({
                 setPending(true)
                 setRequestError(null)
                 try {
-                  await createUser({
-                    username: username.trim(),
-                    password,
-                    role,
-                  })
+                  await businessAction(() =>
+                    createUser({
+                      username: username.trim(),
+                      password,
+                      role,
+                    })
+                  )
                   void queryClient.invalidateQueries({ queryKey: keys.users })
                   setPassword("")
                   setStage("success")

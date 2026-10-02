@@ -1,3 +1,5 @@
+import { useBusinessAction } from "@/lib/use-business-action"
+import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField } from "@/components/search-field"
 import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
@@ -21,7 +23,8 @@ import {
   type ReactNode,
 } from "react"
 import { useForm } from "@tanstack/react-form"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
@@ -258,6 +261,8 @@ export function CatalogWorkspace({
 }: {
   createRequested?: boolean
 }) {
+  const businessAction = useBusinessAction()
+
   const { user } = useAuth()
   const navigate = useNavigate()
   const canWrite = user ? isBooksRole(user.role) : false
@@ -399,10 +404,12 @@ export function CatalogWorkspace({
     if (!canWrite || statusChangePending.current) return
     statusChangePending.current = true
     try {
-      await updateProduct(product.id, {
-        name: product.name,
-        is_active: !product.is_active,
-      })
+      await businessAction(() =>
+        updateProduct(product.id, {
+          name: product.name,
+          is_active: !product.is_active,
+        })
+      )
       await queryClient.invalidateQueries({ queryKey: keys.products })
       toast.success(product.is_active ? "Product archived" : "Product restored")
     } catch (cause) {
@@ -416,10 +423,12 @@ export function CatalogWorkspace({
     if (!canWrite || statusChangePending.current) return
     statusChangePending.current = true
     try {
-      await updateVariant(variant.id, {
-        ...variantWrite(variant),
-        is_active: !variant.is_active,
-      })
+      await businessAction(() =>
+        updateVariant(variant.id, {
+          ...variantWrite(variant),
+          is_active: !variant.is_active,
+        })
+      )
       await queryClient.invalidateQueries({ queryKey: keys.variants })
       toast.success(variant.is_active ? "Variant archived" : "Variant restored")
     } catch (cause) {
@@ -1959,6 +1968,8 @@ function AddItemSheet({
   onServiceCreated: () => Promise<void>
   canWrite: boolean
 }) {
+  const businessAction = useBusinessAction()
+
   const contextualVariant = Boolean(initialProductId)
   const [kind, setKind] = useState<ItemKind>(
     initialProductId ? "variant" : "product"
@@ -1974,7 +1985,7 @@ function AddItemSheet({
     initialBrand?.brand_name ?? initialBrand?.brand ?? ""
   )
   const trimsQuery = useQuery({
-    queryKey: ["catalog", "trims", productId],
+    queryKey: businessQueryKey(["catalog", "trims", productId]),
     queryFn: () => fetchProductTrims(productId),
     enabled: kind === "variant" && productId !== "",
   })
@@ -2028,15 +2039,17 @@ function AddItemSheet({
             "This model is already in the catalog. Add an option to it instead."
           )
         }
-        const product = await createProduct({
-          name: value.name.trim(),
-          brand_id: brandId,
-          category_id: categoryId || null,
-          attributes: attributes.map((attribute) => ({
-            name: attribute.name.trim(),
-            value: attribute.value.trim(),
-          })),
-        })
+        const product = await businessAction(() =>
+          createProduct({
+            name: value.name.trim(),
+            brand_id: brandId,
+            category_id: categoryId || null,
+            attributes: attributes.map((attribute) => ({
+              name: attribute.name.trim(),
+              value: attribute.value.trim(),
+            })),
+          })
+        )
         toast.success(`Product saved. Add variant for ${product.name}.`)
         await onProductCreated(product)
       } catch (err) {
@@ -2077,7 +2090,7 @@ function AddItemSheet({
     onSubmit: async ({ value }) => {
       setError(null)
       try {
-        await createService({ name: value.name.trim() })
+        await businessAction(() => createService({ name: value.name.trim() }))
         toast.success("Service saved")
         await onServiceCreated()
       } catch (err) {

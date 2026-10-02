@@ -26,17 +26,25 @@ mod dispatch;
 #[cfg(test)]
 mod live_tests;
 mod outbox;
+mod quote_notification;
 mod sanitize;
 mod transport;
 
 pub use config::{EmailConfig, EmailMode, SecretString, config_error, redacted_app_url};
-pub use crypto::{PlainMessage, SealedMessage, new_capability_token, open_message, seal_message};
+pub use crypto::{
+    CryptoError, PlainMessage, SealedMessage, new_capability_token, open_message, seal_message,
+};
 pub use dispatch::{DRAIN_BATCH, LEASE_SECS, MAX_ATTEMPTS, SendOutcome, drain_once};
 pub use outbox::{
     Ack, ClaimRow, ENQUEUE_SQL, EnqueueError, EnqueueMessage, LeaseClaim, QuotaConfig,
     QuotaDecision, backoff_secs, claim_sql, enqueue_email, enqueue_sql, mark_dead_sql,
     mark_retry_sql, mark_sent_sql, purge_expired_sql, quota_cleanup_sql, quota_count_sql,
-    quota_event_sql, quota_lock_sql, release_sql, reserve_quota, sanitize_error,
+    quota_event_sql, quota_lock_sql, release_sql, reserve_quota, reserve_quota_live,
+    sanitize_error,
+};
+pub use quote_notification::{
+    QuoteNotificationBinding, QuoteNotificationContent, open_quote_notification,
+    seal_quote_notification,
 };
 pub use sanitize::{
     CredentialPage, app_url_is_loopback, build_fragment_link, canonical_origin, escape_html,

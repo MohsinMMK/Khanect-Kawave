@@ -2393,6 +2393,8 @@ async fn migration_36_preserves_occupied_account_and_transit_codes() {
     else {
         panic!("owned database URL must parse");
     };
+    // Follow actual startup: control migrations precede business upgrades.
+    crate::ensure_control_schema(&postgres.url).await.unwrap();
     let migrator = sqlx::migrate!("./migrations");
     migrator.run_to(35, &pool).await.unwrap();
     sqlx::raw_sql("INSERT INTO accounts (id,code,name,nature,report_group,account_purpose)

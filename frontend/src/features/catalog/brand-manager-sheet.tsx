@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -44,6 +45,8 @@ export function BrandManagerSheet({
   products: Product[]
   initialSearch?: string
 }) {
+  const businessAction = useBusinessAction()
+
   const queryClient = useQueryClient()
   const brands = useQuery({ queryKey: keys.brands, queryFn: fetchBrands })
   const [search, setSearch] = useState(initialSearch)
@@ -66,12 +69,14 @@ export function BrandManagerSheet({
     setError(null)
     try {
       const logoBase64 = logo ? await encodeLogo(logo) : undefined
-      await createBrand({
-        name: name.trim(),
-        ...(logoBase64
-          ? { logo_base64: logoBase64, logo_mime: logo?.type }
-          : {}),
-      })
+      await businessAction(() =>
+        createBrand({
+          name: name.trim(),
+          ...(logoBase64
+            ? { logo_base64: logoBase64, logo_mime: logo?.type }
+            : {}),
+        })
+      )
       await queryClient.invalidateQueries({ queryKey: keys.brands })
       setName("")
       setLogo(null)
@@ -90,7 +95,7 @@ export function BrandManagerSheet({
     setPendingId(brand.id)
     setError(null)
     try {
-      await updateBrand(brand.id, patch)
+      await businessAction(() => updateBrand(brand.id, patch))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.brands }),
         queryClient.invalidateQueries({ queryKey: keys.products }),

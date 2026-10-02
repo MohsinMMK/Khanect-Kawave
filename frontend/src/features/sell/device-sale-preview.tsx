@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { StatusBadge } from "@/components/staff-status"
@@ -28,7 +29,7 @@ export function DeviceSalePreview({
     return () => window.clearTimeout(timer)
   }, [code])
   const deviceQuery = useQuery({
-    queryKey: ["sale-device-preview", settledCode],
+    queryKey: businessQueryKey(["sale-device-preview", settledCode]),
     queryFn: async () => {
       const imeiMatches = await fetchDevices({ imei: settledCode })
       const matches = imeiMatches.length

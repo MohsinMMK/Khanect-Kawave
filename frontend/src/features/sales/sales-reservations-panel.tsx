@@ -1,5 +1,7 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -42,14 +44,14 @@ export function SalesReservationsPanel({
     work.kind === "sales_order" &&
     (work.status === "accepted" || work.status === "partially_fulfilled")
   const reservations = useQuery({
-    queryKey: ["sales-work", work.id, "reservations"],
+    queryKey: businessQueryKey(["sales-work", work.id, "reservations"]),
     queryFn: () => fetchOrderReservations(work.id),
     enabled: reservable,
   })
 
   async function invalidate() {
     await queryClient.invalidateQueries({
-      queryKey: ["sales-work", work.id, "reservations"],
+      queryKey: businessQueryKey(["sales-work", work.id, "reservations"]),
     })
     await onChanged()
   }

@@ -1,3 +1,5 @@
+import { useBusinessAction } from "@/lib/use-business-action"
+import { businessQueryKey } from "@/lib/session-runtime"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField as SharedSearchField } from "@/components/search-field"
@@ -645,7 +647,11 @@ function ClaimsReader({
     visible[0] ??
     null
   const claimDetail = useQuery({
-    queryKey: ["warranty-claims", "one", selected?.claim.id ?? ""],
+    queryKey: businessQueryKey([
+      "warranty-claims",
+      "one",
+      selected?.claim.id ?? "",
+    ]),
     queryFn: () => fetchWarrantyClaim(selected?.claim.id ?? ""),
     enabled: Boolean(selected?.claim.id) && !selected?.claim.events,
   })
@@ -1276,6 +1282,8 @@ function PolicySheet({
   onOpenChange: (open: boolean) => void
   onSaved: () => Promise<void>
 }) {
+  const businessAction = useBusinessAction()
+
   const [name, setName] = useState("")
   const [days, setDays] = useState("")
   const [text, setText] = useState("")
@@ -1312,11 +1320,13 @@ function PolicySheet({
             setPending(true)
             setError(null)
             try {
-              await createWarrantyPolicy({
-                name: name.trim(),
-                duration_days: numericDays,
-                coverage_text: text.trim(),
-              })
+              await businessAction(() =>
+                createWarrantyPolicy({
+                  name: name.trim(),
+                  duration_days: numericDays,
+                  coverage_text: text.trim(),
+                })
+              )
               toast.success("Policy saved")
               await onSaved()
               reset()
@@ -1390,6 +1400,8 @@ function ClaimNoteSheet({
   onRetry: () => void
   onSaved: () => Promise<void>
 }) {
+  const businessAction = useBusinessAction()
+
   const [step, setStep] = useState<"details" | "review">("details")
   const [warrantyId, setWarrantyId] = useState("")
   const [notes, setNotes] = useState("")
@@ -1459,10 +1471,12 @@ function ClaimNoteSheet({
           setPending(true)
           setError(null)
           try {
-            const created = await createWarrantyClaim({
-              warranty_id: currentSnapshot.id,
-              notes: notes.trim(),
-            })
+            const created = await businessAction(() =>
+              createWarrantyClaim({
+                warranty_id: currentSnapshot.id,
+                notes: notes.trim(),
+              })
+            )
             await onSaved()
             setWarrantyId("")
             setNotes("")
@@ -1636,6 +1650,8 @@ function ClaimStatusSheet({
   claimId: string
   onSaved: () => Promise<void>
 }) {
+  const businessAction = useBusinessAction()
+
   const selected = claims.find((claim) => claim.id === claimId) ?? null
   const [status, setStatus] = useState<ClaimStatus>(() =>
     selected && isClaimStatus(selected.status) ? selected.status : "noted"
@@ -1683,10 +1699,12 @@ function ClaimStatusSheet({
               setPending(true)
               setError(null)
               try {
-                await patchWarrantyClaim(currentClaim.id, {
-                  expected_version: currentClaim.version ?? 1,
-                  status,
-                })
+                await businessAction(() =>
+                  patchWarrantyClaim(currentClaim.id, {
+                    expected_version: currentClaim.version ?? 1,
+                    status,
+                  })
+                )
                 await onSaved()
                 setSaved(true)
                 toast.success("Claim status updated")

@@ -1,6 +1,7 @@
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { useMemo, useRef, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 

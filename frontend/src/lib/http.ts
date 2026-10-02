@@ -1,12 +1,30 @@
+import { BusinessScopeChangedError } from "./business-scope"
+import { isBusinessRequest, sessionRuntime } from "./session-runtime"
+
 export class ApiRequestError extends Error {
   readonly status: number
   readonly code: string
+  readonly fieldErrors: Readonly<Record<string, string>>
+  readonly currentVersion: number | null
+  readonly requestId: string | null
 
-  constructor(message: string, status: number, code = "internal") {
+  constructor(
+    message: string,
+    status: number,
+    code = "internal",
+    details: {
+      fieldErrors?: Readonly<Record<string, string>>
+      currentVersion?: number | null
+      requestId?: string | null
+    } = {}
+  ) {
     super(message)
     this.name = "ApiRequestError"
     this.status = status
     this.code = code
+    this.fieldErrors = details.fieldErrors ?? {}
+    this.currentVersion = details.currentVersion ?? null
+    this.requestId = details.requestId ?? null
   }
 }
 
@@ -29,6 +47,10 @@ type ErrorEnvelope = {
   error?: {
     code?: string
     message?: string
+    field_errors?: Record<string, unknown>
+    current_version?: unknown
+    request_id?: unknown
+    details?: { current_version?: unknown }
   }
 }
 
@@ -60,7 +82,25 @@ function errorFromBody(body: unknown, status: number): ApiRequestError {
     const envelope = body as ErrorEnvelope
     const code = envelope.error?.code ?? "internal"
     const message = envelope.error?.message ?? `Request failed (${status})`
-    return new ApiRequestError(message, status, code)
+    const details = envelope.error
+    const currentVersion =
+      details?.details?.current_version ?? details?.current_version
+    const fieldErrors = Object.fromEntries(
+      Object.entries(details?.field_errors ?? {}).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string"
+      )
+    )
+    return new ApiRequestError(message, status, code, {
+      fieldErrors,
+      currentVersion:
+        typeof currentVersion === "number" &&
+        Number.isSafeInteger(currentVersion) &&
+        currentVersion >= 0
+          ? currentVersion
+          : null,
+      requestId:
+        typeof details?.request_id === "string" ? details.request_id : null,
+    })
   }
   if (typeof body === "string" && body.trim()) {
     return new ApiRequestError("API response was not JSON", status)
@@ -72,6 +112,68 @@ export type RequestOptions = {
   body?: unknown
   skipCsrf?: boolean
   headers?: Record<string, string>
+  signal?: AbortSignal
+  /** Token-bound public flows send no staff cookies or CSRF token. */
+  anonymous?: boolean
+  /** Captures the authorized workspace generation at dispatch. */
+  assertCurrent?: () => void
+}
+
+export const SESSION_INVALIDATED_EVENT = "kawave-session-invalidated"
+function notifyInvalidAuthority(
+  error: ApiRequestError,
+  path: string,
+  method: string,
+  options: RequestOptions
+) {
+  if (
+    !options.anonymous &&
+    (error.code === "business_context_changed" ||
+      (isBusinessRequest(path) && method === "GET" && error.status === 401))
+  ) {
+    sessionRuntime.beginCheck()
+    if (typeof window !== "undefined")
+      window.dispatchEvent(new Event(SESSION_INVALIDATED_EVENT))
+  }
+  return error
+}
+
+function requestHeaders(
+  path: string,
+  options: RequestOptions,
+  accept: string,
+  capture: ReturnType<typeof sessionRuntime.capture> | null
+): Record<string, string> {
+  const expectedBusiness = Object.entries(options.headers ?? {}).find(
+    ([name]) => name.toLowerCase() === "x-kawave-expected-business"
+  )?.[1]
+  if (
+    capture?.businessId &&
+    expectedBusiness &&
+    expectedBusiness !== capture.businessId
+  )
+    throw new BusinessScopeChangedError()
+  const expectedContext = Object.entries(options.headers ?? {}).find(
+    ([name]) => name.toLowerCase() === "x-kawave-business-context"
+  )?.[1]
+  if (
+    capture?.contextKey &&
+    expectedContext &&
+    expectedContext !== capture.contextKey
+  )
+    throw new BusinessScopeChangedError()
+  return {
+    Accept: accept,
+    ...options.headers,
+    ...(capture?.contextKey &&
+    path !== "/api/auth/me" &&
+    path !== "/api/auth/login"
+      ? { "X-Kawave-Business-Context": capture.contextKey }
+      : {}),
+    ...(capture?.businessId && isBusinessRequest(path)
+      ? { "X-Kawave-Expected-Business": capture.businessId }
+      : {}),
+  }
 }
 
 export async function apiRequest<T>(
@@ -79,15 +181,20 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    ...options.headers,
+  const capture = options.anonymous
+    ? null
+    : sessionRuntime.capture(isBusinessRequest(path))
+  const assertCurrent = () => {
+    capture?.assertCurrent()
+    options.assertCurrent?.()
   }
+  assertCurrent()
+  const headers = requestHeaders(path, options, "application/json", capture)
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json"
   }
   const mutating = method !== "GET" && method !== "HEAD"
-  if (mutating && !options.skipCsrf) {
+  if (mutating && !options.skipCsrf && !options.anonymous) {
     const token = readCsrfToken()
     if (token) {
       headers["X-CSRF-Token"] = token
@@ -98,22 +205,43 @@ export async function apiRequest<T>(
   try {
     response = await fetch(path, {
       method,
-      credentials: "include",
+      credentials: options.anonymous ? "omit" : "include",
+      cache: "no-store",
+      signal: options.signal,
       headers,
       body:
         options.body === undefined ? undefined : JSON.stringify(options.body),
     })
   } catch {
+    assertCurrent()
+    if (options.signal?.aborted)
+      throw new ApiRequestError("Request cancelled.", 0, "request_cancelled")
     throw unavailableError(0)
   }
+  const assertResponseCurrent = () => {
+    try {
+      assertCurrent()
+    } catch (error) {
+      if (error instanceof BusinessScopeChangedError)
+        throw new BusinessScopeChangedError(response.status)
+      throw error
+    }
+  }
+  assertResponseCurrent()
 
   if (response.status === 204) {
     return undefined as T
   }
 
   const body = await readBody(response)
+  assertResponseCurrent()
   if (!response.ok) {
-    throw errorFromBody(body, response.status)
+    throw notifyInvalidAuthority(
+      errorFromBody(body, response.status),
+      path,
+      method,
+      options
+    )
   }
   if (body === null) {
     throw new ApiRequestError("Empty API response", response.status)
@@ -126,12 +254,22 @@ export async function apiText(
   path: string,
   options: RequestOptions = {}
 ): Promise<string> {
-  const headers: Record<string, string> = {
-    Accept: "text/csv, application/json",
-    ...options.headers,
+  const capture = options.anonymous
+    ? null
+    : sessionRuntime.capture(isBusinessRequest(path))
+  const assertCurrent = () => {
+    capture?.assertCurrent()
+    options.assertCurrent?.()
   }
+  assertCurrent()
+  const headers = requestHeaders(
+    path,
+    options,
+    "text/csv, application/json",
+    capture
+  )
   const mutating = method !== "GET" && method !== "HEAD"
-  if (mutating && !options.skipCsrf) {
+  if (mutating && !options.skipCsrf && !options.anonymous) {
     const token = readCsrfToken()
     if (token) {
       headers["X-CSRF-Token"] = token
@@ -141,16 +279,28 @@ export async function apiText(
   try {
     response = await fetch(path, {
       method,
-      credentials: "include",
+      credentials: options.anonymous ? "omit" : "include",
+      cache: "no-store",
+      signal: options.signal,
       headers,
     })
   } catch {
+    assertCurrent()
+    if (options.signal?.aborted)
+      throw new ApiRequestError("Request cancelled.", 0, "request_cancelled")
     throw unavailableError(0)
   }
+  assertCurrent()
   const text = await response.text()
+  assertCurrent()
   if (!response.ok) {
     try {
-      throw errorFromBody(JSON.parse(text) as unknown, response.status)
+      throw notifyInvalidAuthority(
+        errorFromBody(JSON.parse(text) as unknown, response.status),
+        path,
+        method,
+        options
+      )
     } catch (error) {
       if (error instanceof ApiRequestError) {
         throw error
@@ -162,4 +312,59 @@ export async function apiText(
     }
   }
   return text
+}
+
+/** Private binary fetch retains the same authority fence as JSON and CSV. */
+export async function apiBlob(
+  path: string,
+  options: RequestOptions = {}
+): Promise<Blob> {
+  const capture = options.anonymous
+    ? null
+    : sessionRuntime.capture(isBusinessRequest(path))
+  const assertCurrent = () => {
+    capture?.assertCurrent()
+    options.assertCurrent?.()
+  }
+  assertCurrent()
+  const headers = requestHeaders(path, options, "application/pdf", capture)
+  let response: Response
+  try {
+    response = await fetch(path, {
+      method: "GET",
+      credentials: options.anonymous ? "omit" : "include",
+      cache: "no-store",
+      signal: options.signal,
+      headers,
+    })
+  } catch {
+    assertCurrent()
+    throw unavailableError(0)
+  }
+  assertCurrent()
+  if (!response.ok) {
+    const body = await readBody(response)
+    assertCurrent()
+    throw notifyInvalidAuthority(
+      errorFromBody(body, response.status),
+      path,
+      "GET",
+      options
+    )
+  }
+  if (!response.headers.get("Content-Type")?.startsWith("application/pdf"))
+    throw new ApiRequestError(
+      "The artifact response is not a PDF.",
+      502,
+      "artifact_integrity"
+    )
+  const blob = await response.blob()
+  assertCurrent()
+  if (blob.size <= 0 || blob.size > 10 * 1024 * 1024)
+    throw new ApiRequestError(
+      "The artifact size is invalid.",
+      502,
+      "artifact_integrity"
+    )
+  return blob
 }

@@ -1,7 +1,8 @@
 import { Checkbox } from "@/components/ui/checkbox"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"

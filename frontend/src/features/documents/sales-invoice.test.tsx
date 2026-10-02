@@ -288,3 +288,303 @@ describe("InvoicePrint", () => {
     expect(document.querySelector(".invoice-print-root")).toBeNull()
   })
 })
+
+function frozenInvoice(): DocumentView {
+  return invoice({
+    render_document: {
+      contract_version: 1,
+      document_id: "sale-test",
+      document_type: "sale",
+      document_number: "SI-TEST-42",
+      snapshot_version: 1,
+      identity_provenance: "recorded_at_issue",
+      issuer: {
+        name: "Business at issue",
+        address: "Original business address",
+        phone: null,
+        email: "billing@original.test",
+      },
+      party_id: "customer-1",
+      customer: {
+        name: "Customer at issue",
+        address: "Original customer address",
+        phone: "+974 4000 0000",
+        email: "customer@original.test",
+      },
+      currency: "QAR",
+      issued_at: "2026-09-13T09:00:00Z",
+      tax_status: "not_configured",
+      tax_applied: false,
+      lines: [
+        {
+          line_no: 1,
+          line_kind: "accessory",
+          quantity: "3.0000",
+          unit_price: "7.00",
+          gross_amount: "21.00",
+          net_amount: "19.99",
+          identity: {
+            recorded_at_posting: true,
+            brand: null,
+            product_name: "Frozen cable",
+            variant_name: null,
+            sku: "FROZEN-1",
+            service_name: null,
+            base_unit_name: null,
+            base_unit_symbol: "pc",
+            pack_name: null,
+            pack_symbol: null,
+            transaction_quantity: null,
+            transaction_unit_price: null,
+            imeis: [],
+            serial: null,
+          },
+        },
+      ],
+      amounts: {
+        subtotal: "21.00",
+        discount: "1.01",
+        tax: "0.00",
+        total: "19.99",
+      },
+      original_on_account: "4.00",
+      terms: {
+        payment_terms_days: 14,
+        due_on: "2026-09-27",
+        provenance: "recorded",
+      },
+      references: { originating_document_id: null, linked_document_id: null },
+    },
+  })
+}
+
+describe("frozen document contract v1", () => {
+  it("renders original identities, canonical lines and exact amounts after profiles change", () => {
+    const { container } = render(
+      <CustomerInvoice
+        document={{ ...frozenInvoice(), doc_number: "CURRENT-NUMBER" }}
+        partyName="Renamed customer"
+        shopName="Renamed business"
+        template="detailed"
+      />
+    )
+    expect(
+      screen.getByRole("heading", { name: "Business at issue" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Customer at issue")).toBeInTheDocument()
+    expect(screen.getByText("Frozen cable")).toBeInTheDocument()
+    expect(container).toHaveTextContent("SI-TEST-42")
+    expect(container).not.toHaveTextContent("CURRENT-NUMBER")
+    expect(screen.getByText("customer@original.test")).toBeInTheDocument()
+    expect(screen.getByText("Due 2026-09-27")).toBeInTheDocument()
+    expect(container).toHaveTextContent("QAR 19.99")
+    expect(container).toHaveTextContent("QAR 4.00")
+    expect(container).not.toHaveTextContent("QAR 400.00")
+    expect(container).not.toHaveTextContent("Posted phone")
+    expect(container).not.toHaveTextContent("Renamed customer")
+    expect(container).not.toHaveTextContent("Renamed business")
+    expect(container).not.toHaveTextContent("PRIVATE-COST-ACCOUNT")
+  })
+  it("uses the same frozen retail facts in both templates and limits rich identity, terms and references to Detailed", () => {
+    const doc = frozenInvoice()
+    const snapshot = doc.render_document!
+    snapshot.issuer = {
+      ...snapshot.issuer,
+      legal_name: "Original Business WLL",
+      contact_name: "Original billing contact",
+      phone: "+974 4000 1111",
+    }
+    snapshot.customer = {
+      ...snapshot.customer!,
+      legal_name: "Original Customer WLL",
+      contact_name: "Original purchasing contact",
+    }
+    snapshot.references.originating_document_id = "ORIGINAL-SALE-17"
+    snapshot.accepted_offer = {
+      business_id: "business",
+      quote_id: "quote",
+      revision_id: "revision",
+      snapshot_hash: "a".repeat(64),
+      offered_terms: "Approved delivery on Friday",
+      customer_reference: "CUSTOMER-PO-42",
+      payment_terms_days: 14,
+    }
+    doc.settlements = [{ ...doc.settlements[0], amount: "15.99" }]
+    const originalSnapshot = JSON.stringify(snapshot)
+    const richValues = [
+      "Original Business WLL",
+      "Original billing contact",
+      "Original business address",
+      "+974 4000 1111",
+      "billing@original.test",
+      "Original Customer WLL",
+      "Original purchasing contact",
+      "Original customer address",
+      "+974 4000 0000",
+      "customer@original.test",
+      "14 days",
+      "Due 2026-09-27",
+      "CUSTOMER-PO-42",
+      "Approved delivery on Friday",
+      "ORIGINAL-SALE-17",
+    ]
+    const props = {
+      document: {
+        ...doc,
+        doc_number: "CURRENT-NUMBER",
+        posted_at: "2026-10-02T10:00:00Z",
+      },
+      partyName: "Changed current customer",
+      shopName: "Changed current business",
+    }
+    const view = render(<CustomerInvoice {...props} template="simple" />)
+    for (const template of ["simple", "detailed", "simple"] as const) {
+      view.rerender(<CustomerInvoice {...props} template={template} />)
+      expect(
+        screen.getByRole("heading", {
+          name: template === "simple" ? "Receipt" : "Invoice",
+        })
+      ).toBeInTheDocument()
+      for (const value of richValues) {
+        if (template === "detailed")
+          expect(view.container).toHaveTextContent(value)
+        else expect(view.container).not.toHaveTextContent(value)
+      }
+      const details = screen.queryByRole("region", {
+        name: "Details recorded at issue",
+      })
+      if (template === "detailed") expect(details).toBeInTheDocument()
+      else expect(details).not.toBeInTheDocument()
+      for (const value of [
+        "Business at issue",
+        "Customer at issue",
+        "SI-TEST-42",
+        "13 September 2026",
+        "Identity recorded at issue.",
+        "Frozen cable",
+        "3 pc × QAR 7.00",
+        "QAR 21.00",
+        "QAR 1.01",
+        "QAR 19.99",
+        "Cash received",
+        "QAR 15.99",
+        "On account at sale",
+        "QAR 4.00",
+        "Later payments are not included.",
+        "No tax applied; not a tax invoice.",
+      ])
+        expect(view.container).toHaveTextContent(value)
+      expect(screen.getAllByText("QAR 19.99")).toHaveLength(3)
+      for (const value of [
+        "CURRENT-NUMBER",
+        "2 October 2026",
+        "Changed current customer",
+        "Changed current business",
+        "Posted phone",
+        "QAR 400.00",
+        "QAR 1,400.00",
+        "999.00",
+        "PRIVATE-COST-ACCOUNT",
+        "private memo",
+      ])
+        expect(view.container).not.toHaveTextContent(value)
+      expect(JSON.stringify(doc.render_document)).toBe(originalSnapshot)
+    }
+  })
+  it("keeps walk-in simple receipt free of optional rich contact and terms blocks", () => {
+    const doc = frozenInvoice()
+    doc.party_id = null
+    doc.render_document = {
+      ...doc.render_document!,
+      party_id: null,
+      customer: null,
+    }
+    render(<CustomerInvoice document={doc} template="simple" />)
+    expect(screen.getByRole("heading", { name: "Receipt" })).toBeInTheDocument()
+    expect(screen.getByText("Walk-in customer")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("region", { name: "Details recorded at issue" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("billing@original.test")).not.toBeInTheDocument()
+  })
+  it("marks legacy identity as unavailable instead of substituting today's profiles", () => {
+    const doc = frozenInvoice()
+    doc.render_document = {
+      ...doc.render_document!,
+      snapshot_version: 0,
+      identity_provenance: "legacy_unknown",
+      issuer: { name: null, address: null, phone: null, email: null },
+      customer: { name: null, address: null, phone: null, email: null },
+    }
+    render(
+      <CustomerInvoice
+        document={doc}
+        partyName="Current customer"
+        shopName="Current shop"
+      />
+    )
+    expect(
+      screen.getByText("Original customer identity unavailable")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", {
+        name: "Original business identity unavailable",
+      })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Current customer")).not.toBeInTheDocument()
+    expect(screen.queryByText("Current shop")).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/Original identity was not recorded/)
+    ).toBeInTheDocument()
+  })
+})
+
+describe("accepted offer evidence", () => {
+  it("prints the accepted reference and offered terms only in the detailed historical template", () => {
+    const doc = frozenInvoice()
+    doc.render_document!.accepted_offer = {
+      business_id: "business",
+      quote_id: "quote",
+      revision_id: "revision",
+      snapshot_hash: "a".repeat(64),
+      offered_terms: "Approved delivery on Friday",
+      customer_reference: "CUSTOMER-PO-42",
+      payment_terms_days: 14,
+    }
+    const view = render(<CustomerInvoice document={doc} template="detailed" />)
+    expect(view.container).toHaveTextContent("CUSTOMER-PO-42")
+    expect(view.container).toHaveTextContent("Approved delivery on Friday")
+    view.rerender(<CustomerInvoice document={doc} template="simple" />)
+    expect(view.container).not.toHaveTextContent("CUSTOMER-PO-42")
+    expect(view.container).not.toHaveTextContent("Approved delivery on Friday")
+  })
+})
+
+describe("recorded commercial identity", () => {
+  it("prints captured legal/contact facts only in detailed output without inferring missing legacy facts", () => {
+    const doc = frozenInvoice()
+    doc.render_document!.customer!.legal_name = "Original Customer WLL"
+    doc.render_document!.customer!.contact_name = "Original purchasing contact"
+    const view = render(
+      <CustomerInvoice
+        document={doc}
+        partyName="Changed current profile"
+        template="detailed"
+      />
+    )
+    expect(view.container).toHaveTextContent(
+      "Legal name: Original Customer WLL"
+    )
+    expect(view.container).toHaveTextContent(
+      "Contact: Original purchasing contact"
+    )
+    expect(view.container).not.toHaveTextContent("Changed current profile")
+    view.rerender(<CustomerInvoice document={doc} template="simple" />)
+    expect(view.container).not.toHaveTextContent("Original Customer WLL")
+    view.rerender(
+      <CustomerInvoice document={frozenInvoice()} template="detailed" />
+    )
+    expect(view.container).not.toHaveTextContent("Legal name:")
+    expect(view.container).not.toHaveTextContent("Contact:")
+  })
+})

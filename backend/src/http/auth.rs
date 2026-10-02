@@ -70,7 +70,7 @@ pub struct CurrentBusinessMeta {
 
 #[derive(Debug, Serialize)]
 pub struct OnboardingMeta {
-    /// Always false in C1; lane D owns persisted onboarding.
+    /// Saved business configuration completion; no operational certification.
     pub complete: bool,
     pub managed: bool,
 }
@@ -80,6 +80,8 @@ pub struct MeResponse {
     pub id: String,
     pub username: String,
     pub role: Role,
+    pub capabilities: Vec<crate::auth::capabilities::Capability>,
+    pub business_context: crate::auth::business_context::BusinessContext,
     pub identity: IdentityMeta,
     pub current_business: CurrentBusinessMeta,
     pub onboarding: OnboardingMeta,
@@ -145,6 +147,12 @@ async fn legacy_login_response(
         id: user.id.clone(),
         username: user.username.clone(),
         role: user.role,
+        business_context: crate::auth::business_context::BusinessContext::legacy(
+            &user.id,
+            &session.session_id,
+            user.role,
+        ),
+        capabilities: crate::auth::capabilities::Capability::for_role(user.role),
         identity: IdentityMeta {
             kind: "legacy",
             email: None,
@@ -210,10 +218,29 @@ async fn managed_login_response(
     .bind(&target.business_id)
     .fetch_optional(&control)
     .await?;
+    let lease = crate::tenancy::resolve_registered_business(&state, &target.business_id).await?;
+    let setup_complete = crate::domain::settings::get_settings(lease.pool())
+        .await?
+        .onboarding_completed_at
+        .is_some();
     let body = Json(MeResponse {
         id: target.actor_user_id.clone(),
         username: target.email_normalized.clone(),
+        business_context: crate::auth::business_context::BusinessContext::managed(
+            &crate::tenancy::ManagedSessionMeta {
+                session_id: session.session_id.clone(),
+                identity_id: target.identity_id.clone(),
+                business_id: target.business_id.clone(),
+                actor_user_id: target.actor_user_id.clone(),
+                canonical_role: target.canonical_role,
+                credential_version: target.credential_version,
+                membership_version: target.membership_version,
+            },
+        ),
         role: Role::parse(target.canonical_role.domain_alias())?,
+        capabilities: crate::auth::capabilities::Capability::for_role(Role::parse(
+            target.canonical_role.domain_alias(),
+        )?),
         identity: IdentityMeta {
             kind: "managed",
             email: Some(target.email_normalized.clone()),
@@ -225,8 +252,8 @@ async fn managed_login_response(
             display_name: business_display,
         },
         onboarding: OnboardingMeta {
-            complete: false,
-            managed: false,
+            complete: setup_complete,
+            managed: true,
         },
     });
     Ok((StatusCode::OK, jar, body).into_response())
@@ -261,11 +288,14 @@ pub async fn me(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<MeResponse>, AppError> {
+    let business_context = crate::auth::business_context::BusinessContext::from_user(&user)?;
     match &user.tenant {
         crate::tenancy::TenantSelection::Legacy => Ok(Json(MeResponse {
             id: user.id,
             username: user.username,
+            business_context,
             role: user.role,
+            capabilities: crate::auth::capabilities::Capability::for_role(user.role),
             identity: IdentityMeta {
                 kind: "legacy",
                 email: None,
@@ -305,10 +335,17 @@ pub async fn me(
             .bind(&business_id)
             .fetch_optional(control)
             .await?;
+            let settings_pool = user.tenant_pool(&state)?;
+            let setup_complete = crate::domain::settings::get_settings(&settings_pool)
+                .await?
+                .onboarding_completed_at
+                .is_some();
             Ok(Json(MeResponse {
                 id: user.id,
                 username: email.clone(),
+                business_context,
                 role: user.role,
+                capabilities: crate::auth::capabilities::Capability::for_role(user.role),
                 identity: IdentityMeta {
                     kind: "managed",
                     email: Some(email),
@@ -324,8 +361,8 @@ pub async fn me(
                     display_name: business_display,
                 },
                 onboarding: OnboardingMeta {
-                    complete: false,
-                    managed: false,
+                    complete: setup_complete,
+                    managed: true,
                 },
             }))
         }
@@ -554,10 +591,20 @@ pub async fn switch_business_route(
     .fetch_optional(&control)
     .await?
     .ok_or_else(AppError::unauthenticated)?;
+    let lease =
+        crate::tenancy::resolve_registered_business(&state, &switched.meta.business_id).await?;
+    let setup_complete = crate::domain::settings::get_settings(lease.pool())
+        .await?
+        .onboarding_completed_at
+        .is_some();
     let body = Json(MeResponse {
         id: switched.meta.actor_user_id.clone(),
         username: email.clone(),
+        business_context: crate::auth::business_context::BusinessContext::managed(&switched.meta),
         role: Role::parse(switched.meta.canonical_role.domain_alias())?,
+        capabilities: crate::auth::capabilities::Capability::for_role(Role::parse(
+            switched.meta.canonical_role.domain_alias(),
+        )?),
         identity: IdentityMeta {
             kind: "managed",
             email: Some(email),
@@ -569,8 +616,8 @@ pub async fn switch_business_route(
             display_name: business_display,
         },
         onboarding: OnboardingMeta {
-            complete: false,
-            managed: false,
+            complete: setup_complete,
+            managed: true,
         },
     });
     Ok((StatusCode::OK, jar, body).into_response())
@@ -640,6 +687,7 @@ pub async fn password_change(
             crate::auth::managed::change_managed_password(
                 control,
                 &identity_id,
+                &user.session_id,
                 &body.current_password,
                 &body.new_password,
                 notice.as_ref(),

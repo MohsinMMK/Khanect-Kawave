@@ -1,9 +1,25 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
+  useState,
+  type ReactNode,
+} from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-
-import { fetchMeOrNull, login, logout } from "@/lib/api"
+import { login } from "@/lib/api"
+import {
+  apiRequest,
+  ApiRequestError,
+  SESSION_INVALIDATED_EVENT,
+} from "@/lib/http"
+import { BusinessScopeChangedError } from "./business-scope"
 import { keys } from "@/lib/query-keys"
-import { STALE } from "@/lib/query-policy"
+import { readCurrentSession } from "./session-api"
+import { listenForSessionChange, notifySessionChanged } from "./session-notice"
+import { sessionRuntime } from "./session-runtime"
 import type { AuthUser } from "@/lib/types"
 
 type AuthState = {
@@ -12,19 +28,77 @@ type AuthState = {
   isError: boolean
   login: (username: string, password: string) => Promise<AuthUser>
   logout: () => Promise<void>
+  switchBusiness: (businessId: string) => Promise<AuthUser>
+  refreshSession: () => Promise<AuthUser | null>
+  switchError: unknown
 }
-
 const AuthContext = createContext<AuthState | undefined>(undefined)
 
+function confirmsBusinessSwitch(
+  user: AuthUser | null,
+  previousUser: AuthUser,
+  businessId: string
+): user is AuthUser {
+  if (!user || user.current_business?.business_id !== businessId) return false
+  const nextContext = user.business_context
+  const previousContext = previousUser.business_context
+  if (nextContext && nextContext.business_id !== businessId) return false
+  return (
+    !previousContext ||
+    (!!nextContext &&
+      nextContext.identity_id === previousContext.identity_id &&
+      nextContext.context_key !== previousContext.context_key)
+  )
+}
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
+  const [switchError, setSwitchError] = useState<unknown>(null)
+  const snapshot = useSyncExternalStore(
+    sessionRuntime.subscribe,
+    sessionRuntime.getSnapshot,
+    sessionRuntime.getSnapshot
+  )
   const me = useQuery({
     queryKey: keys.me,
-    queryFn: fetchMeOrNull,
-    staleTime: STALE.session,
+    queryFn: readCurrentSession,
+    staleTime: 0,
     retry: false,
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
   })
-
+  const refreshSession = useCallback(async () => {
+    sessionRuntime.beginCheck()
+    await queryClient.cancelQueries({ queryKey: keys.me })
+    return queryClient.fetchQuery({
+      queryKey: keys.me,
+      queryFn: readCurrentSession,
+      staleTime: 0,
+      retry: false,
+    })
+  }, [queryClient])
+  useEffect(
+    () =>
+      listenForSessionChange(() => {
+        void refreshSession().catch(() => undefined)
+      }),
+    [refreshSession]
+  )
+  useEffect(() => {
+    const recheck = () => {
+      void refreshSession().catch(() => undefined)
+    }
+    window.addEventListener(SESSION_INVALIDATED_EVENT, recheck)
+    return () => window.removeEventListener(SESSION_INVALIDATED_EVENT, recheck)
+  }, [refreshSession])
+  const adopt = (user: AuthUser | null) => {
+    sessionRuntime.adopt(user, true)
+    queryClient.setQueryData(keys.me, user)
+  }
+  const recover = async () => {
+    await refreshSession().catch(() => undefined)
+  }
   const loginMutation = useMutation({
     mutationFn: ({
       username,
@@ -32,39 +106,107 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }: {
       username: string
       password: string
-    }) => login(username, password),
-    onSuccess: (user) => {
-      queryClient.setQueryData(keys.me, user)
+    }) => {
+      sessionRuntime.beginCheck()
+      return login(username, password)
     },
+    onSuccess: adopt,
+    onError: recover,
+    onSettled: notifySessionChanged,
   })
-
   const logoutMutation = useMutation({
-    mutationFn: logout,
-    onSuccess: async () => {
-      queryClient.setQueryData(keys.me, null)
-      queryClient.clear()
+    mutationFn: () => {
+      const context =
+        sessionRuntime.getSnapshot().user?.business_context?.context_key
+      sessionRuntime.beginCheck()
+      return apiRequest<void>("POST", "/api/auth/logout", {
+        headers: context ? { "X-Kawave-Business-Context": context } : undefined,
+      })
     },
+    onSuccess: () => adopt(null),
+    onError: recover,
+    onSettled: notifySessionChanged,
   })
-
+  const switchMutation = useMutation({
+    mutationFn: async (businessId: string) => {
+      setSwitchError(null)
+      const previousSnapshot = sessionRuntime.getSnapshot()
+      const previousUser = previousSnapshot.user
+      if (!previousUser || previousSnapshot.phase !== "active")
+        throw new BusinessScopeChangedError()
+      const previous = previousUser.current_business?.business_id
+      sessionRuntime.beginCheck()
+      let user: AuthUser
+      try {
+        user = await apiRequest<AuthUser>("POST", "/api/auth/switch", {
+          body: { business_id: businessId },
+          headers: {
+            ...(previous ? { "X-Kawave-Expected-Business": previous } : {}),
+            ...(previousUser.business_context
+              ? {
+                  "X-Kawave-Business-Context":
+                    previousUser.business_context.context_key,
+                }
+              : {}),
+          },
+        })
+      } catch (error) {
+        if (
+          !(error instanceof BusinessScopeChangedError) ||
+          error.responseStatus === undefined ||
+          error.responseStatus < 200 ||
+          error.responseStatus >= 300
+        )
+          throw error
+        // A concurrent authority read may fence off the successful POST response.
+        // Discard it; only a new server read can confirm this switch's outcome.
+        const currentUser = await refreshSession()
+        if (!confirmsBusinessSwitch(currentUser, previousUser, businessId))
+          throw error
+        return currentUser
+      }
+      if (!confirmsBusinessSwitch(user, previousUser, businessId))
+        throw new ApiRequestError(
+          "The server did not confirm the selected business.",
+          409,
+          "business_switch_not_confirmed"
+        )
+      return user
+    },
+    onSuccess: adopt,
+    onError: async (error) => {
+      setSwitchError(error)
+      await recover()
+    },
+    onSettled: notifySessionChanged,
+  })
   const value = useMemo<AuthState>(
     () => ({
-      user: me.data ?? null,
-      isLoading: me.isPending,
+      user: snapshot.user,
+      isLoading:
+        snapshot.phase === "uninitialized" || snapshot.phase === "checking",
       isError: me.isError,
       login: (username, password) =>
         loginMutation.mutateAsync({ username, password }),
       logout: () => logoutMutation.mutateAsync(),
+      switchBusiness: (businessId) => switchMutation.mutateAsync(businessId),
+      refreshSession,
+      switchError,
     }),
-    [me.data, me.isPending, me.isError, loginMutation, logoutMutation]
+    [
+      snapshot,
+      me.isError,
+      loginMutation,
+      logoutMutation,
+      switchMutation,
+      refreshSession,
+      switchError,
+    ]
   )
-
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
-
 export function useAuth() {
   const context = useContext(AuthContext)
-  if (!context) {
-    throw new Error("useAuth must be used within AuthProvider")
-  }
+  if (!context) throw new Error("useAuth must be used within AuthProvider")
   return context
 }
