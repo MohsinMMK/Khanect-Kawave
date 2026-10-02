@@ -176,6 +176,183 @@ fn transition(key: &str) -> CreditTransitionRequest {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs coordinator Docker slot; owned disposable database"]
+async fn accepted_terms_override_current_policy_preserve_unknown_and_credit_provenance() {
+    use super::{
+        AcceptedQuoteTerms, insert_entry, insert_entry_with_accepted_terms, lock_subledger_party,
+    };
+    use crate::domain::ledger::{
+        LedgerPost, account_by_purpose, credit, debit, insert_document_line_snapshot, post_ledger,
+    };
+    async fn invoice(f: &Fixture, key: &str, accepted: Option<AcceptedQuoteTerms>) -> String {
+        let mut tx = f.pool.begin().await.unwrap();
+        lock_subledger_party(&mut tx, &f.party).await.unwrap();
+        let ar = account_by_purpose(&mut tx, "ar").await.unwrap();
+        let revenue = account_by_purpose(&mut tx, "revenue_service")
+            .await
+            .unwrap();
+        let posted = post_ledger(
+            &mut tx,
+            &f.actor,
+            LedgerPost {
+                document_id: crate::ids::new_id(),
+                doc_type: "sale",
+                number_prefix: "SI",
+                period_id: f.periods[0].clone(),
+                party_id: Some(f.party.clone()),
+                originating_document_id: None,
+                linked_document_id: None,
+                offset_amount: None,
+                memo: key.into(),
+                lines: vec![
+                    debit(ar, Decimal::from(10), Some(f.party.clone()), "on_account"),
+                    credit(revenue, Decimal::from(10), None, "fixture service"),
+                ],
+                source: "accepted-terms-fixture",
+                reversal_of_journal_id: None,
+            },
+        )
+        .await
+        .unwrap();
+        insert_document_line_snapshot(
+            &mut tx,
+            &posted.document_id,
+            1,
+            "service",
+            None,
+            None,
+            Some(&f.service),
+            Decimal::ONE,
+            Decimal::from(10),
+            None,
+            Decimal::from(10),
+            "",
+            None,
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE document_lines SET pricing_snapshot=$2 WHERE document_id=$1")
+            .bind(&posted.document_id).bind(serde_json::json!({"source_type":"fixed","source_label":"Fixture service","price_group_id":null,"configured_price":null,"final_unit_price":"10.00","overridden":false,"net_entitlement":"10.00"})).execute(&mut *tx).await.unwrap();
+        if let Some(accepted) = accepted {
+            insert_entry_with_accepted_terms(
+                &mut tx,
+                &f.party,
+                "receivable",
+                &posted.document_id,
+                &posted.journal_id,
+                Decimal::from(10),
+                accepted,
+            )
+            .await
+            .unwrap();
+        } else {
+            insert_entry(
+                &mut tx,
+                &f.party,
+                "receivable",
+                &posted.document_id,
+                &posted.journal_id,
+                Decimal::from(10),
+            )
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        posted.document_id
+    }
+    let _serial = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (_, pool) = postgres.router().await;
+    let f = Fixture::new(pool).await;
+    sqlx::query("UPDATE parties SET customer_payment_terms_days=60 WHERE id=$1")
+        .bind(&f.party)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let agreed = invoice(
+        &f,
+        "accepted-seven",
+        Some(AcceptedQuoteTerms::new(Some(7)).unwrap()),
+    )
+    .await;
+    let unknown = invoice(
+        &f,
+        "accepted-unknown",
+        Some(AcceptedQuoteTerms::new(None).unwrap()),
+    )
+    .await;
+    let legacy = invoice(&f, "direct-current", None).await;
+    for (id, days, source) in [
+        (&agreed, Some(7), "accepted_quote_revision"),
+        (&unknown, None, "accepted_quote_revision"),
+        (&legacy, Some(60), "captured_at_posting"),
+    ] {
+        let row=sqlx::query("SELECT s.payment_terms_days_snapshot,s.payment_terms_snapshot_source,s.due_on,(d.posted_at AT TIME ZONE 'UTC')::date AS posted_day FROM subledger_entries s JOIN documents d ON d.id=s.document_id WHERE d.id=$1")
+            .bind(id).fetch_one(&f.pool).await.unwrap();
+        assert_eq!(
+            row.try_get::<Option<i32>, _>("payment_terms_days_snapshot")
+                .unwrap(),
+            days
+        );
+        assert_eq!(
+            row.try_get::<String, _>("payment_terms_snapshot_source")
+                .unwrap(),
+            source
+        );
+        let posted_day: chrono::NaiveDate = row.try_get("posted_day").unwrap();
+        assert_eq!(
+            row.try_get::<Option<chrono::NaiveDate>, _>("due_on")
+                .unwrap(),
+            days.map(|days| posted_day + chrono::Days::new(days as u64))
+        );
+        let render: serde_json::Value = sqlx::query_scalar(
+            "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+        )
+        .bind(id)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            render["terms"]["payment_terms_days"],
+            serde_json::json!(days)
+        );
+        assert_eq!(render["terms"]["provenance"], source);
+    }
+    sqlx::query("UPDATE parties SET customer_payment_terms_days=90 WHERE id=$1")
+        .bind(&f.party)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let note = create_credit_draft(
+        &f.pool,
+        &f.actor,
+        Role::Owner,
+        credit_request(
+            &f,
+            &agreed,
+            "accepted-terms-credit-draft",
+            "5.00",
+            CreditDisposition::ReduceReceivable,
+        ),
+    )
+    .await
+    .unwrap();
+    let issued = issue_credit_note(
+        &f.pool,
+        &f.actor,
+        Role::Owner,
+        &note.id,
+        transition("accepted-terms-credit-issue"),
+    )
+    .await
+    .unwrap();
+    let preserved:bool=sqlx::query_scalar("SELECT credit.payment_terms_days_snapshot=7 AND credit.payment_terms_snapshot_source='accepted_quote_revision' AND credit.due_on=original.due_on FROM subledger_entries credit JOIN subledger_entries original ON original.document_id=$1 WHERE credit.document_id=$2")
+        .bind(&agreed).bind(issued.issued_document_id).fetch_one(&f.pool).await.unwrap();
+    assert!(preserved);
+    f.assert_balanced().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs coordinator Docker slot; owned disposable database"]
 async fn money_waits_for_party_before_locking_posting_period() {
     let _serial = LIVE_DB.lock().await;
     let postgres = OwnedTestPostgres::spawn();

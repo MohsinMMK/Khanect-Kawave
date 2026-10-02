@@ -11,7 +11,7 @@ Worktree `/Users/mohsinkhan/Documents/Codex/kawave-upgrade-worktrees/payments`,
 branch `codex/kawave-upgrade/payments`, baseline
 `20d1fe1c284214a435875c5f7eeef5293a59d8d5`. Source hashes are in
 `payment-credit-source-manifest.json`; no account snapshots, main files, frontend
-or another lane's files were edited. Reserved migration 0057 is used; 0058–0060
+or another lane's files were edited. Reserved migrations 0057/0058 are used; 0059–0060
 remain unused. No new dependencies or environment variables.
 
 Passed after the final Rust/source edits:
@@ -23,7 +23,7 @@ git diff --check
 
 Rustfmt parsed all Rust source. This is not compilation or financial acceptance.
 No Cargo compile/clippy/unit/DB suite, browser, deployment or protected database
-operation was run in this lane. Ten ignored disposable DB regressions and three
+operation was run in this lane. Eleven ignored disposable DB regressions and four
 pure tests are implemented; all remain unexecuted pending the coordinator's slot.
 
 ## Required continuation

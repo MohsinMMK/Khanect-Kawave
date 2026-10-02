@@ -2,7 +2,7 @@
 
 Implementation extends the existing receipts, allocations, deposits, advances,
 returns and subledger. It does not replace these with an invoice payment flag.
-Baseline: `20d1fe1c284214a435875c5f7eeef5293a59d8d5`; migration `0057` is S4-owned.
+Baseline: `20d1fe1c284214a435875c5f7eeef5293a59d8d5`; migrations `0057` and `0058` are S4-owned.
 QAR-only, explicitly non-tax-invoice behavior remains unchanged. No new environment
 variables, payment provider, bank feed or refund transport are introduced.
 
@@ -144,6 +144,36 @@ AR/AP; no second financial calculation engine is added.
 
 ## S2 dependency and license boundary
 
+### Accepted quote terms: explicit S2 insertion contract
+
+S3's trusted `load_accepted_quote_commercial_facts_tx(tx, work_id)` returns the
+exact accepted `render_document.terms.payment_terms_days`. S2 owns the sale
+consumer and header/offer snapshot extension; S4 owns only subledger insertion.
+For `Some(accepted_facts)` on the internal fulfillment path, S2 constructs
+`subledger::AcceptedQuoteTerms::new(accepted_facts.render_document.terms.payment_terms_days)?`
+and calls `insert_entry_with_accepted_terms(tx, party_id, "receivable",
+document_id, journal_id, positive_on_account_amount, accepted_terms)`.
+For no accepted revision, continue calling the unchanged `insert_entry(...)`.
+No external SaleRequest field or current-profile fallback is added.
+
+`AcceptedQuoteTerms` is a non-Deserialize internal type with bounded optional
+days (0–3650). An accepted `None` explicitly stays unknown: SQL stores NULL
+days/due date with source `accepted_quote_revision`, never current party days.
+Known days derive due date from actual invoice posted UTC date plus agreed
+days. The override is limited to original positive receivables; supplier AP,
+deposits, refunds and unrelated callers retain existing insertion behavior.
+Migration 0058 extends only the provenance constraint, preserving old rows.
+Allowance credits subsequently inherit those original accepted due facts through
+the already implemented correction path. S2's existing generic RenderDocument
+terms projection preserves the new source without an S2 calculation change.
+
+The S4 focused DB regression changes current customer terms to 60 days, inserts
+accepted 7-day/unknown invoices and a direct current-policy invoice, checks due
+dates and stored render provenance, changes current policy again to 90 days,
+then verifies a linked allowance retains the original accepted 7-day due facts.
+S3's separate accepted-quote fulfillment regression remains the end-to-end
+source/approval/revision integration gate.
+
 S2 commit `8965aa0078796e39f740abaf15c60756cee31e35` adds the exact
 `sale_credit_note` original-on-account/render evidence predicates and unit test.
 Migration 0057 permits its document type. The credit lines have zero quantity and
@@ -164,7 +194,7 @@ copied; no proprietary licensing decision or hosted dependency was introduced.
 
 At this handoff, `cargo fmt --all -- --check` and `git diff --check` passed before
 the latest documentation/due-provenance addition; final formatting is repeated.
-Pure tests and ten ignored disposable DB regressions are implemented but have
+Pure tests and eleven ignored disposable DB regressions are implemented but have
 not yet been compiled/run. Normal `./scripts/verify-local.sh`, S4 DB tests, S2
 combined rendering/AR tests, tenant/capability route tests and independent review
 remain required. Do not treat source readiness as acceptance.
@@ -178,7 +208,8 @@ cargo test domain::payments::credits::tests
 cargo test live_tests_payments_upgrade -- --ignored --test-threads=1
 ```
 
-DB regressions cover party-before-period ordering with a blocked-party/NOWAIT
+DB regressions cover accepted terms/unknown terms versus current policy and
+credit due provenance; party-before-period ordering with a blocked-party/NOWAIT
 period probe; partial/split payments; two allocations racing; reverse
 target order across separate posting periods; return vs payment and ambiguous
 original rollback; reversal vs allocation; draft/replay/version/cancel/cap;
