@@ -70,7 +70,7 @@ pub struct CurrentBusinessMeta {
 
 #[derive(Debug, Serialize)]
 pub struct OnboardingMeta {
-    /// Always false in C1; lane D owns persisted onboarding.
+    /// Saved business configuration completion; no operational certification.
     pub complete: bool,
     pub managed: bool,
 }
@@ -212,6 +212,11 @@ async fn managed_login_response(
     .bind(&target.business_id)
     .fetch_optional(&control)
     .await?;
+    let lease = crate::tenancy::resolve_registered_business(&state, &target.business_id).await?;
+    let setup_complete = crate::domain::settings::get_settings(lease.pool())
+        .await?
+        .onboarding_completed_at
+        .is_some();
     let body = Json(MeResponse {
         id: target.actor_user_id.clone(),
         username: target.email_normalized.clone(),
@@ -230,8 +235,8 @@ async fn managed_login_response(
             display_name: business_display,
         },
         onboarding: OnboardingMeta {
-            complete: false,
-            managed: false,
+            complete: setup_complete,
+            managed: true,
         },
     });
     Ok((StatusCode::OK, jar, body).into_response())
@@ -311,6 +316,11 @@ pub async fn me(
             .bind(&business_id)
             .fetch_optional(control)
             .await?;
+            let settings_pool = user.tenant_pool(&state)?;
+            let setup_complete = crate::domain::settings::get_settings(&settings_pool)
+                .await?
+                .onboarding_completed_at
+                .is_some();
             Ok(Json(MeResponse {
                 id: user.id,
                 username: email.clone(),
@@ -331,8 +341,8 @@ pub async fn me(
                     display_name: business_display,
                 },
                 onboarding: OnboardingMeta {
-                    complete: false,
-                    managed: false,
+                    complete: setup_complete,
+                    managed: true,
                 },
             }))
         }
@@ -561,6 +571,12 @@ pub async fn switch_business_route(
     .fetch_optional(&control)
     .await?
     .ok_or_else(AppError::unauthenticated)?;
+    let lease =
+        crate::tenancy::resolve_registered_business(&state, &switched.meta.business_id).await?;
+    let setup_complete = crate::domain::settings::get_settings(lease.pool())
+        .await?
+        .onboarding_completed_at
+        .is_some();
     let body = Json(MeResponse {
         id: switched.meta.actor_user_id.clone(),
         username: email.clone(),
@@ -579,8 +595,8 @@ pub async fn switch_business_route(
             display_name: business_display,
         },
         onboarding: OnboardingMeta {
-            complete: false,
-            managed: false,
+            complete: setup_complete,
+            managed: true,
         },
     });
     Ok((StatusCode::OK, jar, body).into_response())

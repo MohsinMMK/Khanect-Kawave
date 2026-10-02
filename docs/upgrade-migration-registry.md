@@ -13,4 +13,4 @@ Parent approved 2 October 2026. Baseline business migrations remain through 0046
 
 Only the assigned lane writes its reserved SQL. Unused ordinals remain gaps. S1 owns shared route/module/dependency registration. Control migrations are replayed only in kawave_control; every registered business replays business migrations in its pinned schema, including legacy public compatibility. No protected database migration is authorized by this registry.
 
-S1 control migration `0006_business_access.sql` now implements canonical invitation bindings and safe membership command receipts. S1 tenant 0065–0068 and control 0007–0009 remain unconsumed; do not reuse another lane’s block.
+S1 control migration `0006_business_access.sql` now implements canonical invitation bindings and safe membership command receipts. S1 tenant 0065 is now `0065_business_configuration.sql`; tenant 0066–0068 and control 0007–0009 remain unconsumed; do not reuse another lane’s block.

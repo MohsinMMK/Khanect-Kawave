@@ -494,3 +494,10 @@ Invitation acceptance binds the recipient identity/email, business, fixed role, 
 Authenticated commands retain Origin/CSRF protection. Inspect/accept are pre-auth with Origin and per-IP cooldown before expensive work; fragment tokens are posted in bodies and must be cleared from browser history by S6. Mail creation/resend requires configured lifecycle mail; direct token delivery and real external email remain gated separately.
 
 See [upgrade contract v1](upgrade-contract-v1.md) for shared capability, crypto, cache, migration and document boundaries. The notification contract does not replace the lifecycle mail transport or create a second financial engine.
+
+
+### Saved business configuration
+
+GET/PUT `/api/business/onboarding` and POST `/api/business/onboarding/complete` are managed-admin endpoints with Origin/CSRF for writes. GET returns `{business_id,settings}`. PUT/complete take `{expected_version,idempotency_key,settings}` using the existing settings patch fields plus optional business address/phone/email and `document_template_default` (`simple`/`detailed`) / `document_paper_default` (`a4`/`a5`/`thermal`). Settings now exposes `configuration_version` and `onboarding_completed_at`; the first completion timestamp persists through later saves. Initial version is 1, contacts/completion null, defaults simple/a4. Omitted fields preserve values; empty contact strings clear them. Customer email remains optional.
+
+A successful write atomically saves validated settings, increments the version, synchronizes the business directory name and writes audit/receipt. Current authority is rechecked under credential/business locks before replay. Concurrent same-version edits yield one success and a 409 conflict. Existing PATCH `/api/settings` stays payload-compatible and now performs locked read/merge/write/audit atomically for both managed and legacy owner paths. Setup saves create no financial or stock records. Managed me/login/switch now report actual completion with `onboarding.managed=true`. Full details and limits are in [contract v1](upgrade-contract-v1.md#essential-business-configuration-api-s1-frozen).

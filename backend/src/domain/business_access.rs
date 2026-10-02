@@ -96,7 +96,7 @@ pub struct InviteAcceptance {
     pub display_name: Option<String>,
 }
 
-struct StepUp {
+pub(crate) struct StepUp {
     version: i32,
     hash: String,
 }
@@ -127,7 +127,7 @@ async fn lock_ids(tx: &mut Transaction<'_, Postgres>, identities: &[&str]) -> Re
     }
     Ok(())
 }
-async fn lock_actor(
+pub(crate) async fn lock_actor(
     tx: &mut Transaction<'_, Postgres>,
     actor: &ManagedActor,
     participants: &[&str],
@@ -190,7 +190,7 @@ fn request_hash(value: &serde_json::Value) -> Result<String, AppError> {
         serde_json::to_vec(value).map_err(|_| AppError::internal())?,
     )))
 }
-fn scoped_request_hash(
+pub(crate) fn scoped_request_hash(
     actor: &ManagedActor,
     operation: &str,
     command: serde_json::Value,
@@ -202,7 +202,7 @@ fn scoped_request_hash(
         "command": command,
     }))
 }
-async fn replay(
+pub(crate) async fn replay(
     tx: &mut Transaction<'_, Postgres>,
     actor: &ManagedActor,
     operation: &str,
@@ -222,7 +222,7 @@ async fn replay(
         None => Ok(None),
     }
 }
-async fn receipt(
+pub(crate) async fn receipt(
     tx: &mut Transaction<'_, Postgres>,
     actor: &ManagedActor,
     operation: &str,

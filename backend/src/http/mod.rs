@@ -13,6 +13,7 @@ mod accounts;
 mod auth;
 mod business;
 mod business_access;
+mod business_setup;
 mod catalog;
 mod catalog_media;
 mod fulfillment;
@@ -41,6 +42,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/me", get(auth::me))
         .route("/api/business/team", get(business_access::team))
+        .route(
+            "/api/business/onboarding",
+            get(business_setup::get).put(business_setup::save),
+        )
+        .route(
+            "/api/business/onboarding/complete",
+            post(business_setup::complete),
+        )
         .route(
             "/api/auth/invitations/inspect",
             post(business_access::inspect),

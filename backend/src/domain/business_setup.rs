@@ -1,0 +1,100 @@
+//! Persisted managed business configuration using current server authority.
+use crate::domain::business_access::{
+    ManagedActor, lock_actor, receipt, replay, scoped_request_hash,
+};
+use crate::domain::settings::{SettingsPatch, ShopSettings, get_settings_tx, patch_settings_tx};
+use crate::error::AppError;
+use serde::Deserialize;
+use serde_json::Value;
+use sqlx::{Postgres, Transaction};
+
+#[derive(Deserialize)]
+pub struct ConfigurationCommand {
+    pub expected_version: i32,
+    pub idempotency_key: String,
+    pub settings: SettingsPatch,
+}
+async fn sync_business_name(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &ManagedActor,
+    settings: &ShopSettings,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE kawave_control.businesses SET display_name=$2 WHERE business_id=$1")
+        .bind(&actor.meta.business_id)
+        .bind(&settings.shop_name)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+pub async fn get(actor: &ManagedActor) -> Result<Value, AppError> {
+    let mut tx = actor.pool.begin().await?;
+    lock_actor(&mut tx, actor, &[], true, None).await?;
+    let settings = get_settings_tx(&mut tx, false).await?;
+    tx.commit().await?;
+    Ok(serde_json::json!({"business_id":actor.meta.business_id,"settings":settings}))
+}
+pub async fn save(
+    actor: &ManagedActor,
+    request: ConfigurationCommand,
+    complete: bool,
+) -> Result<Value, AppError> {
+    let operation = if complete {
+        "configuration.complete"
+    } else {
+        "configuration.save"
+    };
+    let hash = scoped_request_hash(
+        actor,
+        operation,
+        serde_json::json!({"expected_version":request.expected_version,"settings":request.settings}),
+    )?;
+    let mut tx = actor.pool.begin().await?;
+    lock_actor(&mut tx, actor, &[], true, None).await?;
+    if let Some(body) = replay(&mut tx, actor, operation, &request.idempotency_key, &hash).await? {
+        tx.commit().await?;
+        return Ok(body);
+    }
+    let settings = patch_settings_tx(
+        &mut tx,
+        &actor.meta.actor_user_id,
+        request.settings,
+        Some(request.expected_version),
+    )
+    .await?;
+    sync_business_name(&mut tx, actor, &settings).await?;
+    if complete {
+        // First completion instant is stable across later configuration saves.
+        sqlx::query("UPDATE shop_settings SET onboarding_completed_at=COALESCE(onboarding_completed_at,clock_timestamp()) WHERE id=1")
+            .execute(&mut *tx).await?;
+    }
+    let settings = get_settings_tx(&mut tx, false).await?;
+    let body = serde_json::json!({"business_id":actor.meta.business_id,"settings":settings});
+    sqlx::query("INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,payload) VALUES($1,$2,$3,'shop_settings','1',$4)")
+        .bind(crate::ids::new_id()).bind(&actor.meta.actor_user_id).bind(operation)
+        .bind(serde_json::json!({"business_id":actor.meta.business_id,"configuration_version":settings.configuration_version,"request_key":request.idempotency_key.trim(),"complete":complete}))
+        .execute(&mut *tx).await?;
+    receipt(
+        &mut tx,
+        actor,
+        operation,
+        &request.idempotency_key,
+        &hash,
+        &body,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(body)
+}
+/// Compatible /api/settings patch still revalidates managed authority under
+/// its credential/business locks before changing any tenant data.
+pub async fn patch_compatible(
+    actor: &ManagedActor,
+    patch: SettingsPatch,
+) -> Result<ShopSettings, AppError> {
+    let mut tx = actor.pool.begin().await?;
+    lock_actor(&mut tx, actor, &[], true, None).await?;
+    let settings = patch_settings_tx(&mut tx, &actor.meta.actor_user_id, patch, None).await?;
+    sync_business_name(&mut tx, actor, &settings).await?;
+    tx.commit().await?;
+    Ok(settings)
+}

@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -64,10 +64,22 @@ pub struct ShopSettings {
     pub warranty_terms_text: String,
     pub warranty_duration_days: Option<i32>,
     pub updated_at: DateTime<Utc>,
+    pub business_address: Option<String>,
+    pub business_phone: Option<String>,
+    pub business_email: Option<String>,
+    pub document_template_default: String,
+    pub document_paper_default: String,
+    pub configuration_version: i32,
+    pub onboarding_completed_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SettingsPatch {
+    pub business_address: Option<String>,
+    pub business_phone: Option<String>,
+    pub business_email: Option<String>,
+    pub document_template_default: Option<String>,
+    pub document_paper_default: Option<String>,
     pub shop_name: Option<String>,
     pub tax_treatment: Option<String>,
     pub tax_configured: Option<bool>,
@@ -77,7 +89,7 @@ pub struct SettingsPatch {
     pub capabilities: Option<RetailCapabilitiesPatch>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct RetailCapabilitiesPatch {
     pub device_identity: bool,
     pub trade_ins: bool,
@@ -87,20 +99,32 @@ pub struct RetailCapabilitiesPatch {
     pub delivery: Option<bool>,
 }
 
+const SETTINGS_SELECT: &str =
+    "SELECT shop_name, base_currency, money_scale, rounding_mode, tax_treatment,
+    tax_configured, tax_applied, compliance_certified, not_legal_guidance,
+    device_cost_method, accessory_cost_method, accessory_cost_policy_status,
+    allow_retrospective_recosting, allow_backdated_posting,
+    business_profile, capability_device_identity, capability_trade_ins,
+    capability_warranties, capability_immediate_services, capability_delivery,
+    warranty_terms_text, warranty_duration_days, updated_at,
+    business_address, business_phone, business_email, document_template_default, document_paper_default,
+    configuration_version, onboarding_completed_at
+    FROM shop_settings WHERE id = 1";
+
 pub async fn get_settings(pool: &PgPool) -> Result<ShopSettings, AppError> {
-    let row = sqlx::query(
-        "SELECT shop_name, base_currency, money_scale, rounding_mode, tax_treatment,
-                tax_configured, tax_applied, compliance_certified, not_legal_guidance,
-                device_cost_method, accessory_cost_method, accessory_cost_policy_status,
-                allow_retrospective_recosting, allow_backdated_posting,
-                business_profile, capability_device_identity, capability_trade_ins,
-                capability_warranties, capability_immediate_services, capability_delivery,
-                warranty_terms_text, warranty_duration_days, updated_at
-         FROM shop_settings WHERE id = 1",
-    )
-    .fetch_one(pool)
-    .await?;
-    map_settings(row)
+    map_settings(sqlx::query(SETTINGS_SELECT).fetch_one(pool).await?)
+}
+
+pub async fn get_settings_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    lock: bool,
+) -> Result<ShopSettings, AppError> {
+    let sql = if lock {
+        format!("{SETTINGS_SELECT} FOR UPDATE")
+    } else {
+        SETTINGS_SELECT.into()
+    };
+    map_settings(sqlx::query(&sql).fetch_one(&mut **tx).await?)
 }
 
 fn map_settings(row: sqlx::postgres::PgRow) -> Result<ShopSettings, AppError> {
@@ -144,15 +168,70 @@ fn map_settings(row: sqlx::postgres::PgRow) -> Result<ShopSettings, AppError> {
         warranty_terms_text: row.try_get("warranty_terms_text")?,
         warranty_duration_days: row.try_get("warranty_duration_days")?,
         updated_at: row.try_get("updated_at")?,
+        business_address: row.try_get("business_address")?,
+        business_phone: row.try_get("business_phone")?,
+        business_email: row.try_get("business_email")?,
+        document_template_default: row.try_get("document_template_default")?,
+        document_paper_default: row.try_get("document_paper_default")?,
+        configuration_version: row.try_get("configuration_version")?,
+        onboarding_completed_at: row.try_get("onboarding_completed_at")?,
     })
 }
 
+/// Legacy entry point preserves its payload while locking read/merge/update
+/// and audit as one transaction. Managed callers use business_setup authority.
 pub async fn patch_settings(
     pool: &PgPool,
     actor_id: &str,
     patch: SettingsPatch,
 ) -> Result<ShopSettings, AppError> {
-    let current = get_settings(pool).await?;
+    let mut tx = pool.begin().await?;
+    let authorized: Option<bool> =
+        sqlx::query_scalar("SELECT (role='owner' AND is_active) FROM users WHERE id=$1 FOR UPDATE")
+            .bind(actor_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if authorized != Some(true) {
+        return Err(AppError::forbidden());
+    }
+    let result = patch_settings_tx(&mut tx, actor_id, patch, None).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub async fn patch_settings_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    patch: SettingsPatch,
+    expected_version: Option<i32>,
+) -> Result<ShopSettings, AppError> {
+    let current = get_settings_tx(tx, true).await?;
+    if expected_version.is_some_and(|expected| expected != current.configuration_version) {
+        return Err(AppError::version_conflict(current.configuration_version));
+    }
+
+    let business_address =
+        merge_contact(patch.business_address, current.business_address, 2000, true)?;
+    let business_phone = merge_contact(patch.business_phone, current.business_phone, 80, false)?;
+    let business_email = merge_contact(patch.business_email, current.business_email, 254, false)?
+        .map(|email| email.to_ascii_lowercase());
+    if let Some(email) = &business_email {
+        crate::email::validate_email_address(email)
+            .map_err(|_| AppError::validation("invalid business_email"))?;
+    }
+    let template = patch
+        .document_template_default
+        .unwrap_or(current.document_template_default);
+    let paper = patch
+        .document_paper_default
+        .unwrap_or(current.document_paper_default);
+    if !matches!(template.as_str(), "simple" | "detailed")
+        || !matches!(paper.as_str(), "a4" | "a5" | "thermal")
+    {
+        return Err(AppError::validation(
+            "invalid document template or paper default",
+        ));
+    }
     let business_profile = patch.business_profile.unwrap_or(current.business_profile);
     let capabilities = match patch.capabilities {
         Some(capabilities) => RetailCapabilities {
@@ -213,6 +292,11 @@ pub async fn patch_settings(
 
     sqlx::query(
         "UPDATE shop_settings SET
+            business_address = $13,
+            business_phone = $14,
+            business_email = $15,
+            document_template_default = $16,
+            document_paper_default = $17,
             shop_name = $1,
             tax_treatment = $2,
             tax_configured = $3,
@@ -225,7 +309,8 @@ pub async fn patch_settings(
             capability_warranties = $9,
             capability_immediate_services = $10,
             capability_delivery = $11,
-            updated_at = now(),
+            configuration_version = configuration_version + 1,
+            updated_at = clock_timestamp(),
             updated_by_user_id = $12
          WHERE id = 1",
     )
@@ -244,7 +329,12 @@ pub async fn patch_settings(
     .bind(capabilities.immediate_services)
     .bind(capabilities.delivery)
     .bind(actor_id)
-    .execute(pool)
+    .bind(business_address)
+    .bind(business_phone)
+    .bind(business_email)
+    .bind(&template)
+    .bind(&paper)
+    .execute(&mut **tx)
     .await?;
 
     sqlx::query(
@@ -256,11 +346,33 @@ pub async fn patch_settings(
     .bind(serde_json::json!({
         "business_profile": business_profile,
         "capabilities": capabilities,
+        "prior_version": current.configuration_version,
+        "configuration_version": current.configuration_version + 1,
     }))
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
 
-    get_settings(pool).await
+    get_settings_tx(tx, false).await
+}
+
+fn merge_contact(
+    incoming: Option<String>,
+    prior: Option<String>,
+    max: usize,
+    multiline: bool,
+) -> Result<Option<String>, AppError> {
+    let Some(incoming) = incoming else {
+        return Ok(prior);
+    };
+    let value = incoming.trim();
+    if value.chars().count() > max
+        || value
+            .chars()
+            .any(|c| c.is_control() && !(multiline && matches!(c, '\n' | '\r')))
+    {
+        return Err(AppError::validation("invalid business contact field"));
+    }
+    Ok((!value.is_empty()).then(|| value.to_owned()))
 }
 
 fn validate_capabilities(
