@@ -92,6 +92,35 @@ pub async fn list(
     rows.iter().map(row_view).collect()
 }
 
+/// History for one authorized immutable snapshot, filtered before the page cap.
+/// The caller resolves the frozen source under its usual authorization checks.
+/// Quotes use the offer `snapshot_hash`, not the ledger render DTO digest.
+pub async fn list_for_snapshot(
+    pool: &PgPool,
+    access: &DeliveryAccess,
+    document_id: &str,
+    snapshot_version: i32,
+    snapshot_checksum: &str,
+) -> DeliveryResult<Vec<DeliveryView>> {
+    access.validate()?;
+    if !safe_id(document_id) || snapshot_version < 0 || !valid_checksum(snapshot_checksum) {
+        return Err(DeliveryError::Validation("snapshot identity"));
+    }
+    let rows = sqlx::query(
+        "SELECT * FROM document_deliveries
+         WHERE business_id=$1 AND document_id=$2
+           AND snapshot_version=$3 AND snapshot_checksum=$4
+         ORDER BY created_at DESC, id DESC LIMIT 100",
+    )
+    .bind(&access.business_id)
+    .bind(document_id)
+    .bind(snapshot_version)
+    .bind(snapshot_checksum)
+    .fetch_all(pool)
+    .await?;
+    rows.iter().map(row_view).collect()
+}
+
 /// Enqueue in the caller's transaction, including S3 grant/revision creation.
 /// The caller supplies only a server-frozen snapshot and S1-sealed payload.
 /// Direct recipients never derive from mutable master data on retry.

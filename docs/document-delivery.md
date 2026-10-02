@@ -315,3 +315,23 @@ controlled S2 dependency import. The verified renderer source7001380 and its
 19-page evidence remain valid bounded observations; those fixture images do not
 certify the subsequent profile followup. Final combined checks must rerun the
 pure test, six actual PDFs and latest PNG review on the profile-enabled source.
+
+
+## Quote revision delivery-history page boundary
+
+S5 publishes `repository::list_for_snapshot(pool, access, document_id,
+snapshot_version, snapshot_checksum)`. It applies business, document, revision
+and checksum predicates inside SQL BEFORE `LIMIT 100`, with deterministic
+created-at/id descending order. This prevents 101 newer deliveries from hiding
+an older revision's history. S3's authorized staff adapter must call it using the
+frozen quote offer `snapshot_hash`; the shared ledger RenderDocument digest is a
+different identity and must not replace that argument. Existing generic ledger
+history API remains unchanged. S5 did not edit S3's handler.
+
+An owned disposable-PostgreSQL regression creates an old target, differing-hash,
+other-document and other-business records, then 101 newer-revision records. It
+asserts generic capped history omits the target while scoped history finds it,
+new-revision history stays capped at 100 and invalid version/hash fail closed.
+AUTHORED, NOT RUN: parent released the renderer slot to combined validation;
+no heavy test self-admission was made. S3's separately authored history-route
+regression must also pass on the combined source after switching to this API.
