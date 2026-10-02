@@ -15,6 +15,10 @@ use super::period::lock_open_period;
 use super::posting::{BalancedLine, JournalLineInput};
 use super::pricing::PricingSnapshot;
 
+#[path = "document_snapshot.rs"]
+pub mod document_snapshot;
+pub use document_snapshot::RenderDocument;
+
 #[derive(Debug, Clone)]
 pub struct LedgerPost {
     pub document_id: String,
@@ -61,6 +65,8 @@ pub struct DocumentView {
     pub settlements: Vec<SettlementView>,
     /// Posted on-account AR/AP `amount`. Not `open_amount`. Not line total minus tender.
     pub original_on_account: String,
+    pub render_document: RenderDocument,
+    pub render_document_sha256: String,
 }
 
 /// List row. Full lines, journal, and settlements stay on `load_document`.
@@ -72,6 +78,7 @@ pub struct DocumentSummary {
     pub doc_number: String,
     pub party_id: Option<String>,
     pub party_name: Option<String>,
+    pub party_name_provenance: String,
     pub originating_document_id: Option<String>,
     pub total: String,
     pub item_count: i64,
@@ -413,7 +420,7 @@ pub async fn lock_idempotency(
     hash: &str,
 ) -> Result<Option<(String, Option<String>)>, AppError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
-        .bind(format!("{actor_id}:{key}"))
+        .bind(format!("{actor_id}:{}", key.trim()))
         .execute(&mut **tx)
         .await?;
     let row = sqlx::query(
@@ -582,11 +589,21 @@ pub async fn post_ledger(
     actor_id: &str,
     post: LedgerPost,
 ) -> Result<PostedLedger, AppError> {
+    post_ledger_with_issue_identity(tx, actor_id, post, None).await
+}
+
+pub async fn post_ledger_with_issue_identity(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    post: LedgerPost,
+    identity: Option<&document_snapshot::IssueIdentityOverride>,
+) -> Result<PostedLedger, AppError> {
     lock_open_period(tx, &post.period_id).await?;
     let lines = merge_balanced_lines(post.lines)?;
     let posted_at = Utc::now();
     let journal_id = new_id();
-    let doc_number = format!("{}-{}", post.number_prefix, &post.document_id[..8]);
+    let doc_number =
+        document_snapshot::allocate_document_number(tx, post.doc_type, post.number_prefix).await?;
 
     sqlx::query(
         "INSERT INTO documents (
@@ -608,6 +625,9 @@ pub async fn post_ledger(
     .bind(actor_id)
     .execute(&mut **tx)
     .await?;
+
+    document_snapshot::capture_issue_identity_with_override(tx, &post.document_id, identity)
+        .await?;
 
     sqlx::query(
         "INSERT INTO journals (
@@ -672,10 +692,20 @@ pub async fn post_zero_effect_ledger(
     actor_id: &str,
     post: LedgerPost,
 ) -> Result<PostedLedger, AppError> {
+    post_zero_effect_ledger_with_issue_identity(tx, actor_id, post, None).await
+}
+
+pub async fn post_zero_effect_ledger_with_issue_identity(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    post: LedgerPost,
+    identity: Option<&document_snapshot::IssueIdentityOverride>,
+) -> Result<PostedLedger, AppError> {
     lock_open_period(tx, &post.period_id).await?;
     let posted_at = Utc::now();
     let journal_id = new_id();
-    let doc_number = format!("{}-{}", post.number_prefix, &post.document_id[..8]);
+    let doc_number =
+        document_snapshot::allocate_document_number(tx, post.doc_type, post.number_prefix).await?;
     sqlx::query(
         "INSERT INTO documents (id,doc_type,status,doc_number,period_id,party_id,originating_document_id,linked_document_id,memo,offset_amount,posted_at,posted_by_user_id,created_by_user_id)
          VALUES ($1,$2,'posted',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)",
@@ -684,6 +714,9 @@ pub async fn post_zero_effect_ledger(
     .bind(&post.party_id).bind(&post.originating_document_id).bind(&post.linked_document_id)
     .bind(&post.memo).bind(post.offset_amount).bind(posted_at).bind(actor_id)
     .execute(&mut **tx).await?;
+    document_snapshot::capture_issue_identity_with_override(tx, &post.document_id, identity)
+        .await?;
+
     sqlx::query(
         "INSERT INTO journals (id,document_id,period_id,source,memo,reversal_of_journal_id,posted_at,posted_by_user_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
@@ -860,11 +893,10 @@ pub async fn load_document(
                 d.offset_amount, d.posted_at, j.id AS journal_id,
                 (SELECT swf.work_item_id FROM sales_work_fulfillments swf
                  WHERE swf.sale_document_id = d.id LIMIT 1) AS sales_work_item_id,
-                s.tax_treatment, s.tax_configured, s.tax_applied
+                d.created_at
          FROM documents d
          LEFT JOIN journals j ON j.document_id = d.id
-         CROSS JOIN shop_settings s
-         WHERE d.id = $1 AND s.id = 1",
+         WHERE d.id = $1",
     )
     .bind(document_id)
     .fetch_optional(&mut **tx)
@@ -911,13 +943,8 @@ pub async fn load_document(
         None => Decimal::ZERO,
     };
 
-    let tax_configured: bool = header.try_get("tax_configured")?;
-    let tax_applied: bool = header.try_get("tax_applied")?;
-    let tax_status = if tax_configured {
-        "configured"
-    } else {
-        "not_configured"
-    };
+    let render_document = document_snapshot::load_render_document(tx, document_id).await?;
+    let render_document_sha256 = document_snapshot::render_document_sha256(&render_document)?;
 
     Ok(DocumentView {
         id: header.try_get("id")?,
@@ -938,8 +965,8 @@ pub async fn load_document(
             .try_get::<Option<DateTime<Utc>>, _>("posted_at")?
             .map(|value| value.to_rfc3339()),
         journal_id,
-        tax_status: tax_status.to_string(),
-        tax_applied,
+        tax_status: render_document.tax_status.clone(),
+        tax_applied: render_document.tax_applied,
         lines: lines
             .into_iter()
             .map(|row| {
@@ -981,6 +1008,8 @@ pub async fn load_document(
             })
             .collect::<Result<Vec<_>, AppError>>()?,
         original_on_account: money_string(original_on_account),
+        render_document,
+        render_document_sha256,
     })
 }
 
@@ -990,7 +1019,12 @@ pub async fn load_document(
 pub fn original_on_account_source_eligible(doc_type: &str) -> bool {
     matches!(
         doc_type,
-        "sale" | "supplier_purchase" | "customer_purchase" | "sale_return" | "purchase_return"
+        "sale"
+            | "supplier_purchase"
+            | "customer_purchase"
+            | "sale_return"
+            | "purchase_return"
+            | "sale_credit_note"
     )
 }
 
@@ -1210,7 +1244,11 @@ async fn list_documents_page(
 ) -> Result<Vec<DocumentSummary>, AppError> {
     let rows = sqlx::query(
         "SELECT d.id, d.doc_type, d.status, d.doc_number, d.party_id,
-                p.display_name AS party_name, d.originating_document_id, d.posted_at,
+                COALESCE(i.customer->>'name',p.display_name) AS party_name,
+                CASE WHEN d.party_id IS NULL THEN 'not_applicable'
+                     WHEN i.document_id IS NOT NULL THEN 'recorded_at_issue'
+                     ELSE 'current_profile_fallback' END AS party_name_provenance,
+                d.originating_document_id, d.posted_at,
                 COUNT(dl.id) FILTER (WHERE dl.line_kind <> 'account') AS item_count,
                 COALESCE(SUM(dl.line_amount) FILTER (WHERE dl.line_kind <> 'account'), 0) AS gross,
                 COALESCE(SUM(dl.line_amount) FILTER (WHERE dl.line_kind = 'account'), 0) AS discount,
@@ -1282,9 +1320,14 @@ async fn list_documents_page(
               ))
               AND ($6::text IS NULL OR strpos(lower(doc_number), lower($6)) > 0
                    OR (party_id IS NULL AND strpos('walk-in customer', lower($6)) > 0)
-                   OR EXISTS (SELECT 1 FROM parties search_party
-                              WHERE search_party.id = documents.party_id
-                                AND strpos(lower(search_party.display_name), lower($6)) > 0)
+                   OR EXISTS (SELECT 1 FROM document_issue_snapshots search_snapshot
+                              WHERE search_snapshot.document_id = documents.id
+                                AND strpos(lower(search_snapshot.customer->>'name'), lower($6)) > 0)
+                   OR (NOT EXISTS (SELECT 1 FROM document_issue_snapshots known
+                                   WHERE known.document_id = documents.id)
+                       AND EXISTS (SELECT 1 FROM parties search_party
+                                   WHERE search_party.id = documents.party_id
+                                     AND strpos(lower(search_party.display_name), lower($6)) > 0))
                    OR EXISTS (SELECT 1 FROM document_lines search_line
                               WHERE search_line.document_id = documents.id
                                 AND strpos(lower(search_line.identity_snapshot::text), lower($6)) > 0))
@@ -1300,8 +1343,9 @@ async fn list_documents_page(
          ) page
          JOIN documents d ON d.id = page.id
          LEFT JOIN parties p ON p.id = d.party_id
+         LEFT JOIN document_issue_snapshots i ON i.document_id = d.id
          LEFT JOIN document_lines dl ON dl.document_id = d.id
-         GROUP BY d.id, p.display_name
+         GROUP BY d.id, p.display_name, i.document_id
          ORDER BY CASE WHEN $9 THEN d.posted_at END ASC NULLS LAST,
                   CASE WHEN NOT $9 THEN d.posted_at END DESC NULLS LAST,
                   CASE WHEN $9 THEN d.created_at END ASC,
@@ -1339,6 +1383,7 @@ async fn list_documents_page(
                 doc_number: row.try_get("doc_number")?,
                 party_id: row.try_get("party_id")?,
                 party_name: row.try_get("party_name")?,
+                party_name_provenance: row.try_get("party_name_provenance")?,
                 originating_document_id: row.try_get("originating_document_id")?,
                 total: money_string(total),
                 item_count: row.try_get("item_count")?,
