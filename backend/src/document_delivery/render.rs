@@ -59,11 +59,21 @@ pub fn render_html(
     )
     .unwrap();
     for text in &snapshot.business_identity {
-        write!(html, "<p dir=\"auto\">{}</p>", escape_html(text)).unwrap();
+        write!(
+            html,
+            "<p class=\"note\" dir=\"auto\">{}</p>",
+            escape_html(text)
+        )
+        .unwrap();
     }
     write!(html, "</div><div><h2 dir=\"auto\">{}</h2><p dir=\"auto\">{}</p><p>{}</p><p dir=\"auto\">{}</p></div></header><div class=\"meta\"><section><h2>{}</h2><p dir=\"auto\">{}</p>", escape_html(&snapshot.document_label), escape_html(&snapshot.document_number), escape_html(&snapshot.issued_on), escape_html(&snapshot.document_state), escape_html(&snapshot.counterparty_label), escape_html(snapshot.customer_name.as_deref().unwrap_or("Walk-in customer"))).unwrap();
     for text in &snapshot.customer_identity {
-        write!(html, "<p dir=\"auto\">{}</p>", escape_html(text)).unwrap();
+        write!(
+            html,
+            "<p class=\"note\" dir=\"auto\">{}</p>",
+            escape_html(text)
+        )
+        .unwrap();
     }
     html.push_str("</section>");
     let visible_facts: Vec<_> = snapshot

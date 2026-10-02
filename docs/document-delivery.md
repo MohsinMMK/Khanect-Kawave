@@ -284,3 +284,34 @@ profiles/helpers remaining. Fresh combined normal verification, independent
 review, production container/image/cgroup and an authorized real mailbox with
 received PDF remain separate gates; no worker activation/publication follows
 from these fixture checks.
+
+
+## Frozen party-profile display followup (S2 dependency)
+
+Parent subsequently supplied S2 `cfabde3` (party-profile implementation) and
+`documents/docs/party-profile-contract.md`. S5 now projects optional typed
+`DocumentIdentity.legal_name` and `contact_name` as labelled facts for both issuer
+and counterparty, uses its existing frozen address, and preserves multiline
+identity facts via the shared pre-wrap note style. Simple/detailed and all paper
+sizes consume the same projection; no current party query, master fallback,
+financial recomputation or required walk-in email is introduced. No DTO is
+redefined in S5. S2/coordinator must import the actual shared DTO commit
+`cfabde390746c2ff5b7ce68d1986b8fd892ae15f`, including the S3-owned
+DocumentIdentity literal update described in S2's contract. S5 exposes
+`document_delivery::snapshot_adapter::recorded_identity_facts(&DocumentIdentity)
+-> Vec<String>` for the S3-owned quote display adapter. Its current local
+identity closure in `http/quote_approval.rs::render_quote_snapshot` projects only
+address/phone/email; S3 must replace it with this helper (or the same frozen
+legal/contact facts) after its existing authorization/hash checks. S5 did not
+edit the S3-owned handler.
+
+The B2B fixture now contains frozen legal/contact/multiline address fields and
+an updated canonical digest; other five cases and the original S2 fixture stay
+unchanged. A narrow pure test asserts recorded facts/escaping/newlines on both
+templates/all three papers, stable checksum, omitted legacy fields and walk-in
+optionality. It is AUTHORED, NOT RUN: renderer-check still has the earlier shared
+DTO base39a64315, so direct new-field compilation needs the coordinator's
+controlled S2 dependency import. The verified renderer source7001380 and its
+19-page evidence remain valid bounded observations; those fixture images do not
+certify the subsequent profile followup. Final combined checks must rerun the
+pure test, six actual PDFs and latest PNG review on the profile-enabled source.

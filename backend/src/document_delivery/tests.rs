@@ -741,3 +741,56 @@ fn simple_quotation_keeps_offered_terms_validity_and_reference() {
     }
     assert!(html.contains("white-space:pre-wrap"));
 }
+
+#[test]
+fn frozen_optional_party_profile_is_displayed_and_legacy_walkin_stays_optional() {
+    use crate::domain::ledger::document_snapshot::{RenderDocument, render_document_sha256};
+    let case: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/a4-detailed-b2b.json")).unwrap();
+    let document: RenderDocument = serde_json::from_value(case["document"].clone()).unwrap();
+    let before = render_document_sha256(&document).unwrap();
+    let snapshot =
+        super::snapshot_adapter::from_render_document("business_alpha", &document).unwrap();
+    assert_eq!(snapshot.snapshot_checksum, before);
+    assert_eq!(
+        snapshot.snapshot_checksum,
+        case["expected"]["canonical_sha256"].as_str().unwrap()
+    );
+    for template in [Template::Simple, Template::Detailed] {
+        for paper in [Paper::A4, Paper::A5, Paper::Thermal] {
+            let html = render_html(
+                &snapshot,
+                &ArtifactSelection {
+                    template,
+                    paper,
+                    template_version: 1,
+                },
+            )
+            .unwrap();
+            assert!(html.contains("Legal name: Frozen shop trading LLC"));
+            assert!(html.contains("Contact name: Recorded shop contact"));
+            assert!(html.contains("Legal name: Frozen customer trading &lt;&amp;&gt; LLC"));
+            assert!(html.contains("Contact name: Recorded customer contact"));
+            assert!(html.contains("Frozen address line one\nRecorded Doha address line two"));
+            assert!(html.contains("<p class=\"note\" dir=\"auto\">Frozen address line one"));
+            assert!(html.contains("white-space:pre-wrap"));
+        }
+    }
+    assert_eq!(before, render_document_sha256(&document).unwrap());
+    let mut legacy: RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    assert!(legacy.issuer.legal_name.is_none());
+    assert!(legacy.customer.as_ref().unwrap().contact_name.is_none());
+    let legacy_snapshot =
+        super::snapshot_adapter::from_render_document("business_alpha", &legacy).unwrap();
+    let html = render_html(&legacy_snapshot, &selection()).unwrap();
+    assert!(!html.contains("Legal name:"));
+    assert!(!html.contains("Contact name:"));
+    legacy.customer = None;
+    legacy.party_id = None;
+    let walkin = super::snapshot_adapter::from_render_document("business_alpha", &legacy).unwrap();
+    let html = render_html(&walkin, &selection()).unwrap();
+    assert!(html.contains("Walk-in customer"));
+    assert!(!html.contains("Legal name:"));
+    assert!(!html.contains("Contact name:"));
+}

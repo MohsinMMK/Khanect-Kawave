@@ -1,7 +1,7 @@
 //! Display adapter only; shared canonical facts and hash stay S2-owned.
 use super::contract::*;
 use crate::domain::ledger::document_snapshot::{
-    IdentityProvenance, RenderDocument, render_document_sha256,
+    DocumentIdentity, IdentityProvenance, RenderDocument, render_document_sha256,
 };
 
 pub fn from_render_document(
@@ -20,27 +20,11 @@ pub fn from_render_document(
         IdentityProvenance::LegacyUnknown
     );
     let issuer = &document.issuer;
-    let business_identity = [
-        issuer.address.clone(),
-        issuer.phone.clone(),
-        issuer.email.clone(),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let business_identity = recorded_identity_facts(issuer);
     let customer_identity = document
         .customer
         .as_ref()
-        .map(|identity| {
-            [
-                identity.address.clone(),
-                identity.phone.clone(),
-                identity.email.clone(),
-            ]
-            .into_iter()
-            .flatten()
-            .collect()
-        })
+        .map(recorded_identity_facts)
         .unwrap_or_default();
     let customer_name = match &document.customer {
         Some(identity) => Some(
@@ -282,6 +266,28 @@ impl super::service::SnapshotSource for LedgerSnapshotSource {
             Ok(snapshot)
         })
     }
+}
+
+/// S2 party-profile contract cfabde3: immutable DTO fields only.
+/// Owning quote adapters may reuse this after their authorization/hash checks.
+/// No party repository, live profile, normalization or invented legacy identity.
+pub fn recorded_identity_facts(identity: &DocumentIdentity) -> Vec<String> {
+    let mut facts = Vec::new();
+    if let Some(legal_name) = &identity.legal_name {
+        facts.push(format!("Legal name: {legal_name}"));
+    }
+    if let Some(address) = &identity.address {
+        facts.push(address.clone());
+    }
+    if let Some(contact_name) = &identity.contact_name {
+        facts.push(format!("Contact name: {contact_name}"));
+    }
+    facts.extend(
+        [identity.phone.clone(), identity.email.clone()]
+            .into_iter()
+            .flatten(),
+    );
+    facts
 }
 
 /// Accounting/inventory/warranty entries are not commercial invoices.
