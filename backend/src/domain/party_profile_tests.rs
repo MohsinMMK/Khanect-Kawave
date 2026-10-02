@@ -365,12 +365,13 @@ async fn party_profile_http_roundtrip_clear_roles_and_legacy_migration() {
         .await
         .unwrap();
     tx.rollback().await.unwrap();
-    for (field, limit) in [
-        ("legal_name", 200),
-        ("contact_name", 200),
-        ("address", 2000),
+    // SQLx 0.9 accepts these static statements; only data is bound at runtime.
+    for (statement, limit) in [
+        ("UPDATE parties SET legal_name=$2 WHERE id=$1", 200),
+        ("UPDATE parties SET contact_name=$2 WHERE id=$1", 200),
+        ("UPDATE parties SET address=$2 WHERE id=$1", 2000),
     ] {
-        let error = sqlx::query(&format!("UPDATE parties SET {field}=$2 WHERE id=$1"))
+        let error = sqlx::query(statement)
             .bind(id)
             .bind("م".repeat(limit + 1))
             .execute(&pool)
