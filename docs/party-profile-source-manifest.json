@@ -1,0 +1,38 @@
+{
+  "base_head": "14d950b86f0618c658d54deddaa484072667aaff",
+  "contract_checkpoint": "122f415336356c56ac5285503f2735fed775d62e",
+  "migration": 70,
+  "registry_commit": "e0c01a3c696d0ca370eb5c8496099bbde5da490b",
+  "status": "source_only_pending_combined_dependencies_owner_DTO_followups_and_test_slot",
+  "tests_authored": {
+    "pure": 4,
+    "owned_http_db": 2
+  },
+  "checks_passed": [
+    "scoped rustfmt --check",
+    "git diff --check",
+    "nine source hashes matched",
+    "historical S2 0049-0052/0069 unchanged",
+    "only one reserved 0070 SQL present"
+  ],
+  "checks_not_run": [
+    "cargo clippy",
+    "unit/DB tests",
+    "normal/full verification",
+    "browser/PDF acceptance"
+  ],
+  "environment_changes": [],
+  "files_sha256": {
+    "backend/migrations/0070_party_commercial_profile.sql": "59346bd0b9bede499f4b0efa1ed0dd3b539fa25e9e361ae1fa743f706380ea96",
+    "backend/src/domain/party.rs": "8cc83223b6820a2d6781736070e89538b2af29ce97b000c529951ecce14a0af7",
+    "backend/src/domain/party_profile_tests.rs": "3bdfa5f9434e50e1ee21aa4af553a373e59bca7459473718627efe1a21d5c9d5",
+    "backend/src/domain/document_snapshot.rs": "e68a98ade37839e791680a48b63c9275f5427729401269cf26dabe27e3c77ce9",
+    "backend/src/http/parties.rs": "7d83228464dba58607952d1fa943d24804aba4d217eaf5eb24cf1e56d6f80e0d",
+    "docs/party-profile-contract.md": "061ea6759abb69bad6f8f58f44a4ddc6f0ed7c1a2b200a03f748631a04169652",
+    "docs/document-contract.md": "04e5b4e51ad9e2a9f787f72dab46f52778baad6f85e1ec66fb73e986cb60fa77",
+    "docs/party-profile-implementation-evidence.md": "2d6264b05bb216e7cecb5b8edcdfbb6f328098b7657be8adec52904776b1eb62",
+    "docs/api.md": "f43c528a62f5b1e40db40e3ead84f4b9296e09097ef99fbbbdd4385822d97318"
+  },
+  "frontend_contract_ref": "d383252",
+  "frontend_contract_match": "legal_name/address/contact_name; 200/2000/200 Unicode scalars; omit preserves, null/trimmed-empty clears"
+}

@@ -19,6 +19,11 @@ pub struct DocumentIdentity {
     pub address: Option<String>,
     pub phone: Option<String>,
     pub email: Option<String>,
+    /// New identity facts only. Old snapshot JSON/digest stays unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legal_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -234,8 +239,11 @@ pub async fn capture_issue_identity_with_override(
                     'phone',NULLIF(to_jsonb(s)->>'business_phone',''),
                     'email',NULLIF(to_jsonb(s)->>'business_email','')),
                 CASE WHEN d.party_id IS NULL THEN NULL ELSE
-                  jsonb_build_object('name',p.display_name,'address',NULL,
-                                     'phone',NULLIF(p.phone,''),'email',NULLIF(p.email,'')) END,
+                  jsonb_build_object('name',p.display_name,
+                                     'address',NULLIF(to_jsonb(p)->>'address',''),
+                                     'phone',NULLIF(p.phone,''),'email',NULLIF(p.email,''),
+                                     'legal_name',NULLIF(to_jsonb(p)->>'legal_name',''),
+                                     'contact_name',NULLIF(to_jsonb(p)->>'contact_name','')) END,
                 CASE WHEN s.tax_configured THEN s.tax_treatment ELSE 'not_configured' END,
                 s.tax_applied
          FROM documents d CROSS JOIN shop_settings s LEFT JOIN parties p ON p.id=d.party_id

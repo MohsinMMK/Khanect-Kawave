@@ -6,7 +6,7 @@ it does not create a customer-only financial engine or change supplier/customer
 roles, archival actions, books controls, cashiers' existing authority or walk-in
 requirements. No tax identifiers or legal verification status are added.
 
-## Frozen interface proposal for owner integration
+## Frozen additive interface
 
 `POST /api/parties` and `PATCH /api/parties/{id}` accept three additional optional
 nullable strings: `legal_name`, `address`, `contact_name`. `GET /api/parties`,
@@ -67,9 +67,40 @@ Coordinator's combined-check was observed read-only at
 S2 to merge or edit combined-check. Parent/coordinator must confirm/propagate the
 approved combined dependency base before compilation acceptance.
 
-**Required missing prerequisite:** S1's registry currently reserves S2 only
-0049–0052 and 0069. Reserve one fresh S2 tenant migration ordinal/name for these
-three nullable party profile columns (proposed name: party_commercial_profile).
-S2 has not written new SQL or reused a reserved number before this assignment.
-This file is a contract/design handoff, not a claim of implemented persistence,
-executed tests, frontend completion or release readiness.
+S1/coordinator reserved **0070 exclusively to S2** in registry commit
+`e0c01a3c696d0ca370eb5c8496099bbde5da490b`; reservation evidence is
+`/Users/mohsinkhan/Documents/Codex/2026-10-01/task/kawave-baseline-evidence/party-profile-migration-reservation.json`.
+S2 verified the registry before authoring
+[0070_party_commercial_profile.sql](../backend/migrations/0070_party_commercial_profile.sql).
+It adds only the three nullable columns and independent character-length checks;
+old profile values remain null. Earlier migrations and stored snapshots are unchanged.
+
+Persistence and new-issue capture are now implemented in S2 source. Existing
+HTTP handlers consume the additive PartyWrite/Party domain DTOs automatically;
+no new route or shared registration is required. The profile fields are added
+in list/get/POS bootstrap and create/update/restore/archive responses. Profile
+changes are included in transactional create and before/after update audit.
+Source checks passed; fresh compilation/DB/browser/release acceptance is pending.
+The current documents branch has not imported the approved combined dependencies.
+
+## Owner followups before combined compilation
+
+S3: its DocumentIdentity literal must set `legal_name:party.legal_name.clone()`
+and `contact_name:party.contact_name.clone()`. Add optional QuotePublicParty
+contact_name using `#[serde(default,skip_serializing_if="Option::is_none")]` so
+old revision hashes do not gain a null key. Capture legal_name/address/contact_name
+from the party at NEW quote issue using the saved profile, keep absent old values
+unknown, and bind all present facts in its existing offer hash. Accepted invoices
+already copy that exact typed identity through S2's posting hook. S2 did not edit
+S3 source. This DTO literal is a known combined compile prerequisite.
+
+S5: render present legal_name/contact_name as labelled recorded identity facts,
+with no current-profile lookup. The existing address field now contains the
+recorded saved address. S6: add optional fields to Party/PartyWrite and the
+profile form/print identity; preserve omitted fields on older forms, use null
+for explicit clearing and apply the published Unicode limits. Supplier/customer
+roles, walk-in optionality and historical labels remain as before.
+
+Parent/coordinator: propagate the approved combined base, these S2 sources and
+owner DTO/display followups, then grant the documents slot for the authored
+regressions and normal verification. No permission reapproval is requested.
