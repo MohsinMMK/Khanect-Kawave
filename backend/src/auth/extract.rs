@@ -60,6 +60,17 @@ pub struct AuthUser {
 }
 
 impl AuthUser {
+    pub fn require_capability(
+        &self,
+        capability: crate::auth::capabilities::Capability,
+    ) -> Result<(), AppError> {
+        if capability.allowed(self.role) {
+            Ok(())
+        } else {
+            Err(AppError::forbidden())
+        }
+    }
+
     /// Authenticated business pool for every business handler (media,
     /// imports/exports, reports, readiness included). Legacy sessions use
     /// the legacy pool; managed sessions use their pinned tenant pool.

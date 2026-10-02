@@ -12,6 +12,7 @@ use crate::config::MAX_BODY_BYTES;
 mod accounts;
 mod auth;
 mod business;
+mod business_access;
 mod catalog;
 mod catalog_media;
 mod fulfillment;
@@ -39,6 +40,29 @@ pub fn router(state: AppState) -> Router {
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/me", get(auth::me))
+        .route("/api/business/team", get(business_access::team))
+        .route(
+            "/api/auth/invitations/inspect",
+            post(business_access::inspect),
+        )
+        .route(
+            "/api/business/members/{id}",
+            patch(business_access::patch_member),
+        )
+        .route("/api/business/leave", post(business_access::leave))
+        .route("/api/business/invitations", post(business_access::invite))
+        .route(
+            "/api/business/invitations/{id}/resend",
+            post(business_access::resend),
+        )
+        .route(
+            "/api/business/invitations/{id}/revoke",
+            post(business_access::revoke),
+        )
+        .route(
+            "/api/auth/invitations/accept",
+            post(business_access::accept),
+        )
         .route("/api/auth/sessions", get(auth::list_sessions))
         .route(
             "/api/auth/sessions/{id}",

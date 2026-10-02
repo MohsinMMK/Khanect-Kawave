@@ -1,0 +1,129 @@
+{
+  "head": "400c0083390615c84bb9d6fb4ae7d57848f31e0e",
+  "worktree": "/Users/mohsinkhan/Documents/Codex/kawave-upgrade-worktrees/foundation-check",
+  "target_dir": "/tmp/kawave-foundation-check-target",
+  "started_utc": "2026-10-02T15:36:50.756705+00:00",
+  "before_clean": true,
+  "containers_before": "eec6166851ae khanect-signup-preview-20261001 127.0.0.1:55201->5432/tcp\nabcbe58a15a0 khanect-sandbox-codex-20261001-2209 127.0.0.1:55200->5432/tcp",
+  "commands": [
+    {
+      "step": "fmt",
+      "cwd": "/Users/mohsinkhan/Documents/Codex/kawave-upgrade-worktrees/foundation-check/backend",
+      "argv": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.611,
+      "log": "/tmp/kawave-s1-foundation-validation-400c008/fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "step": "clippy",
+      "cwd": "/Users/mohsinkhan/Documents/Codex/kawave-upgrade-worktrees/foundation-check/backend",
+      "argv": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 80.221,
+      "log": "/tmp/kawave-s1-foundation-validation-400c008/clippy.log",
+      "sha256": "1aa0b9eafcf05e6fa97ec98d7a3663992988e552475b1519e870b971911b1507"
+    },
+    {
+      "step": "unit",
+      "cwd": "/Users/mohsinkhan/Documents/Codex/kawave-upgrade-worktrees/foundation-check/backend",
+      "argv": [
+        "cargo",
+        "test",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 122.907,
+      "log": "/tmp/kawave-s1-foundation-validation-400c008/unit.log",
+      "sha256": "040c89938f23c083e77063db5b674968bb45a046c9366e67613687c0ffdbf202"
+    },
+    {
+      "step": "credentials",
+      "cwd": "/Users/mohsinkhan/Documents/Codex/kawave-upgrade-worktrees/foundation-check/backend",
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "live_tests_credentials",
+        "--",
+        "--ignored",
+        "--test-threads=1"
+      ],
+      "exit_code": 0,
+      "seconds": 62.962,
+      "log": "/tmp/kawave-s1-foundation-validation-400c008/credentials.log",
+      "sha256": "4b8ecf84ece1ba8e3da09ab7052361ec0c822a495fa4ef1d49b5162ad95d8d09"
+    },
+    {
+      "step": "lifecycle",
+      "cwd": "/Users/mohsinkhan/Documents/Codex/kawave-upgrade-worktrees/foundation-check/backend",
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "live_tests_lifecycle",
+        "--",
+        "--ignored",
+        "--test-threads=1"
+      ],
+      "exit_code": 0,
+      "seconds": 100.64,
+      "log": "/tmp/kawave-s1-foundation-validation-400c008/lifecycle.log",
+      "sha256": "ea66ad3ce0007b9a84a53154ca0431c250987f56b755dac9bc1f51265383c576"
+    },
+    {
+      "step": "tenancy",
+      "cwd": "/Users/mohsinkhan/Documents/Codex/kawave-upgrade-worktrees/foundation-check/backend",
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "live_tests_tenancy",
+        "--",
+        "--ignored",
+        "--test-threads=1"
+      ],
+      "exit_code": 0,
+      "seconds": 73.959,
+      "log": "/tmp/kawave-s1-foundation-validation-400c008/tenancy.log",
+      "sha256": "9c1a5a1912946c5bf7ef42f3b7786da9b491acddc606549c65b97047fdd95648"
+    },
+    {
+      "step": "email",
+      "cwd": "/Users/mohsinkhan/Documents/Codex/kawave-upgrade-worktrees/foundation-check/backend",
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "email::live_tests",
+        "--",
+        "--ignored",
+        "--test-threads=1"
+      ],
+      "exit_code": 0,
+      "seconds": 25.569,
+      "log": "/tmp/kawave-s1-foundation-validation-400c008/email.log",
+      "sha256": "e939cfc846502e608f3b7cd5e312d4fa7c281ff86f3af2042818b2896895147c"
+    }
+  ],
+  "scope": "foundation only; no uncommitted feature source; no independent acceptance",
+  "after_head": "400c0083390615c84bb9d6fb4ae7d57848f31e0e",
+  "after_status": "",
+  "containers_after": "eec6166851ae khanect-signup-preview-20261001 127.0.0.1:55201->5432/tcp\nabcbe58a15a0 khanect-sandbox-codex-20261001-2209 127.0.0.1:55200->5432/tcp",
+  "finished_utc": "2026-10-02T15:44:37.744872+00:00",
+  "exit_code": 0
+}

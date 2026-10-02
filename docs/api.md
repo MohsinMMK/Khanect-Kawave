@@ -464,3 +464,33 @@ See [Development](development.md). CLI `khanect-bootstrap` with `KHANECT_BOOTSTR
 Preview returns `preview_token`, `row_count`, and row-numbered `issues`. Commit adds the same `preview_token` and an `idempotency_key` (1–80 characters). It revalidates under a transaction/table lock, creates all parties with audit events, and records the result in `party_import_commits`. Any invalid row aborts the batch. Repeating an actor/key/payload returns the original count with `replayed: true`; changing the payload for a used key returns conflict.
 
 The browser accepts UTF-8 CSV and one-sheet XLSX up to 5 MB. Party columns are `display_name,role,notes`, with role `customer`, `supplier`, or `both`. Catalog Excel imports use the existing catalog template and preview/commit API. Keep SKU and barcode cells as text; numeric Excel identifiers are rejected to prevent loss of leading zeroes. Legacy XLS, multi-sheet workbooks and arbitrary file formats are unsupported.
+
+
+## Managed business access upgrade (S1)
+
+These backend contracts are implemented in the isolated upgrade branch. Exact-commit test evidence and final integration acceptance are separate; frontend onboarding/cache controls are S6-owned. Legacy username login and owner/accountant/cashier APIs remain compatible. Managed canonical `admin` maps to domain `owner`; additional business admins are coequal within that business.
+
+Staff requests obtain business authority from the current server session and use its lease-pinned pool. No endpoint accepts a schema. Switching a business rotates the session and CSRF token; revoking or changing membership revokes that member's sessions in the selected business. Managed `/api/users` list/create/patch returns 403; use the canonical team APIs, preventing local-password and role-projection bypass. Legacy public `/api/users` behavior remains owner-controlled.
+
+`GET /api/auth/me` adds `capabilities` as snake_case strings. They describe presentation availability; server business/role/resource checks remain authoritative. Customer payment and sale document work are staff capabilities. Supplier payment, financial export and standalone correction issuance require owner/accountant. Member management, business configuration and credit override require owner/admin. Export and delivery additionally check document kind and redact protected supplier/cost/financial fields.
+
+| Method and route | Body | Result / authority |
+| --- | --- | --- |
+| `GET /api/business/team` | none | Admin-only `{members, invitations}` scoped to current business |
+| `PATCH /api/business/members/{identity_id}` | `{role?, status?, expected_membership_version, idempotency_key, current_password}` | Admin plus password step-up; updated safe member record |
+| `POST /api/business/leave` | `{expected_membership_version, idempotency_key, current_password}` | Current member plus password step-up; revoke own membership |
+| `POST /api/business/invitations` | `{email, role, idempotency_key, current_password}` | Admin plus password step-up; safe invitation record; encrypted link queued atomically |
+| `POST /api/business/invitations/{id}/resend` | `{expected_version, idempotency_key, current_password}` | Admin; old token invalidated; new 48-hour link queued atomically |
+| `POST /api/business/invitations/{id}/revoke` | same as resend | Admin; token invalidated; no mail prerequisite |
+| `POST /api/auth/invitations/inspect` | `{token}` | Token-bound preview with purpose/status/masked email/business name/role/expiry/password_ready |
+| `POST /api/auth/invitations/accept` | `{token, current_password?, new_password?, display_name?}` | Pre-auth token redemption; `{accepted:true, signed_out:true}`; no automatic login |
+
+Roles are `admin`, `accountant`, `cashier`; membership status is `active`, `suspended`, `revoked`. At least one role/status field is required for patch. Member records contain identity ID, email, display name, role, status and membership version. Invitation records contain invitation ID, email, fixed role, status, version and expiry. They never contain raw token, token hash, credential hash or encrypted envelope. Leave/remove/demote and admin grants acquire sorted identity-auth locks then one business row lock. Counting other active, verified, password-ready admins with active owner projections and the mutation happen in the same transaction. Projection update, session revocation, safe receipt and audit commit atomically.
+
+Versions use integer `i32`. Request keys are trimmed 1–80 characters and scoped by business, actor and operation. Repeating an authorized key and normalized command returns the committed safe response; changed command returns 409 `idempotency_mismatch`. Current password and live session authority are rechecked before replay, so a revoked actor cannot use a cached result. Password/token values are excluded from receipt hashes. Stale resource version returns 409 `version_conflict` with optional `error.details.current_version`; loss of the last usable admin returns 409 `last_active_admin`. Foreign scoped IDs return 404. KDF saturation remains 503 for authenticated operations.
+
+Invitation acceptance binds the recipient identity/email, business, fixed role, recipient credential version and issuing admin membership version. Expiry uses database wall-clock time after lock waits and conditional single consumption. Revocation, resend, issuer access/version loss, recipient credential change and business suspension reject redemption. Existing password-ready recipients prove their current password and cannot replace it through an invite. A new recipient chooses their password after token proof; existing setup/reset caps and pending signup intents are invalidated. Acceptance adds only membership and role projection, never sales, stock or balances. Suspended-business failure rolls back so the same still-valid token can be retried after readiness is restored.
+
+Authenticated commands retain Origin/CSRF protection. Inspect/accept are pre-auth with Origin and per-IP cooldown before expensive work; fragment tokens are posted in bodies and must be cleared from browser history by S6. Mail creation/resend requires configured lifecycle mail; direct token delivery and real external email remain gated separately.
+
+See [upgrade contract v1](upgrade-contract-v1.md) for shared capability, crypto, cache, migration and document boundaries. The notification contract does not replace the lifecycle mail transport or create a second financial engine.

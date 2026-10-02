@@ -1,0 +1,55 @@
+# S1 identity and business access handoff
+
+## Outcome and exact source
+
+Foundation commit `400c0083390615c84bb9d6fb4ae7d57848f31e0e` imports the hash-pinned retained account/tenant/encrypted-mail implementation without changing historical business migrations 0001–0046. The new isolated S1 feature checkpoint implements canonical team/invitation APIs, coequal-admin safety, session revocation and shared capabilities; it also hardens credential KDF preparation and freezes authenticated encrypted quote mail for S3/S5.
+
+Branch `codex/kawave-upgrade/identity`; worktree `/Users/mohsinkhan/Documents/Codex/kawave-upgrade-worktrees/identity`; baseline `20d1fe1c284214a435875c5f7eeef5293a59d8d5`. Main, source snapshots, other lane files, frontend, protected databases/services and environment files are untouched. No provider call, actual account activation, push or deployment occurred. Conceptual reference study used pinned Meteroid/Midday patterns; no licensed source was copied.
+
+## Foundation results and resource release
+
+Coordinator grant `foundation-exact-commit-validation-02` executed through `heavy_slot.py identity -- python3 /tmp/kawave-s1-foundation-validation.py`. Clean detached `/Users/mohsinkhan/Documents/Codex/kawave-upgrade-worktrees/foundation-check` remained at 400c008 before/after, target `/tmp/kawave-foundation-check-target`, two build jobs, database test threads one. All commands from its `backend/` returned zero:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo test --locked live_tests_credentials -- --ignored --test-threads=1
+cargo test --locked live_tests_lifecycle -- --ignored --test-threads=1
+cargo test --locked live_tests_tenancy -- --ignored --test-threads=1
+cargo test --locked email::live_tests -- --ignored --test-threads=1
+```
+
+Results: 195 unit tests passed / 191 ignored; credentials 13, lifecycle 28, tenancy 13 and email 16 real-DB tests passed (70 total). No owned test container remains; the same incumbent IDs/ports 55200/55201 were present before/after. The runner removed its owned heavy-slot lock on completion. [Manifest](identity-foundation-validation.json) records exact command arrays, elapsed seconds, log SHA-256, source cleanliness and container inventory. Full logs are `/tmp/kawave-s1-foundation-validation-400c008/`. Foundation gate completion is not independent acceptance or combined release certification; coordinator owns acceptance/propagation.
+
+## Feature checkpoint and next tests
+
+Feature changes are excluded from the foundation evidence. `cargo fmt --manifest-path backend/Cargo.toml --all` and `git diff --check` pass for the current checkpoint. Earlier preliminary `cargo check --locked --all-targets` passed on a partial feature state, but later source/fixtures/crypto were added; **the current feature checkpoint has not passed compile, Clippy, unit or database checks**. Do not propagate it as accepted functionality until its own exclusive grant and independent review.
+
+Current source includes eight ignored business-access tests: last-admin demotion/leave race, reciprocal removal, scope/replay/version/revocation/atomic rollback/legacy compatibility, invitation purpose/fixed role/suspension/issuer/replay, unchanged invitation-row expiry wait, resend and existing-identity password preservation, inactive local-admin projection, and registered-business pool clone/pinned transaction/schema-selector rejection. Additional ignored tests target suspended-reset same-token retry and forced four-worker KDF saturation/30-second timeout/cancellation recovery. Four quote crypto unit tests cover binding transplants, tamper/key/expiry/purpose confusion and privacy. These are authored fixtures, not passed claims.
+
+Request a new identity-feature grant with the identity worktree/current committed source and `/tmp/kawave-upgrade-s1-target`, two jobs, threads one. Proposed commands:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo test --locked live_tests_business_access -- --ignored --test-threads=1
+cargo test --locked kdf_forced_maximum_saturation_timeout_and_cancel_recovery -- --ignored --test-threads=1
+cargo test --locked live_tests_credentials -- --ignored --test-threads=1
+cargo test --locked live_tests_lifecycle -- --ignored --test-threads=1
+cargo test --locked live_tests_tenancy -- --ignored --test-threads=1
+cargo test --locked email::live_tests -- --ignored --test-threads=1
+```
+
+Coordinator must schedule aggregate `./scripts/verify-local.sh full` on the exact combined HEAD, historical compatibility, restore, tenant/financial/browser/real-delivery gates and fresh independent review. No independent final review has happened for this checkpoint.
+
+## Shared interfaces and requests
+
+[Contract v1](upgrade-contract-v1.md) contains exact managed context/registered-business lease, capability strings, safe conflict envelope, member routes and frozen quote sealing/opening API. S3 seals subject/text with raw approval URL under existing key and all immutable binding fields, then enqueues S5's SealedNotification in the grant transaction. S3 must implement a fresh locked dispatch guard and post-lock live expiry; S5 owns dedicated PDF transport/attachments/uncertainty/terminal ciphertext purge. No lifecycle transport rewrite is required. S6 consumes [API details](api.md#managed-business-access-upgrade-s1) and owns all UI/cache/draft/onboarding presentation.
+
+Control migration 0006 is consumed. No S1 feature environment variable is added. Retained foundation configuration names are `KHANECT_REGISTRATION_ENABLED`, `KHANECT_EMAIL_MODE`, `KHANECT_PUBLIC_APP_URL`, `KHANECT_EMAIL_FROM`, `KHANECT_RESEND_API_KEY`, `KHANECT_EMAIL_OUTBOX_KEY`, `KHANECT_EMAIL_SPOOL_DIR`; defaults keep signup/mail closed. Real delivery requires separately configured private provider credentials/verified sender; no values were requested or used here.
+
+**Unfinished backend onboarding:** retained `MeResponse.onboarding.complete` is always false; settings still uses separate read/update/audit operations. To support S6's saved onboarding, propose centrally confirmed additional exact S1 claims: `backend/src/domain/settings.rs` narrow transactional read/merge/update/audit refactor; new `backend/src/domain/business_setup.rs`; new `backend/src/http/business_setup.rs`; shared mounting/auth metadata already S1-owned; S1 tenant migration 0065 for configuration version and completion marker; dedicated `live_tests_business_setup.rs`; API docs. Proposed admin-only GET/PUT `/api/business/onboarding` and POST `/api/business/onboarding/complete` take expected version/idempotency, preserve QAR/tax scope and create no operational postings. Existing PATCH settings would compose the same locked transaction. No onboarding feature write has been made pending central claim/interface confirmation.
+
+Native outbound parent messages have repeatedly returned `An earlier turn submission is not yet confirmed` or 503; delivery of those messages is not claimed. This handoff and branch are the durable relay for foundation result/slot release/contracts and follow-up requests.

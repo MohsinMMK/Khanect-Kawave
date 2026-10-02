@@ -708,6 +708,7 @@ mod live {
         crate::auth::managed::change_managed_password(
             &pool,
             &identity,
+            &presenter,
             ADMIN_PASSWORD,
             ADMIN_NEW_PASSWORD,
             None,

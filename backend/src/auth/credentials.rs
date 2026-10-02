@@ -30,7 +30,9 @@
 
 use sqlx::{Postgres, Transaction};
 
-use crate::auth::password::{hash_password, verify_password, verify_password_or_dummy};
+#[cfg(test)]
+use crate::auth::password::verify_password;
+use crate::auth::password::{hash_password, verify_password_or_dummy};
 use crate::error::AppError;
 
 /// Minimum new-password length in Unicode scalar values.
@@ -92,6 +94,7 @@ pub fn hash_managed_password(password: &str) -> Result<String, AppError> {
 }
 
 /// Argon2id verification against a stored canonical hash.
+#[cfg(test)]
 pub fn verify_managed_password(password: &str, password_hash: &str) -> bool {
     verify_password(password, password_hash)
 }
@@ -141,14 +144,19 @@ async fn kdf_permit() -> Result<tokio::sync::OwnedSemaphorePermit, AppError> {
 
 /// Bounded async Argon2id hash: permit-gated, then blocking pool. The
 /// permit is retained by the blocking work through request cancellation.
-pub async fn hash_managed_password_async(password: String) -> Result<String, AppError> {
+async fn run_bounded_kdf<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
     let permit = kdf_permit().await?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        hash_managed_password(&password)
+        work()
     })
     .await
     .map_err(|_| AppError::internal())?
+}
+pub async fn hash_managed_password_async(password: String) -> Result<String, AppError> {
+    run_bounded_kdf(move || hash_managed_password(&password)).await
 }
 
 /// Bounded async verification (dummy cover when `None`), permit-gated
@@ -159,16 +167,55 @@ pub async fn verify_managed_or_dummy_async(
     password: String,
     password_hash: Option<String>,
 ) -> bool {
-    let permit = match kdf_permit().await {
-        Ok(permit) => permit,
-        Err(_) => return false,
+    verify_managed_bounded(password, password_hash)
+        .await
+        .unwrap_or(false)
+}
+
+/// Authenticated callers preserve saturation as 503 rather than reporting a
+/// valid current password as incorrect. All work retains the same permit.
+pub async fn verify_managed_bounded(
+    password: String,
+    password_hash: Option<String>,
+) -> Result<bool, AppError> {
+    run_bounded_kdf(move || Ok(verify_managed_or_dummy(&password, password_hash.as_deref()))).await
+}
+
+/// Unforgeable prepared proof: expensive work completes before a transaction
+/// or authority lock is held. Private fields prevent bypassing preparation.
+pub struct VerifiedCredentialChange {
+    identity_id: String,
+    credential_version: i32,
+    previous_hash: String,
+    new_hash: String,
+}
+
+pub async fn prepare_credential_change(
+    control: &sqlx::PgPool,
+    identity_id: &str,
+    current_password: &str,
+    new_password: &str,
+) -> Result<VerifiedCredentialChange, AppError> {
+    validate_managed_password(new_password)?;
+    let row: Option<(String,i32,bool)> = sqlx::query_as(
+        "SELECT password_hash,credential_version,is_active FROM kawave_control.identities WHERE identity_id=$1")
+        .bind(identity_id).fetch_optional(control).await?;
+    let Some((hash, version, true)) = row else {
+        return Err(AppError::unauthenticated());
     };
-    tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        verify_managed_or_dummy(&password, password_hash.as_deref())
+    if hash.is_empty()
+        || hash == "!"
+        || !verify_managed_bounded(current_password.into(), Some(hash.clone())).await?
+    {
+        return Err(AppError::unauthenticated());
+    }
+    let new_hash = hash_managed_password_async(new_password.into()).await?;
+    Ok(VerifiedCredentialChange {
+        identity_id: identity_id.into(),
+        credential_version: version,
+        previous_hash: hash,
+        new_hash,
     })
-    .await
-    .unwrap_or(false)
 }
 
 /// Take the canonical credential advisory lock inside the caller's
@@ -185,7 +232,7 @@ pub async fn acquire_credential_lock_tx(
 }
 
 /// Replace the canonical credential inside the caller's transaction:
-/// recheck current password, validate + hash the new one, bump
+/// recheck the prepared credential/session proof, bump
 /// `credential_version`, stamp `password_set_at`, and revoke ALL sessions
 /// for the identity (every business) so the caller must sign in again.
 /// The caller holds `acquire_credential_lock_tx` first (lock order 1);
@@ -194,44 +241,40 @@ pub async fn acquire_credential_lock_tx(
 pub async fn change_managed_credential_tx(
     tx: &mut Transaction<'_, Postgres>,
     identity_id: &str,
-    current_password: &str,
-    new_password: &str,
+    current_session_id: &str,
+    proof: &VerifiedCredentialChange,
     notice: Option<&PasswordNotice>,
 ) -> Result<i32, AppError> {
-    let row: Option<(String, i32, bool)> = sqlx::query_as(
-        "SELECT password_hash, credential_version, is_active
-         FROM kawave_control.identities WHERE identity_id = $1 FOR UPDATE",
-    )
-    .bind(identity_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    let Some((stored_hash, version, active)) = row else {
+    let row: Option<(String,i32,bool)> = sqlx::query_as(
+        "SELECT password_hash,credential_version,is_active FROM kawave_control.identities WHERE identity_id=$1 FOR UPDATE")
+        .bind(identity_id).fetch_optional(&mut **tx).await?;
+    let Some((hash, version, true)) = row else {
         return Err(AppError::unauthenticated());
     };
-    if !active {
+    if proof.identity_id != identity_id
+        || proof.credential_version != version
+        || proof.previous_hash != hash
+    {
         return Err(AppError::unauthenticated());
     }
-    // Wrong current password stays generic: same status as unknown identity.
-    if stored_hash.is_empty() || stored_hash == "!" {
-        verify_managed_or_dummy(current_password, None);
+    // Authentication may have completed before reset/revoke/member removal.
+    // Recheck the presenter at the command's linearization point.
+    let live: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM kawave_control.sessions s
+         JOIN kawave_control.memberships m ON m.business_id=s.business_id AND m.identity_id=s.identity_id
+         JOIN kawave_control.businesses b ON b.business_id=s.business_id
+         WHERE s.session_id=$1 AND s.identity_id=$2 AND s.actor_user_id=$2
+           AND s.credential_version=$3 AND s.membership_version=m.membership_version
+           AND m.actor_user_id=$2 AND m.status='active' AND b.status='ready'
+           AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp())")
+        .bind(current_session_id).bind(identity_id).bind(version).fetch_one(&mut **tx).await?;
+    if !live {
         return Err(AppError::unauthenticated());
     }
-    if !verify_managed_password(current_password, &stored_hash) {
-        return Err(AppError::unauthenticated());
-    }
-    let new_hash = hash_managed_password(new_password)?;
-    let updated: Option<i32> = sqlx::query_scalar(
-        "UPDATE kawave_control.identities
-         SET password_hash = $2, credential_version = credential_version + 1,
-             password_set_at = now()
-         WHERE identity_id = $1 RETURNING credential_version",
-    )
-    .bind(identity_id)
-    .bind(&new_hash)
-    .fetch_optional(&mut **tx)
-    .await?;
-    let _ = version;
-    let new_version = updated.ok_or_else(AppError::unauthenticated)?;
+    let new_version: i32 = sqlx::query_scalar(
+        "UPDATE kawave_control.identities SET password_hash=$2,credential_version=credential_version+1,
+         password_set_at=clock_timestamp() WHERE identity_id=$1 RETURNING credential_version")
+        .bind(identity_id).bind(&proof.new_hash).fetch_one(&mut **tx).await?;
     revoke_all_identity_sessions_tx(&mut *tx, identity_id).await?;
     // Outstanding lifecycle capabilities die with the credential, exactly
     // like reset: inspect/redeem must agree the old version is invalid.
@@ -436,5 +479,69 @@ mod tests {
         let id = uuid::Uuid::new_v4().to_string();
         assert_eq!(credential_lock_key(&id), format!("identity-auth:{id}"));
         assert_ne!(credential_lock_key(&id), credential_lock_key("other"));
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "30 second forced KDF deadline; run serially in scheduled S1 slot"]
+    async fn kdf_forced_maximum_saturation_timeout_and_cancel_recovery() {
+        assert_eq!(kdf_available_permits(), KDF_MAX_CONCURRENT);
+        let gate = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+        struct Release(std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
+        impl Drop for Release {
+            fn drop(&mut self) {
+                *self.0.0.lock().unwrap() = true;
+                self.0.1.notify_all();
+            }
+        }
+        let release = Release(gate.clone());
+        let entered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut handles = Vec::new();
+        for _ in 0..KDF_MAX_CONCURRENT {
+            let (gate, entered) = (gate.clone(), entered.clone());
+            handles.push(tokio::spawn(run_bounded_kdf(move || {
+                entered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut ready = gate.0.lock().unwrap();
+                while !*ready {
+                    ready = gate.1.wait(ready).unwrap();
+                }
+                drop(ready);
+                hash_managed_password("held bounded KDF fixture password")
+            })));
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while entered.load(std::sync::atomic::Ordering::SeqCst) != KDF_MAX_CONCURRENT {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("four actual blocking workers enter");
+        assert_eq!(kdf_available_permits(), 0);
+        handles[0].abort(); // canceled request does not free active work's permit
+        let start = std::time::Instant::now();
+        let (hash, verify) = tokio::join!(
+            hash_managed_password_async("fifth KDF cannot start yet".into()),
+            verify_managed_bounded("no sixth KDF either".into(), None)
+        );
+        assert_eq!(hash.unwrap_err().code, "saturated");
+        assert_eq!(verify.unwrap_err().code, "saturated");
+        assert!(start.elapsed() >= std::time::Duration::from_secs(KDF_ACQUIRE_TIMEOUT_SECS));
+        assert_eq!(kdf_available_permits(), 0);
+        // Release every blocking worker before assertions can strand it.
+        drop(release);
+        for handle in handles {
+            let _ = handle.await;
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while kdf_available_permits() != KDF_MAX_CONCURRENT {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("all KDF permits recover");
+        assert!(
+            hash_managed_password_async("post saturation fixture password".into())
+                .await
+                .is_ok()
+        );
+        assert_eq!(kdf_available_permits(), KDF_MAX_CONCURRENT);
     }
 }

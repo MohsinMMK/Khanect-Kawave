@@ -24,7 +24,12 @@ fn route_pool_inventory_every_business_handler_uses_tenant_context() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/http");
     // Pre-auth / control-plane paths allowed to use pools directly.
     let allow_direct: std::collections::HashSet<&str> =
-        ["auth.rs", "health.rs"].into_iter().collect();
+        ["auth.rs", "health.rs", "business_access.rs"]
+            .into_iter()
+            .collect();
+    // business_access is the reviewed mixed control/member endpoint module:
+    // staff functions use tenant_pool; accept/inspect use qualified control
+    // reads for public hashed capabilities. Behavioral tests enforce scope.
     let mut checked = 0;
     for entry in std::fs::read_dir(&manifest).expect("http dir") {
         let entry = entry.expect("dir entry");

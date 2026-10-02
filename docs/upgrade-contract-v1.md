@@ -16,10 +16,10 @@ Public quote handlers may call S1 helper:
 pub async fn resolve_registered_business(
     state: &AppState,
     business_id: &str,
-) -> Result<TenantLease, AppError>;
+) -> Result<RegisteredBusinessLease, AppError>;
 ```
 
-The helper validates UUID, resolves only a registered ready business through control-plane directory and TenantRegistry, and returns its pinned lease. It accepts no schema. Resolving a business grants no access: S3 must validate token shape, hash, purpose, recipient, resource, revision, current status/expiry/revocation inside that lease before read/mutation. Anonymous audit writes may use the already-nullable `audit_events.actor_user_id = NULL` with explicit external evidence, never fabricated staff IDs.
+The helper validates UUID, resolves only a registered ready managed business through control-plane directory and TenantRegistry, and returns its pinned lease. Explicitly registered `legacy-public` uses the fixed connect-time-pinned public pool. `RegisteredBusinessLease` exposes `business_id()`, `pool()` and `schema()`; managed leases stay alive across clones/transactions. It accepts no schema. Resolving a business grants no access: S3 must validate token shape, hash, purpose, recipient, resource, revision, current status/expiry/revocation inside that lease before read/mutation. Anonymous audit writes may use the already-nullable `audit_events.actor_user_id = NULL` with explicit external evidence, never fabricated staff IDs.
 
 ## Mutation identity and conflicts
 
@@ -47,30 +47,45 @@ Document state, settlement state and delivery state are separate fields/services
 
 S5 artifact identity extends snapshot identity with `{artifact_id, template_id, template_version, media_type, content_sha256, byte_length}`. A delivery request binds exact artifact, recipient and requested document revision; regenerating for a new revision produces another identity, never mutates previous bytes.
 
-Required email attachment interface (S5 owns implementation and exact limits; shared call-site changes submitted to S1):
+S5 owns a **dedicated document transport** (`document_delivery::transport`), verified PDF attachments, provider disposition and queue/lease/retention policy. Lifecycle `email::EmailTransport` and its existing encrypted envelopes stay compatible; document attachments do not require a lifecycle transport change. A transport timeout/disconnect after possible acceptance is `Uncertain`, never safely-unsent retry. Provider acceptance records a provider ID, not confirmed recipient delivery. No real provider experiment is authorized.
+
+### Frozen encrypted quote notification interface
+
+S1 implementation: `backend/src/email/quote_notification.rs`, re-exported from `email`. No dependency on S5 or S3 modules, no database migration and no new environment variable. Use the existing separately configured email outbox key via `state.lifecycle.resolve_mail()` and the returned `MailCtx.key`; key and plaintext stay in memory.
 
 ```rust
-pub struct EmailAttachment {
-    pub filename: String,
-    pub media_type: String,
-    pub content_base64: String,
-    pub content_sha256: String,
-    pub byte_length: u64,
+pub struct QuoteNotificationBinding {
+    pub business_id: String,
+    pub document_id: String,
+    pub revision: i32,
+    pub snapshot_sha256: String,
+    pub grant_id: String,
+    pub delivery_id: String,
+    pub recipient_email: String,
+    pub expires_unix: i64,
 }
-
-pub enum TransportAcceptance {
-    Accepted { provider_id: String },
-    RetryableBeforeAcceptance { reason: &'static str },
-    Uncertain { reason: &'static str },
-    Terminal { reason: &'static str },
-}
+pub struct QuoteNotificationContent { pub subject: String, pub text: String }
+pub fn seal_quote_notification(
+    key: &[u8; 32], binding: &QuoteNotificationBinding,
+    content: &QuoteNotificationContent,
+) -> Result<String, /* sanitized crypto error */ CryptoError>;
+pub fn open_quote_notification(
+    key: &[u8; 32], expected: &QuoteNotificationBinding,
+    sealed: &str, observed_unix: i64,
+) -> Result<QuoteNotificationContent, CryptoError>;
 ```
 
-Attachment filenames/types/base64/length/SHA-256 are validated before enqueue/send. Old encrypted envelopes decode with empty attachments; old lifecycle email builders continue via an empty attachment default/builder. Transport timeout/disconnect after possible provider acceptance is `Uncertain`; it cannot be treated as safely unsent. `Accepted` captures provider ID, not delivery confirmation. Preserve encrypted secret payloads, bounded lease/version acknowledgements, quota, dedupe, retry/retention and sanitized Debug/logs. Do not embed financial attachment bytes in staff errors or logs. S5 must migrate transport callers/tests as a coordinated patch, not concurrently edit S1 files.
+The envelope is AES-256-GCM with random nonce and authenticated associated data containing domain/version/purpose `kawave-notification-v1`/`quote_approval` plus **every binding field**. Ciphertext moved to a different business/document/revision/snapshot/grant/delivery/recipient/expiry cannot decrypt. Lifecycle ciphertext cannot be reinterpreted as a quote envelope. Both binding and plaintext have redacted Debug; plaintext content deliberately has no Serialize implementation. The encrypted subject/text contain the raw approval link; neither raw token, link, plaintext nor key enters DTOs, errors, request hashes, audit or logs.
+
+S3 creates a server-side delivery ID and recipient-bound grant, freezes snapshot and expiry, seals the notification, then invokes S5 `repository::enqueue(tx, access, snapshot, request, Some(&SealedNotification { delivery_id, envelope, grant_id, revision }))` **in that same tenant transaction**. Persist only ciphertext and safe immutable bindings. On retry preserve the original snapshot/recipient/grant/delivery binding; never regenerate from mutable party data. S5 clears ciphertext on terminal and expiry paths.
+
+S3's `DispatchGuard` reconstructs the expected binding exclusively from the locked current grant, quote revision and S5 claim. It rechecks grant/recipient/revision/revocation/ready business and obtains live database time **after lock waits** before opening. Crypto success does not authorize delivery. Guard returns S5's `Send(PreparedMessage { subject, text })` only after those checks; other states suppress. S5 then adds its checksum-verified immutable attachment and calls its dedicated transport. This guard is mandatory, with no permissive default. A safe S5 failure maps crypto details to integrity/suppression; never include ciphertext or plaintext in logs.
+
+S1 unit gates cover round trip, all eight binding transplants, expiry, wrong key, tamper, lifecycle-envelope confusion, header/identity bounds, random nonce and Debug privacy. S3/S5 must add real transactional tests for enqueue rollback, stale revision/grant suppression, post-lock expiry, terminal ciphertext purge and uncertain transport; these remain separate from crypto unit evidence.
 
 ## Team commands and lock order
 
-Initial routes: GET `/api/business/team`; POST `/api/business/invitations`; POST `/api/business/invitations/{id}/resend`; POST `/api/business/invitations/{id}/revoke`; PATCH `/api/business/members/{identity_id}`; POST `/api/business/leave`; POST `/api/auth/invitations/accept`. Team records expose invitation/member IDs and versions, role/status/email/display name/expiry, never raw capability, token hash or credential data. Sensitive admin/role/status changes require current-password proof. Managed legacy `/api/users` mutations are denied; legacy public users retain existing APIs.
+Initial routes: GET `/api/business/team`; POST `/api/business/invitations`; POST `/api/business/invitations/{id}/resend`; POST `/api/business/invitations/{id}/revoke`; PATCH `/api/business/members/{identity_id}`; POST `/api/business/leave`; POST `/api/auth/invitations/accept`; POST `/api/auth/invitations/inspect`. Team records expose invitation/member IDs and versions, role/status/email/display name/expiry, never raw capability, token hash or credential data. Sensitive admin/role/status changes require current-password proof. Managed legacy `/api/users` mutations are denied; legacy public users retain existing APIs.
 
 All leave/remove/demote/admin grants serialize on one business row. Order: email advisory lock if needed; all involved identity-auth advisory locks sorted by identity; business FOR UPDATE; invitation/member rows; session/projection/audit writes. Revalidate current actor identity/session/membership/credential versions and ready business under locks. Last-active-admin count and mutation occur in the same transaction. Preserve actor rows and attribution history; synchronize canonical membership, projected role/status, session revocation and audit atomically in the pinned schema transaction.
 
