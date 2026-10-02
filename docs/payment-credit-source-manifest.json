@@ -2,7 +2,7 @@
   "baseline": "20d1fe1c284214a435875c5f7eeef5293a59d8d5",
   "foundation_imported": true,
   "s2_imported": true,
-  "validation": "format and diff checks passed; compilation and scheduled tests pending",
+  "validation": "owned DB/unit/snapshot checks passed; required normal verify failed at Clippy pending S2 production accepted-terms consumer",
   "files": {
     "backend/src/domain/payments.rs": "b2417c2a8a010202b6079bf704e34818b341da1dd656de9be3085c1c91741bae",
     "backend/src/domain/returns.rs": "2c41b0b4b0296b740f9373c1e480d986bc87b860b4237bfb53a36b00a684d251",
@@ -11,10 +11,26 @@
     "backend/src/domain/payment_credits.rs": "1559c11cef450aafad5f0947516b5ce9b0aa05d6abe3371af1afa566582a8308",
     "backend/src/live_tests_payments_upgrade.rs": "97d3ee56701e8cfc5292e6d0270956c17c00c8a3d3e4e4a7f20e81042d783a2f",
     "backend/migrations/0057_sale_credit_notes.sql": "bad386f4ccf64128a9aed27d7c86be0160baf449e45991c584de767ba90133b0",
-    "docs/payment-credit-contract.md": "8654c1a9cb026d9c6b1f1c574907708fb1c0d8b0d168732c68a4bf9c386dabc7",
+    "docs/payment-credit-contract.md": "019395761a679030b0f53e913994e2877ea2848399a386a90727933d8b80e3a6",
     "backend/migrations/0058_accepted_quote_due_provenance.sql": "d561ecdfe1a1a052ba878d3a3bc913da744651839858d17a57bf95ca059f88fb"
   },
   "mounted_dependency_head": "931c09e4a02ad39650193b6bfb5c20166f348eeb",
   "expected_owned_db_cases": 11,
-  "expected_owned_pure_cases": 4
+  "expected_owned_pure_cases": 4,
+  "tested_source_head": "75ff03c04b9bf40b6a9248f3d5f40d2926200424",
+  "code_sources_unchanged_since_tested_head": true,
+  "documentation_updated_after_tests": true,
+  "results": {
+    "owned_listed": 11,
+    "owned_db_passed": 11,
+    "owned_pure_passed": 4,
+    "affected_snapshot_passed": 5,
+    "affected_snapshot_db_cases": 2,
+    "default_rust_passed": 203,
+    "default_rust_ignored": 204,
+    "required_normal_exit_code": 101
+  },
+  "log_directory": "/tmp/kawave-s4-validation-75ff03c04b9b",
+  "heavy_work_released": true,
+  "owned_containers_remaining": 0
 }

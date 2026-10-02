@@ -192,12 +192,16 @@ copied; no proprietary licensing decision or hosted dependency was introduced.
 
 ## Verification status and required gates
 
-At this handoff, `cargo fmt --all -- --check` and `git diff --check` passed before
-the latest documentation/due-provenance addition; final formatting is repeated.
-Pure tests and eleven ignored disposable DB regressions are implemented but have
-not yet been compiled/run. Normal `./scripts/verify-local.sh`, S4 DB tests, S2
-combined rendering/AR tests, tenant/capability route tests and independent review
-remain required. Do not treat source readiness as acceptance.
+Clean HEAD `75ff03c04b9bf40b6a9248f3d5f40d2926200424` compiled and runtime
+listing asserted exactly eleven nested S4 DB cases. All eleven DB regressions,
+four S4 pure tests and five affected S2 snapshot cases (two DB) passed. Separate
+default Rust unit execution passed 203 with 204 ignored. Required normal script
+stopped at Clippy: the accepted-terms type/constructor/function lack their pending
+S2 production consumer. No warning exemption was added. Formatting and diff
+checks passed; frontend/Python stages were not reached. See
+`payment-credit-implementation-evidence.md` for exact commands/HEAD/logs and
+cleanup. Normal verification, accepted-quote fulfillment, tenant/capability route
+tests and independent review remain required before aggregate acceptance.
 
 Scheduled commands from the repository root, with a lane-owned Cargo target:
 
@@ -219,7 +223,7 @@ test uses OwnedTestPostgres and serialized LIVE_DB, never protected port 5433.
 Journal balance is asserted; service allowances produce no stock events. S2
 stored credit renders are checked for zero quantity/price, positive recorded
 allowance, signed AR versus liability evidence, and immutability after a refund.
-Final
-rounding/actual inventory (new regression pending), cross-business authorization, public-projection,
+Rounding and actual inventory quantity/value regressions passed. Cross-business
+authorization, public-projection,
 browser and aggregate release gates need fresh measured evidence on combined
 HEAD. Parent/coordinator owns scheduling, independent final review and publication.
