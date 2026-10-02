@@ -8,6 +8,7 @@ pub struct AppError {
     pub status: StatusCode,
     pub code: &'static str,
     pub message: String,
+    pub details: Option<serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -19,6 +20,8 @@ struct ErrorEnvelope<'a> {
 struct ErrorBody<'a> {
     code: &'a str,
     message: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    details: Option<&'a serde_json::Value>,
 }
 
 impl AppError {
@@ -27,9 +30,26 @@ impl AppError {
             status,
             code,
             message: message.into(),
+            details: None,
         }
     }
 
+    pub fn version_conflict(current_version: i32) -> Self {
+        let mut error = Self::new(
+            StatusCode::CONFLICT,
+            "version_conflict",
+            "resource changed; reload and retry",
+        );
+        error.details = Some(serde_json::json!({"current_version": current_version}));
+        error
+    }
+    pub fn last_active_admin() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "last_active_admin",
+            "business must retain at least one active admin",
+        )
+    }
     pub fn unauthenticated() -> Self {
         Self::new(
             StatusCode::UNAUTHORIZED,
@@ -143,6 +163,7 @@ impl IntoResponse for AppError {
             error: ErrorBody {
                 code: self.code,
                 message: &self.message,
+                details: self.details.as_ref(),
             },
         });
         (self.status, body).into_response()

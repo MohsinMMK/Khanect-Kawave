@@ -10,7 +10,7 @@ use super::ledger::{
     lock_idempotency, post_ledger, record_idempotency, require_idempotency_key,
 };
 use super::posting::BalancedLine;
-use super::subledger::has_allocations;
+use super::subledger::{has_allocations, lock_subledger_party};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct ReverseRequest {
@@ -65,6 +65,20 @@ pub async fn reverse_document(
     }
     if doc_type == "reversal" {
         return Err(AppError::validation("cannot reverse a reversal"));
+    }
+    // Opening/accountant journals may have no header party but still carry
+    // party-linked GL lines. Guard every party copied by the compensation.
+    let journal_parties: Vec<String> = sqlx::query_scalar(
+        "SELECT party_id FROM documents WHERE id=$1 AND party_id IS NOT NULL
+         UNION
+         SELECT jl.party_id FROM journal_lines jl JOIN journals j ON j.id=jl.journal_id
+         WHERE j.document_id=$1 AND jl.party_id IS NOT NULL ORDER BY 1",
+    )
+    .bind(document_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for party in journal_parties {
+        lock_subledger_party(&mut tx, &party).await?;
     }
     let has_terminal_settlement: bool = sqlx::query_scalar(
         "SELECT EXISTS(
@@ -144,6 +158,22 @@ pub async fn reverse_document(
     if existing {
         return Err(AppError::conflict("document already has a linked reversal"));
     }
+    // Allocation acquires this same document lock before balances. Keep the
+    // dependency and residual checks under both locks until compensation commits.
+    let original_entries = sqlx::query(
+        "SELECT id, amount, open_amount FROM subledger_entries
+         WHERE document_id=$1 ORDER BY id FOR UPDATE",
+    )
+    .bind(document_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for entry in &original_entries {
+        if entry.try_get::<Decimal, _>("amount")? != entry.try_get::<Decimal, _>("open_amount")? {
+            return Err(AppError::conflict(
+                "subledger is partially settled; cannot reverse",
+            ));
+        }
+    }
     if has_allocations(&mut tx, document_id).await? {
         return Err(AppError::conflict(
             "document has allocations; reverse settlements first or use return/credit-note",
@@ -153,7 +183,7 @@ pub async fn reverse_document(
         "SELECT EXISTS(
             SELECT 1 FROM documents
             WHERE originating_document_id = $1
-              AND doc_type IN ('sale_return', 'purchase_return', 'customer_receipt', 'supplier_payment')
+              AND doc_type IN ('sale_return', 'purchase_return', 'customer_receipt', 'supplier_payment', 'sale_credit_note')
               AND status = 'posted'
          )",
     )

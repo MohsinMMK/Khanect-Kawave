@@ -135,7 +135,7 @@ pub async fn post_accountant_journal(
     let hash = payload_hash(&request);
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
-        .bind(format!("{}:{}", actor_id, request.idempotency_key))
+        .bind(format!("{}:{}", actor_id, request.idempotency_key.trim()))
         .execute(&mut *tx)
         .await?;
 
@@ -151,7 +151,12 @@ pub async fn post_accountant_journal(
 
     let document_id = new_id();
     let journal_id = new_id();
-    let doc_number = format!("AJ-{}", &document_id[..8]);
+    let doc_number = super::ledger::document_snapshot::allocate_document_number(
+        &mut tx,
+        "accountant_journal",
+        "AJ",
+    )
+    .await?;
     let posted_at = Utc::now();
     let memo = request.memo.clone().unwrap_or_default();
 
@@ -169,6 +174,8 @@ pub async fn post_accountant_journal(
     .bind(actor_id)
     .execute(&mut *tx)
     .await?;
+
+    super::ledger::document_snapshot::capture_issue_identity(&mut tx, &document_id).await?;
 
     sqlx::query(
         "INSERT INTO journals (

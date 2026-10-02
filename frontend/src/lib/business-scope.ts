@@ -5,9 +5,12 @@ export type BusinessScope = Readonly<{
 }>
 
 export class BusinessScopeChangedError extends Error {
-  constructor() {
+  readonly responseStatus: number | undefined
+
+  constructor(responseStatus?: number) {
     super("The business changed. Reopen this task in the current business.")
     this.name = "BusinessScopeChangedError"
+    this.responseStatus = responseStatus
   }
 }
 

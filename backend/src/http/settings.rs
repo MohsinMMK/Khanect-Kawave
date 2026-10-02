@@ -34,5 +34,14 @@ pub async fn patch(
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner])?;
     let pool = &__tenant_pool;
-    Ok(Json(patch_settings(pool, &user.id, body).await?))
+    let result = if user.identity_id.is_some() {
+        crate::domain::business_setup::patch_compatible(
+            &crate::domain::business_access::ManagedActor::from_user(&user)?,
+            body,
+        )
+        .await?
+    } else {
+        patch_settings(pool, &user.id, body).await?
+    };
+    Ok(Json(result))
 }

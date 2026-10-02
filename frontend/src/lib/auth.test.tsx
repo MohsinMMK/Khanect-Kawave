@@ -290,6 +290,61 @@ describe("auth authority transitions", () => {
     )
     expect(sessionRuntime.getSnapshot().user).toEqual(b)
   })
+  it.each([409, 503, null])(
+    "does not turn a fenced HTTP %s or network failure into switch success",
+    async (status) => {
+      let observed = a
+      let resolveSwitch!: (response: Response) => void
+      let rejectSwitch!: (error: Error) => void
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((path: string) =>
+          path === "/api/auth/switch"
+            ? new Promise<Response>((resolve, reject) => {
+                resolveSwitch = resolve
+                rejectSwitch = reject
+              })
+            : Promise.resolve(json(observed))
+        )
+      )
+      setup()
+      const user = userEvent.setup()
+      await user.type(
+        await screen.findByLabelText("Draft"),
+        "Old business draft"
+      )
+      await user.click(screen.getByRole("button", { name: "Switch" }))
+      expect(screen.queryByLabelText("Draft")).not.toBeInTheDocument()
+      observed = b
+      await user.click(screen.getByRole("button", { name: "Refresh" }))
+      await waitFor(() => expect(sessionRuntime.getSnapshot().user).toEqual(b))
+      await act(async () => {
+        if (status === null) rejectSwitch(new TypeError("Network unavailable"))
+        else
+          resolveSwitch(
+            json(
+              {
+                error: {
+                  code: "business_context_changed",
+                  message: "Conflict",
+                },
+              },
+              status
+            )
+          )
+      })
+      await waitFor(() =>
+        expect(screen.getByLabelText("Switch result")).toHaveTextContent(
+          "failed"
+        )
+      )
+      expect(screen.getByLabelText("Switch error")).not.toHaveTextContent(
+        "none"
+      )
+      expect(sessionRuntime.getSnapshot().user).toEqual(b)
+      expect(await screen.findByLabelText("Draft")).toHaveValue("")
+    }
+  )
   it("removes business editors when a session expires during refresh", async () => {
     let response = json(a)
     vi.stubGlobal(

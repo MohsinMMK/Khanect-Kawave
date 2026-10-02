@@ -14,7 +14,12 @@ use super::ledger::{
     DocumentView, LedgerPost, account_by_purpose, credit, debit, hash_payload, load_document,
     lock_idempotency, parse_money_field, post_ledger, record_idempotency, require_idempotency_key,
 };
-use super::subledger::{allocate, entry_for_document, insert_entry};
+use super::subledger::{
+    allocate, entry_for_document, insert_entry, lock_allocation_documents, lock_subledger_party,
+};
+
+#[path = "payment_credits.rs"]
+pub mod credits;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct MoneyRequest {
@@ -198,13 +203,6 @@ async fn post_money(
         tx.commit().await?;
         return Ok(view);
     }
-    let (is_customer, is_supplier, _) = load_party_flags(&mut tx, &request.party_id).await?;
-    if kind.require_customer && !is_customer {
-        return Err(AppError::validation("party must be a customer"));
-    }
-    if kind.require_supplier && !is_supplier {
-        return Err(AppError::validation("party must be a supplier"));
-    }
     let settlements = parse_settlements(&request.settlements)?;
     if settlements.iter().any(|item| item.method == "on_account") {
         return Err(AppError::validation(
@@ -215,6 +213,14 @@ async fn post_money(
     let mut allocations = request.allocations.clone().unwrap_or_default();
     let is_refund =
         !kind.entry_positive && matches!(kind.entry_kind, "customer_deposit" | "supplier_advance");
+    let requested_documents = allocations
+        .iter()
+        .map(|item| item.document_id.clone())
+        .collect::<Vec<_>>();
+    if !is_refund {
+        lock_allocation_documents(&mut tx, &requested_documents).await?;
+        lock_subledger_party(&mut tx, &request.party_id).await?;
+    }
     if is_refund {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
             .bind(format!(
@@ -223,23 +229,33 @@ async fn post_money(
             ))
             .execute(&mut *tx)
             .await?;
-        let open_rows = sqlx::query(
-            "SELECT id, document_id, open_amount FROM subledger_entries
-             WHERE party_id = $1 AND entry_kind = $2 AND open_amount > 0
-             ORDER BY created_at
-             FOR UPDATE",
+        let candidate_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT document_id FROM subledger_entries
+             WHERE party_id=$1 AND entry_kind=$2 AND open_amount>0 ORDER BY document_id",
         )
         .bind(&request.party_id)
         .bind(kind.entry_kind)
         .fetch_all(&mut *tx)
         .await?;
-        let available: Decimal = open_rows
-            .iter()
-            .map(|row| {
-                row.try_get::<Decimal, _>("open_amount")
-                    .unwrap_or(Decimal::ZERO)
-            })
-            .sum();
+        let mut refund_documents = candidate_ids.clone();
+        refund_documents.extend(requested_documents);
+        lock_allocation_documents(&mut tx, &refund_documents).await?;
+        lock_subledger_party(&mut tx, &request.party_id).await?;
+        let open_rows = sqlx::query(
+            "SELECT id, document_id, open_amount FROM subledger_entries
+             WHERE party_id = $1 AND entry_kind = $2 AND open_amount > 0
+               AND document_id = ANY($3)
+             ORDER BY created_at, id
+             FOR UPDATE",
+        )
+        .bind(&request.party_id)
+        .bind(kind.entry_kind)
+        .bind(&candidate_ids)
+        .fetch_all(&mut *tx)
+        .await?;
+        let available = open_rows.iter().try_fold(Decimal::ZERO, |sum, row| {
+            Ok::<_, AppError>(sum + row.try_get::<Decimal, _>("open_amount")?)
+        })?;
         if total > available {
             return Err(AppError::conflict(
                 "refund exceeds unallocated deposit/advance",
@@ -269,6 +285,13 @@ async fn post_money(
                 "refund allocations must equal the refund amount",
             ));
         }
+    }
+    let (is_customer, is_supplier, _) = load_party_flags(&mut tx, &request.party_id).await?;
+    if kind.require_customer && !is_customer {
+        return Err(AppError::validation("party must be a customer"));
+    }
+    if kind.require_supplier && !is_supplier {
+        return Err(AppError::validation("party must be a supplier"));
     }
     let (pay_lines, _) = settlement_gl_lines(
         &mut tx,

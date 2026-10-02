@@ -20,11 +20,12 @@ use super::ledger::{
     insert_document_line_snapshot, load_document, lock_idempotency, post_ledger,
     post_zero_effect_ledger, record_idempotency, require_idempotency_key,
 };
+use super::payments::credits::{issued_credit_for_item, remaining_credit_entitlement};
 use super::stock::{
     accessory_on_hand, insert_stock_event, issue_accessory, lock_variant, original_stock_location,
     return_accessory_at_cost, return_accessory_with_value,
 };
-use super::subledger::{insert_entry, open_amount_for_document};
+use super::subledger::{allocate, entry_for_document, insert_entry, lock_subledger_party};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SaleReturnRequest {
@@ -189,7 +190,13 @@ pub async fn preview_sale_return(
         if let Some(entitlement) = entitlement {
             let prior_net =
                 prior_return_net(&mut tx, &request.original_sale_id, &kind, &item_id).await?;
-            net += allocated_remaining_value(requested, remaining_qty, entitlement - prior_net)?;
+            let credits =
+                issued_credit_for_item(&mut tx, &request.original_sale_id, &kind, &item_id).await?;
+            net += allocated_remaining_value(
+                requested,
+                remaining_qty,
+                remaining_credit_entitlement(entitlement, prior_net, credits)?,
+            )?;
         } else {
             modern = false;
         }
@@ -251,6 +258,9 @@ pub async fn post_sale_return(
     }
     reject_reversed_original(&mut tx, &request.original_sale_id).await?;
     let party_id: Option<String> = original.try_get("party_id")?;
+    if let Some(party) = &party_id {
+        lock_subledger_party(&mut tx, party).await?;
+    }
 
     let orig_lines = sqlx::query(
         "SELECT line_kind, variant_id, device_id, service_id, quantity, unit_price, unit_cost, line_amount, memo, identity_snapshot, pricing_snapshot
@@ -381,7 +391,20 @@ pub async fn post_sale_return(
         )
         .await?;
         returned_gross += unit_price;
-        let return_net_entitlement = net_entitlement_for_row(orig)?;
+        let return_net_entitlement = match net_entitlement_for_row(orig)? {
+            Some(net) => Some(remaining_credit_entitlement(
+                net,
+                Decimal::ZERO,
+                issued_credit_for_item(
+                    &mut tx,
+                    &request.original_sale_id,
+                    "device",
+                    &device.device_id,
+                )
+                .await?,
+            )?),
+            None => None,
+        };
         if let Some(net) = return_net_entitlement {
             returned_line_net += net;
         } else {
@@ -545,7 +568,18 @@ pub async fn post_sale_return(
                 &accessory.variant_id,
             )
             .await?;
-            let value = allocated_remaining_value(qty, remaining_qty, net - prior_net)?;
+            let credits = issued_credit_for_item(
+                &mut tx,
+                &request.original_sale_id,
+                "accessory",
+                &accessory.variant_id,
+            )
+            .await?;
+            let value = allocated_remaining_value(
+                qty,
+                remaining_qty,
+                remaining_credit_entitlement(net, prior_net, credits)?,
+            )?;
             returned_line_net += value;
             Some(value)
         } else {
@@ -665,8 +699,18 @@ pub async fn post_sale_return(
                 &service.service_id,
             )
             .await?;
-            let value =
-                allocated_remaining_value(qty, orig_qty - already - in_request, net - prior_net)?;
+            let credits = issued_credit_for_item(
+                &mut tx,
+                &request.original_sale_id,
+                "service",
+                &service.service_id,
+            )
+            .await?;
+            let value = allocated_remaining_value(
+                qty,
+                orig_qty - already - in_request,
+                remaining_credit_entitlement(net, prior_net, credits)?,
+            )?;
             returned_line_net += value;
             Some(value)
         } else {
@@ -715,14 +759,21 @@ pub async fn post_sale_return(
     let (pay_lines, on_account) =
         settlement_gl_lines(&mut tx, &settlements, party_id.as_deref(), false, "ar").await?;
     gl.extend(pay_lines);
-    if on_account > Decimal::ZERO {
-        let open = open_amount_for_document(&mut tx, &request.original_sale_id).await?;
+    let sale_entry = if on_account > Decimal::ZERO {
+        let party = party_id.as_deref().ok_or_else(|| {
+            AppError::validation("on-account return credit requires original customer")
+        })?;
+        let (entry, open) =
+            entry_for_document(&mut tx, &request.original_sale_id, "receivable", party).await?;
         if on_account > open.max(Decimal::ZERO) {
             return Err(AppError::conflict(
                 "on-account sale return exceeds open receivable; settle remainder as refund tender",
             ));
         }
-    }
+        Some(entry)
+    } else {
+        None
+    };
 
     let zero_financial_effect = gl
         .iter()
@@ -1009,7 +1060,7 @@ pub async fn post_sale_return(
         let party = party_id.as_ref().ok_or_else(|| {
             AppError::validation("on-account return credit requires original customer")
         })?;
-        insert_entry(
+        let return_entry = insert_entry(
             &mut tx,
             party,
             "receivable",
@@ -1018,34 +1069,17 @@ pub async fn post_sale_return(
             -on_account,
         )
         .await?;
-        if let Ok((sale_entry, _)) = super::subledger::entry_for_document(
+        allocate(
             &mut tx,
-            &request.original_sale_id,
+            &return_entry,
+            sale_entry.as_deref().ok_or_else(AppError::internal)?,
+            on_account,
+            &posted.document_id,
+            actor_id,
             "receivable",
-            party,
+            "receivable",
         )
-        .await
-        {
-            let return_entry = super::subledger::entry_for_document(
-                &mut tx,
-                &posted.document_id,
-                "receivable",
-                party,
-            )
-            .await?
-            .0;
-            super::subledger::allocate(
-                &mut tx,
-                &return_entry,
-                &sale_entry,
-                on_account,
-                &posted.document_id,
-                actor_id,
-                "receivable",
-                "receivable",
-            )
-            .await?;
-        }
+        .await?;
     }
 
     record_idempotency(
@@ -1093,6 +1127,9 @@ pub async fn post_purchase_return(
     }
     reject_reversed_original(&mut tx, &request.original_purchase_id).await?;
     let party_id: Option<String> = original.try_get("party_id")?;
+    if let Some(party) = &party_id {
+        lock_subledger_party(&mut tx, party).await?;
+    }
     let orig_lines = sqlx::query(
         "SELECT line_kind, variant_id, device_id, quantity, unit_cost, line_amount, identity_snapshot
          FROM document_lines WHERE document_id = $1",
@@ -1400,14 +1437,19 @@ pub async fn post_purchase_return(
     let (pay_lines, on_account) =
         settlement_gl_lines(&mut tx, &settlements, party_id.as_deref(), true, "ap").await?;
     gl.extend(pay_lines);
-    if on_account > Decimal::ZERO {
-        let open = open_amount_for_document(&mut tx, &request.original_purchase_id).await?;
+    let bill_entry = if on_account > Decimal::ZERO {
+        let party = party_id.as_deref().ok_or_else(AppError::internal)?;
+        let (entry, open) =
+            entry_for_document(&mut tx, &request.original_purchase_id, "payable", party).await?;
         if on_account > open.max(Decimal::ZERO) {
             return Err(AppError::conflict(
                 "on-account purchase return exceeds open payable; settle or refund the remainder",
             ));
         }
-    }
+        Some(entry)
+    } else {
+        None
+    };
 
     let zero_financial_effect = gl
         .iter()
@@ -1524,7 +1566,7 @@ pub async fn post_purchase_return(
     record_settlements(&mut tx, &posted.document_id, actor_id, &settlements).await?;
     if on_account > Decimal::ZERO {
         let party = party_id.as_ref().ok_or_else(AppError::internal)?;
-        insert_entry(
+        let ret = insert_entry(
             &mut tx,
             party,
             "payable",
@@ -1533,34 +1575,17 @@ pub async fn post_purchase_return(
             -on_account,
         )
         .await?;
-        if let Ok((bill_entry, _)) = super::subledger::entry_for_document(
+        allocate(
             &mut tx,
-            &request.original_purchase_id,
+            &ret,
+            bill_entry.as_deref().ok_or_else(AppError::internal)?,
+            on_account,
+            &posted.document_id,
+            actor_id,
             "payable",
-            party,
+            "payable",
         )
-        .await
-        {
-            let ret = super::subledger::entry_for_document(
-                &mut tx,
-                &posted.document_id,
-                "payable",
-                party,
-            )
-            .await?
-            .0;
-            super::subledger::allocate(
-                &mut tx,
-                &ret,
-                &bill_entry,
-                on_account,
-                &posted.document_id,
-                actor_id,
-                "payable",
-                "payable",
-            )
-            .await?;
-        }
+        .await?;
     }
     record_idempotency(
         &mut tx,

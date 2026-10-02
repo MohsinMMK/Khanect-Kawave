@@ -1,0 +1,13 @@
+{
+  "reviewed_head": "8965aa0078796e39f740abaf15c60756cee31e35",
+  "approved_baseline": "20d1fe1c284214a435875c5f7eeef5293a59d8d5",
+  "files": {
+    "backend/migrations/0052_document_lines_no_truncate.sql": "696ac622d418b309f72cb0bc03f794cb45f94b7a5ba80aa47279142cef2f3a69",
+    "backend/src/domain/document_snapshot_tests.rs": "76dc9ae0485005dac7b3387c918a9ac90e3d20667b1fcb05e4a55721c11408ba",
+    "docs/document-contract.md": "e99cb4ab3654fd7f5492b8cb62825027f1d8929e6b23cee0a0226ce20731ba18"
+  },
+  "original_passed_source_manifest": "document-source-manifest.json",
+  "validation": "passed fmt, clippy zero warnings, five affected tests including two owned DB",
+  "validated_head": "57227930f94b60d4ab655ae43c5eb7852a0ca3a4",
+  "grant_id": "documents-truncate-fix-combined-foundation-02"
+}

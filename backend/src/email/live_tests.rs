@@ -663,3 +663,63 @@ async fn expired_row_purges_without_send() {
     assert_eq!(status, "expired");
     assert_eq!(envelope, "");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "owned disposable DB; coordinator scheduled quota contention gate"]
+async fn production_quota_clock_is_sampled_after_real_row_lock_wait() {
+    use std::time::Duration;
+    let (db, pool) = control_db().await;
+    let q = quota("live-clock-after-lock");
+    sqlx::query("INSERT INTO kawave_control.email_quota(service,window_start,sent_count,last_send_at) VALUES($1,clock_timestamp(),0,NULL)")
+        .bind(&q.service).execute(&pool).await.unwrap();
+    let mut blocker = pool.begin().await.unwrap();
+    sqlx::query("SELECT service FROM kawave_control.email_quota WHERE service=$1 FOR UPDATE")
+        .bind(&q.service)
+        .fetch_one(&mut *blocker)
+        .await
+        .unwrap();
+    let waiter_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&db.url)
+        .await
+        .unwrap();
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&waiter_pool)
+        .await
+        .unwrap();
+    let worker_pool = waiter_pool.clone();
+    let worker =
+        tokio::spawn(async move { super::outbox::reserve_quota_live(&worker_pool, &q).await });
+    // Observe actual PostgreSQL lock contention, not a timing guess or an
+    // implementation-mirroring mock. The probe is independently bounded.
+    tokio::time::timeout(Duration::from_secs(3),async {
+        loop {
+            let waiting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND wait_event_type='Lock')")
+                .bind(pid).fetch_one(&pool).await.unwrap();
+            if waiting {break;}
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.expect("quota worker reaches actual row lock");
+    assert!(!worker.is_finished());
+    let released_after: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *blocker)
+            .await
+            .unwrap();
+    blocker.commit().await.unwrap();
+    let decision = tokio::time::timeout(Duration::from_secs(3), worker)
+        .await
+        .expect("quota worker completes after release")
+        .unwrap()
+        .unwrap();
+    assert_eq!(decision, QuotaDecision::Reserved);
+    let (last,event,count):(chrono::DateTime<chrono::Utc>,chrono::DateTime<chrono::Utc>,i64)=sqlx::query_as("SELECT q.last_send_at,max(e.sent_at),count(*) FROM kawave_control.email_quota q JOIN kawave_control.email_send_events e USING(service) WHERE q.service='live-clock-after-lock' GROUP BY q.last_send_at")
+        .fetch_one(&pool).await.unwrap();
+    assert!(
+        last >= released_after,
+        "pacing clock cannot precede lock release"
+    );
+    assert_eq!(last, event);
+    assert_eq!(count, 1);
+    waiter_pool.close().await;
+}
