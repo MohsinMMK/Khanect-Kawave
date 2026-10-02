@@ -153,3 +153,27 @@ describe("shared transaction date fields", () => {
     expect(changed).not.toHaveBeenCalled()
   })
 })
+
+it.each(["2026-10-02", ""])(
+  "keeps the earlier reason visible and clearable after selecting today/default %j",
+  (date) => {
+    render(<Form />)
+    fireEvent.change(screen.getByLabelText("Transaction date"), {
+      target: { value: date },
+    })
+    const reason = screen.getByLabelText("Reason for earlier date")
+    expect(reason).toHaveValue("Recorded late")
+    expect(reason).not.toBeRequired()
+    expect(reason).toHaveAttribute("aria-invalid", "true")
+    expect(reason).toHaveAccessibleDescription(
+      expect.stringContaining("Clear this retained reason")
+    )
+    fireEvent.change(reason, { target: { value: "" } })
+    expect(
+      screen.queryByLabelText("Reason for earlier date")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Clear this retained reason/)
+    ).not.toBeInTheDocument()
+  }
+)

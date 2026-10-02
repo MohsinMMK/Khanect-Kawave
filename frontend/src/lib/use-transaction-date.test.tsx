@@ -154,3 +154,36 @@ describe("business-scoped date admission controls", () => {
     expect(view.result.current.prepare()).toEqual({})
   })
 })
+
+it("keeps an already-dispatched date/reason envelope unchanged while blocking a newly selected today draft", async () => {
+  const view = setup()
+  await earlier(view)
+  const submitted = {
+    transaction_date: "2026-06-15",
+    backdate_reason: "  Late record  ",
+  }
+  act(() => {
+    expect(view.result.current.prepare()).toEqual(submitted)
+  })
+  vi.mocked(fetchTransactionDateReadiness).mockResolvedValue({
+    ...ready,
+    earliest_transaction_date: "2026-07-01",
+  })
+  await act(async () => view.result.current.refresh())
+  expect(view.result.current.prepare()).toEqual(submitted)
+  act(() =>
+    view.result.current.setDraft({
+      date: ready.today,
+      reason: "  Late record  ",
+    })
+  )
+  expect(view.result.current.canPost).toBe(false)
+  expect(view.result.current.state.reasonError).toMatch(
+    /Clear this retained reason/
+  )
+  act(() => view.result.current.setDraft({ date: ready.today, reason: "" }))
+  expect(view.result.current.canPost).toBe(true)
+  expect(view.result.current.prepare()).toEqual({
+    transaction_date: ready.today,
+  })
+})
