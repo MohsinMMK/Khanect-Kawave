@@ -181,3 +181,26 @@ those facts as well; accepted invoice facts retain their `Accepted` provenance.
 Fact values preserve frozen line breaks via pre-wrap. New pure quotation test
 is authored, not run. This change does not create the missing quote artifact
 route; that still needs the owning S3/S1 interface integration.
+
+## Two-connection pool and validated live quota blocker correction
+
+The bridge now calls S1 `reserve_quota_live` (validated source `0fb85d6`,
+evidence `ff72d836`), rather than the timestamp-directed simulation API.
+Its owned regression invokes bridge `admit` under an observed real quota row
+lock, then asserts the durable event/pacing timestamp is at or after release.
+No provider request occurs in that test. The earlier provider fixture's table
+name was corrected to S1's actual `kawave_control.email_send_events`.
+
+Dispatch reserves its delivery connection and authority transaction together
+within five seconds BEFORE taking authority/source locks. That same reserved
+delivery connection remains checked out across marker commit, final fresh guard,
+transport and acknowledgement/result read. No third connection is acquired
+under source locks, and the marker connection is not returned for a waiting
+revoker to consume. A pre-existing revoker may delay the bounded pair acquisition
+without encountering a source lock held by the worker. No stale-revision or
+uncertainty protection was relaxed. The new exact cap=2 pool regression queues
+a revoker while a guarded dispatcher is paused, requires bounded send/ack,
+asserts mutation sees accepted status, and verifies subsequent suppression.
+A separate observer connection records committed marker evidence and does not
+increase the tested worker/revoker pool's cap. These two new DB tests are
+AUTHORED, NOT RUN until the delivery grant. Worker activation remains blocked.

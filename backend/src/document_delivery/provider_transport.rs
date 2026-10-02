@@ -5,7 +5,7 @@ use super::contract::{DeliveryError, DeliveryResult};
 use super::transport::{
     AdmissionDecision, DocumentMessage, DocumentTransport, TransportAdmission, TransportOutcome,
 };
-use crate::email::{EmailConfig, EmailMode, QuotaConfig, QuotaDecision, reserve_quota};
+use crate::email::{EmailConfig, EmailMode, QuotaConfig, QuotaDecision, reserve_quota_live};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sqlx::PgPool;
 use std::future::Future;
@@ -151,7 +151,7 @@ impl DocumentTransport for ResendDocumentTransport {
         Box::pin(async move {
             // Same lifecycle quota, before claim/render and the final authority
             // check. Rendering/suppression failures still count fail-safe.
-            match reserve_quota(&self.control_pool, &self.quota, chrono::Utc::now()).await {
+            match reserve_quota_live(&self.control_pool, &self.quota).await {
                 Ok(QuotaDecision::Reserved) => Ok(AdmissionDecision::Granted(
                     TransportAdmission::external(self.admission_owner.clone()),
                 )),
@@ -407,7 +407,7 @@ mod live_tests {
             admitted_send(&transport, &message).await.unwrap(),
             TransportOutcome::RetryableBeforeAcceptance { .. }
         ));
-        let reservations:i64=sqlx::query_scalar("SELECT count(*) FROM kawave_control.email_quota_events WHERE service='shared-mail-fixture'").fetch_one(&pool).await.unwrap();
+        let reservations:i64=sqlx::query_scalar("SELECT count(*) FROM kawave_control.email_send_events WHERE service='shared-mail-fixture'").fetch_one(&pool).await.unwrap();
         assert_eq!(reservations, 1);
 
         for (name,raw,delay) in [
@@ -431,5 +431,83 @@ mod live_tests {
             }
         );
         pool.close().await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "coordinator slot; owned PostgreSQL bridge quota live-clock contention, no provider call"]
+    async fn document_bridge_admission_samples_live_clock_after_quota_lock_wait() {
+        let _slot = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let observer = postgres.migrated_pool().await;
+        let service = "document-bridge-live-clock";
+        sqlx::query("INSERT INTO kawave_control.email_quota(service,window_start,sent_count,last_send_at) VALUES($1,clock_timestamp(),0,NULL)")
+            .bind(service).execute(&observer).await.unwrap();
+        let mut blocker = observer.begin().await.unwrap();
+        sqlx::query("SELECT service FROM kawave_control.email_quota WHERE service=$1 FOR UPDATE")
+            .bind(service)
+            .fetch_one(&mut *blocker)
+            .await
+            .unwrap();
+        let quota_pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&postgres.url)
+            .await
+            .unwrap();
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&quota_pool)
+            .await
+            .unwrap();
+        let transport = ResendDocumentTransport::new(
+            quota_pool.clone(),
+            &config(),
+            QuotaConfig {
+                service: service.into(),
+                max_per_24h: 1,
+                pace_secs: 1,
+            },
+            true,
+        )
+        .unwrap();
+        let worker = tokio::spawn(async move { transport.admit().await });
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let blocked: bool =
+                    sqlx::query_scalar("SELECT cardinality(pg_blocking_pids($1))>0")
+                        .bind(pid)
+                        .fetch_one(&observer)
+                        .await
+                        .unwrap();
+                if blocked {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(!worker.is_finished());
+        let release_clock: chrono::DateTime<chrono::Utc> =
+            sqlx::query_scalar("SELECT clock_timestamp()")
+                .fetch_one(&mut *blocker)
+                .await
+                .unwrap();
+        blocker.commit().await.unwrap();
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(3), worker)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap(),
+            AdmissionDecision::Granted(_)
+        ));
+        let (last,event,count):(chrono::DateTime<chrono::Utc>,chrono::DateTime<chrono::Utc>,i64)=sqlx::query_as("SELECT q.last_send_at,max(e.sent_at),count(*) FROM kawave_control.email_quota q JOIN kawave_control.email_send_events e USING(service) WHERE q.service=$1 GROUP BY q.last_send_at")
+            .bind(service).fetch_one(&observer).await.unwrap();
+        assert!(
+            last >= release_clock,
+            "document provider must use post-lock DB clock"
+        );
+        assert_eq!(last, event);
+        assert_eq!(count, 1);
+        quota_pool.close().await;
+        observer.close().await;
     }
 }

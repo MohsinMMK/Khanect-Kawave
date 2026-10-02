@@ -958,3 +958,156 @@ async fn admission_defers_without_attempt_and_source_lock_survives_dispatch_ack(
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     pool.close().await;
 }
+
+struct PausedAuthorityGuard {
+    locked: tokio::sync::Notify,
+    proceed: tokio::sync::Notify,
+    checks: AtomicUsize,
+}
+impl DispatchGuard for PausedAuthorityGuard {
+    fn prepare<'a>(
+        &'a self,
+        tx: &'a mut sqlx::Transaction<'_, sqlx::Postgres>,
+        claim: &'a repository::Claim,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<GuardDecision>> + Send + 'a>> {
+        Box::pin(async move {
+            let decision = LockedAuthorityGuard.prepare(tx, claim).await?;
+            if self.checks.fetch_add(1, Ordering::SeqCst) == 0 {
+                self.locked.notify_one();
+                self.proceed.notified().await;
+            }
+            Ok(decision)
+        })
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "coordinator slot; owned PostgreSQL and exact two-connection revoke/send contention"]
+async fn two_connection_pool_keeps_reserved_marker_and_ack_connection() {
+    use std::time::Duration;
+    let _slot = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let observer = postgres.migrated_pool().await;
+    sqlx::query(
+        "CREATE TABLE delivery_test_authority(id integer PRIMARY KEY,eligible boolean NOT NULL)",
+    )
+    .execute(&observer)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO delivery_test_authority VALUES(1,true)")
+        .execute(&observer)
+        .await
+        .unwrap();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .acquire_timeout(Duration::from_secs(3))
+        .connect(&postgres.url)
+        .await
+        .unwrap();
+    let view = enqueue(&pool, "pool-two-revoke").await;
+    let guard = Arc::new(PausedAuthorityGuard {
+        locked: tokio::sync::Notify::new(),
+        proceed: tokio::sync::Notify::new(),
+        checks: AtomicUsize::new(0),
+    });
+    let transport = Arc::new(BlockedTransport {
+        started: tokio::sync::Notify::new(),
+        release: tokio::sync::Notify::new(),
+        calls: AtomicUsize::new(0),
+    });
+    let worker_pool = pool.clone();
+    let worker_guard = guard.clone();
+    let worker_transport = transport.clone();
+    let worker = tokio::spawn(async move {
+        service::process_one(
+            &worker_pool,
+            "business_alpha",
+            "worker_alpha",
+            Arc::new(Renderer { fail: false }),
+            &*worker_transport,
+            &*worker_guard,
+        )
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(3), guard.locked.notified())
+        .await
+        .unwrap();
+    assert_eq!(pool.size(), 2);
+    assert_eq!(
+        pool.num_idle(),
+        0,
+        "both connections must be reserved before authority locks"
+    );
+    let revoker_pool = pool.clone();
+    let delivery = view.id.clone();
+    let (queued_tx, queued_rx) = tokio::sync::oneshot::channel();
+    let revoker = tokio::spawn(async move {
+        queued_tx.send(()).unwrap();
+        let mut tx = revoker_pool.begin().await.unwrap();
+        sqlx::query("UPDATE delivery_test_authority SET eligible=false WHERE id=1")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM document_deliveries WHERE id=$1")
+                .bind(delivery)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        tx.commit().await.unwrap();
+        status
+    });
+    queued_rx.await.unwrap();
+    tokio::task::yield_now().await;
+    assert!(!revoker.is_finished());
+    guard.proceed.notify_one();
+    tokio::time::timeout(Duration::from_secs(2), transport.started.notified())
+        .await
+        .unwrap();
+    // Probe uses a distinct observer connection; production pool stays cap=2.
+    assert_eq!(
+        repository::get(&observer, &access(), &view.document_id, &view.id)
+            .await
+            .unwrap()
+            .status,
+        DeliveryStatus::Dispatching
+    );
+    assert!(!revoker.is_finished());
+    assert_eq!(
+        pool.num_idle(),
+        0,
+        "marker commit must not return its connection to a waiting revoker"
+    );
+    transport.release.notify_one();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), worker)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+        Some(DeliveryStatus::ProviderAccepted)
+    );
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), revoker)
+            .await
+            .unwrap()
+            .unwrap(),
+        "provider_accepted"
+    );
+    enqueue(&pool, "pool-two-after-revoke").await;
+    assert_eq!(
+        service::process_one(
+            &pool,
+            "business_alpha",
+            "worker_alpha",
+            Arc::new(Renderer { fail: false }),
+            &*transport,
+            &LockedAuthorityGuard
+        )
+        .await
+        .unwrap(),
+        Some(DeliveryStatus::Suppressed)
+    );
+    assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+    pool.close().await;
+    observer.close().await;
+}
