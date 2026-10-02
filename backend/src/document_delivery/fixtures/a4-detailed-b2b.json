@@ -1,0 +1,113 @@
+{
+  "name": "a4-detailed-b2b",
+  "selection": {
+    "template": "detailed",
+    "template_version": 1,
+    "paper": "a4"
+  },
+  "document": {
+    "contract_version": 1,
+    "document_id": "fixture-a4-detailed-b2b",
+    "document_type": "sale",
+    "document_number": "KW-SI-00000001",
+    "snapshot_version": 1,
+    "identity_provenance": "recorded_at_issue",
+    "issuer": {
+      "name": "Khanect Kawave fixture shop",
+      "address": "Doha, Qatar",
+      "phone": "+974 5550 0000",
+      "email": "shop@example.invalid"
+    },
+    "party_id": "fixture-customer",
+    "customer": {
+      "name": "Fixture customer العربية Café",
+      "address": "Fixture business address, Doha, Qatar",
+      "phone": "5550000",
+      "email": "fixture@example.invalid"
+    },
+    "currency": "QAR",
+    "issued_at": "2026-10-02T12:00:00+00:00",
+    "tax_status": "not_configured",
+    "tax_applied": false,
+    "lines": [
+      {
+        "line_no": 1,
+        "line_kind": "service",
+        "quantity": "3.0000",
+        "unit_price": "0.01",
+        "gross_amount": "0.03",
+        "net_amount": "0.02",
+        "identity": {
+          "recorded_at_posting": true,
+          "brand": null,
+          "product_name": null,
+          "variant_name": null,
+          "sku": null,
+          "service_name": "Repair service",
+          "base_unit_name": null,
+          "base_unit_symbol": null,
+          "pack_name": null,
+          "pack_symbol": null,
+          "transaction_quantity": null,
+          "transaction_unit_price": null,
+          "imeis": [],
+          "serial": null
+        }
+      }
+    ],
+    "amounts": {
+      "subtotal": "0.03",
+      "discount": "0.01",
+      "tax": "0.00",
+      "total": "0.02"
+    },
+    "original_on_account": "0.02",
+    "terms": {
+      "payment_terms_days": 30,
+      "due_on": "2026-11-01",
+      "provenance": "captured_at_posting"
+    },
+    "references": {
+      "originating_document_id": null,
+      "linked_document_id": "fixture-accepted-quotation"
+    }
+  },
+  "expected": {
+    "canonical_sha256": "06962ad031a01fb3d36bc33c45d1212046bb796618e13adc0805f518601565ba",
+    "subtotal": "0.03",
+    "discount": "0.01",
+    "tax": "0.00",
+    "total": "0.02",
+    "quantity": "3.0000",
+    "unit_price": "0.01",
+    "line_net": "0.02",
+    "original_on_account": "0.02",
+    "required_text": [
+      "Non-tax document. No tax applied.",
+      "Snapshot 1",
+      "KW-SI-00000001",
+      "0.02",
+      "References and terms",
+      "2026-11-01",
+      "30"
+    ],
+    "forbidden_text": [
+      "Current outstanding balance",
+      "Cost of goods",
+      "<script>alert"
+    ],
+    "page_count_min": 1,
+    "page_count_max": 1,
+    "width_mm": 210,
+    "height_mm": 297,
+    "roll_height_min_mm": null,
+    "roll_height_max_mm": null,
+    "content_margin_mm": 14,
+    "financial_pairs": {
+      "Subtotal QAR": "0.03",
+      "Discount QAR": "0.01",
+      "Tax QAR": "0.00",
+      "Total QAR": "0.02"
+    }
+  }
+}

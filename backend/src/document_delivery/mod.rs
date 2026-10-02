@@ -1,6 +1,7 @@
 //! Immutable document artifacts and durable delivery. No financial posting.
 //! Independently implemented from documented render/store/deliver patterns.
 pub mod artifact;
+pub mod container_renderer;
 pub mod contract;
 pub mod reminders;
 pub mod render;

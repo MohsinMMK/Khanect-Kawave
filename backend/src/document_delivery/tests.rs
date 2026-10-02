@@ -324,27 +324,39 @@ fn chrome_renders_real_pdf() {
     let directory = std::env::var_os("KHANECT_DOCUMENT_PDF_EVIDENCE_DIR")
         .expect("owned PDF evidence directory");
     std::fs::create_dir_all(&directory).unwrap();
-    for paper in [Paper::A4, Paper::A5, Paper::Thermal] {
-        for template in [Template::Simple, Template::Detailed] {
-            let mut snapshot = fixture();
-            snapshot.lines = vec![snapshot.lines[0].clone(); 80];
-            let html = render_html(
-                &snapshot,
-                &ArtifactSelection {
-                    paper,
-                    template,
-                    ..selection()
-                },
-            )
-            .unwrap();
-            let pdf = renderer.render(&html).unwrap();
-            let path = std::path::Path::new(&directory).join(format!(
-                "{}-{}.pdf",
-                template.as_str(),
-                paper.as_str()
-            ));
-            std::fs::write(path, pdf).unwrap();
-        }
+    for source in [
+        include_str!("fixtures/a4-simple-walkin.json"),
+        include_str!("fixtures/a4-detailed-b2b.json"),
+        include_str!("fixtures/a5-simple-supplier.json"),
+        include_str!("fixtures/a5-detailed-credit-long.json"),
+        include_str!("fixtures/thermal-simple-walkin.json"),
+        include_str!("fixtures/thermal-detailed-unicode-long.json"),
+    ] {
+        let case: serde_json::Value = serde_json::from_str(source).unwrap();
+        let document: crate::domain::ledger::document_snapshot::RenderDocument =
+            serde_json::from_value(case["document"].clone()).unwrap();
+        let selection: ArtifactSelection =
+            serde_json::from_value(case["selection"].clone()).unwrap();
+        let snapshot =
+            super::snapshot_adapter::from_render_document("business_alpha", &document).unwrap();
+        assert_eq!(
+            snapshot.snapshot_checksum,
+            case["expected"]["canonical_sha256"].as_str().unwrap()
+        );
+        assert_eq!(
+            snapshot.totals.last().unwrap().value,
+            case["expected"]["total"].as_str().unwrap()
+        );
+        let html = render_html(&snapshot, &selection).unwrap();
+        let pdf = renderer.render(&html).unwrap();
+        let name = case["name"].as_str().unwrap();
+        let path = std::path::Path::new(&directory).join(format!("{name}.pdf"));
+        std::fs::write(path, pdf).unwrap();
+        std::fs::write(
+            std::path::Path::new(&directory).join(format!("{name}.html")),
+            html,
+        )
+        .unwrap();
     }
 }
 
@@ -478,4 +490,102 @@ fn quote_notification_uses_shared_encryption_and_context_binding() {
     assert!(
         open_quote_notification(&key, &claim, expires, now + chrono::Duration::hours(2)).is_err()
     );
+}
+
+#[test]
+fn container_renderer_requires_pinned_image_and_keeps_os_limits() {
+    use super::container_renderer::ContainerRenderer;
+    let executable = std::env::current_exe().unwrap();
+    assert!(
+        ContainerRenderer::new(
+            executable.clone(),
+            "renderer:latest".into(),
+            std::time::Duration::from_secs(30),
+            501,
+            20
+        )
+        .is_err()
+    );
+    assert!(
+        ContainerRenderer::new(
+            executable.clone(),
+            format!("renderer@sha256:{}", "a".repeat(64)),
+            std::time::Duration::from_secs(30),
+            0,
+            20
+        )
+        .is_err()
+    );
+    let renderer = ContainerRenderer::new(
+        executable,
+        format!("renderer@sha256:{}", "a".repeat(64)),
+        std::time::Duration::from_secs(30),
+        501,
+        20,
+    )
+    .unwrap();
+    let args: Vec<String> = renderer
+        .arguments(
+            std::path::Path::new("/tmp/owned-fixture"),
+            "kawave-render-fixture",
+        )
+        .into_iter()
+        .map(|value| value.into_string().unwrap())
+        .collect();
+    for flag in [
+        "--network=none",
+        "--memory=512m",
+        "--memory-swap=512m",
+        "--cpus=1",
+        "--pids-limit=96",
+        "--pull=never",
+        "--read-only",
+        "--security-opt=no-new-privileges",
+        "--cap-drop=ALL",
+        "--entrypoint=/usr/bin/timeout",
+        "--kill-after=2s",
+    ] {
+        assert!(args.iter().any(|value| value == flag));
+    }
+    assert!(!args.iter().any(|value| value == "--no-sandbox"
+        || value == "--privileged"
+        || value == "--network=host"));
+    assert!(
+        args.iter()
+            .any(|value| value == "--mount=type=bind,src=/tmp/owned-fixture/document.html,dst=/work/document.html,readonly")
+    );
+}
+#[test]
+fn six_pdf_fixtures_keep_exact_canonical_financial_facts() {
+    for source in [
+        include_str!("fixtures/a4-simple-walkin.json"),
+        include_str!("fixtures/a4-detailed-b2b.json"),
+        include_str!("fixtures/a5-simple-supplier.json"),
+        include_str!("fixtures/a5-detailed-credit-long.json"),
+        include_str!("fixtures/thermal-simple-walkin.json"),
+        include_str!("fixtures/thermal-detailed-unicode-long.json"),
+    ] {
+        let case: serde_json::Value = serde_json::from_str(source).unwrap();
+        let document: crate::domain::ledger::document_snapshot::RenderDocument =
+            serde_json::from_value(case["document"].clone()).unwrap();
+        let snapshot =
+            super::snapshot_adapter::from_render_document("business_alpha", &document).unwrap();
+        assert_eq!(
+            snapshot.snapshot_checksum,
+            case["expected"]["canonical_sha256"].as_str().unwrap()
+        );
+        assert_eq!(snapshot.lines[0].amount, "0.02");
+        assert_eq!(snapshot.lines[0].unit_price, "0.01");
+        assert_eq!(snapshot.lines[0].quantity, "3.0000");
+        assert_eq!(snapshot.totals.last().unwrap().value, "0.02");
+        assert_eq!(
+            snapshot.payment_at_posting[0].value,
+            case["expected"]["original_on_account"].as_str().unwrap()
+        );
+        let selection: ArtifactSelection =
+            serde_json::from_value(case["selection"].clone()).unwrap();
+        let html = render_html(&snapshot, &selection).unwrap();
+        assert!(html.contains("font/ttf;base64,"));
+        assert!(!html.contains("src=\"https://"));
+    }
 }

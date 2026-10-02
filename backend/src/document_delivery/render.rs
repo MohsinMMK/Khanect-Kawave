@@ -37,12 +37,14 @@ pub fn render_html(
         Paper::Thermal => ("80mm", "297mm", "4mm"),
     };
     let mut html = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{NONCE}'; img-src 'none'; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'\"><title>{}</title><style>@page{{size:{width} {height};margin:{padding}}}*{{box-sizing:border-box}}html,body{{margin:0;padding:0}}body{{font:10pt/1.5 'DM Sans',Arial,'Noto Sans Arabic',sans-serif;color:#171717}}h1{{font-family:'Montserrat',Arial,sans-serif;color:#007595;font-size:22pt;margin:0 0 4mm}}h2{{font-size:11pt;margin:0 0 2mm}}p{{margin:0}}.header{{display:flex;justify-content:space-between;gap:8mm;border-bottom:1px solid #aaa;padding-bottom:6mm}}.header>div{{min-width:0;flex:1}}.meta{{display:flex;gap:8mm;margin:6mm 0}}.meta>section{{min-width:0;flex:1}}.muted{{color:#555;font-size:8pt}}.fact{{display:flex;justify-content:space-between;gap:4mm;padding:1mm 0}}.fact>span{{min-width:0}}table{{width:100%;border-collapse:collapse;table-layout:fixed}}th{{text-align:left;font-size:8pt;border-bottom:1px solid #777;padding:3mm 1mm}}td{{vertical-align:top;border-bottom:1px solid #ddd;padding:3mm 1mm}}th.amount,td.amount{{width:22%;text-align:right;font-variant-numeric:tabular-nums}}th.quantity,td.quantity{{width:17%;text-align:right}}thead{{display:table-header-group}}tbody tr{{break-inside:auto}}.identity{{font-size:8pt;color:#555}}.totals{{margin:5mm 0 5mm auto;max-width:85mm}}.totals .fact:last-child{{font-weight:bold;border-top:1px solid #777;padding-top:3mm}}.footer{{border-top:1px solid #aaa;padding-top:3mm;margin-top:8mm;font-size:8pt}}p,span,h1,h2,td,th{{overflow-wrap:anywhere}}.keep{{break-inside:avoid}}.note{{white-space:pre-wrap}}h2{{break-after:avoid}}</style>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{NONCE}'; img-src 'none'; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'\"><title>{}</title><style>@page{{size:{width} {height};margin:{padding}}}*{{box-sizing:border-box}}html,body{{margin:0;padding:0}}body{{font:10pt/1.5 'DM Sans','Kawave Noto Arabic',Arial,sans-serif;color:#171717}}h1{{font-family:'Montserrat','Kawave Noto Arabic',Arial,sans-serif;color:#007595;font-size:22pt;margin:0 0 4mm}}h2{{font-size:11pt;margin:0 0 2mm}}p{{margin:0}}.header{{display:flex;justify-content:space-between;gap:8mm;border-bottom:1px solid #aaa;padding-bottom:6mm}}.header>div{{min-width:0;flex:1}}.meta{{display:flex;gap:8mm;margin:6mm 0}}.meta>section{{min-width:0;flex:1}}.muted{{color:#555;font-size:8pt}}.fact{{display:flex;justify-content:space-between;gap:4mm;padding:1mm 0}}.fact>span{{min-width:0}}table{{width:100%;border-collapse:collapse;table-layout:fixed}}th{{text-align:left;font-size:8pt;border-bottom:1px solid #777;padding:3mm 1mm}}td{{vertical-align:top;border-bottom:1px solid #ddd;padding:3mm 1mm}}th.amount,td.amount{{width:22%;text-align:right;font-variant-numeric:tabular-nums}}th.quantity,td.quantity{{width:17%;text-align:right}}thead{{display:table-header-group}}tbody tr{{break-inside:auto}}.identity{{font-size:8pt;color:#555}}.totals{{margin:5mm 0 5mm auto;max-width:85mm}}.totals .fact:last-child{{font-weight:bold;border-top:1px solid #777;padding-top:3mm}}.footer{{border-top:1px solid #aaa;padding-top:3mm;margin-top:8mm;font-size:8pt}}p,span,h1,h2,td,th{{overflow-wrap:anywhere}}.keep{{break-inside:avoid}}.note{{white-space:pre-wrap}}h2{{break-after:avoid}}</style>",
         escape_html(&snapshot.document_number)
     );
     let body_font = STANDARD.encode(include_bytes!("fonts/dm-sans-latin.woff2"));
     let heading_font = STANDARD.encode(include_bytes!("fonts/montserrat-latin.woff2"));
     write!(html,"<style>@font-face{{font-family:'DM Sans';font-style:normal;font-weight:100 1000;src:url(data:font/woff2;base64,{body_font}) format('woff2')}}@font-face{{font-family:'Montserrat';font-style:normal;font-weight:100 1000;src:url(data:font/woff2;base64,{heading_font}) format('woff2')}}</style>").unwrap();
+    let arabic_font = STANDARD.encode(include_bytes!("fonts/noto-sans-arabic.ttf"));
+    write!(html,"<style>@font-face{{font-family:'Kawave Noto Arabic';font-style:normal;font-weight:100 900;src:url(data:font/ttf;base64,{arabic_font}) format('truetype')}}</style>").unwrap();
     if selection.paper == Paper::Thermal {
         html.push_str("<style>body{font-size:9pt;width:72mm}h1{font-size:15pt}.header,.meta{display:block}.header>div+div,.meta>section+section{margin-top:4mm}.quantity{font-size:8pt}.totals{max-width:none}</style>");
     }
@@ -151,9 +153,9 @@ impl ChromeRenderer {
         })
     }
 }
-struct PrivateDirectory(PathBuf);
+pub(crate) struct PrivateDirectory(pub(crate) PathBuf);
 impl PrivateDirectory {
-    fn new() -> DeliveryResult<Self> {
+    pub(crate) fn new() -> DeliveryResult<Self> {
         let path =
             std::env::temp_dir().join(format!("kawave-document-{}", uuid::Uuid::new_v4().simple()));
         let mut builder = std::fs::DirBuilder::new();
@@ -181,6 +183,13 @@ impl PdfRenderer for ChromeRenderer {
         let output = directory.0.join("document.pdf");
         private_write(&input, html.as_bytes())?;
         let mut command = Command::new(&self.executable);
+        // Renderer children receive no inherited database/provider/outbox key.
+        command
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", directory.0.join("profile"))
+            .env("TMPDIR", &directory.0)
+            .env("LANG", "C.UTF-8");
         command
             .args([
                 "--headless",
@@ -239,10 +248,8 @@ impl PdfRenderer for ChromeRenderer {
                 }
             }
         }
-        let length = std::fs::metadata(&output)
-            .map_err(|_| DeliveryError::Render)?
-            .len();
-        if length > MAX_PDF_BYTES as u64 {
+        let metadata = std::fs::symlink_metadata(&output).map_err(|_| DeliveryError::Render)?;
+        if !metadata.is_file() || metadata.len() > MAX_PDF_BYTES as u64 {
             return Err(DeliveryError::Render);
         }
         let bytes = std::fs::read(output).map_err(|_| DeliveryError::Render)?;

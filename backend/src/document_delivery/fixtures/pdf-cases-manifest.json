@@ -1,0 +1,42 @@
+{
+  "contract": "S2 RenderDocument v1",
+  "synthetic_fixture_scope": "Rendering acceptance only; no financial posting, mailbox or production behavior is implied.",
+  "cases": [
+    {
+      "name": "a4-simple-walkin",
+      "canonical_sha256": "654aed28fe02cdc7b51920dbbaa2dfbf59fb20d83678058b17e51e8c3b8ec311",
+      "expected_total": "0.02",
+      "file": "a4-simple-walkin.json"
+    },
+    {
+      "name": "a4-detailed-b2b",
+      "canonical_sha256": "06962ad031a01fb3d36bc33c45d1212046bb796618e13adc0805f518601565ba",
+      "expected_total": "0.02",
+      "file": "a4-detailed-b2b.json"
+    },
+    {
+      "name": "a5-simple-supplier",
+      "canonical_sha256": "917fb1f290076d361b1f0444dd1c2602af5b3ee46120738a11db6acb10648154",
+      "expected_total": "0.02",
+      "file": "a5-simple-supplier.json"
+    },
+    {
+      "name": "a5-detailed-credit-long",
+      "canonical_sha256": "0ebeee86edaa3503f4c0ff2efb1cfaf1ae1262c944bee566f4ab5da1038a5c32",
+      "expected_total": "0.02",
+      "file": "a5-detailed-credit-long.json"
+    },
+    {
+      "name": "thermal-simple-walkin",
+      "canonical_sha256": "bc134f61c3e5aea667055c99b8687b7ee763c9bc99a61141464423651bfe0a54",
+      "expected_total": "0.02",
+      "file": "thermal-simple-walkin.json"
+    },
+    {
+      "name": "thermal-detailed-unicode-long",
+      "canonical_sha256": "2730f93af278cad40d3eab4e00e70e43d33560711f7f50cc83c908d5f242962a",
+      "expected_total": "0.02",
+      "file": "thermal-detailed-unicode-long.json"
+    }
+  ]
+}

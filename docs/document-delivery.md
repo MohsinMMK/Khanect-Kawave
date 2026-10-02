@@ -8,7 +8,7 @@ S2's `domain::ledger::document_snapshot::RenderDocument` and `render_document_sh
 
 Commercial types: sale, sale return, sale credit note, supplier purchase, customer purchase, purchase return, customer receipt/deposit/refund and supplier payment/advance/refund. Supplier purchasing/AP remains distinct. Journal, stock/inventory and warranty documents are rejected by this renderer until they have specialized projections. Costs, journal lines and private staff memo never enter S2's public input.
 
-Simple and detailed templates share frozen facts. Detailed adds recorded references/terms. A4/A5 repeat table headers and wrap long text; 80mm thermal measures natural content height with trusted local script, caps a roll page at 2m and paginates longer output. Customer text is escaped. Only bundled DM Sans/Montserrat OFL fonts use data URLs; no external images/fonts/network inputs. Fonts and licenses are under `document_delivery/fonts/`; Arabic and emoji use installed platform fallback fonts, requiring visual acceptance on the target renderer.
+Simple and detailed templates share frozen facts. Detailed adds recorded references/terms. A4/A5 repeat table headers and wrap long text; 80mm thermal measures natural content height with trusted local script, caps a roll page at 2m and paginates longer output. Customer text is escaped. Bundled DM Sans/Montserrat and pinned OFL Noto Sans Arabic use data URLs; no external images/fonts/network inputs. Font/license byte hashes are in `document_delivery/fonts/manifest.json`; Arabic provenance pins Google Fonts commit `8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5`. Native platform fallback remains for scripts not covered by those fonts; Linux packages/font versions and final image digest must be frozen for target acceptance. No proprietary Mac font is redistributed.
 
 ## Artifact and request identity
 
@@ -55,11 +55,15 @@ S1 owns `lib.rs`/HTTP registry/dependencies/config/startup. Requested mounts: `p
 
 Local `DocumentTransport` validates the required PDF and writes an immutable multipart MIME spool through an fsynced temporary file and atomic hard link. Same key/bytes replays; different bytes conflict. Disabled transport fails closed. Production provider bridging remains unimplemented pending S1 coordination: preserve shared durable quota and add required attachments, provider ID and explicit pre-acceptance/uncertain/terminal outcomes. No production API key, provider experiment or real email was used.
 
-Renderer executable is explicit via caller configuration, e.g. `KHANECT_DOCUMENT_RENDERER_EXECUTABLE`; no discovery from request input. Chrome/Chromium runs headless with a private 0700 temporary directory/profile, network-disabled flags and restrictive CSP; sandbox is retained (no `--no-sandbox`). Timeout is 1–30 seconds; own process group is killed/reaped on timeout. Max JS heap 128MB and one renderer process are hints, not a proven total-RSS limit; production requires an OS/container resource boundary.
+Renderer executable is explicit via caller configuration, e.g. `KHANECT_DOCUMENT_RENDERER_EXECUTABLE`; no discovery from request input. Chrome/Chromium runs headless with a private 0700 temporary directory/profile, network-disabled flags and restrictive CSP; sandbox is retained (no `--no-sandbox`). Timeout is 1–30 seconds; own process group is killed/reaped on timeout. Child environment is cleared of database/provider/outbox credentials. Max JS heap 128MB and one renderer process are hints; native development Chrome is not the production resource/network boundary.
 
 ## Production Linux packaging assessment
 
-Provision a maintained distribution Chromium package plus Latin/Arabic/emoji fallback fonts (e.g. Debian `chromium`, `fonts-noto-core`, `fonts-noto-color-emoji`) in an isolated non-root renderer environment with the browser sandbox enabled. Configure an absolute executable path and verify it against packaged filesystem content. Bundle the existing OFL font bytes/licenses with the API. Do not use a paid renderer or depend on hosted Midday/Supabase. Package size/RSS/CPU/page throughput and font appearance on the actual Linux image are not measured yet; do not infer 2CPU/8GB VPS capacity from this Mac.
+`ContainerRenderer::new(docker, image_digest, timeout, uid, gid)` implements a separate production boundary. The configured non-root UID/GID must match the private job directory. It mounts only the generated input HTML read-only and a private output directory, keeps browser profile/cache in the bounded `/tmp` tmpfs, forwards no API secret environment, and uses a digest-pinned locally provisioned image with `--pull=never`, `--network=none`, read-only root, no capabilities/no new privileges, 512 MiB memory and equal memory+swap (zero swap), 1 CPU, 96 PIDs, 64 MiB `/tmp` and shared memory, 256 open files, zero core dumps and a ~10 MiB per-file ceiling. Chromium sandbox is retained. An image-local `timeout` ends the job within 30 seconds plus 2-second kill grace even if the API client dies; an outer timeout includes 5 seconds for daemon startup and bounded 3-second own-container removal. These are implemented command bounds, not measured Linux performance or a proof that this host enforces cgroups.
+
+`runtime/Dockerfile` is a build recipe only. Release must select and record a reviewed Debian base digest with an existing verified CA bundle, suite, verified archived-package timestamp and exact Chromium/Noto core/emoji package versions; dependencies come from that archive and the image contains `/renderer-packages.txt`. No image has been built, pulled or launched by this lane. The final runtime image digest is mandatory, and no package/provider/network setup happens inside a render job. Default container seccomp/user namespace support must permit Chromium's namespace sandbox; if it fails, rendering fails closed. Do not fix this by disabling sandbox, adding SYS_ADMIN/privileged mode or allowing host network. The coordinator must resolve/test a narrow supported sandbox profile or dedicated isolated renderer runtime on the actual Linux target before enabling this path. Native Mac rendering proves layout only, not this production gate.
+
+The resource and network controls follow [Docker resource limits](https://docs.docker.com/engine/containers/resource_constraints/), [none network driver](https://docs.docker.com/engine/network/drivers/none/) and [Chromium Linux sandbox](https://github.com/chromium/chromium/blob/main/sandbox/linux/README.md). Package size/RSS/CPU/page throughput and target glyph appearance remain unmeasured; do not infer 2CPU/8GB VPS capacity from this Mac. No paid renderer or hosted Midday/Supabase dependency is introduced.
 
 Release requires scheduled measurement of representative long/multipage concurrent requests, timeout/process cleanup, bounded container memory/CPU, artifact backup/restore and target-font rendering. No live VPS installation/change was performed.
 
@@ -77,4 +81,37 @@ Pending: accepted foundation/S2 propagation, mounted compilation and normal `./s
 
 [Midday generate-invoice](https://github.com/midday-ai/midday/blob/51587319f26a0ffaa9dfccab1920373cb65689b7/apps/worker/src/processors/invoices/generate-invoice.ts) informs render→store→deliver decomposition. Its number-only upsert path is replaced by immutable identity. [Midday send-invoice-email](https://github.com/midday-ai/midday/blob/51587319f26a0ffaa9dfccab1920373cb65689b7/apps/worker/src/processors/invoices/send-invoice-email.ts) and [EmailService](https://github.com/midday-ai/midday/blob/51587319f26a0ffaa9dfccab1920373cb65689b7/packages/notifications/src/services/email-service.ts) motivate required-attachment and explicit failure handling. [Meteroid processor](https://github.com/meteroid-oss/meteroid/blob/c72f3f05715a122c70e14b51e42fecd111b57e87/modules/meteroid/src/workers/pgmq/processor.rs) motivates preserving work when deadletter insertion fails. Both repository LICENSE files are AGPL; Midday's README additionally asks commercial licensing. No upstream code copied and no assertion that AGPL inherently prohibits commercial use.
 
-The coordinator's `resource-schedule.json` currently grants exclusive compiling/build/DB/browser work to identity. Delivery is queued. Do not bypass `heavy_slot.py delivery -- ...` or interpret a standalone compile as the required repository-wide pass. Notification attempts to the parent currently return “An earlier turn submission is not yet confirmed”; this scoped source handoff remains available through final-turn notification.
+The coordinator's `resource-schedule.json` controls exclusive compiling/build/DB/browser work. Delivery is queued; use the current grant rather than this dated handoff to decide admission. Do not bypass `heavy_slot.py delivery -- ...` or interpret a standalone compile as the required repository-wide pass. Notification attempts to the parent currently return “An earlier turn submission is not yet confirmed”; this scoped source handoff remains available through final-turn notification.
+
+## Six scheduled PDF cases
+
+`fixtures/pdf-cases-manifest.json` binds six synthetic rendering inputs. Every input has quantity `3.0000`, unit price `0.01`, recorded gross/subtotal `0.03`, discount `0.01`, recorded line net/total `0.02` and tax `0.00`. Credit-note original AR is `-0.02`; other original AR is `0.02`. These strings are copied from each frozen S2 DTO and never recomputed in rendering. Fixture canonical digests are verified through S2's helper in the authored test, rather than trusting Python's fixture encoding alone.
+
+| Case | Scope | Layout bounds |
+| --- | --- | --- |
+| A4 simple walk-in | No party/email required | 210 × 297 mm, 14 mm margin, 1 page |
+| A4 detailed B2B | Recorded contact, reference and 30-day terms | 210 × 297 mm, 14 mm margin, 1 page |
+| A5 simple supplier | Supplier/AP labels | 148 × 210 mm, 10 mm margin, 1–2 pages |
+| A5 detailed credit, long | Original sale reference and negative original AR | 148 × 210 mm, 10 mm margin, 2–12 pages |
+| 80mm simple walk-in | Short native roll | 80mm width, 4mm margin, 40–500mm height, 1 page |
+| 80mm detailed Unicode, long | Arabic, accented Latin/Greek and long unbroken identity | 80mm width, 4mm margin, 40–2000mm page height, 2–8 pages |
+
+Granted-slot commands after actual S1/S2 propagation/mounting:
+
+```sh
+./scripts/verify-local.sh
+cargo test --locked --manifest-path backend/Cargo.toml document_delivery::live_tests -- --ignored --test-threads=1
+KHANECT_DOCUMENT_RENDERER_EXECUTABLE='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
+KHANECT_DOCUMENT_PDF_EVIDENCE_DIR=/tmp/kawave-s5-pdf-evidence \
+cargo test --locked --manifest-path backend/Cargo.toml chrome_renders_real_pdf -- --ignored --test-threads=1
+python3 backend/src/document_delivery/runtime/review_pdf_cases.py \
+  --fixtures backend/src/document_delivery/fixtures --evidence /tmp/kawave-s5-pdf-evidence
+```
+
+The offline review tool requires an approved PyMuPDF runtime, records exact tool/PDF hashes, extracted text, monetary label/value pairs, page sizes/counts, glyph bounding boxes against printable margins, embedded font names and PNGs/long-page tiles. Its automated report explicitly leaves visual acceptance pending. Inspect every latest page/tile for overlaps, missing/tofu/incorrect Arabic glyphs, broken headers/rows, clipped long identity and footer/totals placement. On the Linux container, also measure peak cgroup RSS/CPU, verify network isolation and timeout/process/container cleanup under failure, and confirm all fonts and package/image hashes. No PDF/image/resource claim is made until those checks actually run.
+
+## Static dispatch-race finding awaiting shared reconciliation
+
+The existing v1 worker releases source/authority locks when the durable dispatch-marker transaction commits, then calls the provider. A revision/revocation can commit in that gap: the link remains revoked, but stale-mail prevention cannot be claimed. Proposed narrow S3/S5 semantics: keep read-only authoritative guard locks in a separate transaction through the bounded provider call; persist the marker in a second delivery-only transaction before calling; persist result then release source locks. Marker durability still quarantines uncertain outcomes after a crash. This needs shared lock-order/lease/pool-budget agreement and a real concurrent revocation test; current implementation is not described as satisfying this stronger gate. Production sending remains disabled/unmounted pending that reconciliation.
+
+Static preparation checks passed for the review script's Python syntax, all bundled font/license byte hashes, the original S2 fixture digest and the six authored fixture digests. Rust, database, PDF/browser and image-build checks have not run for the latest container/font/case additions; both new pure tests and scheduled rendering require the delivery grant.
