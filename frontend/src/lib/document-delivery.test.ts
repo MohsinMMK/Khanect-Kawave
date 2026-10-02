@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { createHash, webcrypto } from "node:crypto"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import {
