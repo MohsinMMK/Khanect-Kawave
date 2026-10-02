@@ -43,25 +43,61 @@ fn route_pool_inventory_every_business_handler_uses_tenant_context() {
         }
         checked += 1;
         assert!(
-            !text.contains("require_pool(&state.database)"),
-            "{name}: business handler must resolve pool from AuthUser tenant context"
+            business_handler_pool_violation(&text).is_none(),
+            "{name}: {}",
+            business_handler_pool_violation(&text).unwrap_or("unexpected inventory failure")
         );
-        assert!(
-            !text.contains("require_pool(&state.control)"),
-            "{name}: business handler must not touch the control pool"
-        );
-        assert!(
-            !text.contains("SET search_path") && !text.contains("set_search_path"),
-            "{name}: must never mutate search_path on a shared pool"
-        );
-        if text.contains("State(state)") && text.contains("AuthUser") {
-            assert!(
-                text.contains("tenant_pool(&state)"),
-                "{name}: authenticated business handler must use user.tenant_pool(&state)"
-            );
-        }
     }
     assert!(checked >= 15, "inventory must cover all business modules");
+}
+
+// This is a spelling inventory, not an authorization proof. A helper taking
+// state: &AppState already has a borrow, so user.tenant_pool(state) is the same
+// trusted AuthUser resolution as a handler's user.tenant_pool(&state).
+fn business_handler_pool_violation(text: &str) -> Option<&'static str> {
+    if text.contains("require_pool(&state.database)") {
+        return Some("business handler must resolve pool from AuthUser tenant context");
+    }
+    if text.contains("require_pool(&state.control)") {
+        return Some("business handler must not touch the control pool");
+    }
+    if text.contains("SET search_path") || text.contains("set_search_path") {
+        return Some("must never mutate search_path on a shared pool");
+    }
+    if text.contains("State(state)")
+        && text.contains("AuthUser")
+        && !text.contains(".tenant_pool(&state)")
+        && !text.contains(".tenant_pool(state)")
+    {
+        return Some("authenticated business handler must use AuthUser tenant_pool with state");
+    }
+    None
+}
+
+#[test]
+fn route_pool_inventory_accepts_borrowed_state_and_rejects_pool_bypasses() {
+    for resolution in ["user.tenant_pool(&state)", "user.tenant_pool(state)"] {
+        let source = format!("State(state) AuthUser {resolution}");
+        assert_eq!(business_handler_pool_violation(&source), None);
+        // A correct tenant lookup elsewhere must never excuse a raw/global
+        // pool lookup or search_path mutation in the same business module.
+        for bypass in [
+            "require_pool(&state.database)",
+            "require_pool(&state.control)",
+            "SET search_path",
+            "set_search_path",
+        ] {
+            assert!(business_handler_pool_violation(&format!("{source} {bypass}")).is_some());
+        }
+    }
+    for source in [
+        "State(state) AuthUser require_pool(&state.database)",
+        "State(state) AuthUser require_pool(&state.control)",
+        "State(state) AuthUser user.tenant_pool(other)",
+        "State(state) AuthUser tenant_pool(state)",
+    ] {
+        assert!(business_handler_pool_violation(source).is_some());
+    }
 }
 
 #[tokio::test]

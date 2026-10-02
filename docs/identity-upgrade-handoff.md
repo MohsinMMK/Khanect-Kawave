@@ -80,10 +80,32 @@ S5 latest04969c3 owns the production required-PDF provider bridge. S1's draft no
 
 Current slot release report `/tmp/kawave-s1-slot-release.json`: active command none, no failure being fixed, lock absent, no owned containers, only incumbent ports55200/55201. S4 may receive the next grant. Native parent outbound notification still returns `An earlier turn submission is not yet confirmed`; branch/docs and final-turn notification are the durable relay.
 
-## S1 mail-clock follow-up (unvalidated source)
+## S1 mail-clock follow-up (scoped validation completed)
 
 The quota contention finding now has S1 source: `email::reserve_quota_live` samples the DB clock in a separate statement after the durable per-service row lock. Lifecycle production drain consumes it; explicit timestamp-directed reserve remains compatible with deterministic window simulations. S5 should consume the new live API in its reconciled admission boundary; no second quota engine is introduced. A new ignored real-DB fixture observes the waiter's PostgreSQL Lock state, releases the actual pacing-row lock, and requires reservation/event timestamps at or after release. The latest source was formatted and `git diff --check` passed. Compile/unit/email17DB follow-up remains unrun because S4 owns the heavy slot. Earlier feature/context manifests do not cover this source change; coordinator must schedule its exact-commit gate and owner review. No environment variable is added.
 
 Static follow-up after d0b9f1c: shared mount signatures are unchanged on S3 54156049/S4 ad7e29a/S5 8850f73; runtime draft fixture now uses actual `DatabaseState::Missing`. S5 dirty held-source transaction change follows required source-before-delivery order but quota admission remains after the guard/marker and the provider fixture references nonexistent `email_quota_events`; correction was returned through parent, with `email_send_events` as the current retained table. Ordinary S2 snapshot capture and S3 quote issue still freeze null issuer contacts despite saved S1 configuration; owners must consume `to_jsonb(shop_settings)->>'business_address'/'business_phone'/'business_email'` in future issue snapshots while preserving old immutable bytes. These are explicit observed integration gaps, not fresh acceptance claims. S2 was assigned fresh tenant migration0069; canonical optional accepted_offer DTO/init/display fixes remain owner work.
 
 Further static packet correction: legacy-public is registered in `kawave_control.legacy_business`, not in managed `businesses`. The prepared worker now enumerates both registries and the canonical legacy guard locks/verifies its explicit public-schema row; managed guards still require ready status and exact directory schema. Real managed/legacy dispatch/cross-schema tests remain required after controlled imports; an apply-check is not runtime evidence.
+
+## Quota-clock admission gate and explicit slot release
+
+Coordinator grant `identity-live-quota-validation-05` ran through `heavy_slot.py identity -- python3 /tmp/kawave-s1-feature-validation.py quota-live-clock fmt clippy unit email_list email` against exact clean HEAD `0fb85d63808eedcbcc2bdc02947d934e07f4b433`, containing backend quota fix `d0b9f1c4e69d043420ba959c65c3a96291d2096a`. All commands below returned zero from `identity/backend`, with target `/tmp/kawave-foundation-check-target`, two build jobs and one DB test thread:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo test --locked email::live_tests -- --ignored --list
+cargo test --locked email::live_tests -- --ignored --test-threads=1
+```
+
+202 unit tests passed and 208 were ignored. The ignored email list contained exactly17 tests, then all17 passed, including `production_quota_clock_is_sampled_after_real_row_lock_wait`. [Quota manifest](identity-quota-validation.json) records clean unchanged HEAD/status, identical tracked/untracked source hashes, exact command arrays, durations and log hashes. Original manifest SHA-256 is `e1770febaefcaf26ec5d1ce12d0e31ae6acb56a170c0cec964943c327f368ad1`; logs remain `/tmp/kawave-s1-feature-validation/quota-live-clock/`. All owned test databases were removed; the same two incumbent container IDs and ports55200/55201 remained before/after. The runner exited0 and removed the shared heavy-slot lock. **S1 explicitly releases the heavy slot; there is no active S1 heavy command or failing gate being repaired.**
+
+This result replaces the prior pending quota compile/unit/email17 gate; it does not compile the prepared combined route packet or validate S5's current dispatch correction. Coordinator-controlled assembly, combined resource/authorization/financial/browser/restore checks and independent review remain pending. No production provider, protected database, new environment variable, remote push or deployment was used. The parent outbound notification again returned `An earlier turn submission is not yet confirmed`; this evidence commit is the durable relay.
+
+## Narrow combined-source tenant inventory correction
+
+Parent returned combined `3d2bc926` unit failure to S1: document delivery's reviewed `authorized_document(state: &AppState, user: &AuthUser, ...)` correctly resolves `user.tenant_pool(state)`, but the existing spelling inventory accepted only `tenant_pool(&state)`. The narrow correction accepts either AuthUser method-call spelling; it does not allow a free `tenant_pool(state)` call, another state selector, direct database/control-pool access, or search-path mutation. Existing module coverage threshold and control-plane exclusions remain. New pure regression `route_pool_inventory_accepts_borrowed_state_and_rejects_pool_bypasses` covers both accepted spellings and negative cases, including a valid lookup combined with a bypass. Static inventory remains bounded source evidence rather than behavioral tenant isolation proof.
+
+Non-compiling `rustfmt --edition 2024 backend/src/live_tests_tenancy.rs` and `git diff --check` passed. Lightweight read-only spelling checks passed14 positive/negative cases and all20 identity/23 combined business HTTP modules, recorded at `/tmp/kawave-s1-tenant-inventory-followup.json`. This mirror is not Rust test execution. Coordinator is importing the correction and owns the actual targeted Rust fixture, corrected combined units, resource scheduling and final independent review. No protected DB/service, other lane source, heavy test run or environment variable was changed.
