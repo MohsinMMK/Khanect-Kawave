@@ -1152,6 +1152,15 @@ pub(crate) async fn freeze_quote_lines_tx(
                 gross: money_string(line.line_amount),
                 discount: money_string(discount),
                 net: money_string(net),
+                render_line: super::ledger::document_snapshot::RenderDocumentLine {
+                    line_no: (index + 1) as i32,
+                    line_kind: line.kind.clone(),
+                    quantity: quantity_string(line.quantity),
+                    unit_price: money_string(line.unit_price),
+                    gross_amount: money_string(line.line_amount),
+                    net_amount: Some(money_string(net)),
+                    identity: quote_approval::quote_render_line_identity(&line.identity_snapshot)?,
+                },
             })
         })
         .collect::<Result<Vec<_>, AppError>>()?;

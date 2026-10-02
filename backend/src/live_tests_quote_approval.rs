@@ -59,7 +59,17 @@ fn quote_grants_bind_business_quote_revision_snapshot_and_scope() {
                  revision: &str,
                  hash: &str,
                  approve| {
-        validate_resource_binding(g, business, quote, revision, hash, approve, before)
+        validate_resource_binding(
+            g,
+            QuoteResourceIdentity {
+                business_id: business,
+                quote_id: quote,
+                revision_id: revision,
+                snapshot_hash: hash,
+            },
+            approve,
+            before,
+        )
     };
     assert!(
         check(
@@ -139,10 +149,12 @@ fn quote_grants_expire_at_exact_deadline_and_revoke_without_disclosure() {
     let check = |g: &QuoteResourceBinding, at| {
         validate_resource_binding(
             g,
-            "business-a",
-            "quote-a",
-            "revision-1",
-            &"a".repeat(64),
+            QuoteResourceIdentity {
+                business_id: "business-a",
+                quote_id: "quote-a",
+                revision_id: "revision-1",
+                snapshot_hash: &"a".repeat(64),
+            },
             true,
             at,
         )
@@ -261,15 +273,33 @@ fn quote_customer_evidence_never_attributes_the_issuer_and_bounds_user_agent() {
     );
 }
 
+fn with_canonical_lines(mut value: serde_json::Value) -> serde_json::Value {
+    for line in value["lines"].as_array_mut().unwrap() {
+        line["render_line"] = serde_json::json!({
+            "line_no": line["line_no"], "line_kind":"accessory",
+            "quantity":line["quantity"], "unit_price":line["unit_price"],
+            "gross_amount":line["gross"], "net_amount":line["net"],
+            "identity": {
+                "recorded_at_posting":false,"brand":null,"product_name":line["description"],
+                "variant_name":null,"sku":line["sku"],"service_name":null,
+                "base_unit_name":null,"base_unit_symbol":line["unit_symbol"],
+                "pack_name":null,"pack_symbol":null,"transaction_quantity":null,
+                "transaction_unit_price":null,"imeis":[],"serial":null
+            }
+        });
+    }
+    value
+}
+
 #[test]
 fn quote_public_snapshot_rejects_internal_fields_instead_of_serializing_arbitrary_json() {
-    let value = serde_json::json!({
+    let value = with_canonical_lines(serde_json::json!({
         "business": {"display_name":"Shop", "legal_name":null, "address":null, "phone":null, "email":null},
         "customer":null, "quote_number":"QT-000001", "currency":"QAR", "tax_label":"Not a tax invoice",
         "terms":null, "customer_reference":null,
         "lines":[{"line_no":1,"description":"Item","sku":"ITEM-1","quantity":"1.0000","unit_symbol":"pc","unit_price":"10.00","gross":"10.00","discount":"1.00","net":"9.00"}],
         "gross":"10.00","discount":"1.00","net":"9.00"
-    });
+    }));
     let snapshot: QuotePublicSnapshot = serde_json::from_value(value.clone()).unwrap();
     let safe = serde_json::to_value(snapshot).unwrap();
     for forbidden in [
@@ -292,14 +322,33 @@ fn quote_public_snapshot_rejects_internal_fields_instead_of_serializing_arbitrar
 
 #[test]
 fn quote_snapshot_reconciles_exact_cents_and_rejects_unreviewed_currency_or_tax_scope() {
-    let mut snapshot: QuotePublicSnapshot = serde_json::from_value(serde_json::json!({
+    let mut snapshot: QuotePublicSnapshot = serde_json::from_value(with_canonical_lines(serde_json::json!({
         "business": {"display_name":"Shop", "legal_name":null, "address":null, "phone":null, "email":null},
         "customer":null, "quote_number":"QT-000001", "currency":"QAR", "tax_label":"Not a tax invoice",
         "terms":null, "customer_reference":null,
         "lines":[{"line_no":1,"description":"Item","sku":null,"quantity":"3.0000","unit_symbol":"pc","unit_price":"0.33","gross":"1.00","discount":"0.10","net":"0.90"}],
         "gross":"1.00","discount":"0.10","net":"0.90"
-    })).unwrap();
+    }))).unwrap();
     assert!(snapshot.validate().is_ok());
+    let document =
+        canonical_quote_document("quote-a", 1, "2026-10-02T12:00:00Z", &snapshot).unwrap();
+    assert_eq!(document.amounts.subtotal, "1.00");
+    assert_eq!(document.amounts.total, "0.90");
+    assert_eq!(document.lines[0].gross_amount, "1.00");
+    assert_eq!(document.lines[0].net_amount.as_deref(), Some("0.90"));
+    assert_eq!(document.original_on_account, "0.00");
+    assert!(!document.lines[0].identity.recorded_at_posting);
+    assert!(document.terms.due_on.is_none());
+    assert_eq!(
+        render_document_sha256(&document).unwrap(),
+        render_document_sha256(
+            &canonical_quote_document("quote-a", 1, "2026-10-02T12:00:00Z", &snapshot).unwrap()
+        )
+        .unwrap()
+    );
+    let mut changed_canonical = snapshot.clone();
+    changed_canonical.lines[0].render_line.net_amount = Some("0.91".into());
+    assert!(changed_canonical.validate().is_err());
     let hash = snapshot
         .canonical_hash("business-a", "quote-a", "revision-1")
         .unwrap();
@@ -314,6 +363,23 @@ fn quote_snapshot_reconciles_exact_cents_and_rejects_unreviewed_currency_or_tax_
         snapshot
             .canonical_hash("business-a", "quote-a", "revision-2")
             .unwrap()
+    );
+    let mut offered_text = snapshot.clone();
+    offered_text.terms = Some("Delivery after customer confirmation.".into());
+    assert_ne!(
+        hash,
+        offered_text
+            .canonical_hash("business-a", "quote-a", "revision-1")
+            .unwrap()
+    );
+    // Free-text/reference are extra offer facts; the bound quote hash covers
+    // them even where the current shared financial DTO has no field for them.
+    assert_eq!(
+        render_document_sha256(&document).unwrap(),
+        render_document_sha256(
+            &canonical_quote_document("quote-a", 1, "2026-10-02T12:00:00Z", &offered_text).unwrap()
+        )
+        .unwrap()
     );
     snapshot.net = "0.91".into();
     assert!(snapshot.validate().is_err());
@@ -350,7 +416,7 @@ async fn fixture(pool: &sqlx::PgPool) -> String {
         .unwrap();
     sqlx::query("INSERT INTO accounting_periods(id,name,starts_on,ends_on,status,created_by_user_id) VALUES('quote-period','Quote period','2026-01-01','2027-01-01','open',$1)")
         .bind(&actor).execute(pool).await.unwrap();
-    sqlx::raw_sql("INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active,email) VALUES('quote-customer','Frozen Customer',TRUE,FALSE,TRUE,'customer@example.com'); INSERT INTO services(id,name,is_active,base_selling_price) VALUES('quote-service','Professional service',TRUE,21.00)").execute(pool).await.unwrap();
+    sqlx::raw_sql("INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active,email) VALUES('quote-customer','Frozen Customer',TRUE,FALSE,TRUE,'customer@example.com'); UPDATE parties SET customer_payment_terms_days=30,phone='12345678' WHERE id='quote-customer'; INSERT INTO services(id,name,is_active,base_selling_price) VALUES('quote-service','Professional service',TRUE,21.00)").execute(pool).await.unwrap();
     sqlx::query("INSERT INTO promotions(id,name,discount_kind,discount_value,starts_at,ends_at,created_by_user_id) VALUES('quote-promo','Quote discount','percentage',10,clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 day',$1)")
         .bind(&actor).execute(pool).await.unwrap();
     actor
@@ -464,11 +530,32 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
     assert_eq!(revision.snapshot.discount, "2.10");
     assert_eq!(revision.snapshot.net, "18.90");
     let link = grant(&scope, &actor, &revision, Duration::minutes(30)).await;
-    sqlx::raw_sql("UPDATE services SET base_selling_price=99.00,name='Changed service' WHERE id='quote-service';UPDATE promotions SET is_active=FALSE WHERE id='quote-promo';UPDATE parties SET display_name='Changed customer' WHERE id='quote-customer'").execute(&pool).await.unwrap();
+    sqlx::raw_sql("UPDATE services SET base_selling_price=99.00,name='Changed service' WHERE id='quote-service';UPDATE promotions SET is_active=FALSE WHERE id='quote-promo';UPDATE parties SET display_name='Changed customer',phone='87654321',email='changed@example.com',customer_payment_terms_days=1 WHERE id='quote-customer';UPDATE shop_settings SET shop_name='Changed Shop' WHERE id=1").execute(&pool).await.unwrap();
     let public = view_customer_quote(&scope, &revision.quote_id, link.secret.delivery_secret())
         .await
         .unwrap();
     assert_eq!(public.snapshot.net, "18.90");
+    assert_eq!(public.snapshot.payment_terms_days, Some(30));
+    assert_eq!(public.render_document.terms.payment_terms_days, Some(30));
+    assert_eq!(public.render_document.amounts.total, "18.90");
+    assert_eq!(
+        public
+            .render_document
+            .customer
+            .as_ref()
+            .unwrap()
+            .email
+            .as_deref(),
+        Some("customer@example.com")
+    );
+    assert_eq!(
+        public.render_document.issuer.name.as_deref(),
+        Some("Frozen Shop")
+    );
+    assert_eq!(
+        public.render_document_sha256,
+        render_document_sha256(&public.render_document).unwrap()
+    );
     assert_eq!(
         public.snapshot.customer.as_ref().unwrap().display_name,
         "Frozen Customer"
@@ -582,6 +669,8 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
     ] {
         assert!(sqlx::raw_sql(statement).execute(&pool).await.is_err());
     }
+    // The accepted agreement must survive another current-party/group term change.
+    sqlx::raw_sql("INSERT INTO customer_groups(id,name,payment_terms_days) VALUES('quote-changed-group','Changed terms',60);UPDATE parties SET customer_payment_terms_days=NULL,customer_group_id='quote-changed-group' WHERE id='quote-customer'").execute(&pool).await.unwrap();
     let fulfill = || SalesWorkFulfillmentRequest {
         credit_override_reason: None,
         idempotency_key: "quote-fulfill".into(),
@@ -599,18 +688,61 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
             cash_session_id: None,
         }],
     };
-    let sale = fulfill_sales_work(&pool, &actor, &revision.quote_id, fulfill())
-        .await
-        .unwrap();
-    let replay = fulfill_sales_work(&pool, &actor, &revision.quote_id, fulfill())
-        .await
-        .unwrap();
+    let (sale, replay) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(
+            fulfill_sales_work(&pool, &actor, &revision.quote_id, fulfill()),
+            fulfill_sales_work(&pool, &actor, &revision.quote_id, fulfill()),
+        )
+    })
+    .await
+    .unwrap();
+    let sale = sale.unwrap();
+    let replay = replay.unwrap();
     assert_eq!(sale.document.id, replay.document.id);
     assert_eq!(
         sale.document.sales_work_item_id.as_deref(),
         Some(revision.quote_id.as_str())
     );
     assert_eq!(sale.document.original_on_account, "18.90");
+    assert_eq!(
+        sale.document.render_document.terms.payment_terms_days,
+        Some(30)
+    );
+    assert_eq!(
+        sale.document.render_document.terms.provenance,
+        "accepted_quote_revision"
+    );
+    assert_eq!(
+        sale.document
+            .render_document
+            .customer
+            .as_ref()
+            .unwrap()
+            .name
+            .as_deref(),
+        Some("Frozen Customer")
+    );
+    assert_eq!(
+        sale.document
+            .render_document
+            .customer
+            .as_ref()
+            .unwrap()
+            .email
+            .as_deref(),
+        Some("customer@example.com")
+    );
+    assert_eq!(
+        sale.document.render_document.issuer.name.as_deref(),
+        Some("Frozen Shop")
+    );
+    let terms: (i32, String, bool) = sqlx::query_as("SELECT se.payment_terms_days_snapshot,se.payment_terms_snapshot_source,se.due_on=(d.posted_at AT TIME ZONE 'UTC')::date+30 FROM subledger_entries se JOIN documents d ON d.id=se.document_id WHERE se.document_id=$1 AND se.entry_kind='receivable'")
+        .bind(&sale.document.id).fetch_one(&pool).await.unwrap();
+    assert_eq!(terms, (30, "accepted_quote_revision".into(), true));
+    assert_eq!(
+        sale.document.render_document_sha256,
+        replay.document.render_document_sha256
+    );
     assert_eq!(
         approve_customer_quote(
             &scope,

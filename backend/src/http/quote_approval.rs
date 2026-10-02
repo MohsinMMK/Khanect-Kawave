@@ -254,12 +254,6 @@ pub async fn send(
     use crate::document_delivery::repository::{DeliveryAccess, enqueue};
     user.require_capability(Capability::DeliveryRequest)?;
     user.require_capability(Capability::SalesDocumentIssue)?;
-    let config = crate::email::EmailConfig::from_env().map_err(|_| AppError::unavailable())?;
-    config.validate().map_err(|_| AppError::unavailable())?;
-    if !config.can_send() {
-        return Err(AppError::unavailable());
-    }
-    let key = config.require_key().map_err(|_| AppError::unavailable())?;
     let pool = user.tenant_pool(&state)?;
     let scope = QuoteBusinessScope {
         business_id: business_id(&user),
@@ -281,6 +275,14 @@ pub async fn send(
         tx.commit().await?;
         return Ok(Json(result));
     }
+    // Current staff authority gates replay; a later mail-disable switch cannot
+    // invalidate the receipt of an already committed queued request.
+    let config = crate::email::EmailConfig::from_env().map_err(|_| AppError::unavailable())?;
+    config.validate().map_err(|_| AppError::unavailable())?;
+    if !config.can_send() {
+        return Err(AppError::unavailable());
+    }
+    let key = config.require_key().map_err(|_| AppError::unavailable())?;
     let frozen = quotes::get_current_quote_revision_tx(&mut tx, &scope, &id).await?;
     if frozen.revision_id != revision
         || frozen.snapshot_hash != request.snapshot_hash
@@ -333,7 +335,7 @@ pub async fn send(
     };
     let envelope = crate::email::seal_quote_notification(&key, &binding, &content)
         .map_err(|_| AppError::internal())?;
-    let render = render_quote_snapshot(scope.business_id, &frozen);
+    let render = render_quote_snapshot(scope.business_id, &frozen)?;
     let delivery = enqueue(
         &mut tx,
         &DeliveryAccess {
@@ -397,11 +399,22 @@ fn delivery_error(error: crate::document_delivery::contract::DeliveryError) -> A
 fn render_quote_snapshot(
     business_id: &str,
     revision: &QuoteRevisionView,
-) -> crate::document_delivery::contract::RenderSnapshot {
+) -> Result<crate::document_delivery::contract::RenderSnapshot, AppError> {
     use crate::document_delivery::contract::{DisplayFact, RenderLine, RenderSnapshot};
-    let identity = |party: &QuotePublicParty| {
+    use crate::domain::ledger::document_snapshot::{DocumentIdentity, render_document_sha256};
+    let document = &revision.render_document;
+    if document.contract_version != 1
+        || document.document_type != "quotation"
+        || document.currency != "QAR"
+        || document.tax_applied
+        || document.document_id != revision.quote_id
+        || document.snapshot_version != revision.revision_number
+        || render_document_sha256(document)? != revision.render_document_sha256
+    {
+        return Err(AppError::internal());
+    }
+    let identity = |party: &DocumentIdentity| {
         [
-            party.legal_name.clone(),
             party.address.clone(),
             party.phone.clone(),
             party.email.clone(),
@@ -411,84 +424,119 @@ fn render_quote_snapshot(
         .collect::<Vec<_>>()
     };
     let snapshot = &revision.snapshot;
-    RenderSnapshot {
+    let mut terms = Vec::new();
+    if let Some(days) = document.terms.payment_terms_days {
+        terms.push(DisplayFact {
+            label: "Payment terms (days)".into(),
+            value: days.to_string(),
+        });
+    }
+    if let Some(text) = &snapshot.terms {
+        terms.push(DisplayFact {
+            label: "Terms".into(),
+            value: text.clone(),
+        });
+    }
+    terms.push(DisplayFact {
+        label: "Valid until".into(),
+        value: revision.expires_at.clone(),
+    });
+    let render = RenderSnapshot {
         business_id: business_id.into(),
-        document_id: revision.quote_id.clone(),
-        snapshot_version: revision.revision_number,
+        document_id: document.document_id.clone(),
+        snapshot_version: document.snapshot_version,
+        // Quote identity covers the shared DTO's immutable public facts plus
+        // exact offered text/reference and revision/business binding. The S2
+        // DTO's own official digest is separately exposed in the quote envelope.
         snapshot_checksum: revision.snapshot_hash.clone(),
         identity_provenance: "recorded_at_issue".into(),
-        document_number: snapshot.quote_number.clone(),
+        document_number: document.document_number.clone(),
         document_label: "Quotation".into(),
+        counterparty_label: "Customer".into(),
         document_state: "issued".into(),
-        issued_on: revision.issued_at.clone(),
-        currency: "QAR".into(),
-        business_name: snapshot.business.display_name.clone(),
-        business_identity: identity(&snapshot.business),
-        customer_name: snapshot.customer.as_ref().map(|c| c.display_name.clone()),
-        customer_identity: snapshot.customer.as_ref().map(identity).unwrap_or_default(),
+        issued_on: document.issued_at.clone().ok_or_else(AppError::internal)?,
+        currency: document.currency.clone(),
+        business_name: document
+            .issuer
+            .name
+            .clone()
+            .ok_or_else(AppError::internal)?,
+        business_identity: identity(&document.issuer),
+        customer_name: document
+            .customer
+            .as_ref()
+            .and_then(|customer| customer.name.clone()),
+        customer_identity: document.customer.as_ref().map(identity).unwrap_or_default(),
         references: snapshot
             .customer_reference
             .as_ref()
-            .map(|r| {
+            .map(|reference| {
                 vec![DisplayFact {
                     label: "Customer reference".into(),
-                    value: r.clone(),
+                    value: reference.clone(),
                 }]
             })
             .unwrap_or_default(),
-        terms: snapshot
-            .terms
-            .as_ref()
-            .map(|t| {
-                vec![
-                    DisplayFact {
-                        label: "Terms".into(),
-                        value: t.clone(),
-                    },
-                    DisplayFact {
-                        label: "Valid until".into(),
-                        value: revision.expires_at.clone(),
-                    },
-                ]
-            })
-            .unwrap_or_else(|| {
-                vec![DisplayFact {
-                    label: "Valid until".into(),
-                    value: revision.expires_at.clone(),
-                }]
-            }),
-        lines: snapshot
+        terms,
+        lines: document
             .lines
             .iter()
-            .map(|l| RenderLine {
-                description: l.description.clone(),
-                identity: l
-                    .sku
-                    .as_ref()
-                    .map(|sku| vec![format!("SKU {sku}")])
-                    .unwrap_or_default(),
-                quantity: l.quantity.clone(),
-                unit_price: l.unit_price.clone(),
-                amount: l.net.clone(),
+            .map(|line| {
+                let identity = &line.identity;
+                let mut facts = [
+                    identity.brand.clone(),
+                    identity.variant_name.clone(),
+                    identity.sku.clone(),
+                    identity.pack_name.clone(),
+                    identity.pack_symbol.clone(),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>();
+                facts.extend(identity.imeis.iter().map(|imei| format!("IMEI {imei}")));
+                if let Some(serial) = &identity.serial {
+                    facts.push(format!("Serial {serial}"));
+                }
+                Ok(RenderLine {
+                    description: identity
+                        .product_name
+                        .clone()
+                        .or_else(|| identity.service_name.clone())
+                        .ok_or_else(AppError::internal)?,
+                    identity: facts,
+                    quantity: identity
+                        .transaction_quantity
+                        .clone()
+                        .unwrap_or_else(|| line.quantity.clone()),
+                    unit_price: identity
+                        .transaction_unit_price
+                        .clone()
+                        .unwrap_or_else(|| line.unit_price.clone()),
+                    amount: line.net_amount.clone().ok_or_else(AppError::internal)?,
+                })
             })
-            .collect(),
+            .collect::<Result<Vec<_>, AppError>>()?,
         totals: vec![
             DisplayFact {
-                label: "Subtotal".into(),
-                value: snapshot.gross.clone(),
+                label: "Subtotal QAR".into(),
+                value: document.amounts.subtotal.clone(),
             },
             DisplayFact {
-                label: "Discount".into(),
-                value: snapshot.discount.clone(),
+                label: "Discount QAR".into(),
+                value: document.amounts.discount.clone(),
             },
             DisplayFact {
                 label: "Total QAR".into(),
-                value: snapshot.net.clone(),
+                value: document.amounts.total.clone(),
             },
         ],
+        // A quote has no payment/AR posting; the canonical DTO records zero
+        // original_on_account but the artifact makes no settlement claim.
         payment_at_posting: Vec::new(),
         customer_note: Some("Not a tax invoice. Approval does not reserve stock.".into()),
-    }
+    };
+    render.validate().map_err(delivery_error)?;
+    Ok(render)
 }
 
 /// S5 registers this for purpose=quote_approval after the shared foundations are
