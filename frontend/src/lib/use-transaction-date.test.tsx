@@ -97,6 +97,7 @@ describe("business-scoped date admission controls", () => {
   })
   it("honors server enablement independently of role eligibility", async () => {
     const view = setup()
+    await waitFor(() => expect(view.result.current.canPost).toBe(true))
     vi.mocked(fetchTransactionDateReadiness).mockResolvedValue({
       ...ready,
       historical_posting_enabled: false,
@@ -140,6 +141,7 @@ describe("business-scoped date admission controls", () => {
   })
   it("requires the exact historical money operation to be enabled", async () => {
     const view = setup({ workflow: "customer_deposit" })
+    await waitFor(() => expect(view.result.current.canPost).toBe(true))
     vi.mocked(fetchTransactionDateReadiness).mockResolvedValue({
       ...ready,
       historical_money_operations: [],
