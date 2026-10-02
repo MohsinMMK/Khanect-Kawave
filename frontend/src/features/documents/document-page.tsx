@@ -42,7 +42,7 @@ import {
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { formatQatarPostedOn } from "@/lib/posted-on"
+import { documentDateFacts } from "@/lib/render-document-dates"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import { staffLabel } from "@/lib/staff-labels"
@@ -132,9 +132,11 @@ export function DocumentPage() {
   const humanTitle = doc
     ? `${staffLabel(doc.doc_type)} ${doc.doc_number}`
     : "Document"
-  const humanDescription = doc
-    ? `Posted ${formatQatarPostedOn(doc.posted_at)}${partyName ? ` · ${partyName}` : ""}.`
-    : undefined
+  const dates = doc ? documentDateFacts(doc) : null
+  const humanDescription =
+    doc && dates
+      ? `Transaction date: ${dates.transactionDate} · Recorded at (Qatar): ${dates.recordedAt}${partyName ? ` · ${partyName}` : ""}.`
+      : undefined
 
   return (
     <div className="flex min-w-0 flex-col gap-6">

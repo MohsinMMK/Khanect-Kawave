@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
 import { moneyEqual, moneyPositive, sumMoney } from "@/lib/money"
-import { formatPostedOn } from "@/lib/posted-on"
+import { documentDateFacts } from "@/lib/render-document-dates"
 import { staffLabel } from "@/lib/staff-labels"
 import { InvoiceItems, type CustomerInvoiceProps } from "./customer-invoice"
 import {
@@ -36,6 +36,7 @@ export function SalesInvoice({
   onReverse,
 }: CustomerInvoiceProps & { onReverse?: () => void }) {
   const totals = invoiceTotals(document)
+  const dates = documentDateFacts(document)
   const payments = document.settlements.filter(
     (payment) => payment.method !== "on_account"
   )
@@ -66,7 +67,11 @@ export function SalesInvoice({
             <Badge variant="secondary">{staffLabel(document.status)}</Badge>
           </div>
           <p dir="auto">
-            <bdi>{formatPostedOn(document.posted_at)}</bdi> ·{" "}
+            Transaction date: <bdi>{dates.transactionDate}</bdi>
+          </p>
+          <p dir="auto">{dates.transactionDateNote}</p>
+          <p dir="auto">
+            Recorded at (Qatar): <bdi>{dates.recordedAt}</bdi> ·{" "}
             <bdi>{invoiceTaxNote(document)}</bdi>
           </p>
         </div>
@@ -147,7 +152,7 @@ export function SalesInvoice({
               <div>
                 <h3>Invoice posted</h3>
                 <p dir="auto">
-                  <bdi>{formatPostedOn(document.posted_at)}</bdi>
+                  Recorded at (Qatar): <bdi>{dates.recordedAt}</bdi>
                 </p>
               </div>
               <MoneyText value={totals.total} />

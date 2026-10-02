@@ -13,7 +13,7 @@ import { MoneyText } from "@/components/money-text"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
 import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
 import { moneyEqual } from "@/lib/money"
-import { formatPostedOn } from "@/lib/posted-on"
+import { documentDateFacts } from "@/lib/render-document-dates"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DocumentView } from "@/lib/types"
 import { invoiceDisplayLines } from "./invoice-lines"
@@ -131,6 +131,7 @@ export function CustomerInvoice({
   const documentNumber =
     document.render_document?.document_number ?? document.doc_number
   const totals = invoiceTotals(document)
+  const dates = documentDateFacts(document)
   const recordedAccount = invoiceRecordedAccount(document)
   const payments = document.settlements.filter(
     (item) => item.method !== "on_account"
@@ -150,13 +151,14 @@ export function CustomerInvoice({
           <strong dir="auto">{invoiceCustomerName(document, partyName)}</strong>
         </div>
         <div>
-          <span>Invoice date</span>
+          <span>Transaction date</span>
           <strong>
-            <bdi>
-              {formatPostedOn(
-                document.render_document?.issued_at ?? document.posted_at
-              )}
-            </bdi>
+            <bdi>{dates.transactionDate}</bdi>
+          </strong>
+          <span>{dates.transactionDateNote}</span>
+          <span>Recorded at (Qatar)</span>
+          <strong>
+            <bdi>{dates.recordedAt}</bdi>
           </strong>
         </div>
       </div>
