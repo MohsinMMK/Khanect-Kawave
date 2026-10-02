@@ -20,6 +20,8 @@ import { newIdempotencyKey } from "@/lib/idempotency"
 import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import {
+  assertArtifactIdentity,
+  requestPdfDownload,
   createDocumentArtifact,
   deliveryCanRetry,
   deliveryStatusLabel,
@@ -86,18 +88,12 @@ export function DocumentDeliveryPanel({
     if ("pdf_checksum" in result) {
       try {
         capture.assertCurrent()
-        if (
-          result.document_id !== document.id ||
-          result.snapshot_version !==
-            document.render_document?.snapshot_version ||
-          result.snapshot_checksum !== document.render_document_sha256 ||
-          result.selection.template !== selection.template ||
-          result.selection.template_version !== selection.template_version ||
-          result.selection.paper !== selection.paper
-        )
-          throw new Error(
-            "The artifact does not match this document snapshot. Reload before downloading."
-          )
+        assertArtifactIdentity(result, {
+          documentId: document.id,
+          revision: document.render_document!.snapshot_version,
+          checksum: document.render_document_sha256!,
+          selection,
+        })
         const blob = await downloadDocumentArtifact(document.id, result.id, {
           assertCurrent: capture.assertCurrent,
           headers: capture.contextKey
@@ -106,12 +102,10 @@ export function DocumentDeliveryPanel({
         })
         await verifyArtifactBlob(blob, result)
         capture.assertCurrent()
-        const url = URL.createObjectURL(blob)
-        const link = window.document.createElement("a")
-        link.href = url
-        link.download = `${document.doc_number.replace(/[^A-Za-z0-9_-]/g, "_")}-${result.selection.paper}.pdf`
-        link.click()
-        window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+        requestPdfDownload(
+          blob,
+          `${document.doc_number}-${result.selection.paper}`
+        )
         setNotice(
           "Verified PDF download requested. Artifact bytes preserve this issued snapshot."
         )

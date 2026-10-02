@@ -960,6 +960,7 @@ export function SalesPlanningWorkspace() {
             canApprove={canAccept}
             canIssue={user.capabilities.includes("sales_document_issue")}
             canSend={user.capabilities.includes("delivery_request")}
+            canExport={user.capabilities.includes("document_export")}
             onChanged={reloadSelected}
             onAvailability={(availability) =>
               setRevisionAvailability((current) =>

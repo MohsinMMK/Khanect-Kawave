@@ -147,3 +147,36 @@ export function deliveryStatusLabel(delivery: DocumentDelivery) {
   }
   return labels[delivery.status] ?? delivery.status
 }
+
+export type ArtifactIdentity = {
+  documentId: string
+  revision: number
+  checksum: string
+  selection: ArtifactSelection
+}
+export function assertArtifactIdentity(
+  artifact: DocumentArtifact,
+  expected: ArtifactIdentity
+) {
+  if (
+    artifact.document_id !== expected.documentId ||
+    artifact.snapshot_version !== expected.revision ||
+    artifact.snapshot_checksum !== expected.checksum ||
+    artifact.selection.template !== expected.selection.template ||
+    artifact.selection.template_version !==
+      expected.selection.template_version ||
+    artifact.selection.paper !== expected.selection.paper
+  )
+    throw new Error(
+      "The artifact does not match the reviewed document, revision and output selection. Reload before downloading."
+    )
+}
+/** Requests a browser download only after caller verifies the private artifact bytes. */
+export function requestPdfDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = window.document.createElement("a")
+  link.href = url
+  link.download = `${filename.replace(/[^A-Za-z0-9_-]/g, "_")}.pdf`
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+}
