@@ -4,7 +4,6 @@ use axum::http::StatusCode;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::period::{
     OpenPeriod, Period, PeriodWrite, close_period, create_period, list_open_periods, list_periods,
     reopen_period,
@@ -15,16 +14,18 @@ pub async fn list(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<Period>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(list_periods(pool).await?))
 }
 
 pub async fn list_open(
     State(state): State<AppState>,
-    _user: AuthUser,
+    user: AuthUser,
 ) -> Result<Json<Vec<OpenPeriod>>, AppError> {
-    let pool = require_pool(&state.database)?;
+    let __tenant_pool = user.tenant_pool(&state)?;
+    let pool = &__tenant_pool;
     Ok(Json(list_open_periods(pool).await?))
 }
 
@@ -33,8 +34,9 @@ pub async fn create(
     user: AuthUser,
     Json(body): Json<PeriodWrite>,
 ) -> Result<(StatusCode, Json<Period>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(create_period(pool, &user.id, body).await?),
@@ -46,8 +48,9 @@ pub async fn close(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Period>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(close_period(pool, &user.id, &id).await?))
 }
 
@@ -56,7 +59,8 @@ pub async fn reopen(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Period>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(reopen_period(pool, &user.id, &id).await?))
 }

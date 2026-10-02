@@ -4,7 +4,6 @@ use axum::http::StatusCode;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::users::{
     CreateUserRequest, PatchUserRequest, UserRecord, create_user, list_users, patch_user,
 };
@@ -14,8 +13,9 @@ pub async fn list(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<UserRecord>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner])?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(list_users(pool).await?))
 }
 
@@ -24,8 +24,9 @@ pub async fn create(
     user: AuthUser,
     Json(body): Json<CreateUserRequest>,
 ) -> Result<(StatusCode, Json<UserRecord>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner])?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let created = create_user(pool, &user.id, body).await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -36,7 +37,8 @@ pub async fn patch(
     Path(id): Path<String>,
     Json(body): Json<PatchUserRequest>,
 ) -> Result<Json<UserRecord>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner])?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(patch_user(pool, &user.id, &id, body).await?))
 }

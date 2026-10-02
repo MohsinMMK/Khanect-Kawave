@@ -5,7 +5,6 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::pricing::{
     CustomerGroup, CustomerGroupWrite, ItemPricingView, ItemPricingWrite, PriceGroup,
     PriceGroupWrite, ResolvedPrice, create_customer_group as create_customer_group_record,
@@ -43,10 +42,9 @@ pub async fn price_groups(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<PriceGroup>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
-    Ok(Json(
-        list_price_group_records(require_pool(&state.database)?).await?,
-    ))
+    Ok(Json(list_price_group_records(&__tenant_pool).await?))
 }
 
 pub async fn create_price_group(
@@ -54,10 +52,11 @@ pub async fn create_price_group(
     user: AuthUser,
     Json(body): Json<PriceGroupWrite>,
 ) -> Result<(StatusCode, Json<PriceGroup>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(create_price_group_record(require_pool(&state.database)?, &user.id, body).await?),
+        Json(create_price_group_record(&__tenant_pool, &user.id, body).await?),
     ))
 }
 
@@ -67,9 +66,10 @@ pub async fn update_price_group(
     Path(id): Path<String>,
     Json(body): Json<PriceGroupWrite>,
 ) -> Result<Json<PriceGroup>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
     Ok(Json(
-        update_price_group_record(require_pool(&state.database)?, &user.id, &id, body).await?,
+        update_price_group_record(&__tenant_pool, &user.id, &id, body).await?,
     ))
 }
 
@@ -77,8 +77,9 @@ pub async fn customer_groups(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<CustomerGroup>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
-    let mut groups = list_customer_group_records(require_pool(&state.database)?).await?;
+    let mut groups = list_customer_group_records(&__tenant_pool).await?;
     if user.role == Role::Cashier {
         for group in &mut groups {
             group.credit_limit = None;
@@ -92,10 +93,11 @@ pub async fn create_customer_group(
     user: AuthUser,
     Json(body): Json<CustomerGroupWrite>,
 ) -> Result<(StatusCode, Json<CustomerGroup>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(create_customer_group_record(require_pool(&state.database)?, &user.id, body).await?),
+        Json(create_customer_group_record(&__tenant_pool, &user.id, body).await?),
     ))
 }
 
@@ -105,9 +107,10 @@ pub async fn update_customer_group(
     Path(id): Path<String>,
     Json(body): Json<CustomerGroupWrite>,
 ) -> Result<Json<CustomerGroup>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
     Ok(Json(
-        update_customer_group_record(require_pool(&state.database)?, &user.id, &id, body).await?,
+        update_customer_group_record(&__tenant_pool, &user.id, &id, body).await?,
     ))
 }
 
@@ -116,9 +119,10 @@ pub async fn item_pricing(
     user: AuthUser,
     Path((kind, id)): Path<(String, String)>,
 ) -> Result<Json<ItemPricingView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
     Ok(Json(
-        get_item_pricing_record(require_pool(&state.database)?, &kind, &id).await?,
+        get_item_pricing_record(&__tenant_pool, &kind, &id).await?,
     ))
 }
 
@@ -128,10 +132,10 @@ pub async fn replace_item_pricing(
     Path((kind, id)): Path<(String, String)>,
     Json(body): Json<ItemPricingWrite>,
 ) -> Result<Json<ItemPricingView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
     Ok(Json(
-        replace_item_pricing_record(require_pool(&state.database)?, &user.id, &kind, &id, body)
-            .await?,
+        replace_item_pricing_record(&__tenant_pool, &user.id, &kind, &id, body).await?,
     ))
 }
 
@@ -139,10 +143,9 @@ pub async fn promotions(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<PromotionSummary>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
-    Ok(Json(
-        list_promotion_records(require_pool(&state.database)?).await?,
-    ))
+    Ok(Json(list_promotion_records(&__tenant_pool).await?))
 }
 
 pub async fn promotion(
@@ -150,10 +153,9 @@ pub async fn promotion(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<PromotionView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
-    Ok(Json(
-        get_promotion_record(require_pool(&state.database)?, &id).await?,
-    ))
+    Ok(Json(get_promotion_record(&__tenant_pool, &id).await?))
 }
 
 pub async fn create_promotion(
@@ -161,10 +163,11 @@ pub async fn create_promotion(
     user: AuthUser,
     Json(body): Json<PromotionWrite>,
 ) -> Result<(StatusCode, Json<PromotionView>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(create_promotion_record(require_pool(&state.database)?, &user.id, body).await?),
+        Json(create_promotion_record(&__tenant_pool, &user.id, body).await?),
     ))
 }
 
@@ -174,9 +177,10 @@ pub async fn update_promotion(
     Path(id): Path<String>,
     Json(body): Json<PromotionWrite>,
 ) -> Result<Json<PromotionView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
     Ok(Json(
-        update_promotion_record(require_pool(&state.database)?, &user.id, &id, body).await?,
+        update_promotion_record(&__tenant_pool, &user.id, &id, body).await?,
     ))
 }
 
@@ -185,9 +189,10 @@ pub async fn promotion_preview(
     user: AuthUser,
     Json(body): Json<PromotionPreviewRequest>,
 ) -> Result<Json<PromotionPreview>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
     Ok(Json(
-        preview_automatic_promotions(require_pool(&state.database)?, body).await?,
+        preview_automatic_promotions(&__tenant_pool, body).await?,
     ))
 }
 
@@ -196,10 +201,11 @@ pub async fn resolve(
     user: AuthUser,
     Query(query): Query<ResolveQuery>,
 ) -> Result<Json<ResolvedPrice>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
     Ok(Json(
         resolve_price_pool(
-            require_pool(&state.database)?,
+            &__tenant_pool,
             query.party_id.as_deref(),
             &query.item_kind,
             &query.item_id,
