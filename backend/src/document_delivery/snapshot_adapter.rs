@@ -164,6 +164,10 @@ pub fn from_render_document(
             "purchase_return" => "Supplier return",
             "customer_receipt" => "Customer receipt",
             "supplier_payment" => "Supplier payment",
+            "customer_deposit" => "Customer deposit",
+            "customer_deposit_refund" => "Deposit refund",
+            "supplier_advance" => "Supplier advance",
+            "supplier_advance_refund" => "Advance refund",
             _ => "Business document",
         }
         .into(),

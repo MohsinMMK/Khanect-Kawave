@@ -70,26 +70,30 @@ pub fn render_html(
         }
         html.push_str("</section>");
     }
-    html.push_str("</div><table><thead>");
-    write!(html, "<tr><th colspan=\"3\">{} · {}</th></tr><tr><th>Item</th><th class=\"quantity\">Quantity</th><th class=\"amount\">Amount (QAR)</th></tr></thead><tbody>", escape_html(&snapshot.document_label), escape_html(&snapshot.document_number)).unwrap();
-    for line in &snapshot.lines {
-        write!(
-            html,
-            "<tr><td><strong dir=\"auto\">{}</strong>",
-            escape_html(&line.description)
-        )
-        .unwrap();
-        for identity in &line.identity {
+    html.push_str("</div>");
+    if !snapshot.lines.is_empty() {
+        html.push_str("<table><thead>");
+        write!(html, "<tr><th colspan=\"3\">{} · {}</th></tr><tr><th>Item</th><th class=\"quantity\">Quantity</th><th class=\"amount\">Amount (QAR)</th></tr></thead><tbody>", escape_html(&snapshot.document_label), escape_html(&snapshot.document_number)).unwrap();
+        for line in &snapshot.lines {
             write!(
                 html,
-                "<p class=\"identity\" dir=\"auto\">{}</p>",
-                escape_html(identity)
+                "<tr><td><strong dir=\"auto\">{}</strong>",
+                escape_html(&line.description)
             )
             .unwrap();
+            for identity in &line.identity {
+                write!(
+                    html,
+                    "<p class=\"identity\" dir=\"auto\">{}</p>",
+                    escape_html(identity)
+                )
+                .unwrap();
+            }
+            write!(html, "<p class=\"identity\">Unit price QAR {}</p></td><td class=\"quantity\" dir=\"ltr\">{}</td><td class=\"amount\" dir=\"ltr\">{}</td></tr>", escape_html(&line.unit_price), escape_html(&line.quantity), escape_html(&line.amount)).unwrap();
         }
-        write!(html, "<p class=\"identity\">Unit price QAR {}</p></td><td class=\"quantity\" dir=\"ltr\">{}</td><td class=\"amount\" dir=\"ltr\">{}</td></tr>", escape_html(&line.unit_price), escape_html(&line.quantity), escape_html(&line.amount)).unwrap();
+        html.push_str("</tbody></table>");
     }
-    html.push_str("</tbody></table><section class=\"totals\">");
+    html.push_str("<section class=\"totals\">");
     for fact in &snapshot.totals {
         fact_html(&mut html, &fact.label, &fact.value);
     }

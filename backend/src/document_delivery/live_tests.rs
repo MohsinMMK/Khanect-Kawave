@@ -317,6 +317,16 @@ async fn enqueue_artifacts_and_delivery_failure_boundaries() {
             .await
             .unwrap();
     assert_eq!(metadata.pdf_checksum, checksum(&bytes));
+    let status_metadata =
+        artifact::metadata(&pool, "business_alpha", &one.document_id, &artifact_id)
+            .await
+            .unwrap();
+    assert_eq!(status_metadata.pdf_checksum, metadata.pdf_checksum);
+    assert!(
+        artifact::metadata(&pool, "business_beta", &one.document_id, &artifact_id)
+            .await
+            .is_err()
+    );
     let mut tx = pool.begin().await.unwrap();
     let duplicate_artifact = artifact::store(&mut tx, &fixture(), &selection(), &fake_pdf())
         .await

@@ -636,3 +636,20 @@ fn mutated_attachment_filename_cannot_inject_mime_headers() {
     assert!(message.validate().is_err());
     assert!(LocalSpoolTransport::mime(&message).is_err());
 }
+
+#[test]
+fn account_only_receipt_uses_recorded_total_without_an_invoice_item_table() {
+    let mut document: crate::domain::ledger::document_snapshot::RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    document.document_type = "customer_deposit".into();
+    document.lines[0].line_kind = "account".into();
+    let snapshot =
+        super::snapshot_adapter::from_render_document("business_alpha", &document).unwrap();
+    assert!(snapshot.lines.is_empty());
+    assert_eq!(snapshot.document_label, "Customer deposit");
+    let html = render_html(&snapshot, &selection()).unwrap();
+    assert!(!html.contains("<table>"));
+    assert!(!html.contains("<th>Item</th>"));
+    assert!(html.contains("Total QAR"));
+    assert!(html.contains("0.02"));
+}

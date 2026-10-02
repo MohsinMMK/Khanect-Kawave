@@ -138,7 +138,7 @@ pub async fn artifact_status(
 ) -> Result<Response, DeliveryHttpError> {
     let (pool, access) =
         authorized_document(&state, &user, &id, Capability::DocumentExport).await?;
-    let (metadata, _) = artifact::download(&pool, &access.business_id, &id, &artifact_id).await?;
+    let metadata = artifact::metadata(&pool, &access.business_id, &id, &artifact_id).await?;
     Ok(no_store(Json(metadata)))
 }
 pub async fn download_artifact(
