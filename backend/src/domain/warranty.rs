@@ -210,16 +210,20 @@ pub async fn create_claim(
         return Err(AppError::validation("active warranty not found"));
     }
     let document_id = new_id();
+    let doc_number =
+        super::ledger::document_snapshot::allocate_document_number(&mut tx, "warranty_claim", "WC")
+            .await?;
     sqlx::query(
         "INSERT INTO documents (id, doc_type, status, doc_number, memo, posted_at, posted_by_user_id, created_by_user_id)
          VALUES ($1,'warranty_claim','posted',$2,$3,now(),$4,$4)",
     )
     .bind(&document_id)
-    .bind(format!("WC-{}", &document_id[..8]))
+    .bind(doc_number)
     .bind(write.notes.clone().unwrap_or_default())
     .bind(actor_id)
     .execute(&mut *tx)
     .await?;
+    super::ledger::document_snapshot::capture_issue_identity(&mut tx, &document_id).await?;
     let id = new_id();
     sqlx::query(
         "INSERT INTO warranty_claims (id, warranty_id, document_id, status, notes, created_by_user_id)
