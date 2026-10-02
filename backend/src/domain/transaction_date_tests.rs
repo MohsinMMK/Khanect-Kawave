@@ -1270,3 +1270,141 @@ async fn historical_http_readiness_typed_errors_and_staff_redaction_keep_authori
     assert_eq!(f.base.watermark().await, (Some(day("2026-06-01")), 1));
     f.base.pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "owned disposable PostgreSQL; coordinator heavy slot"]
+async fn historical_stock_age_pages_verified_null_inbound_and_rejects_missing_stale_anchors() {
+    use crate::domain::operational_reports::{OperationalReportFilter, operational_report};
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    async fn stock_age(
+        f: &HistoryFixture,
+        cursor: Option<String>,
+    ) -> Result<crate::domain::operational_reports::OperationalReport, AppError> {
+        operational_report(
+            &f.base.pool,
+            "stock_age",
+            OperationalReportFilter {
+                from_date: None,
+                to_date: None,
+                location_id: None,
+                entry_kind: None,
+                cursor,
+                limit: 1,
+            },
+            &f.base.actor,
+            true,
+            true,
+        )
+        .await
+    }
+    let _serial = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let f = HistoryFixture::new(postgres.migrated_pool().await).await;
+    let variant = crate::ids::new_id();
+    sqlx::query("INSERT INTO variants(id,product_id,sku,name,tracking_mode,condition_default,required_identifier_kind) SELECT $1,product_id,'DATE-AGE-SERIAL','Date age serialized','serialized','new','serial' FROM variants WHERE id=$2").bind(&variant).bind(&f.variant).execute(&f.base.pool).await.unwrap();
+    let location: String =
+        sqlx::query_scalar("SELECT current_location_id FROM shop_settings WHERE id=1")
+            .fetch_one(&f.base.pool)
+            .await
+            .unwrap();
+    for id in ["date-age-a", "date-age-b", "date-age-c"] {
+        sqlx::query("INSERT INTO devices(id,variant_id,condition_at_acquisition,status,acquisition_cost,current_cost,location_id,location_provenance) VALUES($1,$2,'new','available',10,10,$3,'legacy_current_shop_backfill')")
+            .bind(id).bind(&variant).bind(&location).execute(&f.base.pool).await.unwrap();
+    }
+    // Include one correctly dated inbound before traversing the entire null
+    // bucket, so both cursor branches and their boundary are exercised.
+    let capital: String =
+        sqlx::query_scalar("SELECT id FROM accounts WHERE account_purpose='capital'")
+            .fetch_one(&f.base.pool)
+            .await
+            .unwrap();
+    let opening=serde_json::from_value(serde_json::json!({"idempotency_key":"age-dated-opening","period_id":f.base.period,
+        "devices":[{"variant_id":variant,"condition":"new","unit_cost":"10.00","identifiers":[{"identifier_type":"serial","value":"HIST-AGE-SERIAL","manufacturer_scope":"Fictional test maker"}]}],
+        "lines":[{"account_id":capital,"debit":"0.00","credit":"10.00"}]})).unwrap();
+    crate::domain::opening::post_opening_dated(
+        &f.base.pool,
+        &f.base.actor,
+        opening,
+        past("2026-06-01"),
+    )
+    .await
+    .unwrap();
+    let first = stock_age(&f, None).await.unwrap();
+    assert_eq!(first.rows.len(), 1);
+    assert_eq!(first.rows[0]["transaction_date"], "2026-06-01");
+    let dated_cursor = first.next_cursor.clone().unwrap();
+    let mut cursor = first.next_cursor;
+    let mut ids = Vec::new();
+    let mut first_null_cursor = None;
+    while let Some(next) = cursor {
+        let page = stock_age(&f, Some(next)).await.unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert!(page.rows[0]["stocked_at"].is_null());
+        assert!(page.rows[0]["transaction_date"].is_null());
+        assert!(page.rows[0]["age_days"].is_null());
+        ids.push(page.rows[0]["device_id"].as_str().unwrap().to_string());
+        if first_null_cursor.is_none() {
+            first_null_cursor = page.next_cursor.clone();
+        }
+        cursor = page.next_cursor;
+    }
+    assert_eq!(ids, vec!["date-age-a", "date-age-b", "date-age-c"]);
+    let missing = URL_SAFE_NO_PAD.encode("v1\t-\tdate-age-missing\t");
+    assert_eq!(
+        stock_age(&f, Some(missing)).await.unwrap_err().code,
+        "validation_failed"
+    );
+    // A null anchor must still refer to a currently reportable device.
+    sqlx::query("UPDATE devices SET status='sold',location_id=NULL,location_provenance=NULL WHERE id='date-age-a'").execute(&f.base.pool).await.unwrap();
+    assert_eq!(
+        stock_age(&f, first_null_cursor).await.unwrap_err().code,
+        "validation_failed"
+    );
+    // A supplied null timestamp cannot substitute for a real inbound clock.
+    let dated_id = first.rows[0]["device_id"].as_str().unwrap();
+    let forged_null = URL_SAFE_NO_PAD.encode(format!("v1\t-\t{dated_id}\t"));
+    assert_eq!(
+        stock_age(&f, Some(forged_null)).await.unwrap_err().code,
+        "validation_failed"
+    );
+    // Replacing the latest inbound must invalidate the old actual-time anchor.
+    let mut tx = f.base.pool.begin().await.unwrap();
+    admit(&mut tx, &f.base.actor, &past("2026-06-02"), true)
+        .await
+        .unwrap();
+    for (quantity, value, kind) in [
+        (
+            rust_decimal::Decimal::NEGATIVE_ONE,
+            rust_decimal::Decimal::new(-10, 0),
+            "return_out",
+        ),
+        (
+            rust_decimal::Decimal::ONE,
+            rust_decimal::Decimal::new(10, 0),
+            "return_in",
+        ),
+    ] {
+        crate::domain::stock::insert_stock_event_no_doc(
+            &mut tx,
+            chrono::Utc::now(),
+            &variant,
+            Some(dated_id),
+            quantity,
+            rust_decimal::Decimal::new(10, 0),
+            value,
+            kind,
+            &f.base.actor,
+            &location,
+            "captured_current_shop",
+        )
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(
+        stock_age(&f, Some(dated_cursor)).await.unwrap_err().code,
+        "validation_failed"
+    );
+    f.base.pool.close().await;
+}

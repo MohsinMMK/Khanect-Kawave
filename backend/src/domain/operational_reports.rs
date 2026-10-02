@@ -865,7 +865,7 @@ async fn dues_report(
         return Err(AppError::forbidden());
     }
     let key = dues_key(cursor)?;
-    let anchor = financial_anchor(conn, key.id.as_deref().map(|id| (key.at, id)), true).await?;
+    let anchor = financial_anchor(conn, key.id.map(|id| (key.at, id)), true).await?;
     let rows = sqlx::query(
         "SELECT * FROM (
            SELECT d.id AS document_id,d.doc_number,d.posted_at,COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,d.transaction_sequence,
@@ -1063,12 +1063,26 @@ async fn stock_age_report(
     cursor: Option<&KeyCursor>,
 ) -> Result<OperationalReport, AppError> {
     let anchor: (Option<NaiveDate>, i64) = if let Some(key) = cursor {
-        sqlx::query_as("SELECT COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE 'Asia/Qatar')::date),COALESCE(sce.transaction_sequence,0)
-            FROM stock_cost_events sce WHERE sce.device_id=$1 AND sce.quantity>0
-            AND NOT EXISTS (SELECT 1 FROM documents rev WHERE rev.originating_document_id=sce.document_id AND rev.doc_type='reversal' AND rev.status='posted')
-            AND sce.occurred_at IS NOT DISTINCT FROM $2::timestamptz
-            ORDER BY COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE 'Asia/Qatar')::date) DESC,COALESCE(sce.transaction_sequence,0) DESC,sce.occurred_at DESC,sce.id DESC LIMIT 1")
-            .bind(&key.id).bind(key.at).fetch_optional(&mut *conn).await?
+        // Resolve the same current device and latest qualifying inbound as
+        // the report. A verified absent inbound is a valid null-date bucket;
+        // missing/out-of-scope devices and changed actual anchors are stale.
+        sqlx::query_as("SELECT inbound.transaction_date,COALESCE(inbound.transaction_sequence,0)
+            FROM devices d JOIN variants v ON v.id=d.variant_id
+            JOIN products p ON p.id=v.product_id
+            JOIN inventory_locations l ON l.id=d.location_id
+            LEFT JOIN LATERAL (
+                SELECT sce.occurred_at,COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,sce.transaction_sequence
+                FROM stock_cost_events sce WHERE sce.device_id=d.id AND sce.quantity>0
+                AND NOT EXISTS (SELECT 1 FROM documents rev WHERE rev.originating_document_id=sce.document_id AND rev.doc_type='reversal' AND rev.status='posted')
+                ORDER BY COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE 'Asia/Qatar')::date) DESC,COALESCE(sce.transaction_sequence,0) DESC,sce.occurred_at DESC,sce.id DESC LIMIT 1
+            ) inbound ON TRUE
+            WHERE d.id=$1 AND d.status IN ('available','return_hold')
+            AND inbound.occurred_at IS NOT DISTINCT FROM $2::timestamptz
+            AND ($3::text IS NULL OR d.location_id=$3)
+            AND ($4::date IS NULL OR inbound.transaction_date >= $4)
+            AND ($5::date IS NULL OR inbound.transaction_date <= $5)")
+            .bind(&key.id).bind(key.at).bind(filter.location_id.as_deref())
+            .bind(filter.from_date).bind(filter.to_date).fetch_optional(&mut *conn).await?
             .ok_or_else(||AppError::validation("invalid stock age cursor; refresh the report"))?
     } else {
         (None, 0)
