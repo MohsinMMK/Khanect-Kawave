@@ -751,9 +751,17 @@ async fn capture_quote_presentation_tx(
     quote_id: &str,
     request: &QuoteIssueRequest,
 ) -> Result<QuotePresentation, AppError> {
-    let name: String = sqlx::query_scalar("SELECT shop_name FROM shop_settings WHERE id=1")
-        .fetch_one(&mut **tx)
-        .await?;
+    // Optional saved fields match S1/S2 definitions. Old schemas project null;
+    // capture is only at new issue, never a current-profile historical fallback.
+    let issuer = sqlx::query(
+        "SELECT s.shop_name,
+                NULLIF(to_jsonb(s)->>'business_address','') AS business_address,
+                NULLIF(to_jsonb(s)->>'business_phone','') AS business_phone,
+                NULLIF(to_jsonb(s)->>'business_email','') AS business_email
+         FROM shop_settings s WHERE s.id=1",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
     let party=sqlx::query("SELECT p.display_name,p.phone,p.email,COALESCE(p.customer_payment_terms_days,cg.payment_terms_days,0) AS payment_terms_days FROM sales_work_items swi JOIN parties p ON p.id=swi.party_id LEFT JOIN customer_groups cg ON cg.id=p.customer_group_id WHERE swi.id=$1")
         .bind(quote_id).fetch_optional(&mut **tx).await?;
     let (customer, payment_terms_days) = if let Some(row) = party {
@@ -814,11 +822,11 @@ async fn capture_quote_presentation_tx(
     }
     Ok(QuotePresentation {
         business: QuotePublicParty {
-            display_name: name,
+            display_name: issuer.try_get("shop_name")?,
             legal_name: None,
-            address: None,
-            phone: None,
-            email: None,
+            address: issuer.try_get("business_address")?,
+            phone: issuer.try_get("business_phone")?,
+            email: issuer.try_get("business_email")?,
         },
         customer,
         terms,

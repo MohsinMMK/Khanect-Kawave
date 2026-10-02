@@ -409,10 +409,18 @@ async fn fixture(pool: &sqlx::PgPool) -> String {
     bootstrap_owner(pool, "quote_owner", "correct-horse-battery")
         .await
         .unwrap();
-    sqlx::query("UPDATE shop_settings SET shop_name='Frozen Shop' WHERE id=1")
-        .execute(pool)
-        .await
-        .unwrap();
+    // Fixture-only optional columns support the pre-0065 lane base too. This
+    // does not certify onboarding settings or alter any historical snapshot.
+    sqlx::raw_sql(
+        "ALTER TABLE shop_settings ADD COLUMN IF NOT EXISTS business_address TEXT;
+         ALTER TABLE shop_settings ADD COLUMN IF NOT EXISTS business_phone TEXT;
+         ALTER TABLE shop_settings ADD COLUMN IF NOT EXISTS business_email TEXT;
+         UPDATE shop_settings SET shop_name='Frozen Shop',business_address='Frozen shop address',
+             business_phone='11112222',business_email='shop@example.com' WHERE id=1",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     let actor: String = sqlx::query_scalar("SELECT id FROM users WHERE username='quote_owner'")
         .fetch_one(pool)
         .await
@@ -539,7 +547,7 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
     assert!(revision.render_document.accepted_offer.is_none());
 
     let link = grant(&scope, &actor, &revision, Duration::minutes(30)).await;
-    sqlx::raw_sql("UPDATE services SET base_selling_price=99.00,name='Changed service' WHERE id='quote-service';UPDATE promotions SET is_active=FALSE WHERE id='quote-promo';UPDATE parties SET display_name='Changed customer',phone='87654321',email='changed@example.com',customer_payment_terms_days=1 WHERE id='quote-customer';UPDATE shop_settings SET shop_name='Changed Shop' WHERE id=1").execute(&pool).await.unwrap();
+    sqlx::raw_sql("UPDATE services SET base_selling_price=99.00,name='Changed service' WHERE id='quote-service';UPDATE promotions SET is_active=FALSE WHERE id='quote-promo';UPDATE parties SET display_name='Changed customer',phone='87654321',email='changed@example.com',customer_payment_terms_days=1 WHERE id='quote-customer';UPDATE shop_settings SET shop_name='Changed Shop',business_address='Changed shop address',business_phone='99998888',business_email='changed-shop@example.com' WHERE id=1").execute(&pool).await.unwrap();
     let public = view_customer_quote(&scope, &revision.quote_id, link.secret.delivery_secret())
         .await
         .unwrap();
@@ -560,6 +568,27 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
     assert_eq!(
         public.render_document.issuer.name.as_deref(),
         Some("Frozen Shop")
+    );
+    assert_eq!(
+        public.snapshot.business.address.as_deref(),
+        Some("Frozen shop address")
+    );
+    assert_eq!(public.snapshot.business.phone.as_deref(), Some("11112222"));
+    assert_eq!(
+        public.snapshot.business.email.as_deref(),
+        Some("shop@example.com")
+    );
+    assert_eq!(
+        public.render_document.issuer.address.as_deref(),
+        Some("Frozen shop address")
+    );
+    assert_eq!(
+        public.render_document.issuer.phone.as_deref(),
+        Some("11112222")
+    );
+    assert_eq!(
+        public.render_document.issuer.email.as_deref(),
+        Some("shop@example.com")
     );
     assert_eq!(
         public.render_document_sha256,
@@ -744,6 +773,18 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
     assert_eq!(
         sale.document.render_document.issuer.name.as_deref(),
         Some("Frozen Shop")
+    );
+    assert_eq!(
+        sale.document.render_document.issuer.address.as_deref(),
+        Some("Frozen shop address")
+    );
+    assert_eq!(
+        sale.document.render_document.issuer.phone.as_deref(),
+        Some("11112222")
+    );
+    assert_eq!(
+        sale.document.render_document.issuer.email.as_deref(),
+        Some("shop@example.com")
     );
     let offer = sale
         .document
