@@ -1,0 +1,22 @@
+{
+  "base_head": "7054d441d80eef6da240de477b6b61b2708473b6",
+  "scope": "S1 owned API main startup, stoppable document worker lifecycle, configuration documentation; no router or transport edits",
+  "files": {
+    "backend/src/main.rs": {
+      "before_sha256": "1776971caf5d5fa9a8f8ecb3eff0d864c53da2bfdbe8b292266edff89628d208",
+      "after_sha256": "200aa36d70d00248c0f37fe80a1c6beaaac16fd48b74533aa8ed5edeab2315ac"
+    },
+    "backend/src/document_runtime.rs": {
+      "before_sha256": "d7a8577af0f5cc918e6c9682de157d87569d150014cbb00b26ca4f7eb442a0f8",
+      "after_sha256": "d233c776bdc4e2388d8e6a4e87bee011089aec5ac91fa4ba945e248ca62a63a4"
+    },
+    "docs/development.md": {
+      "before_sha256": "a58aa4325123c3fb96b1928622c6696662db9931b96d7f7a96726b2a4adbecc8",
+      "after_sha256": "d2bea528846e2824e4f65d1f8efdd669f3b34664766db85072fa8df2257678ef"
+    }
+  },
+  "validation": "formatted source and git apply --check only; combined cargo/default units/real local PDF/browser pending coordinator",
+  "rust_test": "document_runtime::tests::worker_shutdown_wakes_without_database_or_dispatch",
+  "new_environment_variables": [],
+  "patch_sha256": "c581cb072bf6497a180be87bb938e6d1950acc592a244e3cafd76a433a4a43b2"
+}
