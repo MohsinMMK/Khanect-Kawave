@@ -1,4 +1,9 @@
-import { apiRequest } from "./http"
+import { apiBlob, apiRequest, type RequestOptions } from "./http"
+import type {
+  ArtifactCommand,
+  DocumentArtifact,
+  DocumentDelivery,
+} from "./document-delivery"
 import type { RenderDocument } from "./render-document"
 export type QuoteParty = {
   contact_name?: string | null
@@ -205,3 +210,58 @@ export function loadCustomerQuoteOnce(
   void request.finally(() => pendingViews.delete(key)).catch(() => undefined)
   return request
 }
+
+const staffRevisionPath = (id: string, revision: string) =>
+  `${quotePath(id)}/quote-revisions/${encodeURIComponent(revision)}`
+export const listQuoteDeliveries = (
+  id: string,
+  revision: string,
+  signal?: AbortSignal
+) =>
+  apiRequest<DocumentDelivery[]>(
+    "GET",
+    `${staffRevisionPath(id, revision)}/deliveries`,
+    { signal }
+  )
+export const fetchQuoteDelivery = (
+  id: string,
+  revision: string,
+  delivery: string,
+  signal?: AbortSignal
+) =>
+  apiRequest<DocumentDelivery>(
+    "GET",
+    `${staffRevisionPath(id, revision)}/deliveries/${encodeURIComponent(delivery)}`,
+    { signal }
+  )
+export const createQuoteArtifact = (
+  id: string,
+  revision: string,
+  body: ArtifactCommand
+) =>
+  apiRequest<DocumentArtifact>(
+    "POST",
+    `${staffRevisionPath(id, revision)}/artifacts`,
+    { body }
+  )
+export const fetchQuoteArtifact = (
+  id: string,
+  revision: string,
+  artifact: string,
+  signal?: AbortSignal
+) =>
+  apiRequest<DocumentArtifact>(
+    "GET",
+    `${staffRevisionPath(id, revision)}/artifacts/${encodeURIComponent(artifact)}`,
+    { signal }
+  )
+export const downloadQuoteArtifact = (
+  id: string,
+  revision: string,
+  artifact: string,
+  options?: RequestOptions
+) =>
+  apiBlob(
+    `${staffRevisionPath(id, revision)}/artifacts/${encodeURIComponent(artifact)}/download`,
+    options
+  )

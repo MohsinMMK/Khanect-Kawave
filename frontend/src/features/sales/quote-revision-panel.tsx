@@ -1,3 +1,4 @@
+import { QuoteArtifactsPanel } from "./quote-artifacts-panel"
 import { useEffect, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -42,6 +43,7 @@ export function QuoteRevisionPanel({
   canApprove,
   canIssue,
   canSend,
+  canExport,
   onChanged,
   onAvailability,
 }: {
@@ -49,6 +51,7 @@ export function QuoteRevisionPanel({
   canApprove: boolean
   canIssue: boolean
   canSend: boolean
+  canExport: boolean
   onChanged: () => Promise<void>
   onAvailability: (availability: "frozen" | "legacy" | "unknown") => void
 }) {
@@ -60,7 +63,7 @@ export function QuoteRevisionPanel({
     enabled: work.status !== "draft",
     retry: false,
   })
-  const quote = query.data
+  const quote = work.status === "draft" ? undefined : query.data
   const [expires, setExpires] = useState(() =>
     localDateTime(new Date(Date.now() + 7 * 86_400_000))
   )
@@ -114,6 +117,9 @@ export function QuoteRevisionPanel({
         "Revision reopened for a new reviewed offer. Earlier approval links are obsolete."
       )
     setAction(null)
+    await client.invalidateQueries({
+      queryKey: businessQueryKey(["quote-deliveries", work.id]),
+    })
     try {
       await onChanged()
       if (!("snapshot" in result)) await query.refetch()
@@ -213,6 +219,13 @@ export function QuoteRevisionPanel({
       </CardHeader>
       <CardContent>
         <div className="flex min-w-0 flex-col gap-4">
+          {quote && query.isError ? (
+            <ErrorAlert
+              error={query.error}
+              title="Latest quote state unavailable"
+              onRetry={() => void query.refetch()}
+            />
+          ) : null}
           {work.status !== "draft" && query.isPending ? (
             <LoadingBlock label="Loading frozen quote revision" />
           ) : quote ? (
@@ -234,6 +247,21 @@ export function QuoteRevisionPanel({
                 : "This legacy quote has no frozen approval revision. Its existing staff acceptance remains available."}
             </p>
           )}
+          {quote && (canExport || canSend) ? (
+            <QuoteArtifactsPanel
+              key={`${quote.revision_id}:${quote.snapshot_hash}`}
+              quote={quote}
+              canExport={canExport}
+              canReadHistory={canSend}
+              onReload={async () => {
+                const latest = await query.refetch()
+                if (latest.error) throw latest.error
+                if (!latest.data)
+                  throw new Error("The quotation revision could not be loaded.")
+                return latest.data
+              }}
+            />
+          ) : null}
           {notice ? (
             <p role="status" className="text-sm">
               {notice}
@@ -248,7 +276,9 @@ export function QuoteRevisionPanel({
                 Prepare detailed quotation
               </Button>
             ) : null}
-            {quote?.state === "pending" ? (
+            {quote?.state === "pending" &&
+            work.status === "issued" &&
+            !query.isError ? (
               <>
                 {canSend ? (
                   <Button

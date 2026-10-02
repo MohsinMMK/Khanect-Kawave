@@ -99,3 +99,52 @@ describe("artifact integrity and delivery consequences", () => {
     )
   })
 })
+
+describe("quote versus ledger artifact identity", () => {
+  it("validates the published offer hash and exact selected output, never substituting the ledger render digest", async () => {
+    const { assertArtifactIdentity } = await import("./document-delivery")
+    const selection = {
+      template: "detailed" as const,
+      template_version: 1 as const,
+      paper: "a4" as const,
+    }
+    const artifact: DocumentArtifact = {
+      id: "artifact",
+      document_id: "quote",
+      snapshot_version: 2,
+      snapshot_checksum: "a".repeat(64),
+      selection,
+      pdf_checksum: "c".repeat(64),
+      byte_length: 200,
+      created_at: record.created_at,
+    }
+    const expected = {
+      documentId: "quote",
+      revision: 2,
+      checksum: "a".repeat(64),
+      selection,
+    }
+    expect(() => assertArtifactIdentity(artifact, expected)).not.toThrow()
+    expect(() =>
+      assertArtifactIdentity(artifact, {
+        ...expected,
+        checksum: "b".repeat(64),
+      })
+    ).toThrow("reviewed document")
+    expect(() =>
+      assertArtifactIdentity({ ...artifact, snapshot_version: 1 }, expected)
+    ).toThrow()
+    expect(() =>
+      assertArtifactIdentity(
+        { ...artifact, document_id: "ledger-document" },
+        expected
+      )
+    ).toThrow()
+    expect(() =>
+      assertArtifactIdentity(
+        { ...artifact, selection: { ...selection, paper: "a5" } },
+        expected
+      )
+    ).toThrow()
+  })
+})

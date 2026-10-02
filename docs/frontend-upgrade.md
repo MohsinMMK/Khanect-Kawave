@@ -41,7 +41,7 @@ S5 commercial document artifact commands bind the immutable snapshot and selecte
 ## Exact remaining interfaces and acceptance gates
 
 - S2 finalized rich customer profile persistence in `cfabde390746c2ff5b7ce68d1986b8fd892ae15f`. The narrow S6 follow-up consumes that contract in optional directory add/edit fields and frozen document output. S3 quote profile capture/shared identity literals and S5 recorded identity rendering remain their owners’ combined follow-ups; runtime acceptance is still pending. Existing quick in-flow party creation keeps its compact fields and omits the new fields rather than clearing saved facts.
-- S3 can queue approval-link delivery, but S5 staff delivery/artifact endpoints authorize ledger-document IDs. A quote-work ID does not identify a ledger document. Quote-specific staff history/status/download needs an explicit S3/S5 endpoint/guard; frontend currently shows the actual queue response and frozen revision without inventing a ledger ID.
+- S3 finalized revision-scoped staff artifact/history/status/download APIs in `15eb49cf2a7fccf008e797384ba022c426b2a5d6`. The narrow S6 follow-up now consumes them with S5 DTOs and the published offer-hash binding; no ledger ID substitution or unimplemented quote retry action exists. S5’s snapshot-filtered list correction and fresh combined checks remain release dependencies, rather than a missing frontend interface.
 - Delivery UI cannot make an unconfigured renderer/worker/provider operational. Actual PDF and worker state acceptance belongs to the coordinator's configured disposable combined runtime. No real email/provider, production service, protected DB or deployment was used by S6.
 - Full two-tab, business-switch-in-flight, late responses, login expiry, Back/Forward, close/reopen, desktop/tablet/phone, dialog focus, keyboard/screen reader, walk-in sale/receipt, B2B quote/revision/approval/fulfillment/partial AR, supplier AP, credit limits and delivery/PDF acceptance must run on exact combined HEAD. Earlier synthetic print/Team evidence below does not replace it.
 
@@ -191,3 +191,22 @@ pnpm exec vp test --run src/lib/party-profile.test.ts src/features/parties/party
 ```
 
 Shared DESIGN ownership is preserved. Proposed narrow party guidance is `/tmp/kawave-s6-party-profile-design.patch`; apply centrally before aggregate design/browser review. No new environment variables or dependencies.
+
+
+## Finalized S3 quote artifact/history frontend consumption
+
+Parent confirmed S3 `15eb49cf2a7fccf008e797384ba022c426b2a5d6` and its exact revision-scoped staff endpoints. Added typed history/status/artifact/create/metadata/download adapters in `quote-approval.ts`, all using existing private HTTP scope fences and S5 DTOs. `QuoteArtifactsPanel` displays the selected frozen revision’s real delivery records with truthful local/provider/confirmed/uncertain labels and no quote retry endpoint. Send completion invalidates that revision’s scoped history; manual refresh rechecks actual records. More than 100 records are not claimed complete; the view describes its latest-100 bound. S5 must apply that limit after filtering the exact snapshot, per S3’s release blocker.
+
+Detailed quote PDF selection offers A4/A5/80 mm. The artifact command uses frozen revision number; returned identity is checked against work ID, numeric revision, **S3 offer snapshot_hash**, and reviewed output selection. This deliberately differs from ledger artifact identity’s S2 render digest. Private PDF MIME/size, recorded byte length/SHA256 and business/session generation are checked before the browser download request. A failed binary download retains the known artifact for another GET rather than creating a new artifact command; ambiguous create retries preserve the original command. Conflict review requires a successful fresh quote read. The shared identity check/download helper is also used by the existing ledger document panel.
+
+Revised drafts no longer retain old pending quote actions; failed refreshes surface an explicit latest-state error and prevent pending approval/send actions. Rich quote/legal/contact display from the prior S6 follow-up consumes S3’s finalized capture while older fields stay unavailable. No provider, transport, storage or financial engine is duplicated.
+
+Authored focused tests verify finalized path/body/context adapters, offer versus canonical render digest, wrong revision/output rejection, status honesty, capability presentation and recipient privacy on a mismatched history response. They have **not run** under the S5 renderer grant. Static syntax/format/diff checks are source evidence only. Parent/coordinator must import this clean follow-up and the S5 list correction, then execute fresh normal/full gates and the real browser matrix above on the exact combined HEAD.
+
+Targeted new command after coordinator admission, from `frontend/`:
+
+```sh
+pnpm exec vp test --run src/features/sales/quote-artifacts-panel.test.tsx src/lib/quote-approval.test.ts src/lib/document-delivery.test.ts src/lib/session-http.test.ts --maxWorkers=1 --no-file-parallelism
+```
+
+No new environment variables or dependencies. No mock or unit fixture result is claimed as end-to-end acceptance.

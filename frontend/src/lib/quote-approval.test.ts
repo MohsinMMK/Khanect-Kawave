@@ -70,3 +70,71 @@ describe("purpose-bound customer approval", () => {
     ])
   })
 })
+
+describe("staff quote revision artifact/history adapters", () => {
+  it("uses finalized S3 revision-scoped endpoints with S5 payloads and no ledger or retry endpoint substitution", async () => {
+    const {
+      listQuoteDeliveries,
+      fetchQuoteDelivery,
+      createQuoteArtifact,
+      fetchQuoteArtifact,
+    } = await import("./quote-approval")
+    sessionRuntime.adopt(
+      {
+        id: "staff",
+        username: "staff",
+        role: "owner",
+        current_business: { business_id: "business", display_name: "Business" },
+        business_context: {
+          business_id: "business",
+          identity_id: "staff",
+          credential_version: 1,
+          membership_version: 1,
+          context_key: "a".repeat(64),
+        },
+      },
+      true
+    )
+    const fetch = vi.fn(
+      async (_input: string, _init?: RequestInit) =>
+        new Response("{}", { status: 200 })
+    )
+    vi.stubGlobal("fetch", fetch)
+    await listQuoteDeliveries("quote", "revision")
+    await fetchQuoteDelivery("quote", "revision", "delivery")
+    const body = {
+      expected_snapshot_version: 2,
+      idempotency_key: "same-key",
+      selection: {
+        template: "detailed" as const,
+        template_version: 1 as const,
+        paper: "a4" as const,
+      },
+    }
+    await createQuoteArtifact("quote", "revision", body)
+    await fetchQuoteArtifact("quote", "revision", "artifact")
+    const paths = fetch.mock.calls.map(([path]) => path)
+    expect(paths).toEqual([
+      "/api/sales-work/quote/quote-revisions/revision/deliveries",
+      "/api/sales-work/quote/quote-revisions/revision/deliveries/delivery",
+      "/api/sales-work/quote/quote-revisions/revision/artifacts",
+      "/api/sales-work/quote/quote-revisions/revision/artifacts/artifact",
+    ])
+    expect(fetch.mock.calls[2]).toEqual([
+      paths[2],
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: expect.objectContaining({
+          "X-Kawave-Business-Context": "a".repeat(64),
+        }),
+      }),
+    ])
+    expect(
+      paths.every(
+        (path) =>
+          !path.startsWith("/api/documents/") && !path.endsWith("/retry")
+      )
+    ).toBe(true)
+  })
+})
