@@ -5,6 +5,11 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { PrinterIcon } from "@hugeicons/core-free-icons"
 
 import { Button } from "@/components/ui/button"
+import type { DocumentTemplate } from "@/lib/render-document"
+import {
+  readBrowserDocumentPrintPreference,
+  saveBrowserDocumentPrintPreference,
+} from "@/lib/document-print-preferences"
 import {
   Dialog,
   DialogContent,
@@ -27,8 +32,17 @@ const paperLabels: Record<InvoicePaper, string> = {
 }
 
 export function InvoicePrint(props: CustomerInvoiceProps) {
-  const [paper, setPaper] = useState<InvoicePaper>("a4")
+  const [preference] = useState(() =>
+    readBrowserDocumentPrintPreference(props.preferenceScope ?? "")
+  )
+  const [paper, setPaper] = useState<InvoicePaper>(preference?.paper ?? "a4")
+  const [preferenceMessage, setPreferenceMessage] = useState("")
   const [open, setOpen] = useState(false)
+  const [template, setTemplate] = useState<DocumentTemplate>(
+    props.template ??
+      preference?.template ??
+      (props.document.party_id ? "detailed" : "simple")
+  )
   const printRoot = useRef<HTMLDivElement>(null)
   const pageRule = useRef<HTMLStyleElement>(null)
 
@@ -67,7 +81,7 @@ export function InvoicePrint(props: CustomerInvoiceProps) {
       observer?.disconnect()
       window.removeEventListener("afterprint", updatePage)
     }
-  }, [paper, props.document])
+  }, [paper, template, props.document])
 
   async function printInvoice() {
     await document.fonts?.ready
@@ -89,6 +103,22 @@ export function InvoicePrint(props: CustomerInvoiceProps) {
             </DialogDescription>
           </DialogHeader>
           <div className="invoice-print-toolbar">
+            <label htmlFor="invoice-template">Document style</label>
+            <NativeSelect
+              id="invoice-template"
+              value={template}
+              onChange={(event) => {
+                const next = event.target.value
+                if (next === "simple" || next === "detailed") setTemplate(next)
+              }}
+            >
+              <NativeSelectOption value="simple">
+                Simple receipt
+              </NativeSelectOption>
+              <NativeSelectOption value="detailed">
+                Detailed invoice
+              </NativeSelectOption>
+            </NativeSelect>
             <label htmlFor="invoice-paper">Paper size</label>
             <NativeSelect
               id="invoice-paper"
@@ -110,6 +140,29 @@ export function InvoicePrint(props: CustomerInvoiceProps) {
                 ? "80 mm roll · length follows the invoice"
                 : "Print at actual size · turn off browser headers and footers"}
             </p>
+            {props.preferenceScope ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const saved = saveBrowserDocumentPrintPreference(
+                    props.preferenceScope!,
+                    { template, paper }
+                  )
+                  setPreferenceMessage(
+                    saved
+                      ? "Print defaults saved for this business in this browser."
+                      : "Browser storage is unavailable. Your current print choices still apply."
+                  )
+                }}
+              >
+                Use as print defaults
+              </Button>
+            ) : null}
+            {preferenceMessage ? (
+              <p role="status">{preferenceMessage}</p>
+            ) : null}
           </div>
           <div
             className="invoice-print-preview"
@@ -118,7 +171,7 @@ export function InvoicePrint(props: CustomerInvoiceProps) {
             aria-label="Scrollable invoice preview"
           >
             <div className={`invoice-paper invoice-paper-${paper}`}>
-              <CustomerInvoice {...props} />
+              <CustomerInvoice {...props} template={template} />
             </div>
           </div>
           <DialogFooter>
@@ -146,7 +199,7 @@ export function InvoicePrint(props: CustomerInvoiceProps) {
             aria-hidden="true"
             inert
           >
-            <CustomerInvoice {...props} />
+            <CustomerInvoice {...props} template={template} />
           </div>
         </>,
         document.body

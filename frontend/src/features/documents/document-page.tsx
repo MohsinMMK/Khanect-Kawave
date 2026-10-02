@@ -249,6 +249,11 @@ export function DocumentPage() {
                 document={doc}
                 partyName={partyName}
                 shopName={settings.data?.shop_name}
+                preferenceScope={
+                  user
+                    ? `${user.current_business?.business_id ?? "legacy-public"}:${user.id}`
+                    : undefined
+                }
                 onReverse={
                   documentCanReverse ? () => setReverseOpen(true) : undefined
                 }

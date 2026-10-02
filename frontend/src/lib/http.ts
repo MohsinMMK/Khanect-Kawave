@@ -1,12 +1,27 @@
 export class ApiRequestError extends Error {
   readonly status: number
   readonly code: string
+  readonly fieldErrors: Readonly<Record<string, string>>
+  readonly currentVersion: number | null
+  readonly requestId: string | null
 
-  constructor(message: string, status: number, code = "internal") {
+  constructor(
+    message: string,
+    status: number,
+    code = "internal",
+    details: {
+      fieldErrors?: Readonly<Record<string, string>>
+      currentVersion?: number | null
+      requestId?: string | null
+    } = {}
+  ) {
     super(message)
     this.name = "ApiRequestError"
     this.status = status
     this.code = code
+    this.fieldErrors = details.fieldErrors ?? {}
+    this.currentVersion = details.currentVersion ?? null
+    this.requestId = details.requestId ?? null
   }
 }
 
@@ -29,6 +44,10 @@ type ErrorEnvelope = {
   error?: {
     code?: string
     message?: string
+    field_errors?: Record<string, unknown>
+    current_version?: unknown
+    request_id?: unknown
+    details?: { current_version?: unknown }
   }
 }
 
@@ -60,7 +79,25 @@ function errorFromBody(body: unknown, status: number): ApiRequestError {
     const envelope = body as ErrorEnvelope
     const code = envelope.error?.code ?? "internal"
     const message = envelope.error?.message ?? `Request failed (${status})`
-    return new ApiRequestError(message, status, code)
+    const details = envelope.error
+    const currentVersion =
+      details?.details?.current_version ?? details?.current_version
+    const fieldErrors = Object.fromEntries(
+      Object.entries(details?.field_errors ?? {}).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string"
+      )
+    )
+    return new ApiRequestError(message, status, code, {
+      fieldErrors,
+      currentVersion:
+        typeof currentVersion === "number" &&
+        Number.isSafeInteger(currentVersion) &&
+        currentVersion >= 0
+          ? currentVersion
+          : null,
+      requestId:
+        typeof details?.request_id === "string" ? details.request_id : null,
+    })
   }
   if (typeof body === "string" && body.trim()) {
     return new ApiRequestError("API response was not JSON", status)
@@ -72,6 +109,9 @@ export type RequestOptions = {
   body?: unknown
   skipCsrf?: boolean
   headers?: Record<string, string>
+  signal?: AbortSignal
+  /** Captures the authorized workspace generation at dispatch. */
+  assertCurrent?: () => void
 }
 
 export async function apiRequest<T>(
@@ -79,6 +119,7 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
+  options.assertCurrent?.()
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...options.headers,
@@ -99,19 +140,25 @@ export async function apiRequest<T>(
     response = await fetch(path, {
       method,
       credentials: "include",
+      signal: options.signal,
       headers,
       body:
         options.body === undefined ? undefined : JSON.stringify(options.body),
     })
   } catch {
+    options.assertCurrent?.()
+    if (options.signal?.aborted)
+      throw new ApiRequestError("Request cancelled.", 0, "request_cancelled")
     throw unavailableError(0)
   }
+  options.assertCurrent?.()
 
   if (response.status === 204) {
     return undefined as T
   }
 
   const body = await readBody(response)
+  options.assertCurrent?.()
   if (!response.ok) {
     throw errorFromBody(body, response.status)
   }
@@ -126,6 +173,7 @@ export async function apiText(
   path: string,
   options: RequestOptions = {}
 ): Promise<string> {
+  options.assertCurrent?.()
   const headers: Record<string, string> = {
     Accept: "text/csv, application/json",
     ...options.headers,
@@ -142,12 +190,18 @@ export async function apiText(
     response = await fetch(path, {
       method,
       credentials: "include",
+      signal: options.signal,
       headers,
     })
   } catch {
+    options.assertCurrent?.()
+    if (options.signal?.aborted)
+      throw new ApiRequestError("Request cancelled.", 0, "request_cancelled")
     throw unavailableError(0)
   }
+  options.assertCurrent?.()
   const text = await response.text()
+  options.assertCurrent?.()
   if (!response.ok) {
     try {
       throw errorFromBody(JSON.parse(text) as unknown, response.status)

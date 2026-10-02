@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { apiRequest, readCsrfToken } from "./http"
+import { apiRequest, apiText, readCsrfToken } from "./http"
+import { BusinessScopeController } from "./business-scope"
 import { ApiRequestError } from "./http"
 
 afterEach(() => {
@@ -113,5 +114,86 @@ describe("http client", () => {
     await expect(
       apiRequest("GET", "/api/reports/profit-and-loss")
     ).rejects.toBeInstanceOf(ApiRequestError)
+  })
+})
+
+describe("HTTP revision and workspace recovery", () => {
+  it("retains validated field errors and current revision from the existing envelope", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: {
+                code: "conflict",
+                message: "Review the newer revision",
+                details: { current_version: 7 },
+                request_id: "request-1",
+                field_errors: { memo: "Too long", invalid: 123 },
+              },
+            }),
+            { status: 409 }
+          )
+      )
+    )
+    await expect(
+      apiRequest("PUT", "/api/sales-work/one")
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "conflict",
+      currentVersion: 7,
+      requestId: "request-1",
+      fieldErrors: { memo: "Too long" },
+    })
+  })
+  it.each(["json", "csv"])(
+    "rejects late old-business %s responses instead of exposing their data",
+    async (format) => {
+      const controller = new BusinessScopeController()
+      controller.activate({ businessId: "a", membershipId: "a-member" })
+      const captured = controller.capture()
+      let finish!: (response: Response) => void
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          () =>
+            new Promise<Response>((resolve) => {
+              finish = resolve
+            })
+        )
+      )
+      const pending =
+        format === "json"
+          ? apiRequest("GET", "/api/documents", {
+              assertCurrent: captured.assertCurrent,
+            })
+          : apiText("GET", "/api/reports.csv", {
+              assertCurrent: captured.assertCurrent,
+            })
+      controller.activate({ businessId: "b", membershipId: "b-member" })
+      finish(
+        new Response(
+          format === "json" ? JSON.stringify({ private: "a" }) : "private,a"
+        )
+      )
+      await expect(pending).rejects.toMatchObject({
+        name: "BusinessScopeChangedError",
+      })
+    }
+  )
+  it("passes abort signals and distinguishes cancellation from network failure", async () => {
+    const controller = new AbortController()
+    const fetchMock = vi.fn(async () => {
+      controller.abort()
+      throw new DOMException("Aborted", "AbortError")
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    await expect(
+      apiRequest("GET", "/api/documents", { signal: controller.signal })
+    ).rejects.toMatchObject({ code: "request_cancelled" })
+    expect(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].signal
+    ).toBe(controller.signal)
   })
 })

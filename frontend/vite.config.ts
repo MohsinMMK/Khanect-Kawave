@@ -215,6 +215,7 @@ export default defineConfig({
             "invoice-paper-header",
             "invoice-paper-items",
             "invoice-paper-meta",
+            "invoice-paper-details",
             "invoice-paper-note",
             "invoice-paper-payments",
             "invoice-paper-reference",

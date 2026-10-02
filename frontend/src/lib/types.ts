@@ -1,9 +1,20 @@
+import type { RenderDocument } from "./render-document"
+
 export type Role = "owner" | "accountant" | "cashier"
 
 export type AuthUser = {
   id: string
   username: string
   role: Role
+  capabilities?: string[]
+  current_business?: { business_id: string; display_name: string | null }
+  identity?: {
+    kind: "managed" | "legacy"
+    email: string | null
+    email_verified: boolean
+    display_name: string | null
+  }
+  onboarding?: { complete: boolean; managed: boolean }
 }
 
 export type ApiErrorBody = {
@@ -910,6 +921,10 @@ export type DocumentListRow = {
 }
 
 export type DocumentView = {
+  /** Additive v1 snapshot. Absent only for pre-upgrade API compatibility. */
+  render_document?: RenderDocument
+  render_document_sha256?: string
+
   id: string
   doc_type: string
   status: string
