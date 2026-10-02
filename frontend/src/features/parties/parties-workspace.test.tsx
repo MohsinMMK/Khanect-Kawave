@@ -541,8 +541,11 @@ describe("saved commercial party profile", () => {
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
         if (input.endsWith("/api/parties/p1")) {
-          if (init?.method === "PATCH")
-            patches.push(JSON.parse(String(init.body)))
+          if (init?.method === "PATCH") {
+            if (typeof init.body !== "string")
+              throw new Error("Expected the party PATCH body to be JSON text")
+            patches.push(JSON.parse(init.body) as Record<string, unknown>)
+          }
           return json(saved)
         }
         if (input.includes("/activity"))
