@@ -1,6 +1,6 @@
 {
   "base": "9431368d8af1e200edd56c42e6ad608f6fda99e6",
-  "sha256": "1694a0bba764040fb4dffebc8ac3ff952a9fa22554ff266aa6ceaee6164ff959",
+  "sha256": "8046452122f4cca697ca73654e7dbe00e59d848d03ec23c11b5323f197dd6ef3",
   "owned_files": [
     "backend/src/lib.rs",
     "backend/src/http/mod.rs",
@@ -18,5 +18,5 @@
   "status": "prepared shared source patch, not applied/compiled/run; normal app() injects renderer None and starts no worker; draft runtime explicit enable; main wiring remains pending safe service correction and aggregate checks",
   "public_origin_rule": "staff routes merged BEFORE require_write_origin layer; resource-bearer public router merged AFTER that layer; no global bypass; public owned16KiB/privateheaders preserved",
   "tests": "existing nested S3 quote tests and document_delivery tests consume actual app router after importing dependencies; list/count filters before ignored run; independent review and cross-business/revoked/expired/private-error tests required",
-  "static_review": "Current API names/HTTP path signatures checked against S3/S4/S5; corrected runtime fixture DatabaseState::Missing; staff/public Origin merge order retained; full compile/tests still required."
+  "static_review": "Current API names/HTTP path signatures checked against S3/S4/S5; corrected runtime fixture DatabaseState::Missing; staff/public Origin merge order retained; full compile/tests still required. Corrected legacy worker enumeration to UNION the explicit legacy_business registry; legacy guard locks its public registry row instead of nonexistent managed ready status."
 }

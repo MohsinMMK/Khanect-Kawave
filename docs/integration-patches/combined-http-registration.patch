@@ -367,7 +367,7 @@
 +            let crate::DatabaseState::Configured(control) = &state.control else {
 +                continue;
 +            };
-+            let ids:Vec<String>=match sqlx::query_scalar("SELECT business_id FROM kawave_control.businesses WHERE status='ready' AND business_id>$1 ORDER BY business_id LIMIT 8").bind(&cursor).fetch_all(control).await {Ok(ids)=>ids,Err(_)=>{tracing::warn!("document worker directory unavailable");continue;}};
++            let ids:Vec<String>=match sqlx::query_scalar("SELECT business_id FROM (SELECT business_id FROM kawave_control.businesses WHERE status='ready' UNION SELECT business_id FROM kawave_control.legacy_business WHERE schema_name='public') registered WHERE business_id>$1 ORDER BY business_id LIMIT 8").bind(&cursor).fetch_all(control).await {Ok(ids)=>ids,Err(_)=>{tracing::warn!("document worker directory unavailable");continue;}};
 +            if ids.is_empty() {
 +                cursor.clear();
 +                continue;
@@ -436,7 +436,7 @@
 +}
 --- /dev/null
 +++ b/backend/src/document_dispatch_guard.rs
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,168 @@
 +//! Registered lease and current authority guard for S5's bounded dispatcher.
 +//! S5 must retain these source locks through the provider call (separate
 +//! durable delivery-marker transaction), not commit them before dispatch.
@@ -493,13 +493,23 @@
 +                .await
 +                .map_err(|_| DeliveryError::Storage)?;
 +        }
-+        let registered: Option<(String,String)> = sqlx::query_as("SELECT status,schema_name FROM kawave_control.businesses WHERE business_id=$1 FOR UPDATE")
-+            .bind(&self.business_id).fetch_optional(&mut **tx).await?;
-+        if registered
-+            .as_ref()
-+            .is_none_or(|(status, schema)| status != "ready" || schema != &self.schema)
-+        {
-+            return Ok(GuardDecision::Suppress("business_unavailable"));
++        if legacy {
++            // Legacy uses its separately registered public row, never the
++            // managed businesses table or a fabricated suspension status.
++            let registered: Option<String> = sqlx::query_scalar("SELECT schema_name FROM kawave_control.legacy_business WHERE business_id=$1 FOR SHARE")
++                .bind(&self.business_id).fetch_optional(&mut **tx).await?;
++            if registered.as_deref() != Some(self.schema.as_str()) || self.schema != "public" {
++                return Ok(GuardDecision::Suppress("business_unavailable"));
++            }
++        } else {
++            let registered: Option<(String,String)> = sqlx::query_as("SELECT status,schema_name FROM kawave_control.businesses WHERE business_id=$1 FOR UPDATE")
++                .bind(&self.business_id).fetch_optional(&mut **tx).await?;
++            if registered
++                .as_ref()
++                .is_none_or(|(status, schema)| status != "ready" || schema != &self.schema)
++            {
++                return Ok(GuardDecision::Suppress("business_unavailable"));
++            }
 +        }
 +        let projected: Option<(String, bool)> =
 +            sqlx::query_as("SELECT role,is_active FROM users WHERE id=$1 FOR SHARE")
