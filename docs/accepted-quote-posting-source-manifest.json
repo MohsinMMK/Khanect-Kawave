@@ -1,0 +1,29 @@
+{
+  "source_base": "f6cbb05eaf9c70d15518d155f0ad5f3da3b61c1a",
+  "status": "source_only_pending_dependency_merge_migration_reservation_and_test_slot",
+  "ready_for_compilation": false,
+  "s3_read_head": "54156049db42f07b1431e0e5cea5294a4a790785",
+  "s4_interface": "AcceptedQuoteTerms::new; insert_entry_with_accepted_terms",
+  "new_migration_id": null,
+  "checks_passed": [
+    "scoped rustfmt --check",
+    "git diff --check",
+    "0049-0052 unchanged against source base via git diff"
+  ],
+  "checks_not_run": [
+    "cargo clippy",
+    "unit tests",
+    "owned DB tests",
+    "normal/full verification"
+  ],
+  "files_sha256": {
+    "backend/src/domain/document_snapshot.rs": "2225710e9217b9c5cfb010f2ee0277742dc3ec4c88bdfebb1d6bb22b63088b1e",
+    "backend/src/domain/document_snapshot_tests.rs": "b70cefacf10bc2b66ee7d21298e8f9e941db4a9ea11004ac522e69e54910691f",
+    "backend/src/domain/ledger.rs": "3f62efa8ef39bf212422a0b7c6b17b6693c16279f16af8dbebf3aa73a9054cda",
+    "backend/src/domain/sale.rs": "eede9f06ec1b561286f220194ec3f72547540a31e923ae64d90e240d0266c152",
+    "docs/document-contract.md": "c8879395d27c917f996a109aeb535029c11116b9ff3bdb8cd097ceff1a0d255c",
+    "docs/accepted-quote-invoice-migration.sql": "2b3d8e89e5ffaed08597f32295061886d44a93d85868c0eed9c6b83b5df57572",
+    "docs/accepted-quote-posting-handoff.md": "f50f9dc948ac2b28774ae1e5da36662f9ff1ed36eb6a3dc36c69628dba4a3761"
+  },
+  "s4_read_head": "ad7e29a002952ee4c9577cd999ac0c363dd544c9"
+}

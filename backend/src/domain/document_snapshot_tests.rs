@@ -53,6 +53,41 @@ fn canonical_v1_checksum_fixture_is_stable() {
 }
 
 #[test]
+fn accepted_offer_text_and_reference_are_canonical_and_optional() {
+    let mut document: RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    assert!(document.accepted_offer.is_none());
+    assert!(
+        serde_json::to_value(&document)
+            .unwrap()
+            .get("accepted_offer")
+            .is_none()
+    );
+    document.accepted_offer = Some(RenderAcceptedOffer {
+        business_id: "authorized-business".into(),
+        quote_id: "accepted-work".into(),
+        revision_id: "accepted-revision".into(),
+        snapshot_hash: "a".repeat(64),
+        offered_terms: Some("Delivery after customer confirmation.".into()),
+        customer_reference: Some("PO-100".into()),
+        payment_terms_days: Some(30),
+    });
+    let digest = render_document_sha256(&document).unwrap();
+    let mut changed = document.clone();
+    changed.accepted_offer.as_mut().unwrap().offered_terms =
+        Some("Different accepted terms.".into());
+    assert_ne!(render_document_sha256(&changed).unwrap(), digest);
+    let mut changed = document.clone();
+    changed.accepted_offer.as_mut().unwrap().customer_reference = Some("PO-101".into());
+    assert_ne!(render_document_sha256(&changed).unwrap(), digest);
+    let serialized = serde_json::to_string(&document).unwrap();
+    assert_eq!(
+        serde_json::from_str::<RenderDocument>(&serialized).unwrap(),
+        document
+    );
+}
+
+#[test]
 fn credit_allowance_original_ar_uses_signed_on_account_evidence() {
     use crate::domain::ledger::{
         original_on_account_doc_eligible, original_on_account_from_evidence,

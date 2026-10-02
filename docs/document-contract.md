@@ -52,6 +52,9 @@ type RenderDocument = {
     provenance: string } // recorded existing subledger due facts
   references: { originating_document_id: string | null;
     linked_document_id: string | null }
+  accepted_offer?: { business_id: string; quote_id: string; revision_id: string;
+    snapshot_hash: string; offered_terms: string | null;
+    customer_reference: string | null; payment_terms_days: number | null }
 }
 ```
 
@@ -149,3 +152,39 @@ journal `on_account` is preserved in `original_on_account`; customer-liability
 facts come from S4 `document_balances` in the separate envelope. S4 owns the new
 DB document-type constraint and acceptance/credit-cap tests. S2's baseline suite
 cannot issue that type before S4's migration is integrated.
+
+## Accepted quote fulfillment extension (source checkpoint)
+
+The optional `accepted_offer` is additive to v1 and omitted when absent. Existing
+v1 fixture bytes/digest and direct/legacy behavior are preserved. It binds accepted
+business/work/revision/offer hash, offered public text/reference and agreed term
+days; it contains no staff costs/notes. These are immutable output references,
+not authority to select a business. Invoice number/date/amounts/stock effects stay
+those of the existing actual sale posting. No quote ID is fabricated as a financial
+originating-document ID.
+
+`post_sale_tx_with_reservation_owner` now server-loads S3's exact accepted facts
+only when the internal fulfillment path supplies its work ID, before location /
+credit / pricing / party / stock locks. S3 verifies its revision/receipt hash;
+S2 additionally checks work ID, party, quotation type, recorded identity, QAR and
+non-tax scope. Direct sale requests cannot supply an override. Both ordinary and
+zero-effect posting capture accepted issuer/customer and offer metadata at the
+initial immutable header insert. A transactional
+`sale.accepted_quote_fulfillment` audit event records the same accepted evidence.
+
+Original receivable insertion calls S4's
+`insert_entry_with_accepted_terms(..., AcceptedQuoteTerms::new(days)?)` with
+`entry_kind="receivable"`. Due date uses the invoice UTC posting date plus agreed
+days, with source `accepted_quote_revision`. Unknown agreed days stay unknown;
+there is no fallback to today's party/group terms. Current eligibility/exposure
+and credit-limit checks remain intact. For fully paid invoices, recorded agreed
+days and offered text/reference still survive without creating an AR row.
+
+**Integration is pending.** S1 must assign a new migration ID for
+[the complete snapshot migration candidate](accepted-quote-invoice-migration.sql).
+It adds a nullable accepted-offer header column and extends the SQL projection;
+reviewed 0049–0052 are unchanged. S4 separately owns migration 0058 widening due
+provenance. S3 must initialize `accepted_offer:None` in its quotation DTO literal;
+S5/S6 must display the offered text and customer reference from this new field.
+No live renderer or browser completion is asserted by this S2 source checkpoint.
+The combined dependency head and scheduled checks are required before integration.

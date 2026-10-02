@@ -19,7 +19,8 @@ use super::credit::{
 use super::ledger::{
     DocumentView, LedgerPost, chart_account, credit, debit, hash_payload, insert_document_line,
     insert_document_line_with_pricing, load_document, load_purpose_chart, lock_idempotency,
-    post_ledger, post_zero_effect_ledger, record_idempotency, require_idempotency_key,
+    post_ledger_with_issue_identity, post_zero_effect_ledger_with_issue_identity,
+    record_idempotency, require_idempotency_key,
 };
 use super::pricing::{PricingSnapshot, lock_pricing_truth, resolve_price, snapshot_for_price};
 use super::promotions::{
@@ -191,6 +192,22 @@ pub async fn post_sale_tx_with_reservation_owner(
     apply_promotions: bool,
     reservation_owner: Option<&str>,
 ) -> Result<DocumentView, AppError> {
+    // The sales-work caller already holds its work row. Resolve the accepted
+    // offer before location -> credit -> pricing -> party -> stock locks. This
+    // is an internal fulfillment-only path; SaleRequest has no identity/terms
+    // override and direct/legacy orders keep current posting behavior.
+    let accepted_quote = if let Some(work_id) = reservation_owner {
+        super::sales_work::quote_approval::load_accepted_quote_commercial_facts_tx(tx, work_id)
+            .await?
+    } else {
+        None
+    };
+    let issue_identity = accepted_quote
+        .as_ref()
+        .map(|facts| {
+            accepted_quote_issue_identity(facts, reservation_owner, request.party_id.as_deref())
+        })
+        .transpose()?;
     let location_id = super::locations::current_stock_location(tx).await?;
     // ATP already excludes expired holds. Marking them stays on the sweep,
     // transfer dispatch, and reservation paths.
@@ -634,10 +651,29 @@ pub async fn post_sale_tx_with_reservation_owner(
         source: "sale",
     };
     let posted = if zero_financial_effect {
-        post_zero_effect_ledger(tx, actor_id, ledger_post).await?
+        post_zero_effect_ledger_with_issue_identity(
+            tx,
+            actor_id,
+            ledger_post,
+            issue_identity.as_ref(),
+        )
+        .await?
     } else {
-        post_ledger(tx, actor_id, ledger_post).await?
+        post_ledger_with_issue_identity(tx, actor_id, ledger_post, issue_identity.as_ref()).await?
     };
+
+    if let Some(identity) = issue_identity.as_ref() {
+        sqlx::query(
+            "INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,payload)
+             VALUES($1,$2,'sale.accepted_quote_fulfillment','document',$3,$4)",
+        )
+        .bind(new_id())
+        .bind(actor_id)
+        .bind(&posted.document_id)
+        .bind(serde_json::to_value(&identity.accepted_offer).map_err(|_| AppError::internal())?)
+        .execute(&mut **tx)
+        .await?;
+    }
 
     let mut line_no = 0;
     for line in &prepared {
@@ -829,15 +865,33 @@ pub async fn post_sale_tx_with_reservation_owner(
     record_settlements(tx, &posted.document_id, actor_id, &settlements).await?;
     if on_account > Decimal::ZERO {
         let party = party_id.as_ref().ok_or_else(AppError::internal)?;
-        insert_entry(
-            tx,
-            party,
-            "receivable",
-            &posted.document_id,
-            &posted.journal_id,
-            on_account,
-        )
-        .await?;
+        if let Some(identity) = issue_identity.as_ref() {
+            let terms = super::subledger::AcceptedQuoteTerms::new(
+                identity.accepted_offer.payment_terms_days,
+            )?;
+            // S4 inserts original/open amounts once, with due date based on this
+            // invoice's UTC date, never quote date or mutable party policy.
+            super::subledger::insert_entry_with_accepted_terms(
+                tx,
+                party,
+                "receivable",
+                &posted.document_id,
+                &posted.journal_id,
+                on_account,
+                terms,
+            )
+            .await?;
+        } else {
+            insert_entry(
+                tx,
+                party,
+                "receivable",
+                &posted.document_id,
+                &posted.journal_id,
+                on_account,
+            )
+            .await?;
+        }
         if let Some(decision) = credit_decision.as_ref() {
             record_credit_override(tx, &posted.document_id, party, actor_id, decision).await?;
         }
@@ -856,6 +910,51 @@ pub async fn post_sale_tx_with_reservation_owner(
         .await?;
     }
     load_document(tx, &posted.document_id).await
+}
+
+/// Only server-loaded S3 accepted facts may enter this internal posting boundary.
+/// Keep the invoice's number, posting date, amounts and stock effects; copy only
+/// accepted commercial identity, terms and the immutable offer reference.
+fn accepted_quote_issue_identity(
+    facts: &super::sales_work::quote_approval::AcceptedQuoteCommercialFacts,
+    reservation_owner: Option<&str>,
+    party_id: Option<&str>,
+) -> Result<super::ledger::document_snapshot::IssueIdentityOverride, AppError> {
+    use super::ledger::document_snapshot::{
+        IdentityProvenance, IssueIdentityOverride, RenderAcceptedOffer,
+    };
+    let document = &facts.render_document;
+    if reservation_owner != Some(facts.quote_id.as_str())
+        || document.document_id != facts.quote_id
+        || document.document_type != "quotation"
+        || document.party_id.as_deref() != party_id
+        || document.currency != "QAR"
+        || document.tax_applied
+        || document.identity_provenance != IdentityProvenance::RecordedAtIssue
+        || document
+            .terms
+            .payment_terms_days
+            .is_some_and(|days| !(0..=3650).contains(&days))
+    {
+        return Err(AppError::conflict(
+            "accepted quotation does not match fulfillment",
+        ));
+    }
+    Ok(IssueIdentityOverride {
+        issuer: document.issuer.clone(),
+        customer: document.customer.clone(),
+        party_id: document.party_id.clone(),
+        tax_status: document.tax_status.clone(),
+        accepted_offer: RenderAcceptedOffer {
+            business_id: facts.business_id.clone(),
+            quote_id: facts.quote_id.clone(),
+            revision_id: facts.revision_id.clone(),
+            snapshot_hash: facts.snapshot_hash.clone(),
+            offered_terms: facts.offered_terms.clone(),
+            customer_reference: facts.customer_reference.clone(),
+            payment_terms_days: document.terms.payment_terms_days,
+        },
+    })
 }
 
 fn prepared_discount_lines(lines: &[PreparedSaleLine]) -> Result<Vec<DiscountLine>, AppError> {
@@ -1053,6 +1152,56 @@ async fn snapshot_warranty(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepted_offer_identity_requires_exact_internal_work_and_party() {
+        let mut document: super::super::ledger::RenderDocument =
+            serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+        document.document_id = "accepted-work".into();
+        document.document_type = "quotation".into();
+        document.party_id = Some("accepted-party".into());
+        document.terms.payment_terms_days = Some(30);
+        let mut facts = super::super::sales_work::quote_approval::AcceptedQuoteCommercialFacts {
+            business_id: "authorized-business".into(),
+            quote_id: "accepted-work".into(),
+            revision_id: "accepted-revision".into(),
+            snapshot_hash: "a".repeat(64),
+            render_document: document,
+            offered_terms: Some("Delivery after customer confirmation.".into()),
+            customer_reference: Some("PO-100".into()),
+        };
+        let identity =
+            accepted_quote_issue_identity(&facts, Some("accepted-work"), Some("accepted-party"))
+                .unwrap();
+        assert_eq!(identity.issuer, facts.render_document.issuer);
+        assert_eq!(identity.customer, facts.render_document.customer);
+        assert_eq!(identity.accepted_offer.payment_terms_days, Some(30));
+        assert_eq!(identity.accepted_offer.offered_terms, facts.offered_terms);
+        assert_eq!(
+            identity.accepted_offer.customer_reference,
+            facts.customer_reference
+        );
+        assert!(accepted_quote_issue_identity(&facts, None, Some("accepted-party")).is_err());
+        assert!(
+            accepted_quote_issue_identity(&facts, Some("another-work"), Some("accepted-party"))
+                .is_err()
+        );
+        assert!(
+            accepted_quote_issue_identity(&facts, Some("accepted-work"), Some("another-party"))
+                .is_err()
+        );
+        facts.render_document.tax_applied = true;
+        assert!(
+            accepted_quote_issue_identity(&facts, Some("accepted-work"), Some("accepted-party"))
+                .is_err()
+        );
+        facts.render_document.tax_applied = false;
+        facts.render_document.terms.payment_terms_days = Some(3651);
+        assert!(
+            accepted_quote_issue_identity(&facts, Some("accepted-work"), Some("accepted-party"))
+                .is_err()
+        );
+    }
 
     #[test]
     fn internal_allocations_allow_zero_but_not_negative_money() {
