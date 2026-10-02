@@ -455,7 +455,7 @@ async fn allowance_and_returns_preserve_original_rounding_and_stock() {
             discount_amount: Some("0.01".into()),
             warranty_policy_id: None,
             credit_override_reason: None,
-            manual_discount_reason: Some("Fixture one-cent discount".into()),
+            manual_discount_reason: None,
             promotion_preview_token: None,
             lines: vec![SaleLineInput {
                 kind: "accessory".into(),

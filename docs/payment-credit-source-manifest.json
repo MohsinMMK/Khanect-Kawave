@@ -9,7 +9,7 @@
     "backend/src/domain/reversal.rs": "392c49d0d5d4bf2a0fbe33ca111a44a414b8f431b091d7be737fcd6ea6855be8",
     "backend/src/domain/subledger.rs": "878cba3452bc6d742e977969b0cf62434cb4142ad88771c2ecaca8af54bc6ac4",
     "backend/src/domain/payment_credits.rs": "1559c11cef450aafad5f0947516b5ce9b0aa05d6abe3371af1afa566582a8308",
-    "backend/src/live_tests_payments_upgrade.rs": "2a272467176da84097c6a899849fcccd694908fc4e952b859881cc9a2562d822",
+    "backend/src/live_tests_payments_upgrade.rs": "97d3ee56701e8cfc5292e6d0270956c17c00c8a3d3e4e4a7f20e81042d783a2f",
     "backend/migrations/0057_sale_credit_notes.sql": "bad386f4ccf64128a9aed27d7c86be0160baf449e45991c584de767ba90133b0",
     "docs/payment-credit-contract.md": "8654c1a9cb026d9c6b1f1c574907708fb1c0d8b0d168732c68a4bf9c386dabc7",
     "backend/migrations/0058_accepted_quote_due_provenance.sql": "d561ecdfe1a1a052ba878d3a3bc913da744651839858d17a57bf95ca059f88fb"
