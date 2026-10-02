@@ -1,0 +1,21 @@
+{
+  "base": "9431368d8af1e200edd56c42e6ad608f6fda99e6",
+  "sha256": "edeb5380049d6d1d671113ad5bf16c509d0d2270f53b2aca799a9a4cc91d0b9d",
+  "owned_files": [
+    "backend/src/lib.rs",
+    "backend/src/http/mod.rs",
+    "backend/src/http/business.rs",
+    "backend/src/http/credit_notes.rs",
+    "backend/src/document_runtime.rs",
+    "backend/src/document_dispatch_guard.rs"
+  ],
+  "prerequisites": [
+    "coordinator-controlled owned S2 current doc snapshot and S4 services imports",
+    "S3 1419c278/54156049 current HTTP/domain source",
+    "S5 11e77b2/7eeb977/0c286a3/04969c3 owned source",
+    "S5 source-lock and quota-before-fresh-guard reconciliation before worker activation"
+  ],
+  "status": "prepared shared source patch, not applied/compiled/run; normal app() injects renderer None and starts no worker; draft runtime explicit enable; main wiring remains pending safe service correction and aggregate checks",
+  "public_origin_rule": "staff routes merged BEFORE require_write_origin layer; resource-bearer public router merged AFTER that layer; no global bypass; public owned16KiB/privateheaders preserved",
+  "tests": "existing nested S3 quote tests and document_delivery tests consume actual app router after importing dependencies; list/count filters before ignored run; independent review and cross-business/revoked/expired/private-error tests required"
+}
