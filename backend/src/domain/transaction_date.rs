@@ -74,6 +74,7 @@ pub struct DateReadiness {
 }
 
 /// Add only supplied fields: an absent date must preserve old payload hashes.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn dated_payload(
     mut payload: serde_json::Value,
     input: &DateInput,

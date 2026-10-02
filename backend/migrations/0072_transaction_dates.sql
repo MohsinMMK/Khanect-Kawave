@@ -13,8 +13,8 @@ CREATE TABLE transaction_date_cursor (
 );
 
 INSERT INTO transaction_date_cursor(singleton,last_date)
-SELECT TRUE, MAX(day) FROM (
-    SELECT (posted_at AT TIME ZONE 'Asia/Qatar')::date day FROM journals
+SELECT TRUE, MAX(economic_day) FROM (
+    SELECT (posted_at AT TIME ZONE 'Asia/Qatar')::date AS economic_day FROM journals
     UNION ALL SELECT (occurred_at AT TIME ZONE 'Asia/Qatar')::date FROM stock_cost_events
     UNION ALL SELECT (created_at AT TIME ZONE 'Asia/Qatar')::date FROM allocations
     UNION ALL SELECT (created_at AT TIME ZONE 'Asia/Qatar')::date FROM recorded_settlements
