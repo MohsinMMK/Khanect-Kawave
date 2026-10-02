@@ -416,7 +416,7 @@
 +    use super::*;
 +    #[test]
 +    fn absent_configuration_is_closed_and_explicit_enable_requires_renderer() {
-+        let state = AppState::for_tests(crate::DatabaseState::Unconfigured);
++        let state = AppState::for_tests(crate::DatabaseState::Missing);
 +        let runtime = DocumentRuntime::from_map(&state, &|_| None).unwrap();
 +        assert!(!runtime.worker_enabled());
 +        assert!(runtime.dependencies().renderer.is_none());
