@@ -13,7 +13,7 @@ use crate::domain::returns::{
     post_sale_return,
 };
 use crate::domain::reversal::{ReverseRequest, reverse_document};
-use crate::domain::sale::{SaleLineInput, SaleRequest, post_sale};
+use crate::domain::sale::{SaleLineInput, SaleRequest, post_sale, post_sale_tx};
 use crate::domain::users::{CreateUserRequest, create_user};
 use crate::test_support::{LIVE_DB, OwnedTestPostgres, wait_until_ready};
 use crate::{AppState, app};
@@ -108,39 +108,77 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         )
         .await
         .unwrap();
-        let sale = post_sale(
-            &pool,
+        // Build legacy line facts inside the normal financial posting transaction,
+        // before its deferred seal. Published modern documents are never rewritten.
+        let request = SaleRequest {
+            idempotency_key: format!("parity-sale-{mode}"),
+            period_id: "conv-period".into(),
+            party_id: Some("conv-customer".into()),
+            memo: None,
+            discount_amount: None,
+            warranty_policy_id: None,
+            credit_override_reason: None,
+            manual_discount_reason: None,
+            promotion_preview_token: None,
+            lines: vec![SaleLineInput {
+                kind: "accessory".into(),
+                device_id: None,
+                variant_id: Some(variant_id.clone()),
+                service_id: None,
+                quantity: Some("3".into()),
+                unit_price: "0.01".into(),
+                pack_version_id: None,
+                line_amount_override: None,
+            }],
+            settlements: on_account("0.03"),
+        };
+        let hash = crate::domain::ledger::hash_payload(&serde_json::to_value(&request).unwrap());
+        let mut tx = pool.begin().await.unwrap();
+        assert!(
+            crate::domain::ledger::lock_idempotency(
+                &mut tx,
+                &actor_id,
+                &request.idempotency_key,
+                &hash,
+            )
+            .await
+            .unwrap()
+            .is_none()
+        );
+        let sale = post_sale_tx(
+            &mut tx,
             &actor_id,
             true,
-            SaleRequest {
-                idempotency_key: format!("parity-sale-{mode}"),
-                period_id: "conv-period".into(),
-                party_id: Some("conv-customer".into()),
-                memo: None,
-                discount_amount: None,
-                warranty_policy_id: None,
-                credit_override_reason: None,
-                manual_discount_reason: None,
-                promotion_preview_token: None,
-                lines: vec![SaleLineInput {
-                    kind: "accessory".into(),
-                    device_id: None,
-                    variant_id: Some(variant_id.clone()),
-                    service_id: None,
-                    quantity: Some("3".into()),
-                    unit_price: "0.01".into(),
-                    pack_version_id: None,
-                    line_amount_override: None,
-                }],
-                settlements: on_account("0.03"),
-            },
+            false,
+            request,
+            None,
+            None,
+            Some(hash),
+            true,
+            false,
+            true,
         )
         .await
         .unwrap();
         if mode != "modern" {
             sqlx::query("UPDATE document_lines SET pricing_snapshot=NULL, identity_snapshot=jsonb_build_object('allocated_entitlement', $2::boolean) WHERE document_id=$1")
-                .bind(&sale.id).bind(mode == "allocated_identity").execute(&pool).await.unwrap();
+                .bind(&sale.id).bind(mode == "allocated_identity").execute(&mut *tx).await.unwrap();
         }
+        tx.commit().await.unwrap();
+        let sale = crate::domain::ledger::load_document_pool(&pool, &sale.id)
+            .await
+            .unwrap();
+        let sealed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM document_render_snapshots WHERE document_id=$1)",
+        )
+        .bind(&sale.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(
+            sealed,
+            "fixture must commit through the normal deferred seal"
+        );
         let original: Vec<serde_json::Value> = sqlx::query_scalar(
             "SELECT to_jsonb(dl) FROM document_lines dl WHERE document_id=$1 ORDER BY line_no",
         )

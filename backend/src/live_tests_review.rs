@@ -1036,36 +1036,76 @@ async fn review_fixes_money_stock_docs_and_sessions() {
     // the cumulative document-return algorithm applies, so the same three
     // single-unit returns settle 0.67/0.66/0.67 instead of the
     // remaining-quantity sequence 0.67/0.67/0.66 above.
-    let (legacy_sale_status, legacy_sale) = post(
-        router.clone(),
-        "/api/sales",
-        serde_json::json!({
-            "idempotency_key": "si-disc-legacy",
-            "period_id": period_id,
-            "party_id": customer_id,
-            "discount_amount": "1.00",
-            "lines": [{
-                "kind": "accessory",
-                "variant_id": case_id,
-                "quantity": "3",
-                "unit_price": "1.00"
-            }],
-            "settlements": [{"method": "cash", "amount": "2.00"}]
-        }),
-        &cashier,
+    // Construct the legacy commercial representation before first commit,
+    // using the same posting engine and cashier permissions as the HTTP path.
+    let payload = serde_json::json!({
+        "idempotency_key": "si-disc-legacy",
+        "period_id": period_id,
+        "party_id": customer_id,
+        "discount_amount": "1.00",
+        "lines": [{
+            "kind": "accessory",
+            "variant_id": case_id,
+            "quantity": "3",
+            "unit_price": "1.00"
+        }],
+        "settlements": [{"method": "cash", "amount": "2.00"}]
+    });
+    let request: crate::domain::sale::SaleRequest =
+        serde_json::from_value(payload.clone()).unwrap();
+    let hash = crate::domain::ledger::hash_payload(&serde_json::to_value(&request).unwrap());
+    let actor_id: String = sqlx::query_scalar("SELECT id FROM users WHERE username='till'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        crate::domain::ledger::lock_idempotency(
+            &mut tx,
+            &actor_id,
+            &request.idempotency_key,
+            &hash,
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    let legacy_sale = crate::domain::sale::post_sale_tx(
+        &mut tx,
+        &actor_id,
+        false,
+        false,
+        request,
+        None,
+        None,
+        Some(hash),
+        true,
+        false,
+        true,
     )
-    .await;
-    assert_eq!(legacy_sale_status, StatusCode::CREATED, "{legacy_sale}");
-    let legacy_sale_id = legacy_sale["id"].as_str().unwrap().to_string();
+    .await
+    .unwrap();
+    let legacy_sale_id = legacy_sale.id;
     sqlx::query(
         "UPDATE document_lines SET pricing_snapshot = NULL,
                 identity_snapshot = identity_snapshot - 'allocated_entitlement'
          WHERE document_id = $1",
     )
     .bind(&legacy_sale_id)
-    .execute(&pool)
+    .execute(&mut *tx)
     .await
     .unwrap();
+    tx.commit().await.unwrap();
+    let legacy_source = get_authed(
+        router.clone(),
+        &format!("/api/documents/{legacy_sale_id}"),
+        &cashier,
+    )
+    .await;
+    assert_eq!(legacy_source.status(), StatusCode::OK);
+    let legacy_source = json_body(legacy_source).await;
+    assert_eq!(legacy_source["render_document"]["amounts"]["total"], "2.00");
+    assert!(legacy_source["render_document"]["lines"][0]["net_amount"].is_null());
     let mut legacy_refunded = Decimal::ZERO;
     for (i, key) in ["sr-l1", "sr-l2", "sr-l3"].iter().enumerate() {
         let expected = if i == 1 { "0.66" } else { "0.67" };
