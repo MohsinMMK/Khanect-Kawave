@@ -1,0 +1,496 @@
+use std::collections::HashSet;
+
+use super::*;
+use crate::domain::commerce::SettlementInput;
+use crate::domain::ledger::{list_document_register_page, load_document_pool};
+use crate::domain::returns::{SaleReturnRequest, SaleReturnService, post_sale_return};
+use crate::domain::sale::{SaleLineInput, SaleRequest, post_sale};
+use crate::test_support::{LIVE_DB, OwnedTestPostgres};
+
+#[test]
+fn public_contract_drops_internal_fields_and_preserves_unknown_net() {
+    let identity: RenderLineIdentity = serde_json::from_value(serde_json::json!({
+        "recorded_at_posting":false,"brand":null,"product_name":null,
+        "variant_name":null,"sku":null,"service_name":null,"base_unit_name":null,
+        "base_unit_symbol":null,"pack_name":null,"pack_symbol":null,
+        "transaction_quantity":null,"transaction_unit_price":null,"imeis":[],
+        "serial":null,"transaction_unit_cost":"900.00","internal_notes":"private"
+    }))
+    .unwrap();
+    let line = RenderDocumentLine {
+        line_no: 1,
+        line_kind: "service".into(),
+        quantity: "1.0000".into(),
+        unit_price: "0.01".into(),
+        gross_amount: "0.01".into(),
+        net_amount: None,
+        identity,
+    };
+    let json = serde_json::to_value(line).unwrap();
+    assert!(json["net_amount"].is_null());
+    assert!(json["identity"].get("transaction_unit_cost").is_none());
+    assert!(json["identity"].get("internal_notes").is_none());
+    assert_eq!(
+        serde_json::to_value(IdentityProvenance::LegacyUnknown).unwrap(),
+        "legacy_unknown"
+    );
+}
+
+#[test]
+fn canonical_v1_checksum_fixture_is_stable() {
+    let document: RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    assert_eq!(
+        render_document_sha256(&document).unwrap(),
+        include_str!("fixtures/render_document_v1.sha256").trim()
+    );
+    let mut changed = document.clone();
+    changed.customer.as_mut().unwrap().name = Some("Another identity".into());
+    assert_ne!(
+        render_document_sha256(&document).unwrap(),
+        render_document_sha256(&changed).unwrap()
+    );
+}
+
+#[test]
+fn credit_allowance_original_ar_uses_signed_on_account_evidence() {
+    use crate::domain::ledger::{
+        original_on_account_doc_eligible, original_on_account_from_evidence,
+    };
+    let amount = rust_decimal::Decimal::new(-125, 2);
+    assert!(original_on_account_doc_eligible("sale_credit_note", None));
+    assert_eq!(
+        original_on_account_from_evidence(true, true, amount),
+        amount
+    );
+    assert_eq!(
+        original_on_account_from_evidence(true, false, amount),
+        rust_decimal::Decimal::ZERO
+    );
+}
+
+fn request(key: &str) -> SaleRequest {
+    SaleRequest {
+        idempotency_key: key.into(),
+        period_id: "s2-period".into(),
+        party_id: Some("s2-party".into()),
+        memo: Some("Private staff memo".into()),
+        discount_amount: Some("0.01".into()),
+        warranty_policy_id: None,
+        credit_override_reason: None,
+        manual_discount_reason: None,
+        promotion_preview_token: None,
+        lines: vec![SaleLineInput {
+            kind: "service".into(),
+            device_id: None,
+            variant_id: None,
+            service_id: Some("s2-service".into()),
+            quantity: Some("3".into()),
+            unit_price: "0.01".into(),
+            pack_version_id: None,
+            line_amount_override: None,
+        }],
+        settlements: vec![SettlementInput {
+            method: "on_account".into(),
+            amount: "0.02".into(),
+            terminal_reference: None,
+            cash_session_id: None,
+        }],
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs coordinator Docker slot; cargo test document_snapshot -- --ignored --test-threads=1"]
+async fn issue_replay_history_return_rollback_and_ordinary_role_guards() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    crate::bootstrap_owner(&pool, "owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    let actor: String = sqlx::query_scalar("SELECT id FROM users WHERE username='owner'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for sql in [
+        "INSERT INTO accounting_periods(id,name,starts_on,ends_on,status) VALUES('s2-period','S2', '2026-01-01','2026-12-31','open')",
+        "INSERT INTO parties(id,display_name,is_customer,phone,email,customer_payment_terms_days) VALUES('s2-party','Original customer',true,'5550000','original@example.invalid',30)",
+        "INSERT INTO services(id,name) VALUES('s2-service','Original service')",
+        "UPDATE shop_settings SET shop_name='Original issuer' WHERE id=1",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+
+    let mut tasks = Vec::new();
+    for _ in 0..6 {
+        let p = pool.clone();
+        let a = actor.clone();
+        tasks.push(tokio::spawn(async move {
+            post_sale(&p, &a, true, request("s2-same")).await.unwrap()
+        }));
+    }
+    let mut documents = Vec::new();
+    for task in tasks {
+        documents.push(task.await.unwrap());
+    }
+    let sale = &documents[0];
+    assert!(
+        documents
+            .iter()
+            .all(|d| d.id == sale.id && d.doc_number == sale.doc_number)
+    );
+    assert_eq!(sale.doc_number, "KW-SI-00000001");
+    assert_eq!(
+        sale.render_document.amounts,
+        RenderAmounts {
+            subtotal: "0.03".into(),
+            discount: "0.01".into(),
+            tax: "0.00".into(),
+            total: "0.02".into()
+        }
+    );
+    assert_eq!(
+        sale.render_document.lines[0].net_amount.as_deref(),
+        Some("0.02")
+    );
+    assert_eq!(sale.render_document.terms.payment_terms_days, Some(30));
+    assert_eq!(sale.render_document.original_on_account, "0.02");
+    let event_count: i64 = sqlx::query_scalar("SELECT count(*) FROM document_event_outbox")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(event_count, 1);
+    let journal_count: i64 = sqlx::query_scalar("SELECT count(*) FROM journals")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(journal_count, 1);
+    let receivable: rust_decimal::Decimal = sqlx::query_scalar(
+        "SELECT sum(amount) FROM subledger_entries WHERE entry_kind='receivable'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(receivable, rust_decimal::Decimal::new(2, 2));
+    let mut changed = request("s2-same");
+    changed.memo = Some("changed payload".into());
+    assert_eq!(
+        post_sale(&pool, &actor, true, changed)
+            .await
+            .unwrap_err()
+            .code,
+        "idempotency_mismatch"
+    );
+
+    for sql in [
+        "UPDATE parties SET display_name='Current customer',phone='999',email='current@example.invalid',is_active=false WHERE id='s2-party'",
+        "UPDATE services SET name='Current service' WHERE id='s2-service'",
+        "UPDATE shop_settings SET shop_name='Current issuer',tax_configured=true WHERE id=1",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let historical = load_document_pool(&pool, &sale.id).await.unwrap();
+    assert_eq!(historical.render_document, sale.render_document);
+    assert_eq!(
+        render_document_sha256(&historical.render_document).unwrap(),
+        render_document_sha256(&sale.render_document).unwrap()
+    );
+    let page = list_document_register_page(
+        &pool,
+        "sale",
+        false,
+        Some("Original customer"),
+        None,
+        None,
+        false,
+        0,
+        50,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        page.rows[0].party_name.as_deref(),
+        Some("Original customer")
+    );
+    assert_eq!(page.rows[0].party_name_provenance, "recorded_at_issue");
+    let public = serde_json::to_string(&historical.render_document).unwrap();
+    for forbidden in [
+        "unit_cost",
+        "Private staff memo",
+        "journal_lines",
+        "Current customer",
+    ] {
+        assert!(!public.contains(forbidden));
+    }
+    sqlx::query("UPDATE parties SET is_active=true WHERE id='s2-party'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let returned = post_sale_return(
+        &pool,
+        &actor,
+        SaleReturnRequest {
+            idempotency_key: "s2-return".into(),
+            period_id: "s2-period".into(),
+            original_sale_id: sale.id.clone(),
+            memo: None,
+            devices: None,
+            accessories: None,
+            services: Some(vec![SaleReturnService {
+                service_id: "s2-service".into(),
+                quantity: Some("3".into()),
+            }]),
+            settlements: vec![SettlementInput {
+                method: "on_account".into(),
+                amount: "0.02".into(),
+                terminal_reference: None,
+                cash_session_id: None,
+            }],
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        returned.render_document.amounts,
+        sale.render_document.amounts
+    );
+    assert_eq!(
+        returned.render_document.lines[0]
+            .identity
+            .service_name
+            .as_deref(),
+        Some("Original service")
+    );
+    assert_eq!(returned.render_document.original_on_account, "-0.02");
+
+    sqlx::query("INSERT INTO documents(id,doc_type,status,doc_number,party_id) VALUES('s2-legacy','sale','posted','SI-old','s2-party')").execute(&pool).await.unwrap();
+    let legacy = load_document_pool(&pool, "s2-legacy").await.unwrap();
+    assert_eq!(legacy.render_document.snapshot_version, 0);
+    assert_eq!(
+        legacy.render_document.identity_provenance,
+        IdentityProvenance::LegacyUnknown
+    );
+    assert!(legacy.render_document.issuer.name.is_none());
+    assert!(legacy.render_document.customer.is_none());
+    assert_eq!(legacy.tax_status, "legacy_unknown");
+    let snap_count: i64 = sqlx::query_scalar("SELECT count(*) FROM document_render_snapshots")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(snap_count, 2, "legacy GET does not backfill");
+
+    // Inject failure after ledger/AR/idempotency writes: deferred outbox must
+    // abort the complete transaction, including the number-series advance.
+    sqlx::query("CREATE FUNCTION s2_fail_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected event failure'; END; $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER s2_event_failure BEFORE INSERT ON document_event_outbox FOR EACH ROW EXECUTE FUNCTION s2_fail_event()").execute(&pool).await.unwrap();
+    assert!(
+        post_sale(&pool, &actor, true, request("s2-fail"))
+            .await
+            .is_err()
+    );
+    let failed_keys: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM idempotency_keys WHERE request_key='s2-fail'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(failed_keys, 0);
+    let after_journals: i64 = sqlx::query_scalar("SELECT count(*) FROM journals")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(after_journals, 2);
+    let after_series: i64 =
+        sqlx::query_scalar("SELECT last_value FROM document_number_series WHERE doc_type='sale'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(after_series, 1);
+    sqlx::query("DROP TRIGGER s2_event_failure ON document_event_outbox")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let retry = post_sale(&pool, &actor, true, request("s2-fail"))
+        .await
+        .unwrap();
+    assert_eq!(retry.doc_number, "KW-SI-00000002");
+
+    // Audit actor survives user rename and removal without a mutable FK rewrite.
+    sqlx::query("INSERT INTO users(id,username,password_hash,role) VALUES('s2-removed','Original actor','not-a-login','accountant')").execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id) VALUES('s2-removal','s2-removed','fixture','fixture','fixture')").execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM users WHERE id='s2-removed'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let snapshot: serde_json::Value =
+        sqlx::query_scalar("SELECT actor_snapshot FROM audit_events WHERE id='s2-removal'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(snapshot["username"], "Original actor");
+    assert_eq!(snapshot["user_id"], "s2-removed");
+
+    sqlx::query("CREATE ROLE s2_ordinary NOLOGIN")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("GRANT USAGE ON SCHEMA public TO s2_ordinary")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("GRANT SELECT,INSERT,UPDATE,DELETE,TRUNCATE ON audit_events,document_lines,document_render_snapshots TO s2_ordinary").execute(&pool).await.unwrap();
+    let statements = [
+        (
+            "UPDATE audit_events SET action='tampered' WHERE id='s2-removal'",
+            false,
+        ),
+        ("DELETE FROM audit_events WHERE id='s2-removal'", false),
+        ("TRUNCATE audit_events", false),
+        (
+            "UPDATE document_lines SET line_amount=999 WHERE document_id=$1",
+            true,
+        ),
+        ("DELETE FROM document_lines WHERE document_id=$1", true),
+        (
+            "INSERT INTO document_lines(id,document_id,line_no,line_kind) VALUES('tamper',$1,99,'service')",
+            true,
+        ),
+        (
+            "UPDATE document_render_snapshots SET render_document='{}' WHERE document_id=$1",
+            true,
+        ),
+    ];
+    for (statement, with_document_id) in statements {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SET LOCAL ROLE s2_ordinary")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let query = sqlx::query(statement);
+        let query = if with_document_id {
+            query.bind(&sale.id)
+        } else {
+            query
+        };
+        let error = query.execute(&mut *tx).await.unwrap_err();
+        let db = error.as_database_error().unwrap();
+        assert!(
+            db.message().contains("immutable"),
+            "unexpected guard: {error}"
+        );
+        tx.rollback().await.unwrap();
+    }
+    pool.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs coordinator Docker slot; cargo test document_snapshot -- --ignored --test-threads=1"]
+async fn number_series_concurrent_collision_rollback_and_schema_scope() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    sqlx::query("INSERT INTO documents(id,doc_type,status,doc_number) VALUES('legacy-conflict','sale','draft','KW-SI-00000001')").execute(&pool).await.unwrap();
+    let mut tasks = Vec::new();
+    for n in 0..12 {
+        let p = pool.clone();
+        tasks.push(tokio::spawn(async move {
+            let mut tx = p.begin().await.unwrap();
+            let number = allocate_document_number(&mut tx, "sale", "SI")
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO documents(id,doc_type,status,doc_number) VALUES($1,'sale','draft',$2)",
+            )
+            .bind(format!("same8pre-{n}"))
+            .bind(&number)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            number
+        }));
+    }
+    let mut numbers = HashSet::new();
+    for task in tasks {
+        assert!(numbers.insert(task.await.unwrap()));
+    }
+    assert_eq!(numbers.len(), 12);
+    assert!(numbers.contains("KW-SI-00000002"));
+    assert!(numbers.contains("KW-SI-00000013"));
+    let mut rollback = pool.begin().await.unwrap();
+    assert_eq!(
+        allocate_document_number(&mut rollback, "sale", "SI")
+            .await
+            .unwrap(),
+        "KW-SI-00000014"
+    );
+    rollback.rollback().await.unwrap();
+    let mut retry = pool.begin().await.unwrap();
+    assert_eq!(
+        allocate_document_number(&mut retry, "sale", "SI")
+            .await
+            .unwrap(),
+        "KW-SI-00000014"
+    );
+    assert_eq!(
+        allocate_document_number(&mut retry, "sale_return", "SR")
+            .await
+            .unwrap(),
+        "KW-SR-00000001"
+    );
+    assert_eq!(
+        allocate_document_number(&mut retry, "customer_receipt", "CR")
+            .await
+            .unwrap(),
+        "KW-CR-00000001"
+    );
+    assert_eq!(
+        allocate_document_number(&mut retry, "customer_receipt", "CDA")
+            .await
+            .unwrap(),
+        "KW-CR-00000002"
+    );
+    assert_eq!(
+        allocate_document_number(&mut retry, "supplier_payment", "SAA")
+            .await
+            .unwrap(),
+        "KW-SP-00000001"
+    );
+    assert_eq!(
+        allocate_document_number(&mut retry, "inventory_adjustment", "ST")
+            .await
+            .unwrap(),
+        "KW-IA-00000001"
+    );
+    assert_eq!(
+        allocate_document_number(&mut retry, "inventory_adjustment", "ADJ")
+            .await
+            .unwrap(),
+        "KW-IA-00000002"
+    );
+    retry.commit().await.unwrap();
+    sqlx::query("CREATE SCHEMA s2_second")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("CREATE TABLE s2_second.document_number_series(LIKE public.document_number_series INCLUDING ALL)").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TABLE s2_second.documents(LIKE public.documents INCLUDING ALL)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let options: sqlx::postgres::PgConnectOptions = postgres.url.parse().unwrap();
+    let second = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(options.options([("search_path", "s2_second")]))
+        .await
+        .unwrap();
+    let mut tx = second.begin().await.unwrap();
+    assert_eq!(
+        allocate_document_number(&mut tx, "sale", "SI")
+            .await
+            .unwrap(),
+        "KW-SI-00000001"
+    );
+    tx.commit().await.unwrap();
+    second.close().await;
+    pool.close().await;
+}

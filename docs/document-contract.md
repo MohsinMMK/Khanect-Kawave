@@ -1,0 +1,149 @@
+# Document contract v1
+
+Frozen S2 interface, 2 October 2026. This is additive to existing `DocumentView`.
+No financial posting path is replaced. Implementation lives in
+`backend/src/domain/document_snapshot.rs`, publicly exported through
+`domain::ledger::document_snapshot` and `domain::ledger::RenderDocument`.
+
+## Public render facts
+
+`DocumentView.render_document: RenderDocument` and `render_document_sha256: string`
+are mandatory in new server responses. The digest is of canonical typed render facts,
+not the staff accounting view; the authorized business ID is additionally bound
+in the enclosing resource/artifact identity.
+`DocumentDetail` means the existing accounting `DocumentView` plus this field;
+it is not a second financial engine or a public/customer accounting response.
+`RenderDocument` is safe for customer rendering; never serialize `DocumentView`
+to a public token route because its journal and unit costs are staff-only.
+
+```ts
+type Identity = { name: string | null; address: string | null;
+  phone: string | null; email: string | null }
+type RenderDocument = {
+  contract_version: 1
+  document_id: string
+  document_type: string
+  document_number: string
+  snapshot_version: number // 1 recorded issue; 0 legacy unknown
+  identity_provenance: 'recorded_at_issue' | 'legacy_unknown'
+  issuer: Identity
+  party_id: string | null
+  customer: Identity | null // null = walk-in, no email requirement
+  currency: 'QAR'
+  issued_at: string | null
+  tax_status: string // legacy_unknown when historical setting missing
+  tax_applied: boolean // current QAR non-tax scope remains false
+  lines: Array<{
+    line_no: number; line_kind: string; quantity: string; unit_price: string
+    gross_amount: string; net_amount: string | null
+    identity: {
+      recorded_at_posting: boolean
+      brand: string | null; product_name: string | null; variant_name: string | null
+      sku: string | null; service_name: string | null
+      base_unit_name: string | null; base_unit_symbol: string | null
+      pack_name: string | null; pack_symbol: string | null
+      transaction_quantity: string | null; transaction_unit_price: string | null
+      imeis: string[]; serial: string | null
+    }
+  }>
+  amounts: { subtotal: string; discount: string; tax: string; total: string }
+  original_on_account: string // original signed AR/AP; never current residual
+  terms: { payment_terms_days: number | null; due_on: string | null;
+    provenance: string } // recorded existing subledger due facts
+  references: { originating_document_id: string | null;
+    linked_document_id: string | null }
+}
+```
+
+All money uses exact scale-2 decimal strings, quantities scale <=4. The server
+uses persisted posted item gross, document discount and original entitlements.
+For returns, total is recorded refund settlements plus absolute original AR/AP
+credit, including rounding remainders. Renderers do not multiply quantity/price,
+allocate missing legacy discounts, rerun promotions or consult current profiles.
+`net_amount:null` explicitly means no recorded line entitlement, not zero.
+No unit costs, internal memo/pricing reasons or journal information are included.
+
+Issuer currently has only `shop_name`; unavailable address/contact stays null.
+Customer captures display name/phone/email at issue. Legacy identity stays null
+and `legacy_unknown`; any staff current-profile fallback must be separately
+labelled and never persisted as original. Snapshot version 0 cannot support a
+claim that an artifact contains original issuer/customer identity.
+
+## Services and ownership
+
+`load_render_document(&mut Transaction<Postgres>, document_id) -> RenderDocument`
+is a pure read. `render_document_sha256(&RenderDocument) -> Result<String>`
+provides stable SHA-256 of the typed public facts; use it as `snapshot_sha256`
+in S1's resource identity. `snapshot_version` uses Rust `i32` to match the
+shared revision contract. The loader takes the trusted schema-pinned transaction supplied by S1,
+never a schema/business input from a request. S1's authorized business ID belongs
+in the enclosing response/cache/artifact identity alongside document ID/version;
+RenderDocument itself has no user-supplied business selector. Cross-business
+authorization remains a separate required integration test.
+
+S3 can produce the same struct from its immutable sent revision snapshot. Its
+version is the frozen commercial revision; acceptance must use that same revision.
+Public approval projection excludes accounting detail and current-party fallback.
+S4 may use the struct for original-linked allowance credits with correct posted
+amounts; credit issue does not prove a refund and has no stock effect.
+S5 owns artifact and delivery state separately. Financial posting inserts
+`document_event_outbox` in the same transaction as snapshot/audit. The event is
+`document.issued`, with document ID, snapshot version and contract version; it is
+durable internal work, not permission to send email. S5 tracks consumption/leases
+and delivery requests independently and must authorize recipient/audience.
+
+Live residual AR, settlement state, permissions/capabilities, expected revision,
+delivery states, template version/checksum and artifact identity belong in an
+authorized live envelope. Do not put them in an immutable financial snapshot.
+Existing `{error:{code,message}}`, 409 `idempotency_mismatch` and workflow conflict
+responses stay compatible. Expected revision guards remain on editable workflows;
+posted documents have no editable revision or issue-again action.
+
+## Persistence and numbering
+
+0049 captures issue header identity in both existing ledger posting helpers;
+a deferred constraint trigger seals complete public facts after lines, pricing,
+settlements and subledger writes. Failure aborts the entire financial transaction.
+GET never backfills. Audit and event insertion failures must propagate.
+0050 enforces append-only audit and preserved actor ID/name/role snapshots.
+0051 seals new-document line mutation after the render snapshot exists.
+
+Number series is per trusted pinned business schema/document type and locked
+through commit: `KW-{existing prefix}-{sequence, minimum 8 digits}`. Existing
+numbers are retained. A conflicting pre-existing reserved number is skipped
+under the same series lock; the existing unique constraint is the final guard.
+There is no fiscal reset. Prefix is stable per type; rollback includes allocation. Existing source aliases
+are normalized: customer receipts (including deposit allocations) use CR,
+supplier payments (including advance allocations) use SP, inventory adjustments
+(including stocktakes) use IA. This avoids introducing a failure when an existing
+workflow uses a different prefix for the same document type.
+Same normalized actor/key/hash replays the existing document before allocation;
+a mismatched hash conflicts before financial effects.
+
+Audit triggers protect ordinary SQL update/delete/truncate. Table owners,
+superusers and privileged migration roles can disable triggers or change schema;
+this is not cryptographic tamper evidence or protection from a DB administrator.
+Production least-privilege and independent review remain release gates.
+
+## Deterministic fixture
+
+`backend/src/domain/fixtures/render_document_v1.json` freezes one public typed
+serialization. SHA-256 (excluding its trailing newline) is
+`dc3e959b2f02d7e7dbe60cbdde11641d576e61602ecfd0932c4792ebc699f801`.
+The Rust helper serializes typed fields in declared order; hashing a frontend
+object with arbitrary key order is not equivalent. Use the server digest in
+artifact/cache identities. The fixture test proves both repeatability and that
+an identity change alters the digest.
+
+## Allowance credit extension (S4)
+
+`document_type: sale_credit_note` is an original-sale-linked non-stock price
+allowance, using S4's existing ledger services. Lines retain original public
+identity with quantity/unit price zero and positive gross/net allowance amounts.
+`references.originating_document_id` binds the sale. The renderer uses recorded
+allowance amounts, never quantity × unit price. Negative receivable amount with
+journal `on_account` is preserved in `original_on_account`; customer-liability
+(disposition to deposit) has original_on_account zero. Live settlement/disposition
+facts come from S4 `document_balances` in the separate envelope. S4 owns the new
+DB document-type constraint and acceptance/credit-cap tests. S2's baseline suite
+cannot issue that type before S4's migration is integrated.

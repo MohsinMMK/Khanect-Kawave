@@ -1,0 +1,17 @@
+{
+  "base_head": "20d1fe1c284214a435875c5f7eeef5293a59d8d5",
+  "branch": "codex/kawave-upgrade/documents",
+  "files": {
+    "backend/src/domain/ledger.rs": "9627ba2b3f4772b34c496ef3fc0db5098e9c43306ec02b8eddc0013d4b58812b",
+    "backend/src/domain/document_snapshot.rs": "a4c4e2f0172bb3840dc1f61f2bf516c5105f9cc7c337815f2764175f4367f4cb",
+    "backend/src/domain/document_snapshot_tests.rs": "3affe50b6df5c50c69a8f026bb7903b450a749f8097385e4e2c1936b61540619",
+    "backend/src/domain/posting.rs": "73dadfeccca67e8e03e9afd4422e97ca52844361bed1d080958ed4fea0c43254",
+    "backend/src/domain/warranty.rs": "5b8331c2ffb2d1dbad59ccc4d28770399ff9dbcc689c6c0ec47695c932d4f2c6",
+    "backend/migrations/0049_document_issue_snapshots.sql": "f57adb193ca4c44705c9dcce6fa0bc2e11b2285a7251c8e499d2316cb65aad56",
+    "backend/migrations/0050_audit_actor_immutability.sql": "2039386db8fa6b8e357694b360888cbdf6fbc3e6ddb30a8bb9bc968efd07b6dd",
+    "backend/migrations/0051_document_render_line_seal.sql": "a01c9237c3b72058b54a441550b29eb70497ea85b508f4c47cbc6f7a23c8924f",
+    "backend/src/domain/fixtures/render_document_v1.json": "af12610854b279f6c97c18c28df622a2ef86193da092d29140e4261b727806eb",
+    "backend/src/domain/fixtures/render_document_v1.sha256": "d9cd49b18636ff8d290ae18cd6b3c34acdebed8482ec15b233656f861e14d484"
+  },
+  "new_environment_variables": []
+}
