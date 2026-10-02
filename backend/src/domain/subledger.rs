@@ -232,6 +232,7 @@ async fn insert_entry_snapshot(
     amount: Decimal,
     terms: EntryTermsSnapshot,
 ) -> Result<String, AppError> {
+    super::transaction_date::require(tx).await?;
     let id = new_id();
     let inserted = sqlx::query(
         "INSERT INTO subledger_entries (
@@ -319,6 +320,7 @@ pub async fn allocate(
     expected_source_kind: &str,
     expected_target_kind: &str,
 ) -> Result<(), AppError> {
+    super::transaction_date::require(tx).await?;
     if amount <= Decimal::ZERO {
         return Err(AppError::validation("allocation amount must be positive"));
     }

@@ -50,6 +50,7 @@ pub struct CreditDraftRequest {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct CreditTransitionRequest {
     pub idempotency_key: String,
     pub expected_version: i32,
@@ -498,6 +499,9 @@ async fn transition_credit_note(
     if let Some(view) = replay(&mut tx, actor, operation, &request.idempotency_key, &hash).await? {
         tx.commit().await?;
         return Ok(view);
+    }
+    if issue {
+        super::transaction_date::admit_today(&mut tx, actor).await?;
     }
     let sale: String =
         sqlx::query_scalar("SELECT original_sale_id FROM sale_credit_notes WHERE id=$1")

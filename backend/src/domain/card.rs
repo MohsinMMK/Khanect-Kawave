@@ -13,6 +13,7 @@ use super::ledger::{
 };
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct CardSettlementRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -49,6 +50,7 @@ pub async fn post_card_settlement(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('card_clearing'))")
         .execute(&mut *tx)
         .await?;

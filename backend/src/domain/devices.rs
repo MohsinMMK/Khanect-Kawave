@@ -312,6 +312,7 @@ pub async fn release_hold(
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct WriteOffRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -338,6 +339,7 @@ pub async fn write_off(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     super::locations::lock_location_state(&mut tx).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
         .bind(format!("device:{device_id}"))

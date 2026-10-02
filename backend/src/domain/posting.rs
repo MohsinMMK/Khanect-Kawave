@@ -20,6 +20,7 @@ pub struct JournalLineInput {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct PostJournalRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -145,6 +146,7 @@ pub async fn post_accountant_journal(
         tx.commit().await?;
         return Ok(existing);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
 
     lock_open_period(&mut tx, &request.period_id).await?;
     assert_manual_accounts(&mut tx, &lines).await?;

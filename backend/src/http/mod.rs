@@ -277,6 +277,10 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/pricing/resolve", get(pricing::resolve))
         .route("/api/journals", post(journals::create))
         .route("/api/journals/{id}", get(journals::get))
+        .route(
+            "/api/transaction-date",
+            get(pos::transaction_date_readiness),
+        )
         .route("/api/purchases", post(business::create_purchase))
         .route(
             "/api/purchase-orders",
@@ -530,6 +534,7 @@ pub(crate) fn router_with_document_dependencies(
             get(business::warranty_claims_get).patch(business::warranty_claims_patch),
         )
         .merge(quote_approval::staff_routes())
+        .layer(middleware::from_fn(reject_unmounted_transaction_dates))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             require_write_origin,
@@ -543,4 +548,37 @@ pub(crate) fn router_with_document_dependencies(
         .layer(CompressionLayer::new().gzip(true))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// Foundation-only gate: supported dated handlers are enabled together with
+/// eligibility validation in milestone 2. Unknown dates must never be ignored.
+async fn reject_unmounted_transaction_dates(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response, crate::error::AppError> {
+    let is_json = request
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|h| h.starts_with("application/json"));
+    if !is_json {
+        return Ok(next.run(request).await);
+    }
+    let (parts, body) = request.into_parts();
+    let bytes = axum::body::to_bytes(body, MAX_BODY_BYTES)
+        .await
+        .map_err(|_| crate::error::AppError::validation("request body exceeds allowed size"))?;
+    if let Ok(serde_json::Value::Object(fields)) = serde_json::from_slice(&bytes)
+        && (fields.contains_key("transaction_date") || fields.contains_key("backdate_reason"))
+    {
+        return Err(crate::error::AppError::validation(
+            "transaction_date is not enabled for this workflow",
+        ));
+    }
+    Ok(next
+        .run(axum::extract::Request::from_parts(
+            parts,
+            axum::body::Body::from(bytes),
+        ))
+        .await)
 }

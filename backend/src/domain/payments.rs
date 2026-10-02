@@ -22,6 +22,7 @@ use super::subledger::{
 pub mod credits;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct MoneyRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -203,6 +204,7 @@ async fn post_money(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let settlements = parse_settlements(&request.settlements)?;
     if settlements.iter().any(|item| item.method == "on_account") {
         return Err(AppError::validation(
@@ -503,6 +505,7 @@ pub async fn post_expense(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let amount = money_positive(&request.amount, "amount")?;
     if amount <= Decimal::ZERO {
         return Err(AppError::validation("amount must be positive"));
@@ -611,6 +614,7 @@ pub async fn post_expense(
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExpenseRequest {
     pub idempotency_key: String,
     pub period_id: String,

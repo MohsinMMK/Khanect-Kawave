@@ -46,6 +46,7 @@ pub struct SaleLineInput {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct SaleRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -125,6 +126,7 @@ pub async fn post_sale_authorized(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let view = post_sale_tx(
         &mut tx,
         actor_id,
@@ -192,6 +194,7 @@ pub async fn post_sale_tx_with_reservation_owner(
     apply_promotions: bool,
     reservation_owner: Option<&str>,
 ) -> Result<DocumentView, AppError> {
+    super::transaction_date::require(tx).await?;
     // The sales-work caller already holds its work row. Resolve the accepted
     // offer before location -> credit -> pricing -> party -> stock locks. This
     // is an internal fulfillment-only path; SaleRequest has no identity/terms

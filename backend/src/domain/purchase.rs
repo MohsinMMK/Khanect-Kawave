@@ -32,6 +32,7 @@ type AccessoryRow = (
 );
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct PurchaseRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -58,6 +59,7 @@ pub async fn post_purchase(
         tx.commit().await?;
         return Ok(view);
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let view = post_purchase_tx(&mut tx, actor_id, request, None, None, Some(hash), true).await?;
     tx.commit().await?;
     Ok(view)
@@ -112,6 +114,7 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
     write_idempotency: bool,
     value_overrides: &[AccessoryReceiptValueOverride],
 ) -> Result<DocumentView, AppError> {
+    super::transaction_date::require(tx).await?;
     let location_id = super::locations::current_stock_location(tx).await?;
     let (is_customer, is_supplier, _) = load_party_flags(tx, &request.party_id).await?;
     let (doc_type, prefix) = match request.source.as_str() {

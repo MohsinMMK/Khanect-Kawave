@@ -15,6 +15,7 @@ use super::sale::{SaleRequest, post_sale_tx};
 use super::subledger::{allocate, entry_for_document};
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct TradeInRequest {
     pub idempotency_key: String,
     pub period_id: String,
@@ -57,6 +58,7 @@ pub async fn post_trade_in(
             sale,
         });
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
 
     super::locations::lock_location_state(&mut tx).await?;
     // Purchase side keeps stock locks until nested sale posting. Take both sale

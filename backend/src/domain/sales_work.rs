@@ -80,6 +80,7 @@ pub struct SalesWorkFulfillmentLine {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct SalesWorkFulfillmentRequest {
     pub idempotency_key: String,
     pub expected_version: i32,
@@ -1395,6 +1396,7 @@ pub async fn fulfill_sales_work_authorized(
             work_item: load_sales_work(pool, id).await?,
         });
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let work=sqlx::query("SELECT status,version,party_id,memo,warranty_policy_id FROM sales_work_items WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("sales order not found"))?;
     let status: String = work.try_get("status")?;
     let version: i32 = work.try_get("version")?;
