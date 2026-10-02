@@ -7,5 +7,7 @@
     "docs/document-contract.md": "e99cb4ab3654fd7f5492b8cb62825027f1d8929e6b23cee0a0226ce20731ba18"
   },
   "original_passed_source_manifest": "document-source-manifest.json",
-  "validation": "pending coordinator slot after S1"
+  "validation": "passed fmt, clippy zero warnings, five affected tests including two owned DB",
+  "validated_head": "57227930f94b60d4ab655ae43c5eb7852a0ca3a4",
+  "grant_id": "documents-truncate-fix-combined-foundation-02"
 }

@@ -20,21 +20,37 @@ The original normal/scoped pass evidence is preserved in
 its original [source manifest](document-source-manifest.json). Changed source
 hashes are in [document-truncate-fix-source-manifest.json](document-truncate-fix-source-manifest.json).
 
-## Validation status
+## Validation results
 
-Source authored and `cargo fmt --manifest-path backend/Cargo.toml --all` plus
-`git diff --check` passed. Heavy checks have not run for this correction: S1
-owns the test slot, and S2 is queued next for the short affected check. No new
-container, shared-file/other-lane edit, environment variable or dependency.
+The short affected run passed on clean exact combined HEAD
+`57227930f94b60d4ab655ae43c5eb7852a0ca3a4` (S1 validated foundation `400c008`
+plus S2 `8965aa` and correction `1c9bde2`). Grant ID:
+`documents-truncate-fix-combined-foundation-02`. S3's parent-identified compiler
+PID 73832 was absent before admission. The slot runner recorded the exact HEAD.
 
-Planned exact affected commands, through the coordinator's granted runner:
+Run from the documents worktree:
 
 ```sh
+python3 /Users/mohsinkhan/Documents/Codex/2026-10-01/task/kawave-baseline-evidence/heavy_slot.py documents -- bash /tmp/kawave-s2-staging/validate-final.sh
+```
+
+The temporary script contained exactly:
+
+```sh
+set -euo pipefail
 cargo fmt --manifest-path backend/Cargo.toml --all -- --check
 cargo clippy --offline --manifest-path backend/Cargo.toml --all-targets -- -D warnings
 cargo test --offline --manifest-path backend/Cargo.toml document_snapshot -- --include-ignored --test-threads=1 --nocapture
 ```
 
-The original required normal verification passed; the correction's DB guard is
-not accepted until these affected checks run. Combined foundation/security/stock,
-S4 issuance, independent review and browser/PDF/delivery gates remain unchanged.
+Runner exited 0. Formatting and Clippy passed with the zero-warning gate. All
+five affected tests passed (three unit and two owned disposable DB tests),
+including the ordinary-role TRUNCATE rejection, positive control and row/trigger
+restoration. No failed check remains for this correction. Both owned containers
+were cleaned up; slot released immediately after completion. No new S2 environment
+variable or dependency.
+
+Original normal verification remains preserved in the earlier evidence; the
+short correction slot did not rerun all frontend/build/unrelated ignored DB
+checks. Aggregate stock, S4 issuance, managed-business artifact access,
+independent review and browser/PDF/delivery release gates remain separate.
