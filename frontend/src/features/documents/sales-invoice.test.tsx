@@ -1,0 +1,290 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+
+import { unrecordedLineIdentity, type DocumentView } from "@/lib/types"
+import { CustomerInvoice } from "./customer-invoice"
+import { InvoicePrint } from "./invoice-print"
+import { SalesInvoice } from "./sales-invoice"
+
+function invoice(overrides: Partial<DocumentView> = {}): DocumentView {
+  return {
+    id: "sale-test",
+    doc_type: "sale",
+    status: "posted",
+    doc_number: "SI-TEST-42",
+    period_id: "p1",
+    party_id: "customer-1",
+    originating_document_id: null,
+    linked_document_id: null,
+    currency: "QAR",
+    memo: "",
+    offset_amount: null,
+    posted_at: "2026-09-13T09:00:00Z",
+    journal_id: "j1",
+    tax_status: "not_configured",
+    tax_applied: false,
+    lines: [
+      {
+        line_no: 1,
+        line_kind: "device",
+        variant_id: "v1",
+        device_id: "d1",
+        service_id: null,
+        quantity: "1.0000",
+        unit_price: "1500.00",
+        unit_cost: "999.00",
+        line_amount: "1500.00",
+        memo: "",
+        identity: {
+          ...unrecordedLineIdentity,
+          recorded_at_posting: true,
+          product_name: "Posted phone",
+          sku: "PHONE-1",
+          imeis: ["111111111111111", "222222222222222"],
+          serial: "POSTED-SERIAL",
+        },
+      },
+      {
+        line_no: 2,
+        line_kind: "account",
+        variant_id: null,
+        device_id: null,
+        service_id: null,
+        quantity: "1",
+        unit_price: "100.00",
+        unit_cost: null,
+        line_amount: "100.00",
+        memo: "discount",
+        identity: unrecordedLineIdentity,
+      },
+    ],
+    settlements: [
+      {
+        id: "cash",
+        method: "cash",
+        amount: "1000.00",
+        terminal_reference: null,
+        cash_session_id: null,
+      },
+    ],
+    original_on_account: "400.00",
+    journal_lines: [
+      {
+        line_no: 1,
+        account_id: "PRIVATE-COST-ACCOUNT",
+        debit: "999.00",
+        credit: "0.00",
+        memo: "private memo",
+        party_id: null,
+      },
+    ],
+    ...overrides,
+  }
+}
+
+async function renderScreen(document: DocumentView, onReverse?: () => void) {
+  const root = createRootRoute({
+    component: () => (
+      <SalesInvoice
+        document={document}
+        partyName="Customer name today"
+        shopName="Test shop"
+        onReverse={onReverse}
+      />
+    ),
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  const result = render(<RouterProvider router={router} />)
+  await screen.findByRole("heading", { name: "Invoice SI-TEST-42" })
+  return result
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+describe("CustomerInvoice", () => {
+  it("prints discount-adjusted totals and stored credit without exposing staff economics", () => {
+    const document = invoice({ original_on_account: "350.00" })
+    const { container } = render(
+      <CustomerInvoice
+        document={document}
+        partyName="Customer"
+        shopName="Verified shop"
+      />
+    )
+    expect(screen.getAllByText("QAR 1,400.00")).toHaveLength(2)
+    expect(screen.getByText("QAR 100.00")).toBeInTheDocument()
+    expect(screen.getByText("QAR 350.00")).toBeInTheDocument()
+    expect(screen.queryByText("QAR 400.00")).not.toBeInTheDocument()
+    expect(container).not.toHaveTextContent("999.00")
+    expect(container).not.toHaveTextContent("PRIVATE-COST-ACCOUNT")
+    expect(container).not.toHaveTextContent("private memo")
+    expect(
+      screen.getByRole("heading", { name: "Verified shop" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("IMEI 111111111111111")).toBeInTheDocument()
+    expect(screen.getByText("IMEI 222222222222222")).toBeInTheDocument()
+    expect(screen.getByText("Serial POSTED-SERIAL")).toBeInTheDocument()
+  })
+
+  it("shows every recorded tender but prints on-account once from the authoritative amount", () => {
+    const document = invoice()
+    document.settlements.push(
+      {
+        id: "card",
+        method: "card",
+        amount: "125.00",
+        terminal_reference: "TERMINAL-ABC",
+        cash_session_id: null,
+      },
+      {
+        id: "credit",
+        method: "on_account",
+        amount: "9999.00",
+        terminal_reference: null,
+        cash_session_id: null,
+      }
+    )
+    render(<CustomerInvoice document={document} />)
+    expect(screen.getByText("Cash received")).toBeInTheDocument()
+    expect(screen.getByText("Card received")).toBeInTheDocument()
+    expect(screen.getByText("Reference: TERMINAL-ABC")).toBeInTheDocument()
+    expect(screen.getAllByText("On account at sale")).toHaveLength(1)
+    expect(screen.queryByText("QAR 9,999.00")).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/Later payments are not included/)
+    ).toBeInTheDocument()
+  })
+
+  it("handles missing identity, walk-in customers, no payments and empty invoices honestly", () => {
+    const document = invoice({
+      party_id: null,
+      settlements: [],
+      original_on_account: "0.00",
+    })
+    document.lines = [
+      { ...document.lines[0], identity: unrecordedLineIdentity },
+    ]
+    const { rerender } = render(<CustomerInvoice document={document} />)
+    expect(screen.getByText("Walk-in customer")).toBeInTheDocument()
+    expect(screen.getByText("Shop name unavailable")).toBeInTheDocument()
+    expect(
+      screen.getByText("Identity not recorded at posting")
+    ).toBeInTheDocument()
+    expect(screen.getByText("No payment recorded.")).toBeInTheDocument()
+    expect(screen.queryByText("Posted phone")).not.toBeInTheDocument()
+    rerender(<CustomerInvoice document={{ ...document, lines: [] }} />)
+    expect(screen.getByText("No item lines recorded.")).toBeInTheDocument()
+  })
+
+  it("prints the unit captured with a quantity line", () => {
+    const document = invoice({ original_on_account: "0.00", settlements: [] })
+    document.lines = [
+      {
+        ...document.lines[0],
+        line_kind: "accessory",
+        device_id: null,
+        quantity: "2.0000",
+        unit_price: "10.00",
+        line_amount: "20.00",
+        identity: {
+          ...unrecordedLineIdentity,
+          recorded_at_posting: true,
+          product_name: "Rice",
+          variant_name: "Basmati",
+          sku: "RICE-1",
+          base_unit_name: "Kilogram",
+          base_unit_symbol: "kg",
+        },
+      },
+    ]
+
+    render(<CustomerInvoice document={document} />)
+    expect(screen.getByText(/2 kg ×/)).toBeInTheDocument()
+  })
+})
+
+describe("SalesInvoice", () => {
+  it("keeps staff accounting collapsed and reversal behind More", async () => {
+    const user = userEvent.setup()
+    const reverse = vi.fn()
+    await renderScreen(invoice(), reverse)
+    const details = screen.getByText("Staff accounting").closest("details")
+    expect(details).not.toHaveAttribute("open")
+    expect(
+      screen.queryByRole("menuitem", { name: "Reverse invoice" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByText("Staff accounting"))
+    expect(details).toHaveAttribute("open")
+    await user.click(screen.getByRole("button", { name: "More" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Reverse invoice" })
+    )
+    expect(reverse).toHaveBeenCalledOnce()
+    expect(
+      screen.getByRole("link", { name: "Customer payments" })
+    ).toHaveAttribute("href", "/money?task=receipt&party=customer-1")
+    expect(screen.getByRole("link", { name: "Start return" })).toHaveAttribute(
+      "href",
+      "/sales?original=sale-test"
+    )
+  })
+
+  it("omits redacted staff fields and avoids a misleading settlement bar when facts do not reconcile", async () => {
+    const document = invoice({
+      journal_lines: [],
+      original_on_account: "350.00",
+    })
+    document.lines = document.lines.map((line) => ({
+      ...line,
+      unit_cost: null,
+    }))
+    const { container } = await renderScreen(document)
+    expect(screen.queryByText("Staff accounting")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "More" })
+    ).not.toBeInTheDocument()
+    expect(container.querySelector(".invoice-payment-bar")).toBeNull()
+    expect(
+      screen.getByRole("region", { name: "Invoice totals at posting" })
+    ).toHaveTextContent("QAR 350.00")
+  })
+})
+
+describe("InvoicePrint", () => {
+  it("switches paper for the preview and print copy, prints, and cleans up after route unmount", async () => {
+    const user = userEvent.setup()
+    const print = vi.spyOn(window, "print").mockImplementation(() => undefined)
+    const { unmount } = render(
+      <InvoicePrint document={invoice()} shopName="Test shop" />
+    )
+    await user.click(screen.getByRole("button", { name: "Print receipt" }))
+    const dialog = await screen.findByRole("dialog", {
+      name: "Customer print preview",
+    })
+    const select = within(dialog).getByRole("combobox", { name: "Paper size" })
+    for (const format of ["a5", "thermal", "a4"]) {
+      await user.selectOptions(select, format)
+      expect(dialog.querySelector(`.invoice-paper-${format}`)).not.toBeNull()
+      expect(
+        document.querySelector(`.invoice-print-root.invoice-paper-${format}`)
+      ).not.toBeNull()
+    }
+    expect(dialog).not.toHaveTextContent("PRIVATE-COST-ACCOUNT")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Print / Save PDF" })
+    )
+    await waitFor(() => expect(print).toHaveBeenCalledOnce())
+    unmount()
+    expect(document.querySelector(".invoice-print-root")).toBeNull()
+  })
+})

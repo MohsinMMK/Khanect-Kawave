@@ -1,0 +1,669 @@
+use serde::{Deserialize, Serialize};
+use sqlx::{PgPool, Row};
+
+use crate::error::AppError;
+use crate::ids::new_id;
+use crate::money::money_string;
+
+use super::credit::parse_limit;
+
+#[derive(Debug, Serialize)]
+pub struct Party {
+    pub id: String,
+    pub display_name: String,
+    pub is_customer: bool,
+    pub is_supplier: bool,
+    pub notes: String,
+    pub phone: String,
+    pub email: String,
+    pub source_context: String,
+    pub created_at: String,
+    pub customer_group_id: Option<String>,
+    pub customer_group_name: Option<String>,
+    pub customer_payment_terms_days: Option<i32>,
+    pub customer_credit_limit: Option<String>,
+    pub customer_group_credit_limit: Option<String>,
+    pub effective_customer_credit_limit: Option<String>,
+    pub has_overdue_receivables: bool,
+    pub supplier_payment_terms_days: Option<i32>,
+    pub effective_customer_payment_terms_days: i32,
+    pub effective_supplier_payment_terms_days: i32,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PartyWrite {
+    pub display_name: String,
+    pub is_customer: bool,
+    pub is_supplier: bool,
+    pub notes: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub source_context: Option<String>,
+    pub is_active: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+    pub customer_group_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_i32")]
+    pub customer_payment_terms_days: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+    pub customer_credit_limit: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_i32")]
+    pub supplier_payment_terms_days: Option<Option<i32>>,
+}
+
+fn deserialize_optional_nullable_string<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
+fn deserialize_optional_nullable_i32<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<i32>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<i32>::deserialize(deserializer).map(Some)
+}
+
+fn validate(write: &PartyWrite) -> Result<(), AppError> {
+    let name = write.display_name.trim();
+    if name.is_empty() || name.len() > 200 {
+        return Err(AppError::validation(
+            "display_name must be 1 to 200 characters",
+        ));
+    }
+    if !write.is_customer && !write.is_supplier {
+        return Err(AppError::validation(
+            "party must be customer, supplier, or both",
+        ));
+    }
+    if write.notes.as_ref().map(String::len).unwrap_or(0) > 2000 {
+        return Err(AppError::validation("notes is too long"));
+    }
+    if let Some(phone) = &write.phone {
+        let phone = phone.trim();
+        let digits = phone.chars().filter(char::is_ascii_digit).count();
+        if !phone.is_empty()
+            && (phone.len() > 32
+                || !(7..=15).contains(&digits)
+                || !phone
+                    .chars()
+                    .all(|character| character.is_ascii_digit() || "+-() .".contains(character)))
+        {
+            return Err(AppError::validation("phone must contain 7 to 15 digits"));
+        }
+    }
+    if let Some(email) = &write.email {
+        let email = email.trim();
+        if !email.is_empty() {
+            let (local, domain) = email
+                .split_once('@')
+                .ok_or_else(|| AppError::validation("email must be a valid address"))?;
+            if email.len() > 254
+                || local.is_empty()
+                || domain.is_empty()
+                || !domain.contains('.')
+                || email.chars().any(char::is_whitespace)
+            {
+                return Err(AppError::validation("email must be a valid address"));
+            }
+        }
+    }
+    if write.source_context.as_ref().is_some_and(|source| {
+        !matches!(
+            source.as_str(),
+            "directory" | "sale" | "purchase" | "trade_in" | "import"
+        )
+    }) {
+        return Err(AppError::validation("source_context is invalid"));
+    }
+    if write
+        .customer_group_id
+        .as_ref()
+        .is_some_and(Option::is_some)
+        && !write.is_customer
+    {
+        return Err(AppError::validation(
+            "customer_group_id requires the customer role",
+        ));
+    }
+    if write
+        .customer_payment_terms_days
+        .as_ref()
+        .is_some_and(Option::is_some)
+        && !write.is_customer
+    {
+        return Err(AppError::validation(
+            "customer payment terms require the customer role",
+        ));
+    }
+    if write
+        .customer_credit_limit
+        .as_ref()
+        .is_some_and(Option::is_some)
+        && !write.is_customer
+    {
+        return Err(AppError::validation(
+            "customer credit limit requires the customer role",
+        ));
+    }
+    parse_limit(
+        write
+            .customer_credit_limit
+            .as_ref()
+            .and_then(|value| value.as_deref()),
+        "customer_credit_limit",
+    )?;
+    if write
+        .supplier_payment_terms_days
+        .as_ref()
+        .is_some_and(Option::is_some)
+        && !write.is_supplier
+    {
+        return Err(AppError::validation(
+            "supplier payment terms require the supplier role",
+        ));
+    }
+    for days in [
+        write.customer_payment_terms_days.as_ref(),
+        write.supplier_payment_terms_days.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .flatten()
+    {
+        if !(0..=3650).contains(days) {
+            return Err(AppError::validation(
+                "payment terms must be between 0 and 3650 days",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn has_control_write(write: &PartyWrite) -> bool {
+    write.customer_group_id.is_some()
+        || write.customer_payment_terms_days.is_some()
+        || write.customer_credit_limit.is_some()
+        || write.supplier_payment_terms_days.is_some()
+}
+
+async fn validate_customer_group(pool: &PgPool, id: Option<&str>) -> Result<(), AppError> {
+    let Some(id) = id else { return Ok(()) };
+    let active =
+        sqlx::query_scalar::<_, bool>("SELECT is_active FROM customer_groups WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| AppError::validation("customer_group_id not found"))?;
+    if !active {
+        return Err(AppError::validation("customer_group_id is inactive"));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct SellCustomer {
+    pub id: String,
+    pub display_name: String,
+    pub is_customer: bool,
+    pub is_active: bool,
+    pub has_overdue_receivables: bool,
+}
+
+pub async fn list_sell_customers(pool: &PgPool) -> Result<Vec<SellCustomer>, AppError> {
+    let rows = sqlx::query(
+        "SELECT p.id, p.display_name,
+                (overdue.party_id IS NOT NULL) AS has_overdue_receivables
+         FROM parties p
+         LEFT JOIN (
+            SELECT DISTINCT party_id
+            FROM subledger_entries
+            WHERE entry_kind = 'receivable'
+              AND open_amount > 0
+              AND due_on < (now() AT TIME ZONE 'Asia/Qatar')::date
+         ) overdue ON overdue.party_id = p.id
+         WHERE p.is_customer AND p.is_active
+         ORDER BY p.display_name",
+    )
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(SellCustomer {
+                id: row.try_get("id")?,
+                display_name: row.try_get("display_name")?,
+                is_customer: true,
+                is_active: true,
+                has_overdue_receivables: row.try_get("has_overdue_receivables")?,
+            })
+        })
+        .collect()
+}
+
+pub async fn list_parties(pool: &PgPool) -> Result<Vec<Party>, AppError> {
+    let rows = sqlx::query(
+        "SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
+                p.phone, p.email, p.source_context, p.created_at,
+                p.customer_group_id, cg.name AS customer_group_name,
+                p.customer_payment_terms_days, p.customer_credit_limit,
+                cg.credit_limit AS customer_group_credit_limit,
+                COALESCE(p.customer_credit_limit, cg.credit_limit) AS effective_customer_credit_limit,
+                (overdue.party_id IS NOT NULL) AS has_overdue_receivables,
+                p.supplier_payment_terms_days,
+                COALESCE(p.customer_payment_terms_days, cg.payment_terms_days, 0)
+                    AS effective_customer_payment_terms_days,
+                COALESCE(p.supplier_payment_terms_days, 0)
+                    AS effective_supplier_payment_terms_days,
+                p.is_active
+         FROM parties p
+         LEFT JOIN customer_groups cg ON cg.id = p.customer_group_id
+         LEFT JOIN (
+            SELECT DISTINCT party_id
+            FROM subledger_entries
+            WHERE entry_kind = 'receivable'
+              AND open_amount > 0
+              AND due_on < (now() AT TIME ZONE 'Asia/Qatar')::date
+         ) overdue ON overdue.party_id = p.id
+         ORDER BY p.display_name",
+    )
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter().map(map_party).collect()
+}
+
+pub async fn get_party(pool: &PgPool, id: &str) -> Result<Party, AppError> {
+    let row = sqlx::query(
+        "SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
+                p.phone, p.email, p.source_context, p.created_at,
+                p.customer_group_id, cg.name AS customer_group_name,
+                p.customer_payment_terms_days, p.customer_credit_limit,
+                cg.credit_limit AS customer_group_credit_limit,
+                COALESCE(p.customer_credit_limit, cg.credit_limit) AS effective_customer_credit_limit,
+                (overdue.party_id IS NOT NULL) AS has_overdue_receivables,
+                p.supplier_payment_terms_days,
+                COALESCE(p.customer_payment_terms_days, cg.payment_terms_days, 0)
+                    AS effective_customer_payment_terms_days,
+                COALESCE(p.supplier_payment_terms_days, 0)
+                    AS effective_supplier_payment_terms_days,
+                p.is_active
+         FROM parties p
+         LEFT JOIN customer_groups cg ON cg.id = p.customer_group_id
+         LEFT JOIN (
+            SELECT DISTINCT party_id
+            FROM subledger_entries
+            WHERE entry_kind = 'receivable'
+              AND open_amount > 0
+              AND due_on < (now() AT TIME ZONE 'Asia/Qatar')::date
+         ) overdue ON overdue.party_id = p.id
+         WHERE p.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("party not found"))?;
+    map_party(row)
+}
+
+pub async fn create_party(
+    pool: &PgPool,
+    actor_id: &str,
+    write: PartyWrite,
+    controls_allowed: bool,
+) -> Result<Party, AppError> {
+    validate(&write)?;
+    if write.is_active.is_some() {
+        return Err(AppError::validation(
+            "use the archive or restore action to change party status",
+        ));
+    }
+    if has_control_write(&write) && !controls_allowed {
+        return Err(AppError::forbidden());
+    }
+    validate_customer_group(
+        pool,
+        write
+            .customer_group_id
+            .as_ref()
+            .and_then(|value| value.as_deref()),
+    )
+    .await?;
+    let id = new_id();
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO parties (
+            id, display_name, is_customer, is_supplier, notes, created_by_user_id,
+            customer_group_id, customer_payment_terms_days, customer_credit_limit,
+            supplier_payment_terms_days, phone, email, source_context
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+    )
+    .bind(&id)
+    .bind(write.display_name.trim())
+    .bind(write.is_customer)
+    .bind(write.is_supplier)
+    .bind(write.notes.as_deref().unwrap_or(""))
+    .bind(actor_id)
+    .bind(
+        write
+            .customer_group_id
+            .as_ref()
+            .and_then(|value| value.as_deref()),
+    )
+    .bind(
+        write
+            .customer_payment_terms_days
+            .as_ref()
+            .and_then(|value| *value),
+    )
+    .bind(parse_limit(
+        write
+            .customer_credit_limit
+            .as_ref()
+            .and_then(|value| value.as_deref()),
+        "customer_credit_limit",
+    )?)
+    .bind(
+        write
+            .supplier_payment_terms_days
+            .as_ref()
+            .and_then(|value| *value),
+    )
+    .bind(write.phone.as_deref().unwrap_or("").trim())
+    .bind(write.email.as_deref().unwrap_or("").trim())
+    .bind(write.source_context.as_deref().unwrap_or("directory"))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+         VALUES ($1, $2, 'party.create', 'party', $3,
+            jsonb_build_object(
+                'customer_group_id', $4::text,
+                'customer_payment_terms_days', $5::integer,
+                'customer_credit_limit', $6::numeric,
+                'supplier_payment_terms_days', $7::integer,
+                'source_context', $8::text
+            ))",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .bind(&id)
+    .bind(
+        write
+            .customer_group_id
+            .as_ref()
+            .and_then(|value| value.as_deref()),
+    )
+    .bind(
+        write
+            .customer_payment_terms_days
+            .as_ref()
+            .and_then(|value| *value),
+    )
+    .bind(parse_limit(
+        write
+            .customer_credit_limit
+            .as_ref()
+            .and_then(|value| value.as_deref()),
+        "customer_credit_limit",
+    )?)
+    .bind(
+        write
+            .supplier_payment_terms_days
+            .as_ref()
+            .and_then(|value| *value),
+    )
+    .bind(write.source_context.as_deref().unwrap_or("directory"))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    get_party(pool, &id).await
+}
+
+pub async fn update_party(
+    pool: &PgPool,
+    actor_id: &str,
+    id: &str,
+    write: PartyWrite,
+    controls_allowed: bool,
+) -> Result<Party, AppError> {
+    validate(&write)?;
+    if write.is_active.is_some() || write.source_context.is_some() {
+        return Err(AppError::validation(
+            "party status and creation source cannot be changed through profile edits",
+        ));
+    }
+    if has_control_write(&write) && !controls_allowed {
+        return Err(AppError::forbidden());
+    }
+    validate_customer_group(
+        pool,
+        write
+            .customer_group_id
+            .as_ref()
+            .and_then(|value| value.as_deref()),
+    )
+    .await?;
+    let mut tx = pool.begin().await?;
+    super::credit::lock_credit_truth(&mut tx).await?;
+    super::pricing::lock_pricing_truth(&mut tx).await?;
+    let before = sqlx::query_scalar::<_, serde_json::Value>(
+        "SELECT jsonb_build_object(
+            'is_customer', is_customer,
+            'is_supplier', is_supplier,
+            'customer_group_id', customer_group_id,
+            'customer_payment_terms_days', customer_payment_terms_days,
+            'customer_credit_limit', customer_credit_limit,
+            'supplier_payment_terms_days', supplier_payment_terms_days
+         ) FROM parties WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("party not found"))?;
+    // Cashier identity/role edits cannot implicitly erase books-only controls.
+    // Owner/accountant retain existing documented role-cleanup behavior.
+    if !controls_allowed
+        && ((!write.is_customer
+            && (before["customer_group_id"].is_string()
+                || before["customer_payment_terms_days"].is_number()
+                || before["customer_credit_limit"].is_number()))
+            || (!write.is_supplier && before["supplier_payment_terms_days"].is_number()))
+    {
+        return Err(AppError::forbidden());
+    }
+    let result = sqlx::query(
+        "UPDATE parties SET display_name = $2, is_customer = $3, is_supplier = $4,
+            notes = $5, phone = COALESCE($6, phone), email = COALESCE($7, email),
+            customer_group_id = CASE WHEN NOT $3 THEN NULL WHEN $8 THEN $9 ELSE customer_group_id END,
+            customer_payment_terms_days = CASE WHEN NOT $3 THEN NULL WHEN $10 THEN $11 ELSE customer_payment_terms_days END,
+            customer_credit_limit = CASE WHEN NOT $3 THEN NULL WHEN $12 THEN $13 ELSE customer_credit_limit END,
+            supplier_payment_terms_days = CASE WHEN NOT $4 THEN NULL WHEN $14 THEN $15 ELSE supplier_payment_terms_days END,
+            updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(write.display_name.trim())
+    .bind(write.is_customer)
+    .bind(write.is_supplier)
+    .bind(write.notes.as_deref().unwrap_or(""))
+    .bind(write.phone.as_ref().map(|phone| phone.trim()))
+    .bind(write.email.as_ref().map(|email| email.trim()))
+    .bind(write.customer_group_id.is_some())
+    .bind(
+        write
+            .customer_group_id
+            .as_ref()
+            .and_then(|value| value.as_deref()),
+    )
+    .bind(write.customer_payment_terms_days.is_some())
+    .bind(
+        write
+            .customer_payment_terms_days
+            .as_ref()
+            .and_then(|value| *value),
+    )
+    .bind(write.customer_credit_limit.is_some())
+    .bind(parse_limit(
+        write.customer_credit_limit.as_ref().and_then(|value| value.as_deref()),
+        "customer_credit_limit",
+    )?)
+    .bind(write.supplier_payment_terms_days.is_some())
+    .bind(
+        write
+            .supplier_payment_terms_days
+            .as_ref()
+            .and_then(|value| *value),
+    )
+    .execute(&mut *tx)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::not_found("party not found"));
+    }
+    let after = sqlx::query_scalar::<_, serde_json::Value>(
+        "SELECT jsonb_build_object(
+            'is_customer', is_customer,
+            'is_supplier', is_supplier,
+            'customer_group_id', customer_group_id,
+            'customer_payment_terms_days', customer_payment_terms_days,
+            'customer_credit_limit', customer_credit_limit,
+            'supplier_payment_terms_days', supplier_payment_terms_days
+         ) FROM parties WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+         VALUES ($1, $2, 'party.update', 'party', $3,
+            jsonb_build_object('before', $4::jsonb, 'after', $5::jsonb))",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .bind(id)
+    .bind(before)
+    .bind(after)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    get_party(pool, id).await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ArchivePartyRequest {
+    pub expected_name: String,
+    pub reason: String,
+}
+
+pub async fn archive_party(
+    pool: &PgPool,
+    actor_id: &str,
+    id: &str,
+    request: ArchivePartyRequest,
+) -> Result<Party, AppError> {
+    let reason = request.reason.trim();
+    if !(10..=500).contains(&reason.len()) {
+        return Err(AppError::validation(
+            "archive reason must be 10 to 500 characters",
+        ));
+    }
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query("SELECT display_name, is_active FROM parties WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("party not found"))?;
+    let name: String = row.try_get("display_name")?;
+    let active: bool = row.try_get("is_active")?;
+    if !active {
+        return Err(AppError::conflict("party is already archived"));
+    }
+    if request.expected_name.trim() != name {
+        return Err(AppError::conflict(
+            "party name changed; review before archiving",
+        ));
+    }
+    sqlx::query("UPDATE parties SET is_active = FALSE, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+         VALUES ($1, $2, 'party.archive', 'party', $3, jsonb_build_object('reason', $4::text))",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .bind(id)
+    .bind(reason)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    get_party(pool, id).await
+}
+
+pub async fn restore_party(pool: &PgPool, actor_id: &str, id: &str) -> Result<Party, AppError> {
+    let mut tx = pool.begin().await?;
+    let active =
+        sqlx::query_scalar::<_, bool>("SELECT is_active FROM parties WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| AppError::not_found("party not found"))?;
+    if active {
+        return Err(AppError::conflict("party is already active"));
+    }
+    sqlx::query("UPDATE parties SET is_active = TRUE, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+         VALUES ($1, $2, 'party.restore', 'party', $3, '{}'::jsonb)",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    get_party(pool, id).await
+}
+
+fn map_party(row: sqlx::postgres::PgRow) -> Result<Party, AppError> {
+    use sqlx::Row;
+    Ok(Party {
+        id: row.try_get("id")?,
+        display_name: row.try_get("display_name")?,
+        is_customer: row.try_get("is_customer")?,
+        is_supplier: row.try_get("is_supplier")?,
+        notes: row.try_get("notes")?,
+        phone: row.try_get("phone")?,
+        email: row.try_get("email")?,
+        source_context: row.try_get("source_context")?,
+        created_at: row
+            .try_get::<chrono::DateTime<chrono::Utc>, _>("created_at")?
+            .to_rfc3339(),
+        customer_group_id: row.try_get("customer_group_id")?,
+        customer_group_name: row.try_get("customer_group_name")?,
+        customer_payment_terms_days: row.try_get("customer_payment_terms_days")?,
+        customer_credit_limit: row
+            .try_get::<Option<rust_decimal::Decimal>, _>("customer_credit_limit")?
+            .map(money_string),
+        customer_group_credit_limit: row
+            .try_get::<Option<rust_decimal::Decimal>, _>("customer_group_credit_limit")?
+            .map(money_string),
+        effective_customer_credit_limit: row
+            .try_get::<Option<rust_decimal::Decimal>, _>("effective_customer_credit_limit")?
+            .map(money_string),
+        has_overdue_receivables: row.try_get("has_overdue_receivables")?,
+        supplier_payment_terms_days: row.try_get("supplier_payment_terms_days")?,
+        effective_customer_payment_terms_days: row
+            .try_get("effective_customer_payment_terms_days")?,
+        effective_supplier_payment_terms_days: row
+            .try_get("effective_supplier_payment_terms_days")?,
+        is_active: row.try_get("is_active")?,
+    })
+}

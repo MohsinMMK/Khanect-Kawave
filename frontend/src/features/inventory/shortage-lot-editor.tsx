@@ -1,0 +1,139 @@
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { useQuery } from "@tanstack/react-query"
+
+import { Button } from "@/components/ui/button"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { fetchLotBalances } from "@/lib/api"
+
+export type ShortageLotRow = {
+  /** Identified lot id; empty string names legacy unattributed stock. */
+  lot_id: string
+  quantity: string
+}
+
+function balanceLabel(row: {
+  lot_id: string | null
+  supplier_lot_code: string | null
+  expiry_date: string | null
+  quantity: string
+}): string {
+  if (row.lot_id === null) return `Legacy unattributed · ${row.quantity}`
+  const code = row.supplier_lot_code ?? row.lot_id.slice(0, 8)
+  const expiry = row.expiry_date ? ` · exp ${row.expiry_date}` : ""
+  return `${code}${expiry} · ${row.quantity}`
+}
+
+/**
+ * Explicit shortage-lot allocation editor. Shortages on lot-tracked
+ * variants must reduce the lots staff actually counted missing, so the
+ * server rejects shortages without allocations. Legacy selection names
+ * genuine unattributed stock, never explicit quarantine receipts.
+ */
+export function ShortageLotEditor({
+  idPrefix,
+  variantId,
+  locationId,
+  value,
+  onChange,
+}: {
+  idPrefix: string
+  variantId: string
+  locationId?: string
+  value: ShortageLotRow[]
+  onChange: (next: ShortageLotRow[]) => void
+}) {
+  const trimmedVariant = variantId.trim()
+  const selectedLocation = locationId || "loc_current_shop"
+  const balances = useQuery({
+    queryKey: ["inventory", "lot-balances", trimmedVariant, selectedLocation],
+    queryFn: () => fetchLotBalances(trimmedVariant, selectedLocation),
+    enabled: trimmedVariant !== "",
+  })
+  const options = (balances.data ?? []).filter(
+    (row) => row.lot_id !== null && !row.in_transit && Number(row.quantity) > 0
+  )
+  return (
+    <Field>
+      <FieldLabel>Shortage lots (required for lot-tracked variants)</FieldLabel>
+      {balances.isError ? (
+        <p className="text-xs text-destructive">
+          Could not load lot balances.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => balances.refetch()}
+          >
+            Retry
+          </button>
+        </p>
+      ) : null}
+      {value.map((row, rowIndex) => (
+        <div key={rowIndex} className="flex gap-2">
+          <NativeSelect
+            aria-label={`${idPrefix} lot ${rowIndex + 1}`}
+            className="min-w-0 flex-1"
+            value={row.lot_id}
+            onChange={(event) =>
+              onChange(
+                value.map((current, currentIndex) =>
+                  currentIndex === rowIndex
+                    ? { ...current, lot_id: event.target.value }
+                    : current
+                )
+              )
+            }
+          >
+            <NativeSelectOption value="">
+              Legacy unattributed (not explicit quarantine)
+            </NativeSelectOption>
+            {options.map((option) => (
+              <NativeSelectOption
+                key={option.lot_id ?? "legacy"}
+                value={option.lot_id ?? ""}
+              >
+                {balanceLabel(option)}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <Input
+            aria-label={`${idPrefix} quantity ${rowIndex + 1}`}
+            placeholder="Qty"
+            inputMode="decimal"
+            className="w-24"
+            value={row.quantity}
+            onChange={(event) =>
+              onChange(
+                value.map((current, currentIndex) =>
+                  currentIndex === rowIndex
+                    ? { ...current, quantity: event.target.value }
+                    : current
+                )
+              )
+            }
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              onChange(
+                value.filter((_, currentIndex) => currentIndex !== rowIndex)
+              )
+            }
+          >
+            Remove
+          </Button>
+        </div>
+      ))}
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => onChange([...value, { lot_id: "", quantity: "" }])}
+        >
+          Add lot allocation
+        </Button>
+      </div>
+    </Field>
+  )
+}

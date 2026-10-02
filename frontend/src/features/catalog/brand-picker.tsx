@@ -1,0 +1,259 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
+
+import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { brandLogoUrl, createBrand, fetchBrands } from "@/lib/api"
+import { keys } from "@/lib/query-keys"
+import { errorMessage } from "@/components/form-utils"
+
+export function BrandPicker({
+  id,
+  brandId,
+  brandName,
+  onChange,
+  canWrite,
+  requiredBrand = false,
+}: {
+  id: string
+  brandId: string | null
+  brandName: string
+  onChange: (id: string | null, name: string) => void
+  canWrite: boolean
+  requiredBrand?: boolean
+}) {
+  const client = useQueryClient()
+  const brands = useQuery({ queryKey: keys.brands, queryFn: fetchBrands })
+  const [creating, setCreating] = useState(false)
+  const [name, setName] = useState("")
+  const [logo, setLogo] = useState<File | null>(null)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const active = brands.data?.filter((brand) => brand.is_active) ?? []
+  const [legacy] = useState(() => (brandId ? "" : brandName.trim()))
+  const selectedBrand = active.find((brand) => brand.id === brandId)
+  const inactiveSelection =
+    brandId && !active.some((brand) => brand.id === brandId)
+
+  async function saveBrand() {
+    if (!canWrite || !name.trim() || pending) return
+    setError(null)
+    setPending(true)
+    try {
+      const data = logo
+        ? await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => {
+              if (typeof reader.result === "string")
+                resolve(reader.result.split(",")[1] ?? "")
+              else
+                reject(
+                  new Error("Logo could not be read. Choose another file.")
+                )
+            }
+            reader.onerror = () =>
+              reject(new Error("Logo could not be read. Choose another file."))
+            reader.readAsDataURL(logo)
+          })
+        : undefined
+      const brand = await createBrand({
+        name: name.trim(),
+        ...(data ? { logo_base64: data, logo_mime: logo?.type } : {}),
+      })
+      await client.invalidateQueries({ queryKey: keys.brands })
+      onChange(brand.id, brand.name)
+      setCreating(false)
+      setName("")
+      setLogo(null)
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>Brand</FieldLabel>
+      <Select
+        value={brandId ?? (brandName.trim() && legacy ? "__legacy__" : null)}
+        onValueChange={(next) => {
+          const brand = active.find((entry) => entry.id === next)
+          onChange(
+            brand?.id ?? null,
+            brand?.name ?? (next === "__legacy__" ? legacy : "")
+          )
+        }}
+        items={[
+          ...(!requiredBrand
+            ? [{ value: "__none__", label: "Unbranded" }]
+            : []),
+          ...(legacy ? [{ value: "__legacy__", label: legacy }] : []),
+          ...(inactiveSelection ? [{ value: brandId, label: brandName }] : []),
+          ...active.map((brand) => ({ value: brand.id, label: brand.name })),
+        ]}
+      >
+        <SelectTrigger id={id} className="w-full min-w-0">
+          {selectedBrand?.has_logo ? (
+            <img
+              src={brandLogoUrl(selectedBrand.id)}
+              alt=""
+              className="size-6 shrink-0 object-contain"
+            />
+          ) : selectedBrand ? (
+            <span
+              aria-hidden="true"
+              className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-xs font-medium"
+            >
+              {selectedBrand.name.slice(0, 2).toLocaleUpperCase()}
+            </span>
+          ) : null}
+          <SelectValue
+            placeholder={requiredBrand ? "Choose brand" : "Unbranded"}
+          />
+        </SelectTrigger>
+        <SelectContent align="start" alignItemWithTrigger={false}>
+          <SelectGroup>
+            {!requiredBrand ? (
+              <SelectItem value="__none__">Unbranded</SelectItem>
+            ) : null}
+            {legacy ? (
+              <SelectItem value="__legacy__">{legacy} (legacy)</SelectItem>
+            ) : null}
+            {inactiveSelection ? (
+              <SelectItem value={brandId} disabled>
+                {brandName} (unavailable)
+              </SelectItem>
+            ) : null}
+            {active.map((brand) => (
+              <SelectItem key={brand.id} value={brand.id}>
+                {brand.has_logo ? (
+                  <img
+                    src={brandLogoUrl(brand.id)}
+                    alt=""
+                    className="size-6 shrink-0 object-contain"
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-xs font-medium"
+                  >
+                    {brand.name.slice(0, 2).toLocaleUpperCase()}
+                  </span>
+                )}
+                <bdi>{brand.name}</bdi>
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      {brands.isError ? (
+        <div
+          className="flex items-center gap-2 text-sm text-destructive"
+          role="alert"
+        >
+          Brands unavailable.
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void brands.refetch()}
+          >
+            Retry brands
+          </Button>
+        </div>
+      ) : null}
+      <FieldDescription>
+        {requiredBrand
+          ? "Select a brand for this model, or add your own."
+          : "Choose an existing brand for this product."}
+      </FieldDescription>
+      {canWrite ? (
+        creating ? (
+          <div className="flex flex-col gap-3 rounded-md border p-3">
+            <FieldLabel htmlFor={`${id}-new`}>New brand name</FieldLabel>
+            <Input
+              id={`${id}-new`}
+              value={name}
+              maxLength={200}
+              onChange={(event) => setName(event.target.value)}
+            />
+            <FieldLabel htmlFor={`${id}-logo`}>
+              Logo (optional, max 512 KB)
+            </FieldLabel>
+            <Input
+              id={`${id}-logo`}
+              type="file"
+              accept="image/png,image/webp,image/jpeg,image/svg+xml"
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null
+                if (
+                  file &&
+                  (![
+                    "image/png",
+                    "image/webp",
+                    "image/jpeg",
+                    "image/svg+xml",
+                  ].includes(file.type) ||
+                    file.size > 512 * 1024)
+                ) {
+                  setError(
+                    "Choose a PNG, WebP, JPEG, or SVG logo under 512 KB."
+                  )
+                  setLogo(null)
+                  event.target.value = ""
+                } else {
+                  setError(null)
+                  setLogo(file)
+                }
+              }}
+            />
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                disabled={!name.trim() || pending}
+                onClick={() => void saveBrand()}
+              >
+                {pending ? "Creating…" : "Create brand"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setCreating(false)
+                  setError(null)
+                  setLogo(null)
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            onClick={() => setCreating(true)}
+          >
+            New brand
+          </Button>
+        )
+      ) : null}
+    </Field>
+  )
+}

@@ -1,0 +1,1146 @@
+{
+  "products": [
+    {
+      "name": "iPhone 16",
+      "brand": "Apple",
+      "category": "Smartphones",
+      "legacy_sku": "DEMO-001",
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.1-inch OLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "A18"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/121029",
+      "image": "iphone-16.jpg",
+      "variants": [
+        {
+          "sku": "APL-IP16-256-BLK",
+          "name": "256 GB \u00b7 Black",
+          "barcode": "KPOS-APL-IP16-256-BLK"
+        },
+        {
+          "sku": "APL-IP16-128-WHT",
+          "name": "128 GB \u00b7 White",
+          "barcode": "KPOS-APL-IP16-128-WHT"
+        },
+        {
+          "sku": "APL-IP16-512-TEL",
+          "name": "512 GB \u00b7 Teal",
+          "barcode": "KPOS-APL-IP16-512-TEL"
+        }
+      ]
+    },
+    {
+      "name": "iPhone 15",
+      "brand": "Apple",
+      "category": "Smartphones",
+      "legacy_sku": "DEMO-002",
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.1-inch OLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "A16 Bionic"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111831",
+      "image": "iphone-15.jpg",
+      "variants": [
+        {
+          "sku": "APL-IP15-128-BLU",
+          "name": "128 GB \u00b7 Blue",
+          "barcode": "KPOS-APL-IP15-128-BLU"
+        },
+        {
+          "sku": "APL-IP15-256-BLK",
+          "name": "256 GB \u00b7 Black",
+          "barcode": "KPOS-APL-IP15-256-BLK"
+        }
+      ]
+    },
+    {
+      "name": "iPad (10th generation)",
+      "brand": "Apple",
+      "category": "Tablets",
+      "legacy_sku": "DEMO-003",
+      "tracking_mode": "serialized",
+      "identifier_kind": "serial",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "10.9-inch Liquid Retina"
+        },
+        {
+          "name": "Chipset",
+          "value": "A14 Bionic"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111840",
+      "image": null,
+      "variants": [
+        {
+          "sku": "APL-IPAD10-64-SLV",
+          "name": "64 GB \u00b7 Silver",
+          "barcode": "KPOS-APL-IPAD10-64-SLV"
+        }
+      ]
+    },
+    {
+      "name": "MacBook Air 13-inch (M2, 2022)",
+      "brand": "Apple",
+      "category": "Laptops",
+      "legacy_sku": "DEMO-004",
+      "tracking_mode": "serialized",
+      "identifier_kind": "serial",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "13.6-inch Liquid Retina"
+        },
+        {
+          "name": "Chipset",
+          "value": "Apple M2"
+        },
+        {
+          "name": "Charging",
+          "value": "MagSafe 3"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111867",
+      "image": null,
+      "variants": [
+        {
+          "sku": "APL-MBA-M2-512-GRY",
+          "name": "16 GB RAM / 512 GB SSD \u00b7 Space Gray",
+          "barcode": "KPOS-APL-MBA-M2-512-GRY"
+        }
+      ]
+    },
+    {
+      "name": "Apple Watch SE (2nd generation)",
+      "brand": "Apple",
+      "category": "Watches",
+      "legacy_sku": "DEMO-005",
+      "tracking_mode": "serialized",
+      "identifier_kind": "serial",
+      "attributes": [
+        {
+          "name": "Case",
+          "value": "Aluminum"
+        },
+        {
+          "name": "Chipset",
+          "value": "S8"
+        },
+        {
+          "name": "Connectivity",
+          "value": "GPS"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111853",
+      "image": null,
+      "variants": [
+        {
+          "sku": "APL-WSE2-44-MID",
+          "name": "44 mm \u00b7 Midnight",
+          "barcode": "KPOS-APL-WSE2-44-MID"
+        }
+      ]
+    },
+    {
+      "name": "EarPods (USB-C)",
+      "brand": "Apple",
+      "category": "Audio",
+      "legacy_sku": "DEMO-006",
+      "tracking_mode": "quantity",
+      "identifier_kind": null,
+      "attributes": [
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        },
+        {
+          "name": "Form",
+          "value": "Wired earbuds"
+        }
+      ],
+      "source_url": "https://www.apple.com/shop/product/mtjy3am/a/earpods-usb-c",
+      "image": null,
+      "variants": [
+        {
+          "sku": "APL-EP-USBC-WHT",
+          "name": "White",
+          "barcode": "KPOS-APL-EP-USBC-WHT"
+        }
+      ]
+    },
+    {
+      "name": "60W USB-C Charge Cable (1 m)",
+      "brand": "Apple",
+      "category": "Cables",
+      "legacy_sku": "DEMO-007",
+      "tracking_mode": "quantity",
+      "identifier_kind": null,
+      "attributes": [
+        {
+          "name": "Connector",
+          "value": "USB-C to USB-C"
+        },
+        {
+          "name": "Length",
+          "value": "1 m"
+        },
+        {
+          "name": "Charging",
+          "value": "Up to 60W"
+        }
+      ],
+      "source_url": "https://www.apple.com/shop/product/mqkj3am/a/60w-usb-c-charge-cable-1-m",
+      "image": null,
+      "variants": [
+        {
+          "sku": "APL-CBL-USBC-1M",
+          "name": "1 m \u00b7 White",
+          "barcode": "KPOS-APL-CBL-USBC-1M"
+        }
+      ]
+    },
+    {
+      "name": "20W USB-C Power Adapter",
+      "brand": "Apple",
+      "category": "Chargers",
+      "legacy_sku": "DEMO-008",
+      "tracking_mode": "quantity",
+      "identifier_kind": null,
+      "attributes": [
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        },
+        {
+          "name": "Output",
+          "value": "20W"
+        }
+      ],
+      "source_url": "https://www.apple.com/shop/product/mwvv3am/a/20w-usb-c-power-adapter",
+      "image": null,
+      "variants": [
+        {
+          "sku": "APL-ADP-20W",
+          "name": "20W \u00b7 White",
+          "barcode": "KPOS-APL-ADP-20W"
+        }
+      ]
+    },
+    {
+      "name": "MagSafe Charger",
+      "brand": "Apple",
+      "category": "Chargers",
+      "legacy_sku": "DEMO-009",
+      "tracking_mode": "quantity",
+      "identifier_kind": null,
+      "attributes": [
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        },
+        {
+          "name": "Charging",
+          "value": "MagSafe"
+        }
+      ],
+      "source_url": "https://www.apple.com/shop/product/mxh63am/a/magsafe-charger-1-m",
+      "image": null,
+      "variants": [
+        {
+          "sku": "APL-MAGSAFE-1M",
+          "name": "1 m \u00b7 White",
+          "barcode": "KPOS-APL-MAGSAFE-1M"
+        }
+      ]
+    },
+    {
+      "name": "iPhone 16 Clear Case with MagSafe",
+      "brand": "Apple",
+      "category": "Cases",
+      "legacy_sku": "DEMO-010",
+      "tracking_mode": "quantity",
+      "identifier_kind": null,
+      "attributes": [
+        {
+          "name": "Compatibility",
+          "value": "iPhone 16"
+        },
+        {
+          "name": "Material",
+          "value": "Polycarbonate"
+        }
+      ],
+      "source_url": "https://www.apple.com/shop/product/ma7e4zm/a/iphone-16-clear-case-with-magsafe",
+      "image": null,
+      "variants": [
+        {
+          "sku": "APL-CASE-IP16-CLR",
+          "name": "Clear",
+          "barcode": "KPOS-APL-CASE-IP16-CLR"
+        }
+      ]
+    },
+    {
+      "name": "iPhone 14",
+      "brand": "Apple",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.1-inch OLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "A15 Bionic"
+        },
+        {
+          "name": "Connector",
+          "value": "Lightning"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111850",
+      "image": "iphone-14.jpg",
+      "variants": [
+        {
+          "sku": "APL-IP14-128",
+          "name": "128 GB \u00b7 Midnight",
+          "barcode": "KPOS-APL-IP14-128"
+        },
+        {
+          "sku": "APL-IP14-256-BLU",
+          "name": "256 GB \u00b7 Blue",
+          "barcode": "KPOS-APL-IP14-256-BLU"
+        }
+      ]
+    },
+    {
+      "name": "iPhone 13",
+      "brand": "Apple",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.1-inch OLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "A15 Bionic"
+        },
+        {
+          "name": "Connector",
+          "value": "Lightning"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111872",
+      "image": "iphone-13.jpg",
+      "variants": [
+        {
+          "sku": "APL-IP13-128",
+          "name": "128 GB \u00b7 Midnight",
+          "barcode": "KPOS-APL-IP13-128"
+        }
+      ]
+    },
+    {
+      "name": "iPhone 12",
+      "brand": "Apple",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.1-inch OLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "A14 Bionic"
+        },
+        {
+          "name": "Connector",
+          "value": "Lightning"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111876",
+      "image": "iphone-12.jpg",
+      "variants": [
+        {
+          "sku": "APL-IP12-64",
+          "name": "64 GB \u00b7 Black",
+          "barcode": "KPOS-APL-IP12-64"
+        }
+      ]
+    },
+    {
+      "name": "iPhone 11",
+      "brand": "Apple",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.1-inch LCD"
+        },
+        {
+          "name": "Chipset",
+          "value": "A13 Bionic"
+        },
+        {
+          "name": "Connector",
+          "value": "Lightning"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111865",
+      "image": "iphone-11.jpg",
+      "variants": [
+        {
+          "sku": "APL-IP11-64",
+          "name": "64 GB \u00b7 Black",
+          "barcode": "KPOS-APL-IP11-64"
+        }
+      ]
+    },
+    {
+      "name": "iPhone X",
+      "brand": "Apple",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "5.8-inch OLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "A11 Bionic"
+        },
+        {
+          "name": "Connector",
+          "value": "Lightning"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111864",
+      "image": "iphone-x.jpg",
+      "variants": [
+        {
+          "sku": "APL-IPX-64",
+          "name": "64 GB \u00b7 Space Gray",
+          "barcode": "KPOS-APL-IPX-64"
+        }
+      ]
+    },
+    {
+      "name": "iPhone 8",
+      "brand": "Apple",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "4.7-inch LCD"
+        },
+        {
+          "name": "Chipset",
+          "value": "A11 Bionic"
+        },
+        {
+          "name": "Connector",
+          "value": "Lightning"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111976",
+      "image": "iphone-8.jpg",
+      "variants": [
+        {
+          "sku": "APL-IP8-64",
+          "name": "64 GB \u00b7 Space Gray",
+          "barcode": "KPOS-APL-IP8-64"
+        }
+      ]
+    },
+    {
+      "name": "iPhone 7",
+      "brand": "Apple",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "4.7-inch LCD"
+        },
+        {
+          "name": "Chipset",
+          "value": "A10 Fusion"
+        },
+        {
+          "name": "Connector",
+          "value": "Lightning"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111943",
+      "image": "iphone-7.jpg",
+      "variants": [
+        {
+          "sku": "APL-IP7-32",
+          "name": "32 GB \u00b7 Black",
+          "barcode": "KPOS-APL-IP7-32"
+        }
+      ]
+    },
+    {
+      "name": "iPhone 6",
+      "brand": "Apple",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "4.7-inch LCD"
+        },
+        {
+          "name": "Chipset",
+          "value": "A8"
+        },
+        {
+          "name": "Connector",
+          "value": "Lightning"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111954",
+      "image": "iphone-6.jpg",
+      "variants": [
+        {
+          "sku": "APL-IP6-16",
+          "name": "16 GB \u00b7 Space Gray",
+          "barcode": "KPOS-APL-IP6-16"
+        }
+      ]
+    },
+    {
+      "name": "iPhone 5",
+      "brand": "Apple",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "4-inch LCD"
+        },
+        {
+          "name": "Chipset",
+          "value": "A6"
+        },
+        {
+          "name": "Connector",
+          "value": "Lightning"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/112016",
+      "image": "iphone-5.jpg",
+      "variants": [
+        {
+          "sku": "APL-IP5-16",
+          "name": "16 GB \u00b7 Black & Slate",
+          "barcode": "KPOS-APL-IP5-16"
+        }
+      ]
+    },
+    {
+      "name": "AirPods Pro (2nd generation, USB-C)",
+      "brand": "Apple",
+      "category": "Audio",
+      "legacy_sku": null,
+      "tracking_mode": "quantity",
+      "identifier_kind": null,
+      "attributes": [
+        {
+          "name": "Connector",
+          "value": "USB-C charging case"
+        },
+        {
+          "name": "Feature",
+          "value": "Active Noise Cancellation"
+        }
+      ],
+      "source_url": "https://support.apple.com/en-us/111834",
+      "image": null,
+      "variants": [
+        {
+          "sku": "APL-APP2-USBC",
+          "name": "White",
+          "barcode": "KPOS-APL-APP2-USBC"
+        }
+      ]
+    },
+    {
+      "name": "Galaxy S24",
+      "brand": "Samsung",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.2-inch Dynamic AMOLED 2X"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.samsung.com/nz/smartphones/galaxy-s24/specs/",
+      "image": null,
+      "variants": [
+        {
+          "sku": "SAM-S24-128-BLK",
+          "name": "128 GB \u00b7 Onyx Black",
+          "barcode": "KPOS-SAM-S24-128-BLK"
+        },
+        {
+          "sku": "SAM-S24-256-VLT",
+          "name": "256 GB \u00b7 Cobalt Violet",
+          "barcode": "KPOS-SAM-S24-256-VLT"
+        },
+        {
+          "sku": "SAM-S24-256-GRY",
+          "name": "256 GB \u00b7 Marble Gray",
+          "barcode": "KPOS-SAM-S24-256-GRY"
+        }
+      ]
+    },
+    {
+      "name": "Galaxy S24+",
+      "brand": "Samsung",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.7-inch Dynamic AMOLED 2X"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.samsung.com/nz/smartphones/galaxy-s24/specs/",
+      "image": null,
+      "variants": [
+        {
+          "sku": "SAM-S24P-256-BLK",
+          "name": "256 GB \u00b7 Onyx Black",
+          "barcode": "KPOS-SAM-S24P-256-BLK"
+        }
+      ]
+    },
+    {
+      "name": "Galaxy S24 Ultra",
+      "brand": "Samsung",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.8-inch Dynamic AMOLED 2X"
+        },
+        {
+          "name": "Pen",
+          "value": "S Pen"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.samsung.com/nz/smartphones/galaxy-s24-ultra/specs/",
+      "image": null,
+      "variants": [
+        {
+          "sku": "SAM-S24U-256-TBLK",
+          "name": "256 GB \u00b7 Titanium Black",
+          "barcode": "KPOS-SAM-S24U-256-TBLK"
+        }
+      ]
+    },
+    {
+      "name": "Galaxy A55 5G",
+      "brand": "Samsung",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.6-inch Super AMOLED"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.samsung.com/uk/smartphones/galaxy-a/galaxy-a55-5g-awesome-navy-128gb-sm-a556bzkbeub/",
+      "image": null,
+      "variants": [
+        {
+          "sku": "SAM-A55-128-NVY",
+          "name": "128 GB \u00b7 Awesome Navy",
+          "barcode": "KPOS-SAM-A55-128-NVY"
+        }
+      ]
+    },
+    {
+      "name": "Galaxy A35 5G",
+      "brand": "Samsung",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.6-inch Super AMOLED"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.samsung.com/uk/smartphones/galaxy-a/galaxy-a35-5g-awesome-navy-256gb-sm-a356bzkgeub/",
+      "image": null,
+      "variants": [
+        {
+          "sku": "SAM-A35-128-NVY",
+          "name": "128 GB \u00b7 Awesome Navy",
+          "barcode": "KPOS-SAM-A35-128-NVY"
+        }
+      ]
+    },
+    {
+      "name": "Pixel 9",
+      "brand": "Google",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.3-inch Actua"
+        },
+        {
+          "name": "Chipset",
+          "value": "Google Tensor G4"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://store.google.com/product/pixel_9_specs",
+      "image": null,
+      "variants": [
+        {
+          "sku": "GOO-P9-128-OBS",
+          "name": "128 GB \u00b7 Obsidian",
+          "barcode": "KPOS-GOO-P9-128-OBS"
+        },
+        {
+          "sku": "GOO-P9-256-POR",
+          "name": "256 GB \u00b7 Porcelain",
+          "barcode": "KPOS-GOO-P9-256-POR"
+        }
+      ]
+    },
+    {
+      "name": "Pixel 8",
+      "brand": "Google",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.2-inch Actua"
+        },
+        {
+          "name": "Chipset",
+          "value": "Google Tensor G3"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://store.google.com/product/pixel_8_specs",
+      "image": null,
+      "variants": [
+        {
+          "sku": "GOO-P8-128-OBS",
+          "name": "128 GB \u00b7 Obsidian",
+          "barcode": "KPOS-GOO-P8-128-OBS"
+        }
+      ]
+    },
+    {
+      "name": "Pixel 8a",
+      "brand": "Google",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.1-inch Actua"
+        },
+        {
+          "name": "Chipset",
+          "value": "Google Tensor G3"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://store.google.com/product/pixel_8a_specs",
+      "image": null,
+      "variants": [
+        {
+          "sku": "GOO-P8A-128-OBS",
+          "name": "128 GB \u00b7 Obsidian",
+          "barcode": "KPOS-GOO-P8A-128-OBS"
+        }
+      ]
+    },
+    {
+      "name": "Xiaomi 14",
+      "brand": "Xiaomi",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.36-inch AMOLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "Snapdragon 8 Gen 3"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.mi.com/global/product/xiaomi-14/specs/",
+      "image": null,
+      "variants": [
+        {
+          "sku": "XIA-14-256-BLK",
+          "name": "256 GB \u00b7 Black",
+          "barcode": "KPOS-XIA-14-256-BLK"
+        }
+      ]
+    },
+    {
+      "name": "Redmi Note 13",
+      "brand": "Xiaomi",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.67-inch AMOLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "Snapdragon 685"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.mi.com/my/product/redmi-note-13/specs/",
+      "image": null,
+      "variants": [
+        {
+          "sku": "XIA-RN13-128-BLK",
+          "name": "128 GB \u00b7 Midnight Black",
+          "barcode": "KPOS-XIA-RN13-128-BLK"
+        }
+      ]
+    },
+    {
+      "name": "OnePlus 12",
+      "brand": "OnePlus",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.82-inch AMOLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "Snapdragon 8 Gen 3"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.oneplus.com/us/12/specs",
+      "image": null,
+      "variants": [
+        {
+          "sku": "ONE-12-256-BLK",
+          "name": "256 GB \u00b7 Silky Black",
+          "barcode": "KPOS-ONE-12-256-BLK"
+        }
+      ]
+    },
+    {
+      "name": "Nord CE4",
+      "brand": "OnePlus",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.7-inch AMOLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "Snapdragon 7 Gen 3"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.oneplus.in/nord-ce4-5g/specs",
+      "image": null,
+      "variants": [
+        {
+          "sku": "ONE-NCE4-128-CHR",
+          "name": "128 GB \u00b7 Dark Chrome",
+          "barcode": "KPOS-ONE-NCE4-128-CHR"
+        }
+      ]
+    },
+    {
+      "name": "Reno11 5G",
+      "brand": "OPPO",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.7-inch AMOLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "MediaTek Dimensity 7050"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.oppo.com/ae/smartphones/series-reno/reno11/specs/",
+      "image": null,
+      "variants": [
+        {
+          "sku": "OPP-R11-256-GRY",
+          "name": "256 GB \u00b7 Rock Grey",
+          "barcode": "KPOS-OPP-R11-256-GRY"
+        }
+      ]
+    },
+    {
+      "name": "V30",
+      "brand": "vivo",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.78-inch AMOLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "Snapdragon 7 Gen 3"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.vivo.com/en/products/param/v30",
+      "image": null,
+      "variants": [
+        {
+          "sku": "VIV-V30-256-BLK",
+          "name": "256 GB \u00b7 Black",
+          "barcode": "KPOS-VIV-V30-256-BLK"
+        }
+      ]
+    },
+    {
+      "name": "12 Pro+ 5G",
+      "brand": "realme",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.7-inch AMOLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "Snapdragon 7s Gen 2"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://www.realme.com/global/realme-12-pro-plus/specs",
+      "image": null,
+      "variants": [
+        {
+          "sku": "REA-12PP-256-BLU",
+          "name": "256 GB \u00b7 Submarine Blue",
+          "barcode": "KPOS-REA-12PP-256-BLU"
+        }
+      ]
+    },
+    {
+      "name": "Phone (2)",
+      "brand": "Nothing",
+      "category": "Smartphones",
+      "legacy_sku": null,
+      "tracking_mode": "serialized",
+      "identifier_kind": "imei",
+      "attributes": [
+        {
+          "name": "Display",
+          "value": "6.7-inch LTPO OLED"
+        },
+        {
+          "name": "Chipset",
+          "value": "Snapdragon 8+ Gen 1"
+        },
+        {
+          "name": "Connector",
+          "value": "USB-C"
+        }
+      ],
+      "source_url": "https://no.nothing.tech/pages/phone-2",
+      "image": null,
+      "variants": [
+        {
+          "sku": "NOT-P2-128-GRY",
+          "name": "128 GB \u00b7 Dark Grey",
+          "barcode": "KPOS-NOT-P2-128-GRY"
+        },
+        {
+          "sku": "NOT-P2-256-WHT",
+          "name": "256 GB \u00b7 White",
+          "barcode": "KPOS-NOT-P2-256-WHT"
+        }
+      ]
+    }
+  ],
+  "customers": [
+    "Aisha Al Mansoori",
+    "Omar Al Kuwari",
+    "Mariam Hassan",
+    "Yusuf Rahman",
+    "Noor Al Sulaiti"
+  ],
+  "suppliers": [
+    "Pearl Device Distribution",
+    "West Bay Electronics Supply",
+    "Lusail Mobile Wholesale",
+    "Desert Accessories Trading",
+    "Al Rayyan Tech Supply",
+    "Doha Digital Distribution"
+  ],
+  "services": [
+    "Device setup",
+    "Data transfer",
+    "Screen protector fitting",
+    "Device cleaning",
+    "Software setup"
+  ]
+}

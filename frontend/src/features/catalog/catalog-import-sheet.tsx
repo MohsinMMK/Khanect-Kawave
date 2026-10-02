@@ -1,0 +1,408 @@
+import { RecordPanel } from "@/components/ui/record-panel"
+import { readImportFile, importFileAccept } from "@/lib/import-file"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import { useMutation } from "@tanstack/react-query"
+import { useRef, useState } from "react"
+import { toast } from "sonner"
+
+import { FormSheet } from "@/components/form-sheet"
+import { errorMessage } from "@/components/form-utils"
+import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { commitCatalogImport, previewCatalogImport } from "@/lib/api"
+import type {
+  CatalogImportPreview,
+  CatalogImportRow,
+  ServiceImportRow,
+} from "@/lib/types"
+
+import {
+  catalogImportTemplate,
+  parseCatalogImportCsv,
+  parseServicesCsv,
+  servicesImportTemplate,
+} from "./catalog-import"
+
+function newIdempotencyKey() {
+  return typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `catalog-import-${Date.now()}`
+}
+
+export function CatalogImportSheet({
+  open,
+  onOpenChange,
+  onCommitted,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onCommitted: () => Promise<void>
+}) {
+  const [reading, setReading] = useState(false)
+  const fileRevision = useRef(0)
+  const [fileName, setFileName] = useState("")
+  const [rows, setRows] = useState<CatalogImportRow[]>([])
+  const [serviceFileName, setServiceFileName] = useState("")
+  const [services, setServices] = useState<ServiceImportRow[]>([])
+  const [preview, setPreview] = useState<CatalogImportPreview | null>(null)
+  const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey)
+  const [error, setError] = useState<string | null>(null)
+
+  const previewMutation = useMutation({
+    mutationFn: () => previewCatalogImport(rows, services),
+    onSuccess: (result) => {
+      setPreview(result)
+      setError(null)
+    },
+    onError: (cause) => setError(errorMessage(cause)),
+  })
+  const commitMutation = useMutation({
+    mutationFn: () =>
+      commitCatalogImport({
+        idempotency_key: idempotencyKey,
+        preview_token: preview?.preview_token ?? "",
+        rows,
+        services,
+      }),
+    onSuccess: async (result) => {
+      toast.success(
+        `Imported ${result.variants_created} variant${result.variants_created === 1 ? "" : "s"}, ${result.trims_created} trim${result.trims_created === 1 ? "" : "s"} and ${result.services_created} service${result.services_created === 1 ? "" : "s"}`
+      )
+      await onCommitted()
+      reset()
+      onOpenChange(false)
+    },
+    onError: (cause) => setError(errorMessage(cause)),
+  })
+
+  function reset() {
+    fileRevision.current += 1
+    setReading(false)
+    setFileName("")
+    setRows([])
+    setServiceFileName("")
+    setServices([])
+    setPreview(null)
+    setIdempotencyKey(newIdempotencyKey())
+    setError(null)
+  }
+
+  async function selectFile(file: File | undefined) {
+    if (!file) return
+    const revision = ++fileRevision.current
+    setReading(true)
+    setRows([])
+    setError(null)
+    setPreview(null)
+    try {
+      const parsed = parseCatalogImportCsv(await readImportFile(file))
+      if (revision !== fileRevision.current) return
+      setFileName(file.name)
+      setRows(parsed)
+      setIdempotencyKey(newIdempotencyKey())
+    } catch (cause) {
+      if (revision !== fileRevision.current) return
+      setFileName(file.name)
+      setRows([])
+      setError(cause instanceof Error ? cause.message : "Could not read file")
+    } finally {
+      if (revision === fileRevision.current) setReading(false)
+    }
+  }
+
+  async function selectServiceFile(file: File | undefined) {
+    if (!file) return
+    const revision = ++fileRevision.current
+    setReading(true)
+    setServices([])
+    setError(null)
+    setPreview(null)
+    try {
+      const parsed = parseServicesCsv(await readImportFile(file))
+      if (revision !== fileRevision.current) return
+      setServiceFileName(file.name)
+      setServices(parsed)
+      setIdempotencyKey(newIdempotencyKey())
+    } catch (cause) {
+      if (revision !== fileRevision.current) return
+      setServiceFileName(file.name)
+      setServices([])
+      setError(cause instanceof Error ? cause.message : "Could not read file")
+    } finally {
+      if (revision === fileRevision.current) setReading(false)
+    }
+  }
+
+  function downloadTemplate() {
+    const url = URL.createObjectURL(
+      new Blob([catalogImportTemplate], { type: "text/csv;charset=utf-8" })
+    )
+    const anchor = document.createElement("a")
+    anchor.href = url
+    anchor.download = "khanect-catalog-import.csv"
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  function downloadServicesTemplate() {
+    const url = URL.createObjectURL(
+      new Blob([servicesImportTemplate], { type: "text/csv;charset=utf-8" })
+    )
+    const anchor = document.createElement("a")
+    anchor.href = url
+    anchor.download = "khanect-services-import.csv"
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const pending =
+    reading || previewMutation.isPending || commitMutation.isPending
+  const canCommit = Boolean(preview && preview.error_count === 0)
+
+  return (
+    <FormSheet
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) reset()
+        onOpenChange(nextOpen)
+      }}
+      title="Import catalog"
+      description="Preview products, variants, trims, prices and services before importing. Importing does not add stock."
+      size="xl"
+      dirty={rows.length > 0 || services.length > 0}
+      pending={pending}
+      showMobileClose={false}
+      onDiscard={reset}
+      footer={(requestClose) => (
+        <div className="flex w-full gap-3">
+          <Button variant="outline" disabled={pending} onClick={requestClose}>
+            Close
+          </Button>
+          <Button
+            className="flex-1"
+            disabled={
+              pending ||
+              (rows.length === 0 && services.length === 0) ||
+              (preview !== null && !canCommit)
+            }
+            onClick={() =>
+              preview ? commitMutation.mutate() : previewMutation.mutate()
+            }
+          >
+            {pending
+              ? "Working…"
+              : preview
+                ? "Commit import"
+                : "Preview import"}
+          </Button>
+        </div>
+      )}
+    >
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-col items-start gap-3">
+          <Button type="button" variant="outline" onClick={downloadTemplate}>
+            Download CSV template
+          </Button>
+          <Collapsible className="w-full min-w-0">
+            <CollapsibleTrigger
+              render={<Button type="button" variant="ghost" />}
+            >
+              CSV format requirements
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <p className="mt-1 max-w-prose pt-2 text-sm text-muted-foreground">
+                Existing categories must match by name. Use attributes as
+                Name=Value pairs separated by semicolons. Optional
+                base_unit_symbol must match an active unit and only applies to
+                quantity variants. Add stock_precision_class as whole or
+                measured; optional pack_name, pack_symbol, stock_numerator, and
+                stock_denominator must all be present together and use positive
+                integer ratio values. Optional trim groups variants under an
+                edition and is created when missing; optional base_selling_price
+                must be a positive amount. A separate services file adds
+                services with base prices. Older templates without these columns
+                keep legacy unit semantics. Barcodes stay text, so leading
+                zeroes are preserved.
+              </p>
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
+
+        <Field>
+          <FieldLabel htmlFor="catalog-import-file">
+            Catalog CSV or Excel
+          </FieldLabel>
+          <Input
+            id="catalog-import-file"
+            type="file"
+            accept={importFileAccept}
+            disabled={pending}
+            onChange={(event) => void selectFile(event.target.files?.[0])}
+          />
+          <FieldDescription>
+            {fileName
+              ? `${fileName} · ${rows.length} data row${rows.length === 1 ? "" : "s"}`
+              : "Maximum 500 data rows, 5 MB. Excel files must have one worksheet."}
+          </FieldDescription>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="catalog-import-services-file">
+            Services CSV (optional)
+          </FieldLabel>
+          <Input
+            id="catalog-import-services-file"
+            type="file"
+            accept={importFileAccept}
+            disabled={pending}
+            onChange={(event) =>
+              void selectServiceFile(event.target.files?.[0])
+            }
+          />
+          <FieldDescription>
+            {serviceFileName
+              ? `${serviceFileName} · ${services.length} service${services.length === 1 ? "" : "s"}`
+              : "Repairs, warranties and setup services with base prices."}{" "}
+            <Button
+              type="button"
+              variant="link"
+              size="text-link"
+              disabled={pending}
+              onClick={downloadServicesTemplate}
+            >
+              Download services template
+            </Button>
+          </FieldDescription>
+        </Field>
+
+        {preview ? (
+          <section
+            aria-labelledby="catalog-import-preview"
+            className="flex flex-col gap-3"
+          >
+            <div>
+              <h3
+                id="catalog-import-preview"
+                className="font-heading font-semibold"
+              >
+                Preview result
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {preview.product_create_count} products,{" "}
+                {preview.variant_create_count} variants and{" "}
+                {preview.service_create_count} services planned ·{" "}
+                {preview.error_count} errors
+              </p>
+            </div>
+            {preview.issues.length > 0 ? (
+              <RecordPanel
+                scroll="auto"
+                className="max-h-64"
+                role="region"
+                aria-label="Import row errors"
+              >
+                {preview.issues.map((issue, index) => (
+                  <div
+                    key={`${issue.row_number}-${issue.field}-${index}`}
+                    className="grid gap-1 border-b px-3 py-2 text-sm last:border-b-0 sm:grid-cols-[5rem_8rem_1fr]"
+                  >
+                    <span className="font-medium">Row {issue.row_number}</span>
+                    <span className="text-muted-foreground">
+                      <bdi>{issue.field}</bdi>
+                    </span>
+                    <span className="text-destructive">
+                      <bdi>{issue.message}</bdi>
+                    </span>
+                  </div>
+                ))}
+              </RecordPanel>
+            ) : (
+              <p
+                role="status"
+                className="rounded-lg border border-success/30 bg-success/10 p-3 text-sm"
+              >
+                All rows passed validation. Commit will apply every row
+                together.
+              </p>
+            )}
+            <RecordPanel
+              scroll="auto"
+              className="max-h-64"
+              role="region"
+              aria-label="Import row actions"
+            >
+              {preview.rows.map((previewRow) => {
+                const sourceRow = rows.find(
+                  (row) => row.row_number === previewRow.row_number
+                )
+                return (
+                  <div
+                    key={previewRow.row_number}
+                    className="grid gap-1 border-b px-3 py-2 text-sm last:border-b-0 sm:grid-cols-[4rem_minmax(0,1fr)_minmax(0,1fr)_8rem]"
+                  >
+                    <span className="font-medium">
+                      Row {previewRow.row_number}
+                    </span>
+                    <span className="truncate">
+                      <bdi>{sourceRow?.product_name ?? "—"}</bdi>
+                    </span>
+                    <span className="truncate text-muted-foreground">
+                      <bdi>{sourceRow?.sku ?? "—"}</bdi>
+                    </span>
+                    <span className="text-muted-foreground">
+                      {previewRow.product_action === "use_existing"
+                        ? "Use product"
+                        : "Create product"}
+                    </span>
+                  </div>
+                )
+              })}
+            </RecordPanel>
+            {services.length > 0 ? (
+              <RecordPanel
+                scroll="auto"
+                className="max-h-64"
+                role="region"
+                aria-label="Import service rows"
+              >
+                {services.map((service) => (
+                  <div
+                    key={`service-${service.row_number}`}
+                    className="grid gap-1 border-b px-3 py-2 text-sm last:border-b-0 sm:grid-cols-[4rem_minmax(0,1fr)_8rem]"
+                  >
+                    <span className="font-medium">
+                      Row {service.row_number}
+                    </span>
+                    <span className="truncate">
+                      <bdi>{service.name}</bdi>
+                    </span>
+                    <span className="text-muted-foreground">
+                      {(service.base_selling_price ?? "").trim() ? (
+                        <bdi>
+                          {(service.base_selling_price ?? "").trim()} QAR
+                        </bdi>
+                      ) : (
+                        "Manual"
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </RecordPanel>
+            ) : null}
+          </section>
+        ) : null}
+
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </FormSheet>
+  )
+}

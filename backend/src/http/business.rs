@@ -1,0 +1,1127 @@
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::IntoResponse;
+use chrono::NaiveDate;
+use serde::Deserialize;
+
+use crate::AppState;
+use crate::auth::extract::{AuthUser, Role};
+use crate::db::require_pool;
+use crate::domain::card::{CardSettlementRequest, post_card_settlement};
+use crate::domain::cash::{
+    CloseSessionRequest, MovementRequest, OpenSessionRequest, close_session, get_session,
+    get_session_for_user, list_sessions, list_sessions_for_user, move_cash, open_session,
+};
+use crate::domain::daily_money::{
+    ExpenseCategoryWrite, create_expense_category, due_queue, list_expense_categories,
+    reconciliation, update_expense_category,
+};
+use crate::domain::devices::{
+    DeviceView, IdentifierCorrection, WriteOffRequest, correct_identifier, get_device,
+    list_device_page, list_devices, release_hold, write_off,
+};
+use crate::domain::home_summary::home_summary;
+use crate::domain::ledger::{
+    DocumentSummary, DocumentView, list_document_register_page, list_documents,
+    list_origin_returns, load_document_pool,
+};
+use crate::domain::opening::{OpeningRequest, post_opening};
+use crate::domain::operational_reports::{
+    OperationalReportFilter, operational_alerts, operational_report, operational_report_csv,
+};
+use crate::domain::party::get_party;
+use crate::domain::payments::{
+    ExpenseRequest, MoneyRequest, post_advance_refund, post_customer_deposit,
+    post_customer_receipt, post_deposit_refund, post_expense, post_supplier_advance,
+    post_supplier_payment,
+};
+use crate::domain::purchase::{PurchaseRequest, post_purchase};
+use crate::domain::reports::{
+    balance_sheet, balance_sheet_csv, general_ledger, party_csv, party_open, party_open_documents,
+    party_statement, profit_and_loss, profit_and_loss_csv, stock_csv, stock_valuation,
+    trial_balance, trial_balance_csv,
+};
+use crate::domain::returns::{
+    PurchaseReturnRequest, SaleReturnPreview, SaleReturnPreviewRequest, SaleReturnRequest,
+    post_purchase_return, post_sale_return, preview_sale_return,
+};
+use crate::domain::reversal::{ReverseRequest, reverse_document};
+use crate::domain::sale::{SaleRequest, post_sale_authorized};
+use crate::domain::stock_movements::{
+    StockMovementFilter, list_stock_movements, stock_movements_csv,
+};
+use crate::domain::trade_in::{TradeInRequest, post_trade_in};
+use crate::domain::warranty::{
+    ClaimPatch, ClaimWrite, PolicyWrite, create_claim, create_policy, list_claim_page, list_claims,
+    list_device_warranties, list_policies, patch_claim,
+};
+use crate::error::AppError;
+
+fn staff(user: &AuthUser) -> Result<(), AppError> {
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])
+}
+
+fn books(user: &AuthUser) -> Result<(), AppError> {
+    user.require_role(&[Role::Owner, Role::Accountant])
+}
+
+fn cashier_may_view_doc(doc_type: &str) -> bool {
+    matches!(
+        doc_type,
+        "sale"
+            | "sale_return"
+            | "customer_receipt"
+            | "customer_deposit"
+            | "customer_deposit_refund"
+            | "cash_movement"
+            | "warranty_claim"
+    )
+}
+
+fn redact_for_role(mut view: DocumentView, role: Role) -> DocumentView {
+    if role == Role::Cashier {
+        for line in &mut view.lines {
+            line.unit_cost = None;
+        }
+        view.journal_lines.clear();
+    }
+    view
+}
+
+fn redact_device_for_role(mut view: DeviceView, role: Role) -> DeviceView {
+    if role == Role::Cashier {
+        view.acquisition_cost = None;
+        view.current_cost = None;
+    }
+    view
+}
+
+fn json_document(view: DocumentView, role: Role) -> Json<serde_json::Value> {
+    Json(serde_json::to_value(redact_for_role(view, role)).unwrap())
+}
+
+fn created_document(view: DocumentView, role: Role) -> (StatusCode, Json<serde_json::Value>) {
+    (StatusCode::CREATED, json_document(view, role))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TypeQuery {
+    pub doc_type: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DocumentPageQuery {
+    pub scope: String,
+    pub search: Option<String>,
+    pub date_from: Option<NaiveDate>,
+    pub date_to: Option<NaiveDate>,
+    pub oldest_first: Option<bool>,
+    pub offset: Option<i64>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeviceQuery {
+    pub imei: Option<String>,
+    pub serial: Option<String>,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DevicePageQuery {
+    pub imei: Option<String>,
+    pub serial: Option<String>,
+    pub status: Option<String>,
+    pub cursor: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReportQuery {
+    pub as_of: Option<NaiveDate>,
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+    pub account_id: Option<String>,
+    pub format: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OpenDocumentsQuery {
+    pub entry_kind: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DueQueueQuery {
+    pub entry_kind: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExpenseCategoryQuery {
+    pub include_inactive: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StockMovementQuery {
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+    pub location_id: Option<String>,
+    pub variant_id: Option<String>,
+    pub device_id: Option<String>,
+    pub event_kind: Option<String>,
+    pub cursor: Option<String>,
+    pub limit: Option<i64>,
+    pub format: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OperationalReportQuery {
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+    pub location_id: Option<String>,
+    pub entry_kind: Option<String>,
+    pub cursor: Option<String>,
+    pub limit: Option<i64>,
+    pub format: Option<String>,
+}
+
+pub async fn create_purchase(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<PurchaseRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    let view = post_purchase(pool, &user.id, body).await?;
+    Ok(created_document(view, user.role))
+}
+
+pub async fn create_sale(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<SaleRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    staff(&user)?;
+    // Promotion review is enforced inside the sale transaction: a preview
+    // token is required only when an automatic promotion actually applies,
+    // so plain walk-in sales without promotions stay token-free.
+    let pool = require_pool(&state.database)?;
+    let view = post_sale_authorized(
+        pool,
+        &user.id,
+        user.role != Role::Cashier,
+        user.role == Role::Owner,
+        body,
+    )
+    .await?;
+    Ok(created_document(view, user.role))
+}
+
+pub async fn sale_return_preview(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<SaleReturnPreviewRequest>,
+) -> Result<Json<SaleReturnPreview>, AppError> {
+    staff(&user)?;
+    Ok(Json(
+        preview_sale_return(require_pool(&state.database)?, body).await?,
+    ))
+}
+
+pub async fn create_sale_return(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<SaleReturnRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    let view = post_sale_return(pool, &user.id, body).await?;
+    Ok(created_document(view, user.role))
+}
+
+pub async fn create_purchase_return(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<PurchaseReturnRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    let view = post_purchase_return(pool, &user.id, body).await?;
+    Ok(created_document(view, user.role))
+}
+
+pub async fn create_trade_in(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<TradeInRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    let view = post_trade_in(pool, &user.id, user.role == Role::Owner, body).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::to_value(view).unwrap()),
+    ))
+}
+
+pub async fn create_receipt(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MoneyRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        json_document(
+            post_customer_receipt(pool, &user.id, body).await?,
+            user.role,
+        ),
+    ))
+}
+
+pub async fn create_payment(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MoneyRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        json_document(
+            post_supplier_payment(pool, &user.id, body).await?,
+            user.role,
+        ),
+    ))
+}
+
+pub async fn create_deposit(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MoneyRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        json_document(
+            post_customer_deposit(pool, &user.id, body).await?,
+            user.role,
+        ),
+    ))
+}
+
+pub async fn create_advance(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MoneyRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        json_document(
+            post_supplier_advance(pool, &user.id, body).await?,
+            user.role,
+        ),
+    ))
+}
+
+pub async fn refund_deposit(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MoneyRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        json_document(post_deposit_refund(pool, &user.id, body).await?, user.role),
+    ))
+}
+
+pub async fn refund_advance(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MoneyRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        json_document(post_advance_refund(pool, &user.id, body).await?, user.role),
+    ))
+}
+
+pub async fn create_expense(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<ExpenseRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        json_document(post_expense(pool, &user.id, body).await?, user.role),
+    ))
+}
+
+pub async fn create_opening(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<OpeningRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        json_document(post_opening(pool, &user.id, body).await?, user.role),
+    ))
+}
+
+pub async fn documents(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<TypeQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    if user.role == Role::Cashier
+        && let Some(doc_type) = query.doc_type.as_deref()
+        && !cashier_may_view_doc(doc_type)
+    {
+        return Err(AppError::forbidden());
+    }
+    let pool = require_pool(&state.database)?;
+    let mut rows: Vec<DocumentSummary> = list_documents(pool, query.doc_type.as_deref()).await?;
+    if user.role == Role::Cashier {
+        rows.retain(|row| cashier_may_view_doc(&row.doc_type));
+    }
+    Ok(Json(serde_json::to_value(rows).unwrap()))
+}
+
+pub async fn documents_page(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<DocumentPageQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    let page = list_document_register_page(
+        pool,
+        &query.scope,
+        user.role == Role::Cashier,
+        query.search.as_deref(),
+        query.date_from,
+        query.date_to,
+        query.oldest_first.unwrap_or(false),
+        query.offset.unwrap_or(0),
+        query.limit.unwrap_or(50),
+    )
+    .await?;
+    Ok(Json(serde_json::to_value(page).unwrap()))
+}
+
+pub async fn home_summary_get(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(home_summary(pool).await?).unwrap(),
+    ))
+}
+
+pub async fn document(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    let view = load_document_pool(pool, &id).await?;
+    if user.role == Role::Cashier && !cashier_may_view_doc(&view.doc_type) {
+        return Err(AppError::forbidden());
+    }
+    Ok(json_document(view, user.role))
+}
+
+pub async fn document_returns(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    let origin = load_document_pool(pool, &id).await?;
+    if user.role == Role::Cashier && !cashier_may_view_doc(&origin.doc_type) {
+        return Err(AppError::forbidden());
+    }
+    let returns = list_origin_returns(pool, &id)
+        .await?
+        .into_iter()
+        .map(|view| serde_json::to_value(redact_for_role(view, user.role)).unwrap())
+        .collect::<Vec<_>>();
+    Ok(Json(serde_json::to_value(returns).unwrap()))
+}
+
+pub async fn reverse(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<ReverseRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        json_document(
+            reverse_document(pool, &user.id, &id, body).await?,
+            user.role,
+        ),
+    ))
+}
+
+pub async fn devices(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<DeviceQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    let rows = list_devices(
+        pool,
+        query.imei.as_deref(),
+        query.serial.as_deref(),
+        query.status.as_deref(),
+    )
+    .await?;
+    let rows: Vec<DeviceView> = rows
+        .into_iter()
+        .map(|row| redact_device_for_role(row, user.role))
+        .collect();
+    Ok(Json(serde_json::to_value(rows).unwrap()))
+}
+
+pub async fn devices_page(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<DevicePageQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let limit = query.limit.unwrap_or(50);
+    if !(1..=100).contains(&limit) {
+        return Err(AppError::validation("limit must be between 1 and 100"));
+    }
+    if query
+        .cursor
+        .as_ref()
+        .is_some_and(|cursor| cursor.is_empty() || cursor.len() > 128)
+    {
+        return Err(AppError::validation("invalid device cursor"));
+    }
+    let mut page = list_device_page(
+        require_pool(&state.database)?,
+        query.imei.as_deref(),
+        query.serial.as_deref(),
+        query.status.as_deref(),
+        query.cursor.as_deref(),
+        limit,
+    )
+    .await?;
+    page.items = page
+        .items
+        .into_iter()
+        .map(|row| redact_device_for_role(row, user.role))
+        .collect();
+    Ok(Json(serde_json::to_value(page).unwrap()))
+}
+
+pub async fn device(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(redact_device_for_role(
+            get_device(pool, &id).await?,
+            user.role,
+        ))
+        .unwrap(),
+    ))
+}
+
+pub async fn identifier_correct(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<IdentifierCorrection>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(correct_identifier(pool, &user.id, &id, body).await?).unwrap(),
+    ))
+}
+
+pub async fn device_release(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(release_hold(pool, &user.id, &id).await?).unwrap(),
+    ))
+}
+
+pub async fn device_write_off(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<WriteOffRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        json_document(write_off(pool, &user.id, &id, body).await?, user.role),
+    ))
+}
+
+pub async fn cash_open(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<OpenSessionRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::to_value(open_session(pool, &user.id, body).await?).unwrap()),
+    ))
+}
+
+pub async fn cash_list(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    let sessions = if user.role == Role::Cashier {
+        list_sessions_for_user(pool, &user.id).await?
+    } else {
+        list_sessions(pool).await?
+    };
+    Ok(Json(serde_json::to_value(sessions).unwrap()))
+}
+
+pub async fn cash_get(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    let session = if user.role == Role::Cashier {
+        get_session_for_user(pool, &id, &user.id).await?
+    } else {
+        get_session(pool, &id).await?
+    };
+    Ok(Json(serde_json::to_value(session).unwrap()))
+}
+
+pub async fn cash_reconciliation(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    let cashier_scope = (user.role == Role::Cashier).then_some(user.id.as_str());
+    Ok(Json(
+        serde_json::to_value(
+            reconciliation(pool, &id, cashier_scope, user.role != Role::Cashier).await?,
+        )
+        .unwrap(),
+    ))
+}
+
+pub async fn expense_categories_list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<ExpenseCategoryQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(
+            list_expense_categories(pool, query.include_inactive.unwrap_or(false)).await?,
+        )
+        .unwrap(),
+    ))
+}
+
+pub async fn expense_categories_create(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<ExpenseCategoryWrite>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::to_value(create_expense_category(pool, &user.id, body).await?).unwrap()),
+    ))
+}
+
+pub async fn expense_categories_update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<ExpenseCategoryWrite>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(update_expense_category(pool, &user.id, &id, body).await?).unwrap(),
+    ))
+}
+
+pub async fn due_queue_list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<DueQueueQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let kind = query.entry_kind.as_deref().unwrap_or("receivable");
+    if user.role == Role::Cashier && kind != "receivable" {
+        return Err(AppError::forbidden());
+    }
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(due_queue(pool, kind).await?).unwrap(),
+    ))
+}
+
+pub async fn cash_move(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<MovementRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    if user.role == Role::Cashier {
+        get_session_for_user(pool, &id, &user.id).await?;
+    }
+    Ok((
+        StatusCode::CREATED,
+        json_document(move_cash(pool, &user.id, &id, body).await?, user.role),
+    ))
+}
+
+pub async fn cash_close(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<CloseSessionRequest>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    if user.role == Role::Cashier {
+        get_session_for_user(pool, &id, &user.id).await?;
+    }
+    Ok(Json(
+        serde_json::to_value(close_session(pool, &user.id, &id, body).await?).unwrap(),
+    ))
+}
+
+pub async fn card_settle(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<CardSettlementRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::to_value(post_card_settlement(pool, &user.id, body).await?).unwrap()),
+    ))
+}
+
+pub async fn report_trial_balance(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<ReportQuery>,
+) -> Result<axum::response::Response, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    let report = trial_balance(pool, query.as_of).await?;
+    if query.format.as_deref() == Some("csv") {
+        return Ok((
+            [(header::CONTENT_TYPE, "text/csv")],
+            trial_balance_csv(&report),
+        )
+            .into_response());
+    }
+    Ok(Json(report).into_response())
+}
+
+pub async fn report_pnl(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<ReportQuery>,
+) -> Result<axum::response::Response, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    let report = profit_and_loss(pool, query.from_date, query.to_date).await?;
+    if query.format.as_deref() == Some("csv") {
+        return Ok((
+            [(header::CONTENT_TYPE, "text/csv")],
+            profit_and_loss_csv(&report),
+        )
+            .into_response());
+    }
+    Ok(Json(report).into_response())
+}
+
+pub async fn report_bs(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<ReportQuery>,
+) -> Result<axum::response::Response, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    let report = balance_sheet(pool, query.as_of).await?;
+    if query.format.as_deref() == Some("csv") {
+        return Ok((
+            [(header::CONTENT_TYPE, "text/csv")],
+            balance_sheet_csv(&report),
+        )
+            .into_response());
+    }
+    Ok(Json(report).into_response())
+}
+
+pub async fn report_gl(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<ReportQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(
+            general_ledger(
+                pool,
+                query.account_id.as_deref(),
+                query.from_date,
+                query.to_date,
+            )
+            .await?,
+        )
+        .unwrap(),
+    ))
+}
+
+pub async fn report_stock(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<ReportQuery>,
+) -> Result<axum::response::Response, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    let report = stock_valuation(pool).await?;
+    if query.format.as_deref() == Some("csv") {
+        return Ok(([(header::CONTENT_TYPE, "text/csv")], stock_csv(&report)).into_response());
+    }
+    Ok(Json(report).into_response())
+}
+
+pub async fn stock_movements(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<StockMovementQuery>,
+) -> Result<axum::response::Response, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    let format = query.format.clone();
+    let page = list_stock_movements(
+        pool,
+        StockMovementFilter {
+            from_date: query.from_date,
+            to_date: query.to_date,
+            location_id: query.location_id,
+            variant_id: query.variant_id,
+            device_id: query.device_id,
+            event_kind: query.event_kind,
+            cursor: query.cursor,
+            limit: query.limit,
+        },
+    )
+    .await?;
+    if format.as_deref() == Some("csv") {
+        return Ok((
+            [(header::CONTENT_TYPE, "text/csv; charset=utf-8")],
+            stock_movements_csv(&page),
+        )
+            .into_response());
+    }
+    if format.is_some() {
+        return Err(AppError::validation("format must be csv when provided"));
+    }
+    Ok(Json(page).into_response())
+}
+
+pub async fn report_ar(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<ReportQuery>,
+) -> Result<axum::response::Response, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    let rows = party_open(pool, "receivable").await?;
+    if query.format.as_deref() == Some("csv") {
+        return Ok(([(header::CONTENT_TYPE, "text/csv")], party_csv(&rows)).into_response());
+    }
+    Ok(Json(rows).into_response())
+}
+
+pub async fn report_ap(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<ReportQuery>,
+) -> Result<axum::response::Response, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    let rows = party_open(pool, "payable").await?;
+    if query.format.as_deref() == Some("csv") {
+        return Ok(([(header::CONTENT_TYPE, "text/csv")], party_csv(&rows)).into_response());
+    }
+    Ok(Json(rows).into_response())
+}
+
+pub async fn operational_report_get(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(kind): Path<String>,
+    Query(query): Query<OperationalReportQuery>,
+) -> Result<axum::response::Response, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    let include_books = user.role != Role::Cashier;
+    let format = query.format.as_deref();
+    if format.is_some() && format != Some("csv") {
+        return Err(AppError::validation("format must be csv when provided"));
+    }
+    if format == Some("csv") && query.cursor.is_some() {
+        return Err(AppError::validation(
+            "cursor is not accepted for full CSV export",
+        ));
+    }
+    let requested_limit = query.limit.unwrap_or(50);
+    if format.is_none() && !(1..=100).contains(&requested_limit) {
+        return Err(AppError::validation("limit must be between 1 and 100"));
+    }
+    let report = operational_report(
+        pool,
+        &kind,
+        OperationalReportFilter {
+            from_date: query.from_date,
+            to_date: query.to_date,
+            location_id: query.location_id,
+            entry_kind: query.entry_kind,
+            cursor: query.cursor,
+            limit: if format == Some("csv") {
+                5001
+            } else {
+                requested_limit
+            },
+        },
+        &user.id,
+        include_books,
+        format != Some("csv"),
+    )
+    .await?;
+    if format == Some("csv") {
+        if report.next_cursor.is_some() || report.rows.len() > 5000 {
+            return Err(AppError::conflict(
+                "filtered export exceeds 5000 rows; narrow the filters",
+            ));
+        }
+        return Ok((
+            [(header::CONTENT_TYPE, "text/csv; charset=utf-8")],
+            operational_report_csv(&report),
+        )
+            .into_response());
+    }
+    Ok(Json(report).into_response())
+}
+
+pub async fn operational_alerts_get(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(operational_alerts(pool, &user.id, user.role != Role::Cashier).await?)
+            .unwrap(),
+    ))
+}
+
+pub async fn statement(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(party_statement(pool, &id).await?).unwrap(),
+    ))
+}
+
+pub async fn open_documents(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Query(query): Query<OpenDocumentsQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let kind = query.entry_kind.as_deref().unwrap_or("");
+    if !matches!(
+        kind,
+        "receivable" | "payable" | "customer_deposit" | "supplier_advance"
+    ) {
+        return Err(AppError::validation(
+            "entry_kind must be receivable, payable, customer_deposit, or supplier_advance",
+        ));
+    }
+    if user.role == Role::Cashier && !matches!(kind, "receivable" | "customer_deposit") {
+        return Err(AppError::forbidden());
+    }
+    let pool = require_pool(&state.database)?;
+    get_party(pool, &id).await?;
+    Ok(Json(
+        serde_json::to_value(party_open_documents(pool, &id, kind).await?).unwrap(),
+    ))
+}
+
+pub async fn device_warranties(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(list_device_warranties(pool, None).await?).unwrap(),
+    ))
+}
+
+pub async fn warranty_policies_list(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(list_policies(pool).await?).unwrap(),
+    ))
+}
+
+pub async fn warranty_policies_create(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<PolicyWrite>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    books(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::to_value(create_policy(pool, &user.id, body).await?).unwrap()),
+    ))
+}
+
+pub async fn warranty_claims_list(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(list_claims(pool).await?).unwrap(),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ClaimPageQuery {
+    pub search: Option<String>,
+    pub status: Option<String>,
+    pub cursor: Option<String>,
+    pub limit: Option<i64>,
+}
+
+pub async fn warranty_claims_page(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<ClaimPageQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    Ok(Json(
+        serde_json::to_value(
+            list_claim_page(
+                require_pool(&state.database)?,
+                query.search.as_deref(),
+                query.status.as_deref(),
+                query.cursor.as_deref(),
+                query.limit.unwrap_or(50),
+            )
+            .await?,
+        )
+        .unwrap(),
+    ))
+}
+
+pub async fn warranty_claims_get(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(crate::domain::warranty::get_claim(pool, &id).await?).unwrap(),
+    ))
+}
+
+pub async fn warranty_claims_create(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<ClaimWrite>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::to_value(create_claim(pool, &user.id, body).await?).unwrap()),
+    ))
+}
+
+pub async fn warranty_claims_patch(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<ClaimPatch>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    staff(&user)?;
+    let pool = require_pool(&state.database)?;
+    Ok(Json(
+        serde_json::to_value(patch_claim(pool, &user.id, &id, body).await?).unwrap(),
+    ))
+}

@@ -1,0 +1,56 @@
+# Dependencies and build output
+node_modules/
+frontend/node_modules/
+frontend/dist/
+backend/target/
+*.tsbuildinfo
+
+# Environment and local secrets
+.env
+.env.*
+!.env.example
+backend/.env
+*.local
+
+# Logs and OS
+logs/
+*.log
+.DS_Store
+
+# Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Test / coverage
+coverage/
+frontend/coverage/
+
+# Vite+ / tooling caches
+frontend/.vite/
+frontend/.oxfmtcache
+frontend/.oxlintcache
+frontend/.tanstack/
+
+# Local backups, acceptance captures and scratch output
+/local-backups/
+/verification/
+/tmp/
+/output/
+/.playwright-cli/
+/frontend/.playwright-cli/
+/frontend/output/
+progress.md
+
+# Generated code graphs and design exploration artifacts
+/graphify-out/
+/backend/src/graphify-out/
+/frontend/src/graphify-out/
+/.impeccable/build/
+/.impeccable/mocks/
+/.impeccable/questions/
+/.impeccable/review/
+
+# Python caches
+__pycache__/
+*.py[cod]

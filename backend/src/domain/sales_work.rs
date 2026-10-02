@@ -1,0 +1,1879 @@
+use std::collections::{HashMap, HashSet};
+use std::str::FromStr;
+
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::{PgPool, Postgres, Row, Transaction};
+
+use crate::error::AppError;
+use crate::ids::new_id;
+use crate::money::{money_string, parse_money, quantity_string, round_money};
+
+use super::catalog_units::{
+    allocated_remaining_value, merge_pack_identity, resolve_quantity_intake,
+};
+use super::commerce::SettlementInput;
+use super::ledger::{
+    DocumentView, hash_payload, load_document, load_document_pool, lock_idempotency,
+    record_idempotency, require_idempotency_key,
+};
+use super::pricing::{PricingSnapshot, lock_pricing_truth, resolve_price, snapshot_for_price};
+use super::promotions::{DiscountLine, apply_automatic_promotions};
+use super::sale::{SaleLineInput, SaleRequest, post_sale_tx_with_reservation_owner};
+use super::stock::accessory_on_hand;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SalesWorkLineWrite {
+    pub id: Option<String>,
+    pub kind: String,
+    pub device_id: Option<String>,
+    pub variant_id: Option<String>,
+    pub service_id: Option<String>,
+    pub quantity: Option<String>,
+    pub unit_price: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_version_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SalesWorkCreate {
+    pub idempotency_key: String,
+    pub kind: String,
+    pub party_id: Option<String>,
+    pub memo: Option<String>,
+    pub warranty_policy_id: Option<String>,
+    pub lines: Vec<SalesWorkLineWrite>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SalesWorkUpdate {
+    pub expected_version: i32,
+    pub kind: String,
+    pub party_id: Option<String>,
+    pub memo: Option<String>,
+    pub warranty_policy_id: Option<String>,
+    pub lines: Vec<SalesWorkLineWrite>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SalesWorkTransition {
+    pub expected_version: i32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SalesWorkAccept {
+    pub expected_version: i32,
+    pub revalidation_token: String,
+    pub price_action: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SalesWorkFulfillmentLine {
+    pub work_line_id: String,
+    pub quantity: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SalesWorkFulfillmentRequest {
+    pub idempotency_key: String,
+    pub expected_version: i32,
+    pub period_id: String,
+    pub memo: Option<String>,
+    pub credit_override_reason: Option<String>,
+    pub lines: Vec<SalesWorkFulfillmentLine>,
+    pub settlements: Vec<SettlementInput>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SalesWorkLineView {
+    pub id: String,
+    pub line_no: i32,
+    pub kind: String,
+    pub device_id: Option<String>,
+    pub variant_id: Option<String>,
+    pub service_id: Option<String>,
+    pub product_name: Option<String>,
+    pub item_name: String,
+    pub sku: Option<String>,
+    pub base_unit_symbol: Option<String>,
+    pub pack_version_id: Option<String>,
+    pub pack_name: Option<String>,
+    pub pack_symbol: Option<String>,
+    pub transaction_quantity: Option<String>,
+    pub quantity: String,
+    pub unit_price: String,
+    pub line_amount: String,
+    pub fulfilled_quantity: String,
+    pub remaining_quantity: String,
+    pub fulfilled_amount: String,
+    pub remaining_amount: String,
+    pub net_entitlement: Option<String>,
+    pub fulfilled_net_entitlement: Option<String>,
+    pub remaining_net_entitlement: Option<String>,
+    /// `legacy_per_movement` preserves pre-entitlement independently rounded posts.
+    pub fulfillment_value_mode: String,
+    pub current_unit_price: Option<String>,
+    pub price_changed: bool,
+    pub available: bool,
+    pub availability_reason: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SalesWorkFulfillmentSummary {
+    pub id: String,
+    pub document_id: String,
+    pub document_number: String,
+    pub total: String,
+    pub posted_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SalesWorkCommercialPreview {
+    pub gross: String,
+    pub discount: String,
+    pub net: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SalesWorkView {
+    pub id: String,
+    pub work_number: String,
+    pub kind: String,
+    pub status: String,
+    pub version: i32,
+    pub party_id: Option<String>,
+    pub party_name: Option<String>,
+    pub memo: String,
+    pub warranty_policy_id: Option<String>,
+    pub total: String,
+    /// Persisted captured total. Action-specific promotion-adjusted amounts
+    /// being accepted live in the previews below; `total` never substitutes
+    /// for them at acceptance and accepted history stays immutable.
+    pub keep_preview: Option<SalesWorkCommercialPreview>,
+    pub refresh_preview: Option<SalesWorkCommercialPreview>,
+    pub non_reserving: bool,
+    pub has_price_changes: bool,
+    pub has_availability_changes: bool,
+    pub revalidation_token: String,
+    pub refresh_revalidation_token: String,
+    pub lines: Vec<SalesWorkLineView>,
+    pub fulfillments: Vec<SalesWorkFulfillmentSummary>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub issued_at: Option<String>,
+    pub accepted_at: Option<String>,
+    pub cancelled_at: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SalesWorkFulfillmentResult {
+    pub fulfillment_id: String,
+    pub document: DocumentView,
+    pub work_item: SalesWorkView,
+}
+
+#[derive(Clone)]
+struct PreparedLine {
+    id: String,
+    kind: String,
+    device_id: Option<String>,
+    variant_id: Option<String>,
+    service_id: Option<String>,
+    quantity: Decimal,
+    unit_price: Decimal,
+    line_amount: Decimal,
+    product_name: Option<String>,
+    item_name: String,
+    sku: Option<String>,
+    tracking_mode: Option<String>,
+    required_identifier_kind: Option<String>,
+    base_unit_id: Option<String>,
+    base_unit_symbol: Option<String>,
+    identity_snapshot: Value,
+    pricing_snapshot: PricingSnapshot,
+}
+
+fn validate_kind(kind: &str) -> Result<&str, AppError> {
+    match kind.trim() {
+        "held_cart" | "quotation" | "sales_order" => Ok(kind.trim()),
+        _ => Err(AppError::validation(
+            "kind must be held_cart, quotation, or sales_order",
+        )),
+    }
+}
+
+fn validate_memo(value: Option<&str>) -> Result<&str, AppError> {
+    let value = value.unwrap_or("").trim();
+    if value.chars().count() > 500 {
+        return Err(AppError::validation("memo is too long"));
+    }
+    Ok(value)
+}
+
+fn parse_quantity(value: Option<&str>, kind: &str) -> Result<Decimal, AppError> {
+    let value = if kind == "device" {
+        value.unwrap_or("1")
+    } else {
+        value.unwrap_or("")
+    };
+    let quantity = Decimal::from_str(value.trim())
+        .map_err(|_| AppError::validation("quantity must be a positive decimal"))?;
+    if quantity <= Decimal::ZERO || quantity.scale() > 4 {
+        return Err(AppError::validation(
+            "quantity must be positive with at most 4 decimal places",
+        ));
+    }
+    if kind == "device" && quantity != Decimal::ONE {
+        return Err(AppError::validation("device quantity must be 1"));
+    }
+    Ok(quantity)
+}
+
+fn parse_price(value: &str) -> Result<Decimal, AppError> {
+    let price = Decimal::from_str(value.trim())
+        .map_err(|_| AppError::validation("unit_price must be positive money"))?;
+    if price <= Decimal::ZERO || price.scale() > 2 {
+        return Err(AppError::validation(
+            "unit_price must be positive with at most 2 decimal places",
+        ));
+    }
+    Ok(price)
+}
+
+async fn validate_party(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: Option<&str>,
+) -> Result<(), AppError> {
+    let Some(party_id) = party_id else {
+        return Ok(());
+    };
+    let valid: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM parties WHERE id = $1 AND is_active AND is_customer)",
+    )
+    .bind(party_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !valid {
+        return Err(AppError::validation(
+            "customer must be active and have the customer role",
+        ));
+    }
+    Ok(())
+}
+
+async fn prepare_lines(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: Option<&str>,
+    lines: &[SalesWorkLineWrite],
+    can_override_price: bool,
+) -> Result<Vec<PreparedLine>, AppError> {
+    if lines.is_empty() {
+        return Err(AppError::validation("saved sale requires lines"));
+    }
+    let mut unique = HashSet::new();
+    let mut prepared = Vec::with_capacity(lines.len());
+    for input in lines {
+        let kind = input.kind.trim();
+        let mut quantity = parse_quantity(input.quantity.as_deref(), kind)?;
+        let unit_price = parse_price(&input.unit_price)?;
+        let id = input.id.clone().unwrap_or_else(new_id);
+        let (
+            device_id,
+            variant_id,
+            service_id,
+            product_name,
+            item_name,
+            sku,
+            tracking_mode,
+            required_identifier_kind,
+            base_unit_id,
+            base_unit_symbol,
+            identity_snapshot,
+            item_kind,
+            item_id,
+        ) = match kind {
+            "device" => {
+                let device_id = input
+                    .device_id
+                    .as_deref()
+                    .ok_or_else(|| AppError::validation("device_id required"))?;
+                if !unique.insert(format!("device:{device_id}")) {
+                    return Err(AppError::validation("duplicate device line"));
+                }
+                let row = sqlx::query(
+                    "SELECT d.id, d.variant_id, d.status, p.name AS product_name, v.name AS item_name,
+                            v.sku, v.tracking_mode, v.required_identifier_kind, v.base_unit_id,
+                            u.symbol AS base_unit_symbol,
+                            jsonb_build_object(
+                                'recorded_at_posting', true, 'product_name', p.name,
+                                'variant_name', v.name, 'sku', v.sku,
+                                'brand', COALESCE(b.name, NULLIF(p.brand, '')), 'trim_name', t.name, 'attributes', p.attributes,
+                                'base_unit_name', u.name, 'base_unit_symbol', u.symbol,
+                                'imeis', COALESCE((SELECT jsonb_agg(di.value ORDER BY di.value)
+                                    FROM device_identifiers di WHERE di.device_id=d.id AND di.identifier_type='imei'),'[]'::jsonb),
+                                'serial', (SELECT di.value FROM device_identifiers di WHERE di.device_id=d.id AND di.identifier_type='serial' ORDER BY di.id LIMIT 1),
+                                'serial_manufacturer_scope', (SELECT di.manufacturer_scope FROM device_identifiers di WHERE di.device_id=d.id AND di.identifier_type='serial' ORDER BY di.id LIMIT 1),
+                                'service_name', NULL) AS identity_snapshot
+                     FROM devices d JOIN variants v ON v.id=d.variant_id
+                     JOIN products p ON p.id=v.product_id
+                     LEFT JOIN catalog_base_units u ON u.id=v.base_unit_id
+                     LEFT JOIN brands b ON b.id=p.brand_id
+                     LEFT JOIN product_trims t ON t.id=v.trim_id
+                     WHERE d.id=$1 AND v.is_active AND p.is_active FOR SHARE OF d,v,p",
+                ).bind(device_id).fetch_optional(&mut **tx).await?
+                    .ok_or_else(|| AppError::validation("device and its catalog item must be active"))?;
+                (
+                    Some(device_id.to_string()),
+                    Some(row.try_get("variant_id")?),
+                    None,
+                    Some(row.try_get("product_name")?),
+                    row.try_get("item_name")?,
+                    Some(row.try_get("sku")?),
+                    Some(row.try_get("tracking_mode")?),
+                    row.try_get("required_identifier_kind")?,
+                    row.try_get("base_unit_id")?,
+                    row.try_get("base_unit_symbol")?,
+                    row.try_get("identity_snapshot")?,
+                    "variant",
+                    row.try_get::<String, _>("variant_id")?,
+                )
+            }
+            "accessory" => {
+                let variant_id = input
+                    .variant_id
+                    .as_deref()
+                    .ok_or_else(|| AppError::validation("variant_id required"))?;
+                if !unique.insert(format!("variant:{variant_id}")) {
+                    return Err(AppError::validation("duplicate accessory line"));
+                }
+                let row = sqlx::query(
+                    "SELECT p.name AS product_name, v.name AS item_name, v.sku, v.tracking_mode,
+                            v.required_identifier_kind, v.base_unit_id, u.name AS base_unit_name,
+                            u.symbol AS base_unit_symbol,
+                            jsonb_build_object('recorded_at_posting', true, 'product_name', p.name,
+                                'variant_name', v.name, 'sku', v.sku,
+                                'brand', COALESCE(b.name, NULLIF(p.brand, '')), 'trim_name', t.name, 'attributes', p.attributes, 'base_unit_name', u.name,
+                                'base_unit_symbol', u.symbol, 'imeis', '[]'::jsonb, 'serial', NULL::text,
+                                'serial_manufacturer_scope', NULL::text, 'service_name', NULL::text) AS identity_snapshot
+                     FROM variants v JOIN products p ON p.id=v.product_id
+                     JOIN catalog_base_units u ON u.id=v.base_unit_id
+                     LEFT JOIN brands b ON b.id=p.brand_id
+                     LEFT JOIN product_trims t ON t.id=v.trim_id
+                     WHERE v.id=$1 AND v.is_active AND p.is_active AND v.tracking_mode='quantity'
+                           AND v.base_unit_id IS NOT NULL AND u.is_active FOR SHARE OF v,p,u",
+                ).bind(variant_id).fetch_optional(&mut **tx).await?
+                    .ok_or_else(|| AppError::validation("accessory and its unit must be active quantity catalog data"))?;
+                (
+                    None,
+                    Some(variant_id.to_string()),
+                    None,
+                    Some(row.try_get("product_name")?),
+                    row.try_get("item_name")?,
+                    Some(row.try_get("sku")?),
+                    Some(row.try_get("tracking_mode")?),
+                    row.try_get("required_identifier_kind")?,
+                    row.try_get("base_unit_id")?,
+                    row.try_get("base_unit_symbol")?,
+                    row.try_get("identity_snapshot")?,
+                    "variant",
+                    variant_id.to_string(),
+                )
+            }
+            "service" => {
+                let service_id = input
+                    .service_id
+                    .as_deref()
+                    .ok_or_else(|| AppError::validation("service_id required"))?;
+                if !unique.insert(format!("service:{service_id}")) {
+                    return Err(AppError::validation("duplicate service line"));
+                }
+                let row = sqlx::query(
+                    "SELECT name, jsonb_build_object('recorded_at_posting', true,
+                        'product_name', NULL::text, 'variant_name', NULL::text, 'sku', NULL::text,
+                        'base_unit_name', NULL::text, 'base_unit_symbol', NULL::text, 'imeis', '[]'::jsonb,
+                        'serial', NULL::text, 'serial_manufacturer_scope', NULL::text, 'service_name', name) AS identity_snapshot
+                     FROM services WHERE id=$1 AND is_active FOR SHARE",
+                ).bind(service_id).fetch_optional(&mut **tx).await?
+                    .ok_or_else(|| AppError::validation("service must be active"))?;
+                (
+                    None,
+                    None,
+                    Some(service_id.to_string()),
+                    None,
+                    row.try_get("name")?,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    row.try_get("identity_snapshot")?,
+                    "service",
+                    service_id.to_string(),
+                )
+            }
+            _ => {
+                return Err(AppError::validation(
+                    "line kind must be device, accessory, or service",
+                ));
+            }
+        };
+        let mut identity_snapshot = identity_snapshot;
+        let (line_amount, pricing_snapshot) =
+            if kind == "accessory" && input.pack_version_id.is_some() {
+                let variant_id = variant_id.as_deref().ok_or_else(AppError::internal)?;
+                let intake = resolve_quantity_intake(
+                    tx,
+                    variant_id,
+                    input.quantity.as_deref().unwrap_or(""),
+                    &input.unit_price,
+                    input.pack_version_id.as_deref(),
+                )
+                .await?;
+                let pack = intake.pack.ok_or_else(AppError::internal)?;
+                quantity = intake.stock_quantity;
+                identity_snapshot = merge_pack_identity(identity_snapshot, &pack);
+                if let Some(identity) = identity_snapshot.as_object_mut() {
+                    identity.remove("transaction_unit_cost");
+                    identity.insert(
+                        "transaction_unit_price".into(),
+                        json!(pack.transaction_unit_cost),
+                    );
+                }
+                if !can_override_price {
+                    return Err(AppError::forbidden());
+                }
+                (
+                    intake.line_amount,
+                    PricingSnapshot {
+                        source_type: "transaction_unit_manual".into(),
+                        source_label: "Authorized transaction-unit override".into(),
+                        price_group_id: None,
+                        configured_price: None,
+                        final_unit_price: money_string(unit_price),
+                        overridden: true,
+                        promotion: None,
+                        discount_entitlement: None,
+                        net_entitlement: None,
+                        manual_discount_replacement_reason: None,
+                    },
+                )
+            } else {
+                let resolved = resolve_price(tx, party_id, item_kind, &item_id).await?;
+                let pricing_snapshot = snapshot_for_price(&resolved, unit_price);
+                if pricing_snapshot.overridden && !can_override_price {
+                    return Err(AppError::forbidden());
+                }
+                (round_money(quantity * unit_price), pricing_snapshot)
+            };
+        prepared.push(PreparedLine {
+            id,
+            kind: kind.into(),
+            device_id,
+            variant_id,
+            service_id,
+            quantity,
+            unit_price,
+            line_amount,
+            product_name,
+            item_name,
+            sku,
+            tracking_mode,
+            required_identifier_kind,
+            base_unit_id,
+            base_unit_symbol,
+            identity_snapshot,
+            pricing_snapshot,
+        });
+    }
+    Ok(prepared)
+}
+
+fn prepared_discount_lines(lines: &[PreparedLine]) -> Vec<DiscountLine> {
+    lines
+        .iter()
+        .map(|line| DiscountLine {
+            item_kind: if line.kind == "service" {
+                "service".into()
+            } else {
+                "variant".into()
+            },
+            item_id: if line.kind == "service" {
+                line.service_id.clone().unwrap_or_default()
+            } else {
+                line.variant_id.clone().unwrap_or_default()
+            },
+            gross: line.line_amount,
+        })
+        .collect()
+}
+
+async fn replace_lines(
+    tx: &mut Transaction<'_, Postgres>,
+    work_id: &str,
+    lines: &[PreparedLine],
+) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM sales_work_lines WHERE work_item_id=$1")
+        .bind(work_id)
+        .execute(&mut **tx)
+        .await?;
+    for (index, line) in lines.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO sales_work_lines (
+                id, work_item_id, line_no, kind, device_id, variant_id, service_id, quantity,
+                unit_price, line_amount, product_name_snapshot, item_name_snapshot, sku_snapshot,
+                tracking_mode_snapshot, required_identifier_kind_snapshot, base_unit_id_snapshot,
+                base_unit_symbol_snapshot, identity_snapshot, pricing_snapshot, net_entitlement
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)",
+        )
+        .bind(&line.id)
+        .bind(work_id)
+        .bind((index + 1) as i32)
+        .bind(&line.kind)
+        .bind(&line.device_id)
+        .bind(&line.variant_id)
+        .bind(&line.service_id)
+        .bind(line.quantity)
+        .bind(line.unit_price)
+        .bind(line.line_amount)
+        .bind(&line.product_name)
+        .bind(&line.item_name)
+        .bind(&line.sku)
+        .bind(&line.tracking_mode)
+        .bind(&line.required_identifier_kind)
+        .bind(&line.base_unit_id)
+        .bind(&line.base_unit_symbol)
+        .bind(&line.identity_snapshot)
+        .bind(serde_json::to_value(&line.pricing_snapshot).map_err(|_| AppError::internal())?)
+        .bind(
+            line.pricing_snapshot
+                .net_entitlement
+                .as_deref()
+                .map(parse_money)
+                .transpose()
+                .map_err(|_| AppError::internal())?,
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn prepare_acceptance_truth(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: Option<&str>,
+    lines: &[SalesWorkLineWrite],
+    location_id: &str,
+) -> Result<(Vec<PreparedLine>, Vec<bool>), AppError> {
+    let mut device_ids: Vec<String> = lines
+        .iter()
+        .filter_map(|line| line.device_id.clone())
+        .collect();
+    device_ids.sort();
+    device_ids.dedup();
+    for device_id in &device_ids {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(format!("device:{device_id}"))
+            .execute(&mut **tx)
+            .await?;
+    }
+
+    let mut variant_ids: Vec<String> = lines
+        .iter()
+        .filter(|line| line.kind == "accessory")
+        .filter_map(|line| line.variant_id.clone())
+        .collect();
+    variant_ids.sort();
+    variant_ids.dedup();
+    for variant_id in &variant_ids {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(format!("variant:{variant_id}"))
+            .execute(&mut **tx)
+            .await?;
+    }
+
+    let prepared = prepare_lines(tx, party_id, lines, true).await?;
+    let mut availability = Vec::with_capacity(prepared.len());
+    for line in &prepared {
+        let available = match line.kind.as_str() {
+            "device" => {
+                let device_id = line.device_id.as_deref().ok_or_else(AppError::internal)?;
+                sqlx::query_scalar::<_, bool>(
+                    "SELECT status='available' FROM devices WHERE id=$1 FOR SHARE",
+                )
+                .bind(device_id)
+                .fetch_one(&mut **tx)
+                .await?
+            }
+            "accessory" => {
+                let variant_id = line.variant_id.as_deref().ok_or_else(AppError::internal)?;
+                let (on_hand, _, _) = accessory_on_hand(tx, variant_id, location_id).await?;
+                on_hand >= line.quantity
+            }
+            "service" => true,
+            _ => return Err(AppError::internal()),
+        };
+        availability.push(available);
+    }
+    Ok((prepared, availability))
+}
+
+fn persisted_acceptance_writes(
+    rows: &[sqlx::postgres::PgRow],
+) -> Result<Vec<SalesWorkLineWrite>, sqlx::Error> {
+    rows.iter()
+        .map(|r| {
+            Ok(SalesWorkLineWrite {
+                id: Some(r.try_get("id")?),
+                kind: r.try_get("kind")?,
+                device_id: r.try_get("device_id")?,
+                variant_id: r.try_get("variant_id")?,
+                service_id: r.try_get("service_id")?,
+                quantity: Some(
+                    r.try_get::<Value, _>("identity_snapshot")?
+                        .get("transaction_quantity")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                        .unwrap_or(quantity_string(r.try_get("quantity")?)),
+                ),
+                unit_price: money_string(r.try_get("unit_price")?),
+                pack_version_id: r
+                    .try_get::<Value, _>("identity_snapshot")?
+                    .get("pack_version_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            })
+        })
+        .collect()
+}
+
+async fn apply_promotions_to_variant(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: Option<&str>,
+    variant: &mut [PreparedLine],
+) -> Result<(), AppError> {
+    let discount_lines = prepared_discount_lines(variant);
+    let mut promotion_pricing = variant
+        .iter()
+        .map(|line| line.pricing_snapshot.clone())
+        .collect::<Vec<_>>();
+    apply_automatic_promotions(tx, party_id, &discount_lines, &mut promotion_pricing).await?;
+    for (line, pricing) in variant.iter_mut().zip(promotion_pricing) {
+        line.pricing_snapshot = pricing;
+    }
+    Ok(())
+}
+
+/// Builds the keep and refresh commercial variants with the exact calculation
+/// used at acceptance: fresh catalog truth, price-action-specific gross, then
+/// current automatic promotions. Availability comes from the same truth.
+async fn preview_acceptance_variants(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: Option<&str>,
+    writes: &[SalesWorkLineWrite],
+    location_id: &str,
+) -> Result<(Vec<PreparedLine>, Vec<PreparedLine>, Vec<bool>), AppError> {
+    let (mut keep, availability) =
+        prepare_acceptance_truth(tx, party_id, writes, location_id).await?;
+    let mut refreshed = keep.clone();
+    for line in &mut refreshed {
+        if let Some(configured) = line.pricing_snapshot.configured_price.as_deref() {
+            line.unit_price = parse_price(configured)?;
+            line.line_amount = round_money(line.quantity * line.unit_price);
+            line.pricing_snapshot.final_unit_price = configured.to_string();
+            line.pricing_snapshot.overridden = false;
+        }
+    }
+    apply_promotions_to_variant(tx, party_id, &mut keep).await?;
+    apply_promotions_to_variant(tx, party_id, &mut refreshed).await?;
+    Ok((keep, refreshed, availability))
+}
+
+fn acceptance_token_lines(
+    prepared: &[PreparedLine],
+    availability: &[bool],
+    fulfilled: &[String],
+) -> Vec<Value> {
+    prepared
+        .iter()
+        .zip(availability)
+        .zip(fulfilled)
+        .map(|((line, available), fulfilled)| {
+            json!({
+                "id": line.id,
+                "price": line.pricing_snapshot.configured_price,
+                "promotion": line.pricing_snapshot.promotion,
+                "discount_entitlement": line.pricing_snapshot.discount_entitlement,
+                "net_entitlement": line.pricing_snapshot.net_entitlement,
+                "available": available,
+                "fulfilled": fulfilled,
+            })
+        })
+        .collect()
+}
+
+fn acceptance_token(
+    id: &str,
+    version: i32,
+    price_action: &str,
+    prepared: &[PreparedLine],
+    availability: &[bool],
+    fulfilled: &[String],
+) -> String {
+    hash_payload(&json!({
+        "id": id,
+        "version": version,
+        "price_action": price_action,
+        "lines": acceptance_token_lines(prepared, availability, fulfilled),
+    }))
+}
+
+/// Promotion-adjusted commercial totals for one acceptance variant. Gross is
+/// the price-action-specific line amounts; discount/net come from the same
+/// promotion entitlements acceptance freezes. Lines without a promotion carry
+/// zero discount and net equal to gross, preserving legacy drafts.
+fn commercial_preview(prepared: &[PreparedLine]) -> Result<SalesWorkCommercialPreview, AppError> {
+    let mut gross = Decimal::ZERO;
+    let mut discount = Decimal::ZERO;
+    let mut net = Decimal::ZERO;
+    for line in prepared {
+        gross += line.line_amount;
+        let line_discount = line
+            .pricing_snapshot
+            .discount_entitlement
+            .as_deref()
+            .map(parse_money)
+            .transpose()
+            .map_err(|_| AppError::internal())?
+            .unwrap_or(Decimal::ZERO);
+        let line_net = line
+            .pricing_snapshot
+            .net_entitlement
+            .as_deref()
+            .map(parse_money)
+            .transpose()
+            .map_err(|_| AppError::internal())?
+            .unwrap_or(line.line_amount);
+        discount += line_discount;
+        net += line_net;
+    }
+    Ok(SalesWorkCommercialPreview {
+        gross: money_string(gross),
+        discount: money_string(discount),
+        net: money_string(net),
+    })
+}
+
+async fn audit(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    action: &str,
+    id: &str,
+    payload: Value,
+) -> Result<(), AppError> {
+    sqlx::query("INSERT INTO audit_events (id,actor_user_id,action,entity_type,entity_id,payload) VALUES ($1,$2,$3,'sales_work_item',$4,$5)")
+        .bind(new_id()).bind(actor_id).bind(action).bind(id).bind(payload)
+        .execute(&mut **tx).await?;
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct SalesWorkSummary {
+    pub id: String,
+    pub work_number: String,
+    pub kind: String,
+    pub status: String,
+    pub version: i32,
+    pub party_id: Option<String>,
+    pub party_name: Option<String>,
+    pub total: String,
+    pub line_count: i64,
+    pub updated_at: String,
+}
+
+pub async fn list_sales_work(pool: &PgPool) -> Result<Vec<SalesWorkSummary>, AppError> {
+    Ok(list_sales_work_page(pool, None, None, None, None, 200)
+        .await?
+        .items)
+}
+
+#[derive(Debug, Serialize)]
+pub struct SalesWorkPage {
+    pub items: Vec<SalesWorkSummary>,
+    pub next_cursor: Option<String>,
+}
+
+pub async fn list_sales_work_page(
+    pool: &PgPool,
+    search: Option<&str>,
+    kind: Option<&str>,
+    stage: Option<&str>,
+    cursor: Option<&str>,
+    limit: i64,
+) -> Result<SalesWorkPage, AppError> {
+    if !(1..=200).contains(&limit) {
+        return Err(AppError::validation("limit must be between 1 and 200"));
+    }
+    if kind.is_some_and(|value| !matches!(value, "held_cart" | "quotation" | "sales_order")) {
+        return Err(AppError::validation("unknown sales work kind"));
+    }
+    if stage.is_some_and(|value| {
+        !matches!(
+            value,
+            "draft" | "issued" | "accepted" | "partially_fulfilled" | "closed"
+        )
+    }) {
+        return Err(AppError::validation("unknown sales work stage"));
+    }
+    let search = search.map(str::trim).filter(|value| !value.is_empty());
+    if search.is_some_and(|value| value.len() > 200) {
+        return Err(AppError::validation("sales work search is too long"));
+    }
+    let parsed_cursor = cursor.map(parse_sales_work_cursor).transpose()?;
+    let cursor_time = parsed_cursor.as_ref().map(|value| value.0);
+    let cursor_id = parsed_cursor.as_ref().map(|value| value.1.as_str());
+    let rows = sqlx::query(
+        "SELECT swi.id, swi.work_number, swi.kind, swi.status, swi.version,
+                swi.party_id, p.display_name AS party_name, swi.updated_at,
+                COUNT(swl.id) AS line_count,
+                COALESCE(SUM(COALESCE(swl.net_entitlement, swl.line_amount, ROUND(swl.quantity * swl.unit_price, 2))), 0) AS total
+         FROM sales_work_items swi
+         LEFT JOIN parties p ON p.id = swi.party_id
+         LEFT JOIN sales_work_lines swl ON swl.work_item_id = swi.id
+         WHERE ($1::text IS NULL OR swi.kind = $1)
+           AND ($2::text IS NULL OR
+                CASE WHEN $2 = 'closed' THEN swi.status IN ('fulfilled', 'cancelled')
+                     ELSE swi.status = $2 END)
+           AND ($3::text IS NULL OR
+                strpos(lower(swi.work_number || ' ' || COALESCE(p.display_name, 'Walk-in customer')),
+                       lower($3)) > 0)
+           AND ($4::timestamptz IS NULL OR (swi.updated_at, swi.id) < ($4, $5))
+         GROUP BY swi.id, p.display_name
+         ORDER BY swi.updated_at DESC, swi.id DESC
+         LIMIT $6",
+    )
+    .bind(kind)
+    .bind(stage)
+    .bind(search)
+    .bind(cursor_time)
+    .bind(cursor_id)
+    .bind(limit + 1)
+    .fetch_all(pool)
+    .await?;
+    let has_more = rows.len() as i64 > limit;
+    let items: Vec<SalesWorkSummary> = rows
+        .into_iter()
+        .take(limit as usize)
+        .map(|row| {
+            Ok(SalesWorkSummary {
+                id: row.try_get("id")?,
+                work_number: row.try_get("work_number")?,
+                kind: row.try_get("kind")?,
+                status: row.try_get("status")?,
+                version: row.try_get("version")?,
+                party_id: row.try_get("party_id")?,
+                party_name: row.try_get("party_name")?,
+                total: money_string(row.try_get("total")?),
+                line_count: row.try_get("line_count")?,
+                updated_at: row
+                    .try_get::<chrono::DateTime<chrono::Utc>, _>("updated_at")?
+                    .to_rfc3339(),
+            })
+        })
+        .collect::<Result<_, AppError>>()?;
+    let next_cursor = if has_more {
+        items
+            .last()
+            .map(|item| format!("{}~{}", item.updated_at, item.id))
+    } else {
+        None
+    };
+    Ok(SalesWorkPage { items, next_cursor })
+}
+
+fn parse_sales_work_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppError> {
+    let (timestamp, id) = value
+        .rsplit_once('~')
+        .filter(|(_, id)| !id.is_empty() && id.len() <= 128)
+        .ok_or_else(|| AppError::validation("invalid sales work cursor"))?;
+    let timestamp = DateTime::parse_from_rfc3339(timestamp)
+        .map_err(|_| AppError::validation("invalid sales work cursor"))?
+        .with_timezone(&Utc);
+    Ok((timestamp, id.to_string()))
+}
+
+pub async fn get_sales_work(pool: &PgPool, id: &str) -> Result<SalesWorkView, AppError> {
+    load_sales_work(pool, id).await
+}
+
+pub async fn create_sales_work(
+    pool: &PgPool,
+    actor_id: &str,
+    can_override_price: bool,
+    request: SalesWorkCreate,
+) -> Result<SalesWorkView, AppError> {
+    require_idempotency_key(&request.idempotency_key)?;
+    let kind = validate_kind(&request.kind)?.to_string();
+    let memo = validate_memo(request.memo.as_deref())?.to_string();
+    let payload_hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
+    let mut tx = pool.begin().await?;
+    if let Some(row) = sqlx::query("SELECT id,payload_hash FROM sales_work_items WHERE created_by_user_id=$1 AND idempotency_key=$2")
+        .bind(actor_id).bind(request.idempotency_key.trim()).fetch_optional(&mut *tx).await? {
+        let existing_hash: String = row.try_get("payload_hash")?;
+        if existing_hash != payload_hash { return Err(AppError::idempotency_mismatch()); }
+        let id: String = row.try_get("id")?; tx.commit().await?; return load_sales_work(pool,&id).await;
+    }
+    validate_party(&mut tx, request.party_id.as_deref()).await?;
+    let lines = prepare_lines(
+        &mut tx,
+        request.party_id.as_deref(),
+        &request.lines,
+        can_override_price,
+    )
+    .await?;
+    let id = new_id();
+    let prefix = match kind.as_str() {
+        "held_cart" => "HC",
+        "quotation" => "QT",
+        _ => "SO",
+    };
+    let number: i64 = sqlx::query_scalar("SELECT nextval('sales_work_number_seq')")
+        .fetch_one(&mut *tx)
+        .await?;
+    let work_number = format!("{prefix}-{number:06}");
+    sqlx::query("INSERT INTO sales_work_items (id,work_number,kind,status,party_id,memo,warranty_policy_id,created_by_user_id,idempotency_key,payload_hash) VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9)")
+        .bind(&id).bind(&work_number).bind(&kind).bind(&request.party_id).bind(&memo)
+        .bind(&request.warranty_policy_id).bind(actor_id).bind(request.idempotency_key.trim()).bind(&payload_hash)
+        .execute(&mut *tx).await?;
+    replace_lines(&mut tx, &id, &lines).await?;
+    audit(
+        &mut tx,
+        actor_id,
+        "sales_work.create",
+        &id,
+        json!({"version":1,"kind":kind}),
+    )
+    .await?;
+    tx.commit().await?;
+    load_sales_work(pool, &id).await
+}
+
+pub async fn update_sales_work(
+    pool: &PgPool,
+    actor_id: &str,
+    can_override_price: bool,
+    id: &str,
+    request: SalesWorkUpdate,
+) -> Result<SalesWorkView, AppError> {
+    let kind = validate_kind(&request.kind)?.to_string();
+    let memo = validate_memo(request.memo.as_deref())?.to_string();
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query("SELECT status,version FROM sales_work_items WHERE id=$1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("saved sale not found"))?;
+    let status: String = row.try_get("status")?;
+    let version: i32 = row.try_get("version")?;
+    if version != request.expected_version {
+        return Err(AppError::conflict("saved sale changed; refresh and retry"));
+    }
+    if status != "draft" {
+        return Err(AppError::conflict("only draft saved sales can be edited"));
+    }
+    validate_party(&mut tx, request.party_id.as_deref()).await?;
+    let lines = prepare_lines(
+        &mut tx,
+        request.party_id.as_deref(),
+        &request.lines,
+        can_override_price,
+    )
+    .await?;
+    replace_lines(&mut tx, id, &lines).await?;
+    sqlx::query("UPDATE sales_work_items SET kind=$2,party_id=$3,memo=$4,warranty_policy_id=$5,version=version+1,updated_at=now() WHERE id=$1")
+        .bind(id).bind(&kind).bind(&request.party_id).bind(&memo).bind(&request.warranty_policy_id)
+        .execute(&mut *tx).await?;
+    audit(
+        &mut tx,
+        actor_id,
+        "sales_work.update",
+        id,
+        json!({"version":version+1,"kind":kind}),
+    )
+    .await?;
+    tx.commit().await?;
+    load_sales_work(pool, id).await
+}
+
+pub async fn issue_quotation(
+    pool: &PgPool,
+    actor_id: &str,
+    id: &str,
+    request: SalesWorkTransition,
+) -> Result<SalesWorkView, AppError> {
+    let mut tx = pool.begin().await?;
+    let row =
+        sqlx::query("SELECT kind,status,version FROM sales_work_items WHERE id=$1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| AppError::not_found("saved sale not found"))?;
+    let version: i32 = row.try_get("version")?;
+    if version != request.expected_version {
+        return Err(AppError::conflict("saved sale changed; refresh and retry"));
+    }
+    if row.try_get::<String, _>("kind")? != "quotation"
+        || row.try_get::<String, _>("status")? != "draft"
+    {
+        return Err(AppError::conflict("only a draft quotation can be issued"));
+    }
+    sqlx::query("UPDATE sales_work_items SET status='issued',issued_by_user_id=$2,issued_at=now(),version=version+1,updated_at=now() WHERE id=$1").bind(id).bind(actor_id).execute(&mut *tx).await?;
+    audit(
+        &mut tx,
+        actor_id,
+        "sales_work.issue",
+        id,
+        json!({"version":version+1}),
+    )
+    .await?;
+    tx.commit().await?;
+    load_sales_work(pool, id).await
+}
+
+pub async fn accept_sales_work(
+    pool: &PgPool,
+    actor_id: &str,
+    id: &str,
+    request: SalesWorkAccept,
+) -> Result<SalesWorkView, AppError> {
+    if request.price_action != "refresh" && request.price_action != "keep" {
+        return Err(AppError::validation("price_action must be refresh or keep"));
+    }
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT kind,status,version,party_id FROM sales_work_items WHERE id=$1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("saved sale not found"))?;
+    let version: i32 = row.try_get("version")?;
+    if version != request.expected_version {
+        return Err(AppError::conflict("saved sale changed; refresh and retry"));
+    }
+    let kind: String = row.try_get("kind")?;
+    let status: String = row.try_get("status")?;
+    if !((kind == "quotation" && status == "issued")
+        || (kind == "sales_order" && status == "draft"))
+    {
+        return Err(AppError::conflict(
+            "only an issued quotation or draft sales order can be accepted",
+        ));
+    }
+    let party_id: Option<String> = row.try_get("party_id")?;
+    // Match sale and purchase posting: location state is always the outermost
+    // inventory lock, before pricing truth, party/catalog rows, or item locks.
+    let location_id = super::locations::current_stock_location(&mut tx).await?;
+    lock_pricing_truth(&mut tx).await?;
+    super::promotions::lock_promotion_truth(&mut tx).await?;
+    validate_party(&mut tx, party_id.as_deref()).await?;
+    let rows=sqlx::query("SELECT id,kind,device_id,variant_id,service_id,quantity,unit_price,identity_snapshot FROM sales_work_lines WHERE work_item_id=$1 ORDER BY line_no").bind(id).fetch_all(&mut *tx).await?;
+    let writes = persisted_acceptance_writes(&rows)?;
+    let (keep, refreshed, availability) =
+        preview_acceptance_variants(&mut tx, party_id.as_deref(), &writes, &location_id).await?;
+    let no_fulfillment = vec![quantity_string(Decimal::ZERO); keep.len()];
+    let (prepared, current_token) = if request.price_action == "refresh" {
+        let token = acceptance_token(
+            id,
+            version,
+            "refresh",
+            &refreshed,
+            &availability,
+            &no_fulfillment,
+        );
+        (refreshed, token)
+    } else {
+        let token = acceptance_token(id, version, "keep", &keep, &availability, &no_fulfillment);
+        (keep, token)
+    };
+    if current_token != request.revalidation_token {
+        return Err(AppError::conflict(
+            "prices or availability changed; review the saved sale again",
+        ));
+    }
+    if availability.iter().any(|available| !available) {
+        return Err(AppError::conflict(
+            "one or more items are unavailable; keep the saved work and refresh before accepting",
+        ));
+    }
+    if status == "issued" {
+        // The quote remains immutable to other transactions. Temporarily returning
+        // this locked row to draft permits the atomic refresh/freeze below; no
+        // concurrent writer can observe or use this intermediate state.
+        sqlx::query("UPDATE sales_work_items SET status='draft' WHERE id=$1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("DELETE FROM sales_work_lines WHERE work_item_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    replace_lines(&mut tx, id, &prepared).await?;
+    sqlx::query("UPDATE sales_work_items SET kind='sales_order',status='accepted',accepted_by_user_id=$2,accepted_at=now(),version=version+1,updated_at=now() WHERE id=$1").bind(id).bind(actor_id).execute(&mut *tx).await?;
+    audit(
+        &mut tx,
+        actor_id,
+        "sales_work.accept",
+        id,
+        json!({"version":version+1,"price_action":request.price_action,"non_reserving":true}),
+    )
+    .await?;
+    tx.commit().await?;
+    load_sales_work(pool, id).await
+}
+
+pub async fn cancel_sales_work(
+    pool: &PgPool,
+    actor_id: &str,
+    id: &str,
+    request: SalesWorkTransition,
+) -> Result<SalesWorkView, AppError> {
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query("SELECT status,version FROM sales_work_items WHERE id=$1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("saved sale not found"))?;
+    let version: i32 = row.try_get("version")?;
+    if version != request.expected_version {
+        return Err(AppError::conflict("saved sale changed; refresh and retry"));
+    }
+    let status: String = row.try_get("status")?;
+    if matches!(
+        status.as_str(),
+        "partially_fulfilled" | "fulfilled" | "cancelled"
+    ) {
+        return Err(AppError::conflict(
+            "fulfilled or cancelled sales work cannot be cancelled",
+        ));
+    }
+    sqlx::query("UPDATE sales_work_items SET status='cancelled',cancelled_by_user_id=$2,cancelled_at=now(),version=version+1,updated_at=now() WHERE id=$1").bind(id).bind(actor_id).execute(&mut *tx).await?;
+    // Cancelling an eligible order atomically releases only that order's
+    // holds. This preserves existing cashier cancellation authority without
+    // granting general reservation-release power.
+    super::reservations::release_order_holds(&mut tx, actor_id, id, "order cancelled").await?;
+    audit(
+        &mut tx,
+        actor_id,
+        "sales_work.cancel",
+        id,
+        json!({"version":version+1}),
+    )
+    .await?;
+    tx.commit().await?;
+    load_sales_work(pool, id).await
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub async fn fulfill_sales_work(
+    pool: &PgPool,
+    actor_id: &str,
+    id: &str,
+    request: SalesWorkFulfillmentRequest,
+) -> Result<SalesWorkFulfillmentResult, AppError> {
+    fulfill_sales_work_authorized(pool, actor_id, false, id, request).await
+}
+
+pub async fn fulfill_sales_work_authorized(
+    pool: &PgPool,
+    actor_id: &str,
+    can_override_credit: bool,
+    id: &str,
+    request: SalesWorkFulfillmentRequest,
+) -> Result<SalesWorkFulfillmentResult, AppError> {
+    require_idempotency_key(&request.idempotency_key)?;
+    let payload_hash = hash_payload(&json!({"sales_work_item_id":id,"request":&request}));
+    let mut tx = pool.begin().await?;
+    if let Some((document_id, _)) =
+        lock_idempotency(&mut tx, actor_id, &request.idempotency_key, &payload_hash).await?
+    {
+        let fulfillment_id: String = sqlx::query_scalar(
+            "SELECT id FROM sales_work_fulfillments WHERE work_item_id=$1 AND sale_document_id=$2",
+        )
+        .bind(id)
+        .bind(&document_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::conflict("idempotent fulfillment result is unavailable"))?;
+        tx.commit().await?;
+        return Ok(SalesWorkFulfillmentResult {
+            fulfillment_id,
+            document: load_document_pool(pool, &document_id).await?,
+            work_item: load_sales_work(pool, id).await?,
+        });
+    }
+    let work=sqlx::query("SELECT status,version,party_id,memo,warranty_policy_id FROM sales_work_items WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("sales order not found"))?;
+    let status: String = work.try_get("status")?;
+    let version: i32 = work.try_get("version")?;
+    if !matches!(status.as_str(), "accepted" | "partially_fulfilled") {
+        return Err(AppError::conflict(
+            "only an accepted sales order can be fulfilled",
+        ));
+    }
+    if version != request.expected_version {
+        return Err(AppError::conflict("sales order changed; refresh and retry"));
+    }
+    if request.lines.is_empty() {
+        return Err(AppError::validation("fulfillment requires lines"));
+    }
+    let requested: HashMap<&str, &SalesWorkFulfillmentLine> = request
+        .lines
+        .iter()
+        .map(|l| (l.work_line_id.as_str(), l))
+        .collect();
+    if requested.len() != request.lines.len() {
+        return Err(AppError::validation("duplicate work_line_id"));
+    }
+    let rows=sqlx::query("SELECT swl.*,COALESCE(SUM(swfl.quantity),0) AS fulfilled_quantity,COALESCE(SUM(swfl.line_amount),0) AS fulfilled_amount,COALESCE(SUM(swfl.net_entitlement),0) AS fulfilled_net_entitlement FROM sales_work_lines swl LEFT JOIN sales_work_fulfillment_lines swfl ON swfl.work_line_id=swl.id WHERE swl.work_item_id=$1 GROUP BY swl.id ORDER BY swl.line_no").bind(id).fetch_all(&mut *tx).await?;
+    let known: HashSet<String> = rows
+        .iter()
+        .map(|r| r.try_get::<String, _>("id"))
+        .collect::<Result<_, _>>()?;
+    if requested.keys().any(|line_id| !known.contains(*line_id)) {
+        return Err(AppError::validation(
+            "fulfillment line does not belong to sales order",
+        ));
+    }
+    let mut selected = Vec::new();
+    for row in &rows {
+        let line_id: String = row.try_get("id")?;
+        let Some(input) = requested.get(line_id.as_str()) else {
+            continue;
+        };
+        let quantity = parse_quantity(
+            Some(&input.quantity),
+            row.try_get::<String, _>("kind")?.as_str(),
+        )?;
+        let ordered: Decimal = row.try_get("quantity")?;
+        let fulfilled: Decimal = row.try_get("fulfilled_quantity")?;
+        if fulfilled + quantity > ordered {
+            return Err(AppError::conflict(
+                "fulfillment quantity exceeds sales order remainder",
+            ));
+        }
+        selected.push((row, quantity));
+    }
+    let mut sale_lines = Vec::with_capacity(selected.len());
+    let mut fulfillment_amounts = Vec::with_capacity(selected.len());
+    let mut fulfillment_net_entitlements = Vec::with_capacity(selected.len());
+    for (row, quantity) in &selected {
+        let ordered: Decimal = row.try_get("quantity")?;
+        let fulfilled: Decimal = row.try_get("fulfilled_quantity")?;
+        let unit_price: Decimal = row.try_get("unit_price")?;
+        let accepted_line_amount: Option<Decimal> = row.try_get("line_amount")?;
+        // NULL is an explicit pre-entitlement legacy mode. Its historic
+        // fulfillments rounded each movement independently; never infer a
+        // whole-order total from it after migration.
+        let amount = if let Some(line_amount) = accepted_line_amount {
+            let fulfilled_amount: Decimal = row.try_get("fulfilled_amount")?;
+            allocated_remaining_value(
+                *quantity,
+                ordered - fulfilled,
+                line_amount - fulfilled_amount,
+            )?
+        } else {
+            round_money(*quantity * unit_price)
+        };
+        let net_entitlement: Option<Decimal> = row.try_get("net_entitlement")?;
+        let fulfilled_net_entitlement: Decimal = row.try_get("fulfilled_net_entitlement")?;
+        let net_amount = if let Some(net_entitlement) = net_entitlement {
+            allocated_remaining_value(
+                *quantity,
+                ordered - fulfilled,
+                net_entitlement - fulfilled_net_entitlement,
+            )?
+        } else {
+            amount
+        };
+        let identity: Value = row.try_get("identity_snapshot")?;
+        let pack_version_id = identity.get("pack_version_id").and_then(Value::as_str);
+        let mut post_with_pack = pack_version_id.is_some();
+        let sale_quantity = if pack_version_id.is_some() {
+            let numerator = Decimal::from_str(
+                identity
+                    .get("stock_numerator")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| AppError::conflict("accepted pack snapshot is incomplete"))?,
+            )
+            .map_err(|_| AppError::conflict("accepted pack snapshot is invalid"))?;
+            let denominator = Decimal::from_str(
+                identity
+                    .get("stock_denominator")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| AppError::conflict("accepted pack snapshot is incomplete"))?,
+            )
+            .map_err(|_| AppError::conflict("accepted pack snapshot is invalid"))?;
+            let transaction_quantity = *quantity * denominator / numerator;
+            if transaction_quantity <= Decimal::ZERO {
+                return Err(AppError::validation(
+                    "fulfillment quantity must be positive",
+                ));
+            }
+            if transaction_quantity.scale() > 4 {
+                // Request quantities are authoritative stock quantities. A repeating
+                // inverse pack ratio is not rounded into a fake transaction amount.
+                post_with_pack = false;
+                quantity_string(*quantity)
+            } else {
+                quantity_string(transaction_quantity)
+            }
+        } else {
+            quantity_string(*quantity)
+        };
+        sale_lines.push(SaleLineInput {
+            kind: row.try_get("kind")?,
+            device_id: row.try_get("device_id")?,
+            variant_id: row.try_get("variant_id")?,
+            service_id: row.try_get("service_id")?,
+            quantity: Some(sale_quantity),
+            unit_price: money_string(unit_price),
+            pack_version_id: post_with_pack
+                .then(|| pack_version_id.map(str::to_owned))
+                .flatten(),
+            line_amount_override: Some(money_string(amount)),
+        });
+        fulfillment_amounts.push(amount);
+        fulfillment_net_entitlements.push(net_amount);
+    }
+    let document_id = new_id();
+    // Own holds never block own fulfillment: the posting path excludes
+    // this order's holds, then they are consumed atomically below.
+    // Unreserved lines still face full ATP (other orders' holds apply).
+    let posted = post_sale_tx_with_reservation_owner(
+        &mut tx,
+        actor_id,
+        true,
+        can_override_credit,
+        SaleRequest {
+            idempotency_key: request.idempotency_key.clone(),
+            period_id: request.period_id.clone(),
+            party_id: work.try_get("party_id")?,
+            memo: request.memo.clone().or(work.try_get("memo")?),
+            discount_amount: Some(money_string(
+                fulfillment_amounts.iter().sum::<Decimal>()
+                    - fulfillment_net_entitlements.iter().sum::<Decimal>(),
+            )),
+            warranty_policy_id: work.try_get("warranty_policy_id")?,
+            credit_override_reason: request.credit_override_reason.clone(),
+            manual_discount_reason: None,
+            promotion_preview_token: None,
+            lines: sale_lines,
+            settlements: request.settlements.clone(),
+        },
+        Some(document_id.clone()),
+        None,
+        None,
+        false,
+        true,
+        false,
+        Some(id),
+    )
+    .await?;
+    let fulfillment_id = new_id();
+    // The fulfillment link commits atomically with the posted sale; insert
+    // it before consuming holds so the consume FK always resolves.
+    sqlx::query("INSERT INTO sales_work_fulfillments (id,work_item_id,sale_document_id,created_by_user_id,idempotency_key,payload_hash) VALUES ($1,$2,$3,$4,$5,$6)").bind(&fulfillment_id).bind(id).bind(&document_id).bind(actor_id).bind(request.idempotency_key.trim()).bind(&payload_hash).execute(&mut *tx).await?;
+    // The sale posted at the current location; only holds at that same
+    // location back the issued stock, so only they may be consumed.
+    // (Re-taking the lock is harmless: advisory xact locks are reentrant.)
+    let issue_location = super::locations::current_stock_location(&mut tx).await?;
+    // Atomically consume this order's holds for the fulfilled lines.
+    // Partial fulfillment leaves only the unconsumed remainder held.
+    {
+        let takes: Vec<(String, Option<String>, Decimal)> = selected
+            .iter()
+            .map(|(row, quantity)| {
+                let work_line_id: String = row.try_get("id").map_err(|_| AppError::internal())?;
+                let device_id: Option<String> =
+                    row.try_get("device_id").map_err(|_| AppError::internal())?;
+                Ok::<_, AppError>((work_line_id, device_id, *quantity))
+            })
+            .collect::<Result<_, _>>()?;
+        super::reservations::consume_for_fulfillment(
+            &mut tx,
+            actor_id,
+            id,
+            &fulfillment_id,
+            &issue_location,
+            &takes,
+        )
+        .await?;
+    }
+    let document_lines = sqlx::query(
+        "SELECT id FROM document_lines
+         WHERE document_id=$1 AND line_kind IN ('device','accessory','service') ORDER BY line_no",
+    )
+    .bind(&document_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    if document_lines.len() != selected.len() {
+        return Err(AppError::internal());
+    }
+    for (index, document_line) in document_lines.iter().enumerate() {
+        let (row, _) = selected.get(index).ok_or_else(AppError::internal)?;
+        let accepted_identity: Value = row.try_get("identity_snapshot")?;
+        let posted_identity: Value =
+            sqlx::query_scalar("SELECT identity_snapshot FROM document_lines WHERE id=$1")
+                .bind(document_line.try_get::<String, _>("id")?)
+                .fetch_one(&mut *tx)
+                .await?;
+        let mut pricing: PricingSnapshot =
+            serde_json::from_value(row.try_get::<Value, _>("pricing_snapshot")?)
+                .map_err(|_| AppError::internal())?;
+        let gross = fulfillment_amounts[index];
+        let net = fulfillment_net_entitlements[index];
+        pricing.discount_entitlement = Some(money_string(gross - net));
+        pricing.net_entitlement = Some(money_string(net));
+        sqlx::query(
+            "UPDATE document_lines SET identity_snapshot=$2,pricing_snapshot=$3 WHERE id=$1",
+        )
+        .bind(document_line.try_get::<String, _>("id")?)
+        .bind(fulfillment_identity(accepted_identity, posted_identity))
+        .bind(serde_json::to_value(pricing).map_err(|_| AppError::internal())?)
+        .execute(&mut *tx)
+        .await?;
+    }
+    for (((row, quantity), amount), net_entitlement) in selected
+        .iter()
+        .zip(&fulfillment_amounts)
+        .zip(&fulfillment_net_entitlements)
+    {
+        sqlx::query("INSERT INTO sales_work_fulfillment_lines (id,fulfillment_id,work_line_id,quantity,line_amount,net_entitlement) VALUES ($1,$2,$3,$4,$5,$6)")
+            .bind(new_id())
+            .bind(&fulfillment_id)
+            .bind(row.try_get::<String, _>("id")?)
+            .bind(*quantity)
+            .bind(*amount)
+            .bind(*net_entitlement)
+            .execute(&mut *tx)
+            .await?;
+    }
+    // Remote holds can exceed what the order still needs (local-only
+    // consumption). Reconcile after the fulfillment lines land so the
+    // remaining-demand math sees this fulfillment; no phantom hold then
+    // outlives demand.
+    {
+        let fulfilled_line_ids: Vec<String> = selected
+            .iter()
+            .map(|(row, _)| {
+                row.try_get::<String, _>("id")
+                    .map_err(|_| AppError::internal())
+            })
+            .collect::<Result<_, _>>()?;
+        super::reservations::reconcile_surplus_holds(
+            &mut tx,
+            actor_id,
+            id,
+            &fulfillment_id,
+            &issue_location,
+            &fulfilled_line_ids,
+        )
+        .await?;
+    }
+    let all_fulfilled:bool=sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM sales_work_lines swl WHERE swl.work_item_id=$1 AND COALESCE((SELECT SUM(swfl.quantity) FROM sales_work_fulfillment_lines swfl WHERE swfl.work_line_id=swl.id),0)<swl.quantity)").bind(id).fetch_one(&mut *tx).await?;
+    let next_status = if all_fulfilled {
+        "fulfilled"
+    } else {
+        "partially_fulfilled"
+    };
+    sqlx::query(
+        "UPDATE sales_work_items SET status=$2,version=version+1,updated_at=now() WHERE id=$1",
+    )
+    .bind(id)
+    .bind(next_status)
+    .execute(&mut *tx)
+    .await?;
+    audit(&mut tx,actor_id,"sales_work.fulfill",id,json!({"version":version+1,"fulfillment_id":fulfillment_id,"document_id":document_id,"status":next_status})).await?;
+    let journal_id = posted
+        .journal_id
+        .as_deref()
+        .ok_or_else(AppError::internal)?;
+    record_idempotency(
+        &mut tx,
+        actor_id,
+        &request.idempotency_key,
+        &payload_hash,
+        &document_id,
+        Some(journal_id),
+    )
+    .await?;
+    let document = load_document(&mut tx, &document_id).await?;
+    tx.commit().await?;
+    Ok(SalesWorkFulfillmentResult {
+        fulfillment_id,
+        document,
+        work_item: load_sales_work(pool, id).await?,
+    })
+}
+
+fn fulfillment_identity(mut accepted: Value, posted: Value) -> Value {
+    let Some(accepted_object) = accepted.as_object_mut() else {
+        return posted;
+    };
+    accepted_object.insert("allocated_entitlement".into(), Value::Bool(true));
+    let accepted_pack = accepted_object
+        .get("pack_version_id")
+        .and_then(Value::as_str)
+        .is_some();
+    let posted_pack = posted
+        .get("pack_version_id")
+        .and_then(Value::as_str)
+        .is_some();
+    if accepted_pack && !posted_pack {
+        accepted_object.insert("partial_pack_fulfillment".into(), Value::Bool(true));
+    }
+    for key in [
+        "transaction_quantity",
+        "transaction_unit_cost",
+        "transaction_unit_price",
+    ] {
+        if let Some(value) = posted.get(key) {
+            accepted_object.insert(key.into(), value.clone());
+        } else {
+            accepted_object.remove(key);
+        }
+    }
+    accepted
+}
+
+async fn load_sales_work(pool: &PgPool, id: &str) -> Result<SalesWorkView, AppError> {
+    let header=sqlx::query("SELECT swi.*,p.display_name AS party_name FROM sales_work_items swi LEFT JOIN parties p ON p.id=swi.party_id WHERE swi.id=$1").bind(id).fetch_optional(pool).await?.ok_or_else(||AppError::not_found("saved sale not found"))?;
+    let location_id: String =
+        sqlx::query_scalar("SELECT current_location_id FROM shop_settings WHERE id = 1")
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| AppError::conflict("current stock location is unavailable"))?;
+    let party_id: Option<String> = header.try_get("party_id")?;
+    let rows=sqlx::query("SELECT swl.*,COALESCE(SUM(swfl.quantity),0) AS fulfilled_quantity,COALESCE(SUM(swfl.line_amount),0) AS fulfilled_amount,COALESCE(SUM(swfl.net_entitlement),0) AS fulfilled_net_entitlement FROM sales_work_lines swl LEFT JOIN sales_work_fulfillment_lines swfl ON swfl.work_line_id=swl.id WHERE swl.work_item_id=$1 GROUP BY swl.id ORDER BY swl.line_no").bind(id).fetch_all(pool).await?;
+    let mut lines = Vec::with_capacity(rows.len());
+    let mut fallback_token_lines = Vec::new();
+    let mut fulfilled_strings = Vec::with_capacity(rows.len());
+    let mut total = Decimal::ZERO;
+    let mut has_price_changes = false;
+    let mut has_availability_changes = false;
+    let acceptance_writes = persisted_acceptance_writes(&rows).map_err(|_| AppError::internal())?;
+    for row in &rows {
+        let kind: String = row.try_get("kind")?;
+        let quantity: Decimal = row.try_get("quantity")?;
+        let fulfilled: Decimal = row.try_get("fulfilled_quantity")?;
+        let unit_price: Decimal = row.try_get("unit_price")?;
+        let identity: Value = row.try_get("identity_snapshot")?;
+        let pricing_snapshot: PricingSnapshot =
+            serde_json::from_value(row.try_get("pricing_snapshot")?)
+                .map_err(|_| AppError::internal())?;
+        let uses_transaction_pack = kind == "accessory"
+            && identity
+                .get("pack_version_id")
+                .and_then(Value::as_str)
+                .is_some();
+        let (current_unit_price, available, reason) = if kind == "service" {
+            let service_id: String = row.try_get("service_id")?;
+            let current = super::pricing::resolve_price_pool(
+                pool,
+                party_id.as_deref(),
+                "service",
+                &service_id,
+            )
+            .await?
+            .price;
+            let active: bool = sqlx::query_scalar(
+                "SELECT COALESCE((SELECT is_active FROM services WHERE id=$1),false)",
+            )
+            .bind(&service_id)
+            .fetch_one(pool)
+            .await?;
+            (
+                current,
+                active,
+                if active {
+                    None
+                } else {
+                    Some("Service is inactive".into())
+                },
+            )
+        } else {
+            let variant_id: String = row.try_get("variant_id")?;
+            let current = if uses_transaction_pack {
+                None
+            } else {
+                super::pricing::resolve_price_pool(
+                    pool,
+                    party_id.as_deref(),
+                    "variant",
+                    &variant_id,
+                )
+                .await?
+                .price
+            };
+            if kind == "device" {
+                let device_id: String = row.try_get("device_id")?;
+                let available: bool = sqlx::query_scalar(
+                    "SELECT COALESCE((SELECT status='available' FROM devices WHERE id=$1),false)",
+                )
+                .bind(&device_id)
+                .fetch_one(pool)
+                .await?;
+                (
+                    current,
+                    available,
+                    if available {
+                        None
+                    } else {
+                        Some("Device is no longer available".into())
+                    },
+                )
+            } else {
+                let (on_hand, _, _) =
+                    accessory_on_hand_pool(pool, &variant_id, &location_id).await?;
+                let enough = on_hand >= quantity - fulfilled;
+                (
+                    current,
+                    enough,
+                    if enough {
+                        None
+                    } else {
+                        Some(format!("Only {} available", quantity_string(on_hand)))
+                    },
+                )
+            }
+        };
+        let changed = !uses_transaction_pack
+            && current_unit_price.as_deref() != Some(money_string(unit_price).as_str());
+        has_price_changes |= changed;
+        has_availability_changes |= !available;
+        fulfilled_strings.push(quantity_string(fulfilled));
+        fallback_token_lines.push(json!({
+            "id":row.try_get::<String,_>("id")?,
+            "price":current_unit_price,
+            "promotion":pricing_snapshot.promotion,
+            "discount_entitlement":pricing_snapshot.discount_entitlement,
+            "net_entitlement":pricing_snapshot.net_entitlement,
+            "available":available,
+            "fulfilled":quantity_string(fulfilled)
+        }));
+        let accepted_line_amount: Option<Decimal> = row.try_get("line_amount")?;
+        let fulfillment_value_mode = if accepted_line_amount.is_some() {
+            "allocated_entitlement"
+        } else {
+            "legacy_per_movement"
+        };
+        let line_amount =
+            accepted_line_amount.unwrap_or_else(|| round_money(quantity * unit_price));
+        let fulfilled_amount: Decimal = row.try_get("fulfilled_amount")?;
+        let net_entitlement: Option<Decimal> = row.try_get("net_entitlement")?;
+        let fulfilled_net_entitlement: Decimal = row.try_get("fulfilled_net_entitlement")?;
+        total += net_entitlement.unwrap_or(line_amount);
+        lines.push(SalesWorkLineView {
+            id: row.try_get("id")?,
+            line_no: row.try_get("line_no")?,
+            kind,
+            device_id: row.try_get("device_id")?,
+            variant_id: row.try_get("variant_id")?,
+            service_id: row.try_get("service_id")?,
+            product_name: row.try_get("product_name_snapshot")?,
+            item_name: row.try_get("item_name_snapshot")?,
+            sku: row.try_get("sku_snapshot")?,
+            base_unit_symbol: row.try_get("base_unit_symbol_snapshot")?,
+            pack_version_id: identity
+                .get("pack_version_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            pack_name: identity
+                .get("pack_name")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            pack_symbol: identity
+                .get("pack_symbol")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            transaction_quantity: identity
+                .get("transaction_quantity")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            quantity: quantity_string(quantity),
+            unit_price: money_string(unit_price),
+            line_amount: money_string(line_amount),
+            fulfilled_quantity: quantity_string(fulfilled),
+            remaining_quantity: quantity_string(quantity - fulfilled),
+            fulfilled_amount: money_string(fulfilled_amount),
+            remaining_amount: money_string(if fulfillment_value_mode == "legacy_per_movement" {
+                round_money((quantity - fulfilled) * unit_price)
+            } else {
+                line_amount - fulfilled_amount
+            }),
+            net_entitlement: net_entitlement.map(money_string),
+            fulfilled_net_entitlement: net_entitlement
+                .map(|_| money_string(fulfilled_net_entitlement)),
+            remaining_net_entitlement: net_entitlement
+                .map(|net| money_string(net - fulfilled_net_entitlement)),
+            fulfillment_value_mode: fulfillment_value_mode.into(),
+            current_unit_price,
+            price_changed: changed,
+            available,
+            availability_reason: reason,
+        });
+    }
+    let fulfill_rows=sqlx::query("SELECT swf.id,d.id AS document_id,d.doc_number,d.posted_at,COALESCE((SELECT SUM(dl.line_amount) FROM document_lines dl WHERE dl.document_id=d.id AND dl.line_kind<>'account'),0)-COALESCE((SELECT SUM(dl.line_amount) FROM document_lines dl WHERE dl.document_id=d.id AND dl.line_kind='account' AND dl.memo='discount'),0) AS total FROM sales_work_fulfillments swf JOIN documents d ON d.id=swf.sale_document_id WHERE swf.work_item_id=$1 ORDER BY swf.created_at").bind(id).fetch_all(pool).await?;
+    let fulfillments = fulfill_rows
+        .into_iter()
+        .map(|r| {
+            Ok(SalesWorkFulfillmentSummary {
+                id: r.try_get("id")?,
+                document_id: r.try_get("document_id")?,
+                document_number: r.try_get("doc_number")?,
+                total: money_string(r.try_get("total")?),
+                posted_at: r
+                    .try_get::<chrono::DateTime<chrono::Utc>, _>("posted_at")?
+                    .to_rfc3339(),
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
+    let version: i32 = header.try_get("version")?;
+    // Review tokens mirror the acceptance calculation (fresh catalog truth,
+    // price-action-specific gross, current promotions) inside a rolled-back
+    // read transaction, so reloading a draft always yields a token that
+    // acceptance recomputes. Frozen history is never mutated here. When the
+    // current truth cannot be rebuilt (e.g. a line's catalog row is gone),
+    // both tokens fall back to a hash that can never equal a live token, so
+    // the view still loads while acceptance keeps failing closed.
+    let review_tokens = async {
+        let mut tx = pool.begin().await?;
+        // Same outermost-first lock order as acceptance: location state,
+        // pricing truth, promotion truth, then item locks inside preparation.
+        let location_id = super::locations::current_stock_location(&mut tx).await?;
+        lock_pricing_truth(&mut tx).await?;
+        super::promotions::lock_promotion_truth(&mut tx).await?;
+        let (keep, refreshed, availability) = preview_acceptance_variants(
+            &mut tx,
+            party_id.as_deref(),
+            &acceptance_writes,
+            &location_id,
+        )
+        .await?;
+        let keep_token = acceptance_token(
+            id,
+            version,
+            "keep",
+            &keep,
+            &availability,
+            &fulfilled_strings,
+        );
+        let refresh_token = acceptance_token(
+            id,
+            version,
+            "refresh",
+            &refreshed,
+            &availability,
+            &fulfilled_strings,
+        );
+        let keep_preview = commercial_preview(&keep)?;
+        let refresh_preview = commercial_preview(&refreshed)?;
+        tx.rollback().await?;
+        Ok::<_, AppError>((keep_token, refresh_token, keep_preview, refresh_preview))
+    }
+    .await;
+    let (revalidation_token, refresh_revalidation_token, keep_preview, refresh_preview) =
+        match review_tokens {
+            Ok((keep_token, refresh_token, keep_preview, refresh_preview)) => (
+                keep_token,
+                refresh_token,
+                Some(keep_preview),
+                Some(refresh_preview),
+            ),
+            Err(_) => {
+                let fallback =
+                    hash_payload(&json!({"id":id,"version":version,"lines":fallback_token_lines}));
+                (fallback.clone(), fallback, None, None)
+            }
+        };
+    Ok(SalesWorkView {
+        id: id.into(),
+        work_number: header.try_get("work_number")?,
+        kind: header.try_get("kind")?,
+        status: header.try_get("status")?,
+        version,
+        party_id,
+        party_name: header.try_get("party_name")?,
+        memo: header.try_get("memo")?,
+        warranty_policy_id: header.try_get("warranty_policy_id")?,
+        total: money_string(total),
+        keep_preview,
+        refresh_preview,
+        non_reserving: true,
+        has_price_changes,
+        has_availability_changes,
+        revalidation_token,
+        refresh_revalidation_token,
+        lines,
+        fulfillments,
+        created_at: header
+            .try_get::<chrono::DateTime<chrono::Utc>, _>("created_at")?
+            .to_rfc3339(),
+        updated_at: header
+            .try_get::<chrono::DateTime<chrono::Utc>, _>("updated_at")?
+            .to_rfc3339(),
+        issued_at: header
+            .try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("issued_at")?
+            .map(|v| v.to_rfc3339()),
+        accepted_at: header
+            .try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("accepted_at")?
+            .map(|v| v.to_rfc3339()),
+        cancelled_at: header
+            .try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("cancelled_at")?
+            .map(|v| v.to_rfc3339()),
+    })
+}
+
+async fn accessory_on_hand_pool(
+    pool: &PgPool,
+    variant_id: &str,
+    location_id: &str,
+) -> Result<(Decimal, Decimal, Decimal), AppError> {
+    let mut tx = pool.begin().await?;
+    let value = accessory_on_hand(&mut tx, variant_id, location_id).await?;
+    tx.rollback().await?;
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fulfillment_identity;
+    use crate::domain::catalog_units::allocated_remaining_value;
+    use rust_decimal::Decimal;
+    use serde_json::json;
+    use std::str::FromStr;
+
+    #[test]
+    fn frozen_net_entitlement_exhausts_on_final_partial_fulfillment() {
+        let net = Decimal::from_str("1.00").unwrap();
+        let first = allocated_remaining_value(Decimal::ONE, Decimal::from(3), net).unwrap();
+        let second =
+            allocated_remaining_value(Decimal::ONE, Decimal::from(2), net - first).unwrap();
+        let final_value =
+            allocated_remaining_value(Decimal::ONE, Decimal::ONE, net - first - second).unwrap();
+        assert_eq!(first + second + final_value, net);
+    }
+
+    #[test]
+    fn fulfillment_identity_uses_posted_partial_transaction_quantity() {
+        let identity = fulfillment_identity(
+            json!({"pack_name":"Box","transaction_quantity":"2.0000","transaction_unit_price":"1.01"}),
+            json!({"transaction_quantity":"1.0000","transaction_unit_price":"1.01"}),
+        );
+        assert_eq!(identity["pack_name"], "Box");
+        assert_eq!(identity["transaction_quantity"], "1.0000");
+        assert_eq!(identity["transaction_unit_price"], "1.01");
+    }
+}

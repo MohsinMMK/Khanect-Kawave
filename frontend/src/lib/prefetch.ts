@@ -1,0 +1,248 @@
+import type { QueryClient } from "@tanstack/react-query"
+
+import {
+  fetchAccounts,
+  fetchCashSessions,
+  fetchCustomerGroups,
+  fetchDevice,
+  fetchDocument,
+  fetchInventoryLocations,
+  fetchOpenPeriods,
+  fetchParties,
+  fetchParty,
+  fetchPeriods,
+  fetchPosBootstrap,
+  fetchSellBootstrap,
+  fetchProducts,
+  fetchServices,
+  fetchSettings,
+  fetchUsers,
+  fetchVariants,
+  fetchWarrantyPolicies,
+} from "@/lib/api"
+import { keys } from "@/lib/query-keys"
+import { STALE } from "@/lib/query-policy"
+import type { PosBootstrap } from "@/lib/types"
+
+function hydratePosBootstrap(queryClient: QueryClient, boot: PosBootstrap) {
+  queryClient.setQueryData(keys.settings, boot.settings)
+  queryClient.setQueryData(keys.openPeriods, boot.open_periods)
+  queryClient.setQueryData(keys.parties, boot.parties)
+  queryClient.setQueryData(keys.variants, boot.variants)
+  queryClient.setQueryData(keys.services, boot.services)
+  queryClient.setQueryData(keys.cash, boot.cash_sessions)
+  queryClient.setQueryData(keys.warranties, boot.warranty_policies)
+  queryClient.setQueryData(keys.products, boot.products)
+}
+
+function isFresh(queryClient: QueryClient, queryKey: readonly unknown[]) {
+  const state = queryClient.getQueryState(queryKey)
+  if (!state || state.status !== "success" || state.isInvalidated) {
+    return false
+  }
+  return Date.now() - state.dataUpdatedAt < STALE.reference
+}
+
+const POS_KEYS = [
+  keys.settings,
+  keys.openPeriods,
+  keys.parties,
+  keys.variants,
+  keys.services,
+  keys.cash,
+  keys.warranties,
+  keys.products,
+] as const
+
+async function prefetchPosPieces(queryClient: QueryClient) {
+  await Promise.all([
+    queryClient.ensureQueryData({
+      queryKey: keys.settings,
+      queryFn: fetchSettings,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.openPeriods,
+      queryFn: fetchOpenPeriods,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.parties,
+      queryFn: fetchParties,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.variants,
+      queryFn: () => fetchVariants(),
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.services,
+      queryFn: fetchServices,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.cash,
+      queryFn: fetchCashSessions,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.warranties,
+      queryFn: fetchWarrantyPolicies,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.products,
+      queryFn: fetchProducts,
+      staleTime: STALE.reference,
+    }),
+  ])
+}
+
+export async function prefetchSell(queryClient: QueryClient) {
+  const ready = [
+    keys.sellCustomers,
+    keys.sellVariants,
+    keys.sellServices,
+    keys.openPeriods,
+    keys.sellCash,
+  ].every((key) => isFresh(queryClient, key))
+  if (ready) return
+  try {
+    const boot = await fetchSellBootstrap()
+    queryClient.setQueryData(keys.sellCustomers, boot.customers)
+    queryClient.setQueryData(keys.sellVariants, boot.variants)
+    queryClient.setQueryData(keys.sellServices, boot.services)
+    queryClient.setQueryData(keys.openPeriods, boot.open_periods)
+    queryClient.setQueryData(keys.sellCash, boot.cash_sessions)
+  } catch {
+    // The sell screen falls back to the existing list endpoints.
+  }
+}
+
+export async function prefetchPosWorkspace(queryClient: QueryClient) {
+  const missing = POS_KEYS.filter((key) => !isFresh(queryClient, key)).length
+  if (missing === 0) {
+    return
+  }
+  if (missing >= 3) {
+    try {
+      const boot = await fetchPosBootstrap()
+      hydratePosBootstrap(queryClient, boot)
+      return
+    } catch {
+      // Keep till usable if bootstrap is down; fall back to existing GETs.
+    }
+  }
+  await prefetchPosPieces(queryClient)
+}
+
+export async function prefetchParties(queryClient: QueryClient) {
+  await Promise.all([
+    queryClient.ensureQueryData({
+      queryKey: keys.parties,
+      queryFn: fetchParties,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.customerGroups,
+      queryFn: fetchCustomerGroups,
+      staleTime: STALE.reference,
+    }),
+  ])
+}
+
+export function prefetchDocumentRegisters(queryClient: QueryClient) {
+  return queryClient.ensureQueryData({
+    queryKey: keys.parties,
+    queryFn: fetchParties,
+    staleTime: STALE.reference,
+  })
+}
+
+export async function prefetchCatalog(queryClient: QueryClient) {
+  await Promise.all([
+    queryClient.ensureQueryData({
+      queryKey: keys.products,
+      queryFn: fetchProducts,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.variants,
+      queryFn: () => fetchVariants(),
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.services,
+      queryFn: fetchServices,
+      staleTime: STALE.reference,
+    }),
+  ])
+}
+
+export async function prefetchAccounting(queryClient: QueryClient) {
+  await Promise.allSettled([
+    queryClient.ensureQueryData({
+      queryKey: keys.accounts,
+      queryFn: fetchAccounts,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.periods,
+      queryFn: fetchPeriods,
+      staleTime: STALE.reference,
+    }),
+  ])
+}
+
+export async function prefetchSettings(queryClient: QueryClient) {
+  await Promise.allSettled([
+    queryClient.ensureQueryData({
+      queryKey: keys.settings,
+      queryFn: fetchSettings,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.users,
+      queryFn: fetchUsers,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.inventoryLocations,
+      queryFn: fetchInventoryLocations,
+      staleTime: STALE.reference,
+    }),
+  ])
+}
+
+export async function prefetchWarranties(queryClient: QueryClient) {
+  await queryClient.ensureQueryData({
+    queryKey: keys.warranties,
+    queryFn: fetchWarrantyPolicies,
+    staleTime: STALE.reference,
+  })
+}
+
+export function prefetchDocument(queryClient: QueryClient, documentId: string) {
+  return queryClient.ensureQueryData({
+    queryKey: keys.document(documentId),
+    queryFn: () => fetchDocument(documentId),
+    staleTime: 5_000,
+  })
+}
+
+export function prefetchDevice(queryClient: QueryClient, deviceId: string) {
+  return queryClient.ensureQueryData({
+    queryKey: keys.device(deviceId),
+    queryFn: () => fetchDevice(deviceId),
+    staleTime: 5_000,
+  })
+}
+
+export function prefetchParty(queryClient: QueryClient, partyId: string) {
+  return queryClient.ensureQueryData({
+    queryKey: keys.party(partyId),
+    queryFn: () => fetchParty(partyId),
+    staleTime: STALE.reference,
+  })
+}

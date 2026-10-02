@@ -1,0 +1,459 @@
+import { SearchField } from "@/components/search-field"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useMemo, useRef } from "react"
+import { GridViewIcon, InboxIcon, KanbanIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
+import { MoneyText } from "@/components/money-text"
+import { QueryGate } from "@/components/query-state"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import type {
+  SalesWorkKind,
+  SalesWorkStatus,
+  SalesWorkSummary,
+} from "@/lib/types"
+
+export type PlanningView = "table" | "board"
+export type StageFilter =
+  | "all"
+  | "draft"
+  | "issued"
+  | "accepted"
+  | "partially_fulfilled"
+  | "closed"
+
+const stages: {
+  value: Exclude<StageFilter, "all">
+  label: string
+  statuses: SalesWorkStatus[]
+}[] = [
+  { value: "draft", label: "Draft", statuses: ["draft"] },
+  { value: "issued", label: "Issued", statuses: ["issued"] },
+  {
+    value: "accepted",
+    label: "Accepted",
+    statuses: ["accepted"],
+  },
+  {
+    value: "partially_fulfilled",
+    label: "Partly fulfilled",
+    statuses: ["partially_fulfilled"],
+  },
+  {
+    value: "closed",
+    label: "Closed",
+    statuses: ["fulfilled", "cancelled"],
+  },
+]
+
+const stageOptions: { value: StageFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  ...stages.map(({ value, label }) => ({ value, label })),
+]
+
+const typeOptions: { value: SalesWorkKind | "all"; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "held_cart", label: "Held carts" },
+  { value: "quotation", label: "Quotations" },
+  { value: "sales_order", label: "Sales orders" },
+]
+
+function kindLabel(kind: SalesWorkKind): string {
+  return kind === "held_cart"
+    ? "Held cart"
+    : kind === "quotation"
+      ? "Quotation"
+      : "Sales order"
+}
+
+function statusLabel(status: SalesWorkStatus): string {
+  return status === "partially_fulfilled"
+    ? "Partly fulfilled"
+    : status.replace(/^./, (value) => value.toUpperCase())
+}
+
+function statusVariant(status: SalesWorkStatus) {
+  if (status === "cancelled") return "destructive"
+  if (status === "partially_fulfilled") return "warning"
+  if (status === "accepted" || status === "fulfilled") return "success"
+  return "secondary"
+}
+
+function stageMatches(status: SalesWorkStatus, stage: StageFilter): boolean {
+  if (stage === "all") return true
+  if (stage === "closed")
+    return status === "fulfilled" || status === "cancelled"
+  return status === stage
+}
+
+function PlanningEmpty({
+  hasItems,
+  onClear,
+}: {
+  hasItems: boolean
+  onClear: () => void
+}) {
+  return (
+    <Empty className="min-h-64">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <HugeiconsIcon icon={InboxIcon} aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle role="heading" aria-level={2}>
+          {hasItems ? "No matching plans" : "No planned sales yet"}
+        </EmptyTitle>
+        <EmptyDescription>
+          {hasItems
+            ? "Try another plan number, customer, type, or stage."
+            : "No held carts, quotations, or sales orders yet."}
+        </EmptyDescription>
+      </EmptyHeader>
+      {hasItems ? (
+        <EmptyContent>
+          <Button type="button" variant="outline" onClick={onClear}>
+            Clear filters
+          </Button>
+        </EmptyContent>
+      ) : null}
+    </Empty>
+  )
+}
+
+export function SalesPlanningBrowser({
+  items,
+  pending,
+  error,
+  onRetry,
+  onOpen,
+  planningView,
+  onPlanningViewChange,
+  search,
+  onSearchChange,
+  kindFilter,
+  onKindFilterChange,
+  stageFilter,
+  onStageFilterChange,
+}: {
+  items: SalesWorkSummary[]
+  pending: boolean
+  error: unknown
+  onRetry: () => void
+  onOpen: (item: SalesWorkSummary) => void | Promise<void>
+  planningView: PlanningView
+  onPlanningViewChange: (view: PlanningView) => void
+  search: string
+  onSearchChange: (search: string) => void
+  kindFilter: SalesWorkKind | "all"
+  onKindFilterChange: (kind: SalesWorkKind | "all") => void
+  stageFilter: StageFilter
+  onStageFilterChange: (stage: StageFilter) => void
+}) {
+  const searchRef = useRef<HTMLInputElement>(null)
+  const matchingKindAndSearch = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase()
+    return items
+      .filter(
+        (item) =>
+          (kindFilter === "all" || item.kind === kindFilter) &&
+          (!query ||
+            `${item.work_number} ${item.party_name ?? "Walk-in customer"}`
+              .toLocaleLowerCase()
+              .includes(query))
+      )
+      .sort(
+        (left, right) =>
+          right.updated_at.localeCompare(left.updated_at) ||
+          right.work_number.localeCompare(left.work_number)
+      )
+  }, [items, kindFilter, search])
+  const visible = matchingKindAndSearch.filter((item) =>
+    stageMatches(item.status, stageFilter)
+  )
+  const visibleStages =
+    stageFilter === "all"
+      ? stages
+      : stages.filter((stage) => stage.value === stageFilter)
+
+  function clearFilters() {
+    onSearchChange("")
+    onKindFilterChange("all")
+    onStageFilterChange("all")
+  }
+
+  const viewSwitch = (
+    <ToggleGroup
+      aria-label="Planning view"
+      value={[planningView]}
+      variant="outline"
+      spacing={0}
+      onValueChange={(values) => {
+        const next = values[0]
+        if (next === "table" || next === "board") onPlanningViewChange(next)
+      }}
+    >
+      {(["table", "board"] as const).map((mode) => {
+        const label = mode === "table" ? "Table" : "Board"
+        return (
+          <Tooltip key={mode}>
+            <TooltipTrigger
+              render={
+                <ToggleGroupItem value={mode} aria-label={label}>
+                  <HugeiconsIcon
+                    icon={mode === "table" ? GridViewIcon : KanbanIcon}
+                    aria-hidden="true"
+                  />
+                </ToggleGroupItem>
+              }
+            />
+            <TooltipContent side="bottom">{label} view</TooltipContent>
+          </Tooltip>
+        )
+      })}
+    </ToggleGroup>
+  )
+
+  const searchField = (
+    <SearchField
+      className="min-w-0 lg:max-w-md lg:flex-1"
+      inputRef={searchRef}
+      aria-label="Search planned sales"
+      placeholder="Search plans or customers"
+      value={search}
+      onValueChange={onSearchChange}
+    />
+  )
+
+  const stageFilterSelect = (
+    <Select
+      value={stageFilter}
+      onValueChange={(value) => {
+        const selectedStage = stageOptions.find(
+          (option) => option.value === value
+        )
+        if (selectedStage) onStageFilterChange(selectedStage.value)
+      }}
+      items={stageOptions}
+    >
+      <SelectTrigger
+        aria-label="Filter by stage"
+        variant="outlined"
+        className="w-full min-w-0"
+      >
+        <span className="shrink-0">Stage:</span>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger={false} align="start">
+        <SelectGroup>
+          {stageOptions.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+
+  const typeFilter = (
+    <Select
+      value={kindFilter}
+      onValueChange={(value) => {
+        const selectedType = typeOptions.find(
+          (option) => option.value === value
+        )
+        if (selectedType) onKindFilterChange(selectedType.value)
+      }}
+      items={typeOptions}
+    >
+      <SelectTrigger
+        aria-label="Filter by type"
+        variant="outlined"
+        className="w-full min-w-0"
+      >
+        <span className="shrink-0">Type:</span>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger={false} align="start">
+        <SelectGroup>
+          {typeOptions.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+
+  return (
+    <section
+      className="flex min-w-0 flex-1 flex-col gap-4"
+      aria-label="Planned sales"
+    >
+      <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
+        {searchField}
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 lg:ms-auto lg:w-[28rem] lg:shrink-0">
+          {stageFilterSelect}
+          {typeFilter}
+          {viewSwitch}
+        </div>
+      </div>
+      <QueryGate isPending={pending} error={error} onRetry={onRetry}>
+        {visible.length === 0 ? (
+          <PlanningEmpty hasItems={items.length > 0} onClear={clearFilters} />
+        ) : planningView === "table" ? (
+          <div className="min-w-0" role="region" aria-label="Table view">
+            <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)] gap-4 px-3 py-3 text-xs font-medium text-foreground/75 lg:grid">
+              <span>Plan / customer</span>
+              <span>Type</span>
+              <span>Status</span>
+              <span>Items</span>
+              <span className="text-end">Total</span>
+            </div>
+            <ul className="flex flex-col gap-1">
+              {visible.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    aria-label={`Open ${item.work_number}, ${kindLabel(item.kind)} for ${item.party_name ?? "Walk-in customer"}`}
+                    onClick={() => void onOpen(item)}
+                    className="grid min-h-20 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-lg px-3 py-3 text-start text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)]"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">
+                        {item.work_number}
+                      </span>
+                      <span className="mt-1 block truncate text-foreground/75">
+                        {item.party_name ?? "Walk-in customer"}
+                      </span>
+                      <span className="mt-1 block text-xs text-foreground/70 lg:hidden">
+                        {kindLabel(item.kind)} · {item.line_count}{" "}
+                        {item.line_count === 1 ? "item" : "items"}
+                      </span>
+                    </span>
+                    <span className="hidden text-foreground/75 lg:block">
+                      {kindLabel(item.kind)}
+                    </span>
+                    <span className="hidden lg:block">
+                      <Badge variant={statusVariant(item.status)}>
+                        {statusLabel(item.status)}
+                      </Badge>
+                    </span>
+                    <span className="hidden text-foreground/75 lg:block">
+                      {item.line_count}
+                    </span>
+                    <span className="flex min-w-0 flex-col items-end gap-2 text-end">
+                      <MoneyText value={item.total} />
+                      <Badge
+                        variant={statusVariant(item.status)}
+                        className="lg:hidden"
+                      >
+                        {statusLabel(item.status)}
+                      </Badge>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-col gap-3">
+            <div
+              className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3"
+              role="region"
+              aria-label="Board view"
+            >
+              {visibleStages.map((stage) => {
+                const stageItems = visible.filter((item) =>
+                  stage.statuses.includes(item.status)
+                )
+                return (
+                  <section
+                    key={stage.value}
+                    aria-label={`${stage.label} stage`}
+                    className="flex w-[82vw] max-w-80 min-w-60 shrink-0 snap-start flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:w-64 lg:w-56"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-heading text-base font-semibold">
+                        {stage.label}
+                      </h2>
+                      <span className="text-xs text-foreground/70 tabular-nums">
+                        {stageItems.length}
+                      </span>
+                    </div>
+                    {stageItems.length ? (
+                      <ul className="flex flex-col gap-2">
+                        {stageItems.map((item) => (
+                          <li key={item.id}>
+                            <button
+                              type="button"
+                              aria-label={`Open ${item.work_number}, ${kindLabel(item.kind)} for ${item.party_name ?? "Walk-in customer"}`}
+                              onClick={() => void onOpen(item)}
+                              className="flex min-h-32 w-full flex-col gap-2 rounded-lg border bg-background p-3 text-start text-sm transition-colors outline-none hover:border-primary/50 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                            >
+                              <span className="flex w-full items-start justify-between gap-2">
+                                <span className="font-semibold break-all">
+                                  {item.work_number}
+                                </span>
+                                {stage.value === "closed" ? (
+                                  <Badge variant={statusVariant(item.status)}>
+                                    {statusLabel(item.status)}
+                                  </Badge>
+                                ) : null}
+                              </span>
+                              <span className="max-w-full truncate text-foreground/75">
+                                {item.party_name ?? "Walk-in customer"}
+                              </span>
+                              <span className="text-xs text-foreground/70">
+                                {kindLabel(item.kind)} · {item.line_count}{" "}
+                                {item.line_count === 1 ? "item" : "items"}
+                              </span>
+                              <span className="mt-auto font-semibold">
+                                <MoneyText value={item.total} />
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="rounded-md bg-background px-3 py-5 text-sm text-foreground/70">
+                        No plans at this stage.
+                      </p>
+                    )}
+                  </section>
+                )
+              })}
+            </div>
+          </div>
+        )}
+      </QueryGate>
+      {!pending && !error && visible.length ? (
+        <p className="text-xs text-foreground/70" aria-live="polite">
+          {visible.length} {visible.length === 1 ? "plan" : "plans"}
+        </p>
+      ) : null}
+    </section>
+  )
+}

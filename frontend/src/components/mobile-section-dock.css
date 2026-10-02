@@ -1,0 +1,241 @@
+.mobile-section-dock {
+  position: fixed;
+  z-index: 40;
+  bottom: calc(0.875rem + env(safe-area-inset-bottom));
+  left: 50%;
+  display: flex;
+  width: min(390px, calc(100vw - 24px));
+  align-items: center;
+  gap: 10px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.mobile-section-dock > * {
+  pointer-events: auto;
+}
+
+.mobile-section-dock[data-section="finance"] {
+  width: min(300px, calc(100vw - 24px));
+}
+
+.mobile-section-dock[data-section="inventory"][data-count="2"] {
+  width: min(300px, calc(100vw - 24px));
+}
+
+.mobile-section-dock[data-count="1"] {
+  width: min(225px, calc(100vw - 24px));
+}
+
+.mobile-section-dock__tabs {
+  display: flex;
+  min-width: 0;
+  height: 60px;
+  flex: 1;
+  align-items: stretch;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+}
+
+.mobile-section-dock__tab {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.15;
+  text-align: center;
+  text-decoration: none;
+  transition:
+    background-color 160ms ease-out,
+    transform 160ms ease-out;
+}
+
+.mobile-section-dock__tab svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+
+.mobile-section-dock__label {
+  overflow: hidden;
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mobile-section-dock__label-short {
+  display: none;
+}
+
+.mobile-section-dock__tab[data-active] {
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.mobile-section-dock__tab:active,
+.mobile-section-dock__create:active {
+  transform: scale(0.96);
+}
+
+.mobile-section-dock__tab:focus-visible,
+.mobile-section-dock__create:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.mobile-section-dock__create {
+  display: grid;
+  width: 60px;
+  height: 60px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--foreground);
+  transition: transform 160ms ease-out;
+}
+
+.mobile-section-dock__create svg {
+  width: 23px;
+  height: 23px;
+}
+
+.dark .mobile-section-dock__tab[data-active] {
+  background: color-mix(in srgb, var(--input) 30%, transparent);
+}
+
+@media screen and (max-width: 767px) {
+  .mobile-section-dock__glass,
+  [data-slot="task-action-bar"][data-mobile-presentation="dock"] {
+    background: color-mix(in srgb, var(--muted) 82%, transparent);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--foreground) 9%, transparent),
+      0 10px 28px rgb(0 0 0 / 13%);
+    -webkit-backdrop-filter: blur(22px) saturate(115%);
+    backdrop-filter: blur(22px) saturate(115%);
+  }
+
+  .dark .mobile-section-dock__glass,
+  .dark [data-slot="task-action-bar"][data-mobile-presentation="dock"] {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent),
+      0 12px 30px rgb(0 0 0 / 30%);
+  }
+
+  [data-slot="task-action-bar"][data-mobile-presentation="dock"] {
+    width: min(var(--mobile-task-action-width, 390px), calc(100vw - 24px));
+    align-self: center;
+    gap: 8px;
+    margin-inline: 0;
+    padding: 8px;
+    border: 0;
+    border-radius: 999px;
+    bottom: calc(0.875rem + env(safe-area-inset-bottom));
+  }
+
+  [data-slot="task-action-bar"][data-mobile-presentation="dock"].sticky {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .page-frame:has(
+    [data-slot="task-action-bar"][data-mobile-presentation="dock"].sticky
+  ) {
+    /* Let the final fields and hints scroll clear of both action and dock. */
+    padding-bottom: calc(10rem + env(safe-area-inset-bottom));
+  }
+
+  .mobile-dock-content:has(~ .mobile-section-dock[data-section="finance"]),
+  .mobile-dock-content:has(
+    ~ .mobile-section-dock[data-section="inventory"][data-count="2"]
+  ) {
+    --mobile-task-action-width: 300px;
+  }
+
+  .mobile-dock-content:has(~ .mobile-section-dock[data-count="1"]) {
+    --mobile-task-action-width: 225px;
+  }
+
+  .mobile-dock-content
+    [data-slot="task-action-bar"][data-mobile-presentation="dock"].sticky {
+    /* Same center, width and 10px separation as the section dock. */
+    bottom: calc(5.25rem + env(safe-area-inset-bottom));
+  }
+
+  [data-slot="task-action-bar"][data-mobile-presentation="dock"][data-layout="trade-in"]
+    > span {
+    display: none;
+  }
+
+  [data-slot="task-action-bar"][data-mobile-presentation="dock"][data-layout="trade-in"]
+    > button {
+    flex: 1;
+  }
+
+  [data-slot="task-action-bar"][data-mobile-presentation="dock"]
+    button:not(:disabled):active {
+    transform: scale(0.96);
+  }
+}
+
+@media (max-width: 350px) {
+  .mobile-section-dock__label-full {
+    display: none;
+  }
+
+  .mobile-section-dock__label-short {
+    display: inline;
+  }
+}
+
+@media (min-width: 768px), print {
+  .mobile-section-dock {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-section-dock__tab,
+  .mobile-section-dock__create {
+    transition: none;
+  }
+}
+
+@media screen and (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  [data-slot="task-action-bar"][data-mobile-presentation="dock"] button {
+    transition: none;
+  }
+}
+
+@media screen and (max-width: 767px) and (prefers-reduced-transparency: reduce),
+  screen and (max-width: 767px) and (forced-colors: active) {
+  .mobile-section-dock__glass,
+  .dark .mobile-section-dock__glass,
+  [data-slot="task-action-bar"][data-mobile-presentation="dock"],
+  .dark [data-slot="task-action-bar"][data-mobile-presentation="dock"] {
+    background: var(--muted);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@supports not
+((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media screen and (max-width: 767px) {
+    .mobile-section-dock__glass,
+    [data-slot="task-action-bar"][data-mobile-presentation="dock"] {
+      background: var(--muted);
+    }
+  }
+}

@@ -1,0 +1,69 @@
+import { useRef, type ComponentProps, type RefObject } from "react"
+import { Cancel01Icon, Search01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group"
+
+type SearchFieldProps = Omit<
+  ComponentProps<typeof InputGroupInput>,
+  "value" | "onChange" | "className" | "ref"
+> & {
+  value: string
+  onValueChange: (value: string) => void
+  onClear?: () => void
+  clearLabel?: string
+  className?: string
+  inputRef?: RefObject<HTMLInputElement | null>
+}
+
+/** Shared search anatomy; callers retain filtering, debounce and draft scope. */
+export function SearchField({
+  value,
+  onValueChange,
+  onClear,
+  clearLabel = "Clear search",
+  className,
+  inputRef,
+  disabled,
+  ...props
+}: SearchFieldProps) {
+  const internalRef = useRef<HTMLInputElement>(null)
+  const controlRef = inputRef ?? internalRef
+
+  return (
+    <InputGroup className={className} data-disabled={disabled || undefined}>
+      <InputGroupInput
+        autoComplete="off"
+        {...props}
+        ref={controlRef}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onValueChange(event.target.value)}
+      />
+      <InputGroupAddon>
+        <HugeiconsIcon icon={Search01Icon} aria-hidden="true" />
+      </InputGroupAddon>
+      {value ? (
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton
+            size="icon-sm"
+            aria-label={clearLabel}
+            disabled={disabled}
+            onClick={() => {
+              if (onClear) onClear()
+              else onValueChange("")
+              controlRef.current?.focus()
+            }}
+          >
+            <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+          </InputGroupButton>
+        </InputGroupAddon>
+      ) : null}
+    </InputGroup>
+  )
+}

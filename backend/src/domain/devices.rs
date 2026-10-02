@@ -1,0 +1,423 @@
+use std::collections::HashMap;
+
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use sqlx::postgres::PgRow;
+use sqlx::{PgPool, Row};
+
+use crate::error::AppError;
+use crate::ids::new_id;
+use crate::money::money_string;
+
+use super::ledger::{
+    DocumentView, LedgerPost, account_by_purpose, credit, debit, hash_payload, load_document,
+    lock_idempotency, post_ledger, record_idempotency, require_idempotency_key,
+};
+use super::warranty::{DeviceWarrantyView, list_device_warranties, list_warranties_for_devices};
+
+#[derive(Debug, Serialize)]
+pub struct DeviceView {
+    pub id: String,
+    pub variant_id: String,
+    pub condition_at_acquisition: String,
+    pub status: String,
+    pub acquisition_cost: Option<String>,
+    pub current_cost: Option<String>,
+    pub notes: String,
+    pub location_id: Option<String>,
+    pub location_code: Option<String>,
+    pub location_name: Option<String>,
+    pub identifiers: Vec<IdentifierView>,
+    pub warranties: Vec<DeviceWarrantyView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct IdentifierView {
+    pub id: String,
+    pub identifier_type: String,
+    pub value: String,
+    pub manufacturer_scope: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct IdentifierCorrection {
+    pub identifier_id: String,
+    pub new_value: String,
+    pub manufacturer_scope: Option<String>,
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DevicePage {
+    pub items: Vec<DeviceView>,
+    pub next_cursor: Option<String>,
+}
+
+pub async fn list_devices(
+    pool: &PgPool,
+    imei: Option<&str>,
+    serial: Option<&str>,
+    status: Option<&str>,
+) -> Result<Vec<DeviceView>, AppError> {
+    Ok(list_device_page(pool, imei, serial, status, None, 200)
+        .await?
+        .items)
+}
+
+pub async fn list_device_page(
+    pool: &PgPool,
+    imei: Option<&str>,
+    serial: Option<&str>,
+    status: Option<&str>,
+    cursor: Option<&str>,
+    limit: i64,
+) -> Result<DevicePage, AppError> {
+    let rows = sqlx::query(
+        "SELECT d.id, d.variant_id, d.condition_at_acquisition, d.status,
+                d.acquisition_cost, d.current_cost, d.notes, d.location_id,
+                l.code AS location_code, l.name AS location_name
+         FROM devices d
+         LEFT JOIN inventory_locations l ON l.id = d.location_id
+         WHERE ($1::text IS NULL OR EXISTS (
+                   SELECT 1 FROM device_identifiers i
+                   WHERE i.device_id = d.id AND i.identifier_type = 'imei' AND i.value = $1
+               ))
+           AND ($2::text IS NULL OR EXISTS (
+                   SELECT 1 FROM device_identifiers i
+                   WHERE i.device_id = d.id AND i.identifier_type = 'serial' AND i.value = $2
+               ))
+           AND ($3::text IS NULL OR d.status = $3)
+           AND ($4::text IS NULL OR d.id > $4)
+         ORDER BY d.id
+         LIMIT $5",
+    )
+    .bind(imei)
+    .bind(serial)
+    .bind(status)
+    .bind(cursor)
+    .bind(limit + 1)
+    .fetch_all(pool)
+    .await?;
+    let has_more = rows.len() as i64 > limit;
+    let selected_rows: Vec<PgRow> = rows.into_iter().take(limit as usize).collect();
+    let device_ids: Vec<String> = selected_rows
+        .iter()
+        .map(|row| row.try_get("id"))
+        .collect::<Result<_, sqlx::Error>>()?;
+    if device_ids.is_empty() {
+        return Ok(DevicePage {
+            items: Vec::new(),
+            next_cursor: None,
+        });
+    }
+    let identifier_rows = sqlx::query(
+        "SELECT device_id, id, identifier_type, value, manufacturer_scope
+         FROM device_identifiers
+         WHERE device_id = ANY($1)
+         ORDER BY device_id, identifier_type, value",
+    )
+    .bind(&device_ids)
+    .fetch_all(pool)
+    .await?;
+    let mut identifiers: HashMap<String, Vec<IdentifierView>> = HashMap::new();
+    for row in identifier_rows {
+        let device_id: String = row.try_get("device_id")?;
+        identifiers
+            .entry(device_id)
+            .or_default()
+            .push(map_identifier(row)?);
+    }
+    let mut warranties = list_warranties_for_devices(pool, &device_ids).await?;
+    let mut items = Vec::with_capacity(selected_rows.len());
+    for row in selected_rows {
+        let id: String = row.try_get("id")?;
+        items.push(map_device(
+            row,
+            identifiers.remove(&id).unwrap_or_default(),
+            warranties.remove(&id).unwrap_or_default(),
+        )?);
+    }
+    Ok(DevicePage {
+        next_cursor: has_more.then(|| device_ids[device_ids.len() - 1].clone()),
+        items,
+    })
+}
+
+pub async fn get_device(pool: &PgPool, id: &str) -> Result<DeviceView, AppError> {
+    let row = sqlx::query(
+        "SELECT d.id, d.variant_id, d.condition_at_acquisition, d.status,
+                d.acquisition_cost, d.current_cost, d.notes, d.location_id,
+                l.code AS location_code, l.name AS location_name
+         FROM devices d
+         LEFT JOIN inventory_locations l ON l.id = d.location_id
+         WHERE d.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("device not found"))?;
+    let identifiers = sqlx::query(
+        "SELECT id, identifier_type, value, manufacturer_scope
+         FROM device_identifiers WHERE device_id = $1 ORDER BY identifier_type, value",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    let identifiers = identifiers
+        .into_iter()
+        .map(map_identifier)
+        .collect::<Result<Vec<_>, AppError>>()?;
+    map_device(
+        row,
+        identifiers,
+        list_device_warranties(pool, Some(id)).await?,
+    )
+}
+
+fn map_identifier(row: PgRow) -> Result<IdentifierView, AppError> {
+    Ok(IdentifierView {
+        id: row.try_get("id")?,
+        identifier_type: row.try_get("identifier_type")?,
+        value: row.try_get("value")?,
+        manufacturer_scope: row.try_get("manufacturer_scope")?,
+    })
+}
+
+fn map_device(
+    row: PgRow,
+    identifiers: Vec<IdentifierView>,
+    warranties: Vec<DeviceWarrantyView>,
+) -> Result<DeviceView, AppError> {
+    Ok(DeviceView {
+        id: row.try_get("id")?,
+        variant_id: row.try_get("variant_id")?,
+        condition_at_acquisition: row.try_get("condition_at_acquisition")?,
+        status: row.try_get("status")?,
+        acquisition_cost: row
+            .try_get::<Option<Decimal>, _>("acquisition_cost")?
+            .map(money_string),
+        current_cost: row
+            .try_get::<Option<Decimal>, _>("current_cost")?
+            .map(money_string),
+        notes: row.try_get("notes")?,
+        location_id: row.try_get("location_id")?,
+        location_code: row.try_get("location_code")?,
+        location_name: row.try_get("location_name")?,
+        identifiers,
+        warranties,
+    })
+}
+
+pub async fn correct_identifier(
+    pool: &PgPool,
+    actor_id: &str,
+    device_id: &str,
+    body: IdentifierCorrection,
+) -> Result<DeviceView, AppError> {
+    if body.reason.trim().is_empty() || body.reason.len() > 500 {
+        return Err(AppError::validation("reason is required"));
+    }
+    let new_value = body.new_value.trim();
+    if new_value.is_empty() {
+        return Err(AppError::validation("new_value is required"));
+    }
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT id, identifier_type, value, manufacturer_scope
+         FROM device_identifiers WHERE id = $1 AND device_id = $2 FOR UPDATE",
+    )
+    .bind(&body.identifier_id)
+    .bind(device_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("identifier not found"))?;
+    let identifier_type: String = row.try_get("identifier_type")?;
+    let old_value: String = row.try_get("value")?;
+    let scope: Option<String> = if identifier_type == "serial" {
+        Some(
+            body.manufacturer_scope
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .or(row
+                    .try_get::<Option<String>, _>("manufacturer_scope")?
+                    .as_deref())
+                .ok_or_else(|| AppError::validation("serial requires manufacturer_scope"))?
+                .to_string(),
+        )
+    } else {
+        None
+    };
+    sqlx::query("UPDATE device_identifiers SET value = $2, manufacturer_scope = $3 WHERE id = $1")
+        .bind(&body.identifier_id)
+        .bind(new_value)
+        .bind(&scope)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO device_identifier_corrections (
+            id, device_id, identifier_id, identifier_type, old_value, new_value, reason, actor_user_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+    )
+    .bind(new_id())
+    .bind(device_id)
+    .bind(&body.identifier_id)
+    .bind(&identifier_type)
+    .bind(&old_value)
+    .bind(new_value)
+    .bind(body.reason.trim())
+    .bind(actor_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+         VALUES ($1,$2,'device.identifier_correct','device',$3,jsonb_build_object('old',$4,'new',$5))",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .bind(device_id)
+    .bind(&old_value)
+    .bind(new_value)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    get_device(pool, device_id).await
+}
+
+pub async fn release_hold(
+    pool: &PgPool,
+    actor_id: &str,
+    device_id: &str,
+) -> Result<DeviceView, AppError> {
+    let result = sqlx::query(
+        "UPDATE devices SET status = 'available', updated_at = now()
+         WHERE id = $1 AND status = 'return_hold'",
+    )
+    .bind(device_id)
+    .execute(pool)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::conflict("device is not on return hold"));
+    }
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+         VALUES ($1,$2,'device.release_hold','device',$3,'{}'::jsonb)",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .bind(device_id)
+    .execute(pool)
+    .await?;
+    get_device(pool, device_id).await
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct WriteOffRequest {
+    pub idempotency_key: String,
+    pub period_id: String,
+    pub memo: Option<String>,
+}
+
+pub async fn write_off(
+    pool: &PgPool,
+    actor_id: &str,
+    device_id: &str,
+    request: WriteOffRequest,
+) -> Result<DocumentView, AppError> {
+    require_idempotency_key(&request.idempotency_key)?;
+    let hash = hash_payload(&serde_json::json!({
+        "device_id": device_id,
+        "period_id": request.period_id,
+        "memo": request.memo,
+    }));
+    let mut tx = pool.begin().await?;
+    if let Some((document_id, _)) =
+        lock_idempotency(&mut tx, actor_id, &request.idempotency_key, &hash).await?
+    {
+        let view = load_document(&mut tx, &document_id).await?;
+        tx.commit().await?;
+        return Ok(view);
+    }
+    super::locations::lock_location_state(&mut tx).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("device:{device_id}"))
+        .execute(&mut *tx)
+        .await?;
+    let row = sqlx::query(
+        "SELECT variant_id, status, current_cost, location_id
+         FROM devices WHERE id = $1 FOR UPDATE",
+    )
+    .bind(device_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("device not found"))?;
+    let status: String = row.try_get("status")?;
+    if status != "return_hold" && status != "available" {
+        return Err(AppError::conflict(
+            "write-off allowed from available or return_hold only",
+        ));
+    }
+    let cost: Decimal = row.try_get("current_cost")?;
+    let variant_id: String = row.try_get("variant_id")?;
+    let location_id: String = row.try_get("location_id")?;
+    let opex = account_by_purpose(&mut tx, "opex").await?;
+    let inv = account_by_purpose(&mut tx, "inventory_device").await?;
+    let posted = post_ledger(
+        &mut tx,
+        actor_id,
+        LedgerPost {
+            document_id: new_id(),
+            doc_type: "inventory_adjustment",
+            number_prefix: "WO",
+            period_id: request.period_id.clone(),
+            party_id: None,
+            originating_document_id: None,
+            linked_document_id: None,
+            offset_amount: None,
+            memo: request.memo.clone().unwrap_or_else(|| "write-off".into()),
+            lines: vec![
+                debit(opex, cost, None, "write-off"),
+                credit(inv, cost, None, "write-off"),
+            ],
+            reversal_of_journal_id: None,
+            source: "inventory_adjustment",
+        },
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE devices
+         SET status = 'written_off', current_cost = 0, location_id = NULL,
+             location_provenance = NULL, updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(device_id)
+    .execute(&mut *tx)
+    .await?;
+    super::stock::insert_stock_event(
+        &mut tx,
+        posted.posted_at,
+        &variant_id,
+        Some(device_id),
+        -Decimal::ONE,
+        cost,
+        "adjustment",
+        &posted.document_id,
+        &posted.journal_id,
+        actor_id,
+        &location_id,
+        "inherited_device_state",
+    )
+    .await?;
+    record_idempotency(
+        &mut tx,
+        actor_id,
+        &request.idempotency_key,
+        &hash,
+        &posted.document_id,
+        Some(&posted.journal_id),
+    )
+    .await?;
+    let view = load_document(&mut tx, &posted.document_id).await?;
+    tx.commit().await?;
+    Ok(view)
+}

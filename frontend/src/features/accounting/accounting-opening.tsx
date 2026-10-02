@@ -1,0 +1,435 @@
+import { StepFlow, StepPanel } from "@/components/step-flow"
+import { useEffect, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { toast } from "sonner"
+
+import { AccountField } from "@/components/account-field"
+import { AppSelect } from "@/components/app-select"
+import { errorMessage } from "@/components/form-utils"
+import { PeriodField } from "@/components/period-field"
+import { PostingReview } from "@/components/posting-review"
+import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import {
+  fetchParties,
+  fetchVariantUnitProfiles,
+  fetchVariants,
+  postOpening,
+  validateCatalogConversion,
+} from "@/lib/api"
+import { useIdempotencyKey } from "@/lib/idempotency"
+import { keys } from "@/lib/query-keys"
+import { parseStaffMoney } from "@/lib/money"
+import { positiveAmount, validJournalSide } from "./accounting-model"
+
+export function OpeningPanel({
+  onBusyChange,
+}: { onBusyChange?: (busy: boolean) => void } = {}) {
+  const variants = useQuery({
+    queryKey: keys.variants,
+    queryFn: () => fetchVariants(),
+  })
+  const unitProfiles = useQuery({
+    queryKey: keys.catalogUnitProfiles,
+    queryFn: fetchVariantUnitProfiles,
+  })
+  const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
+  const [periodId, setPeriodId] = useState("")
+  const [a1, setA1] = useState("")
+  const [d1, setD1] = useState("0.00")
+  const [c1, setC1] = useState("0.00")
+  const [p1, setP1] = useState("")
+  const [a2, setA2] = useState("")
+  const [d2, setD2] = useState("0.00")
+  const [c2, setC2] = useState("0.00")
+  const [p2, setP2] = useState("")
+  const [deviceVariant, setDeviceVariant] = useState("")
+  const [imei, setImei] = useState("")
+  const [deviceCost, setDeviceCost] = useState("")
+  const [accVariant, setAccVariant] = useState("")
+  const [accPackId, setAccPackId] = useState("")
+  const [accQty, setAccQty] = useState("")
+  const [accCost, setAccCost] = useState("")
+  const openingKey = useIdempotencyKey("ob")
+  const [pending, setPending] = useState(false)
+  useEffect(() => {
+    onBusyChange?.(pending)
+  }, [pending, onBusyChange])
+  const [postedOpeningNumber, setPostedOpeningNumber] = useState<string | null>(
+    null
+  )
+
+  const stockSummary =
+    deviceVariant || accVariant
+      ? [
+          deviceVariant ? "1 device" : null,
+          accVariant ? "1 accessory line" : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "No stock intake"
+  const selectedAccessoryProfile = (unitProfiles.data ?? []).find(
+    (profile) => profile.variant_id === accVariant
+  )
+  const selectedAccessoryPacks = (selectedAccessoryProfile?.packs ?? []).filter(
+    (pack) => pack.is_active
+  )
+  const selectedAccessoryPack = selectedAccessoryPacks.find(
+    (pack) => pack.id === accPackId
+  )
+  const selectedAccessoryUnit =
+    variants.data?.find((variant) => variant.id === accVariant)
+      ?.base_unit_symbol ?? selectedAccessoryProfile?.base_unit_symbol
+  const glCount = [a1, a2].filter(Boolean).length
+
+  if (postedOpeningNumber) {
+    return (
+      <section className="flex flex-col gap-5">
+        <header className="flex flex-col gap-1">
+          <h2 className="font-heading text-lg font-semibold">
+            Opening balances posted
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Document {postedOpeningNumber} now governs the posted stock and
+            ledger opening.
+          </p>
+        </header>
+        <Button type="button" onClick={() => setPostedOpeningNumber(null)}>
+          Post another opening
+        </Button>
+      </section>
+    )
+  }
+
+  return (
+    <section className="flex flex-col gap-5">
+      <StepFlow
+        finalAction={
+          <Button
+            type="button"
+            disabled={pending}
+            onClick={async () => {
+              setPending(true)
+              try {
+                if (accVariant && accQty && accCost && accPackId) {
+                  await validateCatalogConversion({
+                    pack_version_id: accPackId,
+                    quantity: accQty,
+                  })
+                }
+                const document = await postOpening({
+                  idempotency_key: openingKey.key,
+                  period_id: periodId,
+                  devices:
+                    deviceVariant && imei && deviceCost
+                      ? [
+                          {
+                            variant_id: deviceVariant,
+                            condition: "new",
+                            unit_cost:
+                              parseStaffMoney(deviceCost) ?? deviceCost,
+                            identifiers: [
+                              { identifier_type: "imei", value: imei },
+                            ],
+                          },
+                        ]
+                      : [],
+                  accessories:
+                    accVariant && accQty && accCost
+                      ? [
+                          {
+                            variant_id: accVariant,
+                            quantity: accQty,
+                            unit_cost: parseStaffMoney(accCost) ?? accCost,
+                            ...(accPackId
+                              ? { pack_version_id: accPackId }
+                              : {}),
+                          },
+                        ]
+                      : [],
+                  lines: [
+                    {
+                      account_id: a1,
+                      debit: parseStaffMoney(d1) ?? d1,
+                      credit: parseStaffMoney(c1) ?? c1,
+                      party_id: p1 || null,
+                    },
+                    {
+                      account_id: a2,
+                      debit: parseStaffMoney(d2) ?? d2,
+                      credit: parseStaffMoney(c2) ?? c2,
+                      party_id: p2 || null,
+                    },
+                  ].filter((line) => line.account_id),
+                })
+                openingKey.rotate()
+                setPostedOpeningNumber(document.doc_number)
+                toast.success(`Opening ${document.doc_number}`)
+              } catch (error) {
+                toast.error(errorMessage(error))
+              } finally {
+                setPending(false)
+              }
+            }}
+          >
+            {pending ? (
+              <>
+                <Spinner data-icon="inline-start" />
+                Posting…
+              </>
+            ) : (
+              "Post opening"
+            )}
+          </Button>
+        }
+        key={openingKey.key}
+        pending={pending}
+        steps={[
+          {
+            title: "Opening stock",
+            description:
+              "Choose the period and enter any opening inventory. Leave stock fields empty if there is none.",
+            valid: Boolean(
+              periodId &&
+              (!(deviceVariant || imei || deviceCost) ||
+                (deviceVariant && imei.trim() && positiveAmount(deviceCost))) &&
+              (!(accVariant || accQty || accCost) ||
+                (accVariant &&
+                  /^\d+(?:\.\d{1,4})?$/.test(accQty.trim()) &&
+                  Number(accQty) > 0 &&
+                  positiveAmount(accCost)))
+            ),
+            hint: "Choose a period and complete each selected stock item with positive quantity and cost.",
+          },
+          {
+            title: "Opening ledger",
+            description:
+              "Enter the balancing accounts and parties. Inventory value comes from the preceding step.",
+            valid: Boolean(
+              (glCount > 0 || deviceVariant || accVariant) &&
+              (!a1 || validJournalSide(d1, c1)) &&
+              (!a2 || validJournalSide(d2, c2))
+            ),
+            hint: "Enter opening balances. Each selected account needs a positive debit or credit.",
+          },
+          {
+            title: "Review opening balances",
+            description:
+              "Confirm the stock and ledger lines. The server checks the full balance before posting.",
+          },
+        ]}
+      >
+        <StepPanel step={0}>
+          <PeriodField id="ob-period" value={periodId} onChange={setPeriodId} />
+          <FieldGroup density="compact" layout="responsive-two-column">
+            <Field>
+              <FieldLabel htmlFor="ob-device">Opening device</FieldLabel>
+              <AppSelect
+                id="ob-device"
+                value={deviceVariant}
+                onChange={setDeviceVariant}
+                placeholder="Serialized variant"
+                options={(variants.data ?? [])
+                  .filter((row) => row.tracking_mode === "serialized")
+                  .map((row) => ({ value: row.id, label: row.sku }))}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ob-imei">IMEI</FieldLabel>
+              <Input
+                id="ob-imei"
+                value={imei}
+                onChange={(event) => setImei(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ob-dcost">Device cost</FieldLabel>
+              <Input
+                id="ob-dcost"
+                value={deviceCost}
+                onChange={(event) => setDeviceCost(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ob-acc">Opening accessory</FieldLabel>
+              <AppSelect
+                id="ob-acc"
+                value={accVariant}
+                onChange={(value) => {
+                  setAccVariant(value)
+                  setAccPackId("")
+                }}
+                placeholder="Quantity variant"
+                options={(variants.data ?? [])
+                  .filter((row) => row.tracking_mode === "quantity")
+                  .map((row) => ({
+                    value: row.id,
+                    label: `${row.sku}${row.base_unit_symbol ? ` · per ${row.base_unit_symbol}` : ""}`,
+                  }))}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ob-aunit">Transaction unit</FieldLabel>
+              <AppSelect
+                id="ob-aunit"
+                value={accPackId}
+                onChange={setAccPackId}
+                placeholder={
+                  selectedAccessoryUnit
+                    ? `Stock unit (${selectedAccessoryUnit})`
+                    : "Stock unit"
+                }
+                disabled={!accVariant}
+                options={[
+                  {
+                    value: "",
+                    label: selectedAccessoryUnit
+                      ? `Stock unit (${selectedAccessoryUnit})`
+                      : "Stock unit",
+                  },
+                  ...selectedAccessoryPacks.map((pack) => ({
+                    value: pack.id,
+                    label: `${pack.name} (${pack.symbol}) · ${pack.stock_numerator}/${pack.stock_denominator} ${selectedAccessoryUnit ?? "stock"}`,
+                  })),
+                ]}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ob-aqty">
+                Accessory qty
+                {selectedAccessoryPack
+                  ? ` (${selectedAccessoryPack.symbol})`
+                  : selectedAccessoryUnit
+                    ? ` (${selectedAccessoryUnit})`
+                    : ""}
+              </FieldLabel>
+              <Input
+                id="ob-aqty"
+                value={accQty}
+                onChange={(event) => setAccQty(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ob-acost">
+                Accessory unit cost
+                {selectedAccessoryPack
+                  ? ` per ${selectedAccessoryPack.symbol}`
+                  : ""}
+              </FieldLabel>
+              <Input
+                id="ob-acost"
+                value={accCost}
+                onChange={(event) => setAccCost(event.target.value)}
+                autoComplete="off"
+              />
+            </Field>
+          </FieldGroup>
+        </StepPanel>
+        <StepPanel step={1}>
+          <FieldGroup
+            density="compact"
+            className="grid sm:grid-cols-2 xl:grid-cols-4"
+          >
+            <AccountField
+              id="ob-a1"
+              label="Account 1"
+              value={a1}
+              onChange={setA1}
+            />
+            <Field>
+              <FieldLabel htmlFor="ob-d1">Debit 1</FieldLabel>
+              <Input
+                id="ob-d1"
+                value={d1}
+                onChange={(event) => setD1(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ob-c1">Credit 1</FieldLabel>
+              <Input
+                id="ob-c1"
+                value={c1}
+                onChange={(event) => setC1(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ob-p1">Party 1</FieldLabel>
+              <AppSelect
+                id="ob-p1"
+                value={p1}
+                onChange={setP1}
+                placeholder="Party"
+                options={(parties.data ?? []).map((party) => ({
+                  value: party.id,
+                  label: party.display_name,
+                }))}
+              />
+            </Field>
+            <AccountField
+              id="ob-a2"
+              label="Account 2"
+              value={a2}
+              onChange={setA2}
+            />
+            <Field>
+              <FieldLabel htmlFor="ob-d2">Debit 2</FieldLabel>
+              <Input
+                id="ob-d2"
+                value={d2}
+                onChange={(event) => setD2(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ob-c2">Credit 2</FieldLabel>
+              <Input
+                id="ob-c2"
+                value={c2}
+                onChange={(event) => setC2(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ob-p2">Party 2</FieldLabel>
+              <AppSelect
+                id="ob-p2"
+                value={p2}
+                onChange={setP2}
+                placeholder="Party"
+                options={(parties.data ?? []).map((party) => ({
+                  value: party.id,
+                  label: party.display_name,
+                }))}
+              />
+            </Field>
+          </FieldGroup>
+        </StepPanel>
+        <StepPanel step={2}>
+          <PostingReview
+            items={[
+              { label: "Stock", value: stockSummary },
+              {
+                label: "Ledger entries",
+                value:
+                  glCount === 0
+                    ? "No ledger entries"
+                    : `${glCount} line${glCount === 1 ? "" : "s"}`,
+              },
+              {
+                label: "After posting",
+                value: "Opening stock and account balances will be recorded.",
+              },
+            ]}
+            warning={
+              !periodId ? (
+                <p className="text-sm text-muted-foreground">
+                  Open period required before post.
+                </p>
+              ) : undefined
+            }
+          />
+        </StepPanel>
+      </StepFlow>
+    </section>
+  )
+}

@@ -1,0 +1,375 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+
+import type { AuthUser, StockMovement } from "@/lib/types"
+import { StockMovementsWorkspace } from "./stock-movements-workspace"
+
+const authMock = vi.hoisted(() => ({
+  user: { id: "u1", username: "books", role: "accountant" } as AuthUser,
+}))
+const originalViewportWidth = window.innerWidth
+
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({
+    user: authMock.user,
+    isLoading: false,
+    isError: false,
+    login: vi.fn(),
+    logout: vi.fn(),
+  }),
+}))
+
+vi.mock("@/components/ui/sidebar", () => ({
+  SidebarTrigger: ({ className }: { className?: string }) => (
+    <button type="button" className={className} aria-label="Toggle Sidebar" />
+  ),
+}))
+
+afterEach(() => {
+  authMock.user = { id: "u1", username: "books", role: "accountant" }
+  vi.unstubAllGlobals()
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: originalViewportWidth,
+  })
+})
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  })
+}
+
+function renderWorkspace() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rootRoute = createRootRoute()
+  const pageRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/stock-movements",
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <StockMovementsWorkspace />
+      </QueryClientProvider>
+    ),
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([pageRoute]),
+    history: createMemoryHistory({ initialEntries: ["/stock-movements"] }),
+  })
+  return render(<RouterProvider router={router} />)
+}
+
+function movement(
+  id: string,
+  legacy = false,
+  overrides: Partial<StockMovement> = {}
+): StockMovement {
+  return {
+    id,
+    occurred_at: "2026-02-02T10:00:00Z",
+    event_kind: "sale",
+    quantity: "-1",
+    base_unit_symbol: "pc",
+    pack_name: null,
+    pack_symbol: null,
+    transaction_quantity: null,
+    unit_cost: "5.00",
+    value_amount: "-5.00",
+    location_id: "loc-1",
+    location_code: "MAIN",
+    location_name: "Current shop",
+    location_provenance: legacy
+      ? "legacy_current_shop_backfill"
+      : "captured_current_shop",
+    variant_id: "variant-1",
+    sku: "MOVE-Q",
+    variant_name: "Quantity stock",
+    product_name: "Movement product",
+    device_id: null,
+    document_id: "document-1",
+    document_number: "SALE-0001",
+    document_type: "sale",
+    journal_id: "journal-1",
+    actor_username: "books",
+    reason: "Counter sale",
+    ...overrides,
+  }
+}
+
+function mockDependencies(movementResponse: Response | (() => Response)) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      if (input.endsWith("/api/inventory/locations")) return json([])
+      if (input.endsWith("/api/variants")) return json([])
+      if (input.includes("/api/inventory/stock-movements")) {
+        return typeof movementResponse === "function"
+          ? movementResponse()
+          : movementResponse.clone()
+      }
+      return json({ error: { code: "not_found", message: input } }, 404)
+    })
+  )
+}
+
+describe("StockMovementsWorkspace", () => {
+  it("renders posted facts, document navigation, legacy provenance, and stable next-page requests", async () => {
+    const urls: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        urls.push(input)
+        if (input.endsWith("/api/inventory/locations")) return json([])
+        if (input.endsWith("/api/variants")) return json([])
+        if (input.includes("cursor=")) {
+          return json({
+            rows: [movement("movement-b")],
+            next_cursor: null,
+            limit: 50,
+          })
+        }
+        return json({
+          rows: [movement("movement-c", true)],
+          next_cursor: "2026-02-02T10:00:00+00:00~movement-c",
+          limit: 50,
+        })
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    expect(await screen.findByText("SALE-0001")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "SALE-0001" })).toHaveAttribute(
+      "href",
+      "/documents/document-1"
+    )
+    await user.click(
+      screen.getByRole("button", {
+        name: /View movement details for Movement product/,
+      })
+    )
+    expect(
+      screen.getByText(/historical warehouse was not recorded/i)
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Close movement details" })
+    )
+
+    await user.click(screen.getByRole("button", { name: "Next page" }))
+    await waitFor(() =>
+      expect(urls.some((url) => url.includes("cursor="))).toBe(true)
+    )
+  })
+
+  it("shows empty and recoverable error states", async () => {
+    let attempts = 0
+    mockDependencies(() => {
+      attempts += 1
+      return attempts === 1
+        ? json({ error: { code: "temporary", message: "Try again" } }, 400)
+        : json({ rows: [], next_cursor: null, limit: 50 })
+    })
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    expect(
+      await screen.findByText("Could not load stock movements")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Retry" }))
+    expect(
+      await screen.findByText("No stock movements found")
+    ).toBeInTheDocument()
+  })
+
+  it("does not expose values to cashiers", async () => {
+    authMock.user = { id: "u2", username: "till", role: "cashier" }
+    vi.stubGlobal("fetch", vi.fn())
+    renderWorkspace()
+
+    expect(
+      await screen.findByText("Stock movement history is restricted")
+    ).toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it("distinguishes transactional returns from sale and purchase reversals", async () => {
+    mockDependencies(
+      json({
+        rows: [
+          movement("sale-reversal", false, {
+            event_kind: "return_in",
+            document_type: "reversal",
+          }),
+          movement("purchase-reversal", false, {
+            event_kind: "return_out",
+            document_type: "reversal",
+          }),
+          movement("sale-return", false, {
+            event_kind: "return_in",
+            document_type: "sale_return",
+          }),
+          movement("purchase-return", false, {
+            event_kind: "return_out",
+            document_type: "purchase_return",
+          }),
+        ],
+        next_cursor: null,
+        limit: 50,
+      })
+    )
+    renderWorkspace()
+
+    expect(await screen.findByText("Stock in · reversal")).toBeInTheDocument()
+    expect(screen.getByText("Stock out · reversal")).toBeInTheDocument()
+    expect(screen.getByText("Customer return in")).toBeInTheDocument()
+    expect(screen.getByText("Supplier return out")).toBeInTheDocument()
+  })
+
+  it("renders a near-midnight instant in explicitly labeled UTC", async () => {
+    mockDependencies(
+      json({
+        rows: [
+          movement("near-midnight", false, {
+            occurred_at: "2026-02-02T23:45:00-05:00",
+          }),
+        ],
+        next_cursor: null,
+        limit: 50,
+      })
+    )
+    renderWorkspace()
+
+    expect(await screen.findByText(/3 Feb 2026, 04:45 UTC/)).toBeInTheDocument()
+  })
+
+  it("shows and recovers failed location filter options", async () => {
+    let locationAttempts = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/inventory/locations")) {
+          locationAttempts += 1
+          return locationAttempts === 1
+            ? json({ error: { code: "temporary", message: "Try again" } }, 400)
+            : json([
+                {
+                  id: "loc-1",
+                  code: "MAIN",
+                  name: "Current shop",
+                  is_active: true,
+                  is_current: true,
+                  can_be_current: true,
+                  created_at: "2026-02-01T00:00:00Z",
+                  updated_at: "2026-02-01T00:00:00Z",
+                },
+              ])
+        }
+        if (input.endsWith("/api/variants")) return json([])
+        if (input.includes("/api/inventory/stock-movements")) {
+          return json({ rows: [], next_cursor: null, limit: 50 })
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: /^Filters/ }))
+
+    expect(
+      await screen.findByText("Could not load location filters")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Could not load location filters")
+      ).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole("combobox", { name: "Location" })).toBeEnabled()
+  })
+
+  it("updates the persistent desktop details when a different movement is selected", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 1440,
+    })
+    mockDependencies(
+      json({
+        rows: [
+          movement("first"),
+          movement("second", false, {
+            product_name: "Second product",
+            document_id: "document-2",
+            document_number: "PUR-0002",
+          }),
+        ],
+        next_cursor: null,
+        limit: 50,
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    const details = await screen.findByRole("complementary", {
+      name: "Selected movement details",
+    })
+    expect(within(details).getByText("SALE-0001")).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", {
+        name: /View movement details for Second product/,
+      })
+    )
+    expect(within(details).getByText("PUR-0002")).toBeInTheDocument()
+    expect(
+      within(details).getByRole("link", { name: "Open source document" })
+    ).toHaveAttribute("href", "/documents/document-2")
+  })
+
+  it("applies a device filter from the mobile bottom drawer", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    })
+    const urls: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        urls.push(input)
+        if (input.endsWith("/api/inventory/locations")) return json([])
+        if (input.endsWith("/api/variants")) return json([])
+        if (input.includes("/api/inventory/stock-movements")) {
+          return json({ rows: [], next_cursor: null, limit: 50 })
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    await user.click(await screen.findByRole("button", { name: "Filters" }))
+    const filterDrawer = screen.getByRole("dialog", {
+      name: "Filter movements",
+    })
+    await user.type(
+      within(filterDrawer).getByRole("textbox", { name: "Device ID" }),
+      "dev-7"
+    )
+    await user.click(
+      within(filterDrawer).getByRole("button", { name: "Apply filters" })
+    )
+    await waitFor(() =>
+      expect(urls.some((url) => url.includes("device_id=dev-7"))).toBe(true)
+    )
+  })
+})

@@ -1,0 +1,187 @@
+"use client"
+
+import * as React from "react"
+import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
+import { cn } from "cn"
+
+import { Button } from "@/components/ui/button"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { Cancel01Icon } from "@hugeicons/core-free-icons"
+
+function Sheet({ ...props }: SheetPrimitive.Root.Props) {
+  return <SheetPrimitive.Root data-slot="sheet" {...props} />
+}
+
+function SheetTrigger({ ...props }: SheetPrimitive.Trigger.Props) {
+  return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />
+}
+
+function SheetClose({ ...props }: SheetPrimitive.Close.Props) {
+  return <SheetPrimitive.Close data-slot="sheet-close" {...props} />
+}
+
+function SheetPortal({ ...props }: SheetPrimitive.Portal.Props) {
+  return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />
+}
+
+function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
+  return (
+    <SheetPrimitive.Backdrop
+      data-slot="sheet-overlay"
+      className={cn(
+        "fixed inset-0 z-50 bg-black/30 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-backdrop-filter:backdrop-blur-sm",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+function SheetContent({
+  className,
+  children,
+  side = "right",
+  showCloseButton = true,
+  overlayClassName,
+  variant = "default",
+  printHidden = false,
+  motion = "default",
+  ...props
+}: SheetPrimitive.Popup.Props & {
+  side?: "top" | "right" | "bottom" | "left"
+  showCloseButton?: boolean
+  overlayClassName?: string
+  variant?:
+    | "default"
+    | "compact-fields"
+    | "content-height"
+    | "adaptive-width"
+    | "catalog-profile"
+  printHidden?: boolean
+  motion?: "default" | "layered"
+}) {
+  return (
+    <SheetPortal className={cn(printHidden && "no-print")}>
+      <SheetOverlay className={overlayClassName} />
+      <SheetPrimitive.Popup
+        data-slot="sheet-content"
+        data-side={side}
+        data-variant={variant}
+        data-motion={motion}
+        className={cn(
+          "fixed z-50 flex max-w-[calc(100vw-1rem)] flex-col rounded-lg bg-popover bg-clip-padding text-sm text-popover-foreground shadow-xl transition duration-200 ease-in-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:max-w-none data-[side=bottom]:rounded-none data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:top-2 data-[side=left]:bottom-2 data-[side=left]:left-2 data-[side=left]:h-[calc(100dvh-1rem)] data-[side=left]:w-3/4 data-[side=left]:overflow-hidden data-[side=left]:border data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:top-2 data-[side=right]:right-2 data-[side=right]:bottom-2 data-[side=right]:h-[calc(100dvh-1rem)] data-[side=right]:w-3/4 data-[side=right]:overflow-hidden data-[side=right]:border data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:max-w-none data-[side=top]:rounded-none data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm data-[side=left]:lg:top-3 data-[side=left]:lg:bottom-3 data-[side=left]:lg:h-[calc(100dvh-1.5rem)] data-[side=right]:lg:top-3 data-[side=right]:lg:bottom-3 data-[side=right]:lg:h-[calc(100dvh-1.5rem)] rtl:data-[side=left]:data-ending-style:-translate-x-[-2.5rem] rtl:data-[side=left]:data-starting-style:-translate-x-[-2.5rem] rtl:data-[side=right]:data-ending-style:-translate-x-[2.5rem] rtl:data-[side=right]:data-starting-style:-translate-x-[2.5rem]",
+          variant === "catalog-profile" &&
+            "data-nested-dialog-open:scale-[0.98] data-nested-dialog-open:duration-400 data-nested-dialog-open:ease-[cubic-bezier(0.22,1,0.36,1)] data-[side=left]:w-full data-[side=left]:data-nested-dialog-open:translate-x-2 data-[side=right]:w-full data-[side=right]:data-nested-dialog-open:-translate-x-2 motion-reduce:transition-none data-[side=left]:sm:max-w-xl data-[side=right]:sm:max-w-xl data-[side=left]:lg:max-w-2xl data-[side=right]:lg:max-w-2xl",
+          variant === "compact-fields" && "[&_[data-slot=field]]:gap-1.5",
+          variant === "adaptive-width" &&
+            "motion-safe:transition-[width,max-width,translate,opacity] motion-reduce:transition-none",
+          variant === "content-height" &&
+            "max-h-[94dvh] data-[side=left]:top-1/2 data-[side=left]:bottom-auto data-[side=left]:h-auto data-[side=left]:-translate-y-1/2 data-[side=right]:top-1/2 data-[side=right]:bottom-auto data-[side=right]:h-auto data-[side=right]:-translate-y-1/2 data-[side=left]:lg:top-1/2 data-[side=left]:lg:bottom-auto data-[side=left]:lg:h-auto data-[side=right]:lg:top-1/2 data-[side=right]:lg:bottom-auto data-[side=right]:lg:h-auto",
+          motion === "layered" &&
+            "duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] data-ending-style:duration-200 data-ending-style:ease-in-out data-[side=left]:data-starting-style:translate-x-[calc(-100%-0.75rem)] data-[side=right]:data-starting-style:translate-x-[calc(100%+0.75rem)] motion-reduce:transition-none rtl:data-[side=left]:data-starting-style:-translate-x-[calc(-100%-0.75rem)] rtl:data-[side=right]:data-starting-style:-translate-x-[calc(100%+0.75rem)]",
+          className
+        )}
+        {...props}
+      >
+        {children}
+        {showCloseButton && (
+          <SheetPrimitive.Close
+            data-slot="sheet-close"
+            render={
+              <Button
+                variant="ghost"
+                className="absolute end-4 top-4 bg-secondary"
+                size="icon-sm"
+              />
+            }
+          >
+            <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+            <span className="sr-only">Close</span>
+          </SheetPrimitive.Close>
+        )}
+      </SheetPrimitive.Popup>
+    </SheetPortal>
+  )
+}
+
+function SheetHeader({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"div"> & { variant?: "default" | "task" }) {
+  return (
+    <div
+      data-slot="sheet-header"
+      data-variant={variant}
+      className={cn(
+        "flex flex-col gap-1.5 p-6",
+        variant === "task" && "shrink-0 px-5 pt-6 pb-3",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+function SheetFooter({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"div"> & { variant?: "default" | "task" }) {
+  return (
+    <div
+      data-slot="sheet-footer"
+      data-variant={variant}
+      className={cn(
+        "mt-auto flex flex-col gap-2 p-6",
+        variant === "task" &&
+          "shrink-0 border-t bg-background px-5 py-4 safe-area-footer",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+function SheetTitle({
+  className,
+  variant = "default",
+  ...props
+}: SheetPrimitive.Title.Props & { variant?: "default" | "task" }) {
+  return (
+    <SheetPrimitive.Title
+      data-slot="sheet-title"
+      data-variant={variant}
+      className={cn(
+        "font-heading text-base font-medium text-foreground",
+        variant === "task" && "text-lg font-semibold",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+function SheetDescription({
+  className,
+  ...props
+}: SheetPrimitive.Description.Props) {
+  return (
+    <SheetPrimitive.Description
+      data-slot="sheet-description"
+      className={cn("text-sm text-muted-foreground", className)}
+      {...props}
+    />
+  )
+}
+
+export {
+  Sheet,
+  SheetTrigger,
+  SheetClose,
+  SheetContent,
+  SheetHeader,
+  SheetFooter,
+  SheetTitle,
+  SheetDescription,
+}

@@ -1,0 +1,426 @@
+use std::collections::HashMap;
+
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use sqlx::{Postgres, Row, Transaction};
+
+use crate::error::AppError;
+use crate::ids::new_id;
+use crate::money::round_money;
+
+use super::ledger::{
+    chart_account, credit, debit, load_purpose_chart, parse_money_field, parse_qty_field,
+};
+use super::posting::BalancedLine;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SettlementInput {
+    pub method: String,
+    pub amount: String,
+    pub terminal_reference: Option<String>,
+    pub cash_session_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct IdentifierInput {
+    pub identifier_type: String,
+    pub value: String,
+    pub manufacturer_scope: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct DeviceIntake {
+    pub variant_id: String,
+    pub condition: String,
+    pub unit_cost: String,
+    pub identifiers: Vec<IdentifierInput>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AccessoryIntake {
+    pub variant_id: String,
+    pub quantity: String,
+    pub unit_cost: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_version_id: Option<String>,
+    /// Opt-in lot/expiry facts (L1=A). Required only when the variant has
+    /// lot tracking enabled; otherwise ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplier_lot_code: Option<String>,
+    /// Calendar date `YYYY-MM-DD`. Required only for expiry-tracked variants.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expiry_date: Option<chrono::NaiveDate>,
+    /// Explicit supplier for non-purchase intake (opening, surplus).
+    /// Purchase intake defaults to the document party.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplier_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AllocationInput {
+    pub document_id: String,
+    pub amount: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedSettlement {
+    pub method: String,
+    pub amount: Decimal,
+    pub terminal_reference: Option<String>,
+    pub cash_session_id: Option<String>,
+}
+
+pub fn parse_condition(value: &str) -> Result<&str, AppError> {
+    match value {
+        "new" | "used" | "refurbished" => Ok(value),
+        _ => Err(AppError::validation(
+            "condition must be new, used, or refurbished",
+        )),
+    }
+}
+
+pub fn parse_identifiers(
+    required_kind: &str,
+    identifiers: &[IdentifierInput],
+) -> Result<Vec<IdentifierInput>, AppError> {
+    if identifiers.is_empty() {
+        return Err(AppError::validation("device identifiers are required"));
+    }
+    let mut parsed = Vec::new();
+    let mut has_required = false;
+    for item in identifiers {
+        let value = item.value.trim();
+        if value.is_empty() || value.len() > 64 {
+            return Err(AppError::validation("identifier value is required"));
+        }
+        match item.identifier_type.as_str() {
+            "imei" => {
+                if !value.chars().all(|ch| ch.is_ascii_digit())
+                    || value.len() < 8
+                    || value.len() > 16
+                {
+                    return Err(AppError::validation(
+                        "IMEI must be 8 to 16 digits; uniqueness is not authenticity",
+                    ));
+                }
+                if item
+                    .manufacturer_scope
+                    .as_ref()
+                    .is_some_and(|s| !s.is_empty())
+                {
+                    return Err(AppError::validation(
+                        "IMEI must not have manufacturer_scope",
+                    ));
+                }
+                if required_kind == "imei" {
+                    has_required = true;
+                }
+                parsed.push(IdentifierInput {
+                    identifier_type: "imei".into(),
+                    value: value.to_string(),
+                    manufacturer_scope: None,
+                });
+            }
+            "serial" => {
+                let scope = item
+                    .manufacturer_scope
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| AppError::validation("serial requires manufacturer_scope"))?;
+                if required_kind == "serial" {
+                    has_required = true;
+                }
+                parsed.push(IdentifierInput {
+                    identifier_type: "serial".into(),
+                    value: value.to_string(),
+                    manufacturer_scope: Some(scope.to_string()),
+                });
+            }
+            _ => {
+                return Err(AppError::validation(
+                    "identifier_type must be imei or serial",
+                ));
+            }
+        }
+    }
+    if !has_required {
+        return Err(AppError::validation(format!(
+            "device requires a {required_kind} identifier"
+        )));
+    }
+    Ok(parsed)
+}
+
+pub fn parse_settlements(input: &[SettlementInput]) -> Result<Vec<ParsedSettlement>, AppError> {
+    if input.is_empty() {
+        return Err(AppError::validation("at least one settlement is required"));
+    }
+    let mut parsed = Vec::new();
+    let mut total = Decimal::ZERO;
+    for item in input {
+        let amount = parse_money_field(&item.amount, "settlement amount")?;
+        if amount <= Decimal::ZERO {
+            return Err(AppError::validation("settlement amount must be positive"));
+        }
+        match item.method.as_str() {
+            "cash" | "bank_transfer" | "on_account" | "card_terminal" => {}
+            _ => {
+                return Err(AppError::validation(
+                    "settlement method must be cash, card_terminal, bank_transfer, or on_account",
+                ));
+            }
+        }
+        if item.method == "card_terminal" {
+            let reference = item
+                .terminal_reference
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| {
+                    AppError::validation("card_terminal requires terminal_reference (never PAN)")
+                })?;
+            if reference.len() > 80 {
+                return Err(AppError::validation("terminal_reference is too long"));
+            }
+        }
+        total += amount;
+        parsed.push(ParsedSettlement {
+            method: item.method.clone(),
+            amount,
+            terminal_reference: item
+                .terminal_reference
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string),
+            cash_session_id: item
+                .cash_session_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string),
+        });
+    }
+    let _ = total;
+    Ok(parsed)
+}
+
+pub fn settlements_total(items: &[ParsedSettlement]) -> Decimal {
+    items
+        .iter()
+        .fold(Decimal::ZERO, |sum, item| sum + item.amount)
+}
+
+pub async fn require_open_cash_session(
+    tx: &mut Transaction<'_, Postgres>,
+    session_id: &str,
+) -> Result<(), AppError> {
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM cash_sessions WHERE id = $1 FOR UPDATE")
+            .bind(session_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    match status.as_deref() {
+        Some("open") => Ok(()),
+        Some(_) => Err(AppError::conflict("cash session is closed")),
+        None => Err(AppError::not_found("cash session not found")),
+    }
+}
+
+pub async fn record_settlements(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: &str,
+    actor_id: &str,
+    items: &[ParsedSettlement],
+) -> Result<(), AppError> {
+    if items.iter().any(|item| item.method == "card_terminal") {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('card_clearing'))")
+            .execute(&mut **tx)
+            .await?;
+    }
+    for item in items {
+        if item.method == "on_account" {
+            continue;
+        }
+        if let Some(session_id) = item.cash_session_id.as_deref() {
+            if item.method != "cash" {
+                return Err(AppError::validation(
+                    "cash_session_id is only valid for cash settlements",
+                ));
+            }
+            require_open_cash_session(tx, session_id).await?;
+        }
+        sqlx::query(
+            "INSERT INTO recorded_settlements (
+                id, document_id, method, amount, terminal_reference, cash_session_id,
+                created_by_user_id
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        )
+        .bind(new_id())
+        .bind(document_id)
+        .bind(&item.method)
+        .bind(item.amount)
+        .bind(&item.terminal_reference)
+        .bind(&item.cash_session_id)
+        .bind(actor_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn settlement_gl_lines(
+    tx: &mut Transaction<'_, Postgres>,
+    items: &[ParsedSettlement],
+    party_id: Option<&str>,
+    inbound: bool,
+    on_account_purpose: &str,
+) -> Result<(Vec<BalancedLine>, Decimal), AppError> {
+    let chart = load_purpose_chart(tx).await?;
+    settlement_gl_lines_from_chart(&chart, items, party_id, inbound, on_account_purpose)
+}
+
+pub fn settlement_gl_lines_from_chart(
+    chart: &HashMap<String, String>,
+    items: &[ParsedSettlement],
+    party_id: Option<&str>,
+    inbound: bool,
+    on_account_purpose: &str,
+) -> Result<(Vec<BalancedLine>, Decimal), AppError> {
+    let mut lines = Vec::new();
+    let mut on_account = Decimal::ZERO;
+    for item in items {
+        let purpose = match item.method.as_str() {
+            "cash" => "cash",
+            "bank_transfer" => "bank",
+            "card_terminal" => "card_clearing",
+            "on_account" => on_account_purpose,
+            _ => unreachable!(),
+        };
+        let account_id = chart_account(chart, purpose)?;
+        if item.method == "on_account" {
+            on_account += item.amount;
+        }
+        let party = if item.method == "on_account" {
+            party_id.map(str::to_string)
+        } else {
+            None
+        };
+        if inbound {
+            lines.push(debit(account_id, item.amount, party, &item.method));
+        } else {
+            lines.push(credit(account_id, item.amount, party, &item.method));
+        }
+    }
+    Ok((lines, on_account))
+}
+
+pub async fn load_party_flags(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: &str,
+) -> Result<(bool, bool, bool), AppError> {
+    let row = sqlx::query("SELECT is_customer, is_supplier, is_active FROM parties WHERE id = $1")
+        .bind(party_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::validation("party not found"))?;
+    let active: bool = row.try_get("is_active")?;
+    if !active {
+        return Err(AppError::validation("party is inactive"));
+    }
+    Ok((
+        row.try_get("is_customer")?,
+        row.try_get("is_supplier")?,
+        active,
+    ))
+}
+
+pub async fn require_service(
+    tx: &mut Transaction<'_, Postgres>,
+    service_id: &str,
+) -> Result<(), AppError> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM services WHERE id = $1 AND is_active = TRUE)",
+    )
+    .bind(service_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if exists {
+        Ok(())
+    } else {
+        Err(AppError::validation("service not found"))
+    }
+}
+
+pub fn reject_duplicate_values<'a>(
+    values: impl IntoIterator<Item = &'a str>,
+    field: &str,
+) -> Result<(), AppError> {
+    let mut seen = std::collections::HashSet::new();
+    for value in values {
+        if value.is_empty() {
+            continue;
+        }
+        if !seen.insert(value) {
+            return Err(AppError::validation(format!(
+                "duplicate {field} in request"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn accessory_qty(value: &str) -> Result<Decimal, AppError> {
+    let qty = parse_qty_field(value, "quantity")?;
+    if qty <= Decimal::ZERO {
+        return Err(AppError::validation("quantity must be positive"));
+    }
+    Ok(qty)
+}
+
+pub fn money_positive(value: &str, field: &str) -> Result<Decimal, AppError> {
+    let amount = parse_money_field(value, field)?;
+    if amount < Decimal::ZERO {
+        return Err(AppError::validation(format!("{field} cannot be negative")));
+    }
+    Ok(round_money(amount))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settlements_must_be_positive() {
+        let error = parse_settlements(&[SettlementInput {
+            method: "cash".into(),
+            amount: "0.00".into(),
+            terminal_reference: None,
+            cash_session_id: None,
+        }])
+        .unwrap_err();
+        assert_eq!(error.code, "validation_failed");
+    }
+
+    #[test]
+    fn rejects_duplicate_ids_in_request() {
+        let error = reject_duplicate_values(["a", "b", "a"], "device_id").unwrap_err();
+        assert_eq!(error.code, "validation_failed");
+        assert!(error.message.contains("device_id"));
+        reject_duplicate_values(["a", "b"], "device_id").unwrap();
+    }
+
+    #[test]
+    fn card_requires_reference_not_pan() {
+        let error = parse_settlements(&[SettlementInput {
+            method: "card_terminal".into(),
+            amount: "10.00".into(),
+            terminal_reference: None,
+            cash_session_id: None,
+        }])
+        .unwrap_err();
+        assert!(error.message.contains("terminal_reference"));
+    }
+}

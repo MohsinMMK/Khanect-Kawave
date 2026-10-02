@@ -1,0 +1,1148 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import type { ReactNode } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
+
+import { SidebarProvider } from "@/components/ui/sidebar"
+import { PurchasesWorkspace } from "./purchases-workspace"
+import type { DocumentListRow } from "@/lib/types"
+
+// jsdom has no panel geometry; browser checks exercise the actual resize handle.
+vi.mock("@/components/ui/resizable", () => ({
+  ResizablePanelGroup: ({ children }: { children: ReactNode }) => (
+    <div>{children}</div>
+  ),
+  ResizablePanel: ({ children }: { children: ReactNode }) => (
+    <div>{children}</div>
+  ),
+  ResizableHandle: () => <div />,
+}))
+
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({
+    user: { id: "u1", username: "books", role: "accountant" },
+    isLoading: false,
+    isError: false,
+    login: vi.fn(),
+    logout: vi.fn(),
+  }),
+}))
+
+const originalViewportWidth = window.innerWidth
+beforeEach(() => {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: 1280,
+  })
+})
+
+afterEach(() => {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: originalViewportWidth,
+  })
+  vi.unstubAllGlobals()
+})
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  })
+}
+
+const purchase = {
+  id: "po1",
+  doc_type: "supplier_purchase",
+  status: "posted",
+  doc_number: "PO-1",
+  period_id: "per1",
+  party_id: "p1",
+  originating_document_id: null,
+  linked_document_id: null,
+  currency: "QAR",
+  memo: "",
+  offset_amount: null,
+  posted_at: "2026-01-01T00:00:00Z",
+  journal_id: "j1",
+  tax_status: "not_configured",
+  tax_applied: false,
+  lines: [
+    {
+      line_no: 1,
+      line_kind: "accessory",
+      variant_id: "v-acc",
+      device_id: null,
+      service_id: null,
+      quantity: "2.0000",
+      unit_price: "10.00",
+      unit_cost: "8.00",
+      line_amount: "20.00",
+      memo: "",
+      identity: {
+        recorded_at_posting: true,
+        product_name: "Case",
+        variant_name: "Clear",
+        sku: "QA-ACC",
+        imeis: [],
+        serial: null,
+        serial_manufacturer_scope: null,
+        service_name: null,
+        base_unit_name: "Each",
+        base_unit_symbol: "ea",
+        stock_precision_class: "whole",
+      },
+    },
+  ],
+  journal_lines: [],
+  settlements: [],
+  original_on_account: "0.00",
+}
+
+function renderPurchases() {
+  const legacyFetch = globalThis.fetch
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes("/api/documents/page?")) {
+        const params = new URL(url, "http://localhost").searchParams
+        const scope = params.get("scope") ?? "purchases"
+        const types =
+          scope === "purchases"
+            ? ["supplier_purchase", "customer_purchase"]
+            : [scope]
+        const responses = await Promise.all(
+          types.map((type) =>
+            legacyFetch(`/api/documents?doc_type=${type}`, init)
+          )
+        )
+        const rows = (await Promise.all(
+          responses.map((response) => response.json())
+        )) as DocumentListRow[][]
+        const search = (params.get("search") ?? "").toLowerCase()
+        const matched = rows.flat().filter((row) => {
+          const identity = (row.lines ?? [])
+            .map((line) => JSON.stringify(line.identity ?? ""))
+            .join(" ")
+          const text = [
+            row.doc_number,
+            row.party_name ?? "",
+            row.search_text ?? "",
+            identity,
+          ]
+            .join(" ")
+            .toLowerCase()
+          const day = row.posted_at?.slice(0, 10) ?? ""
+          return (
+            text.includes(search) &&
+            (!params.get("date_from") ||
+              day >= (params.get("date_from") ?? "")) &&
+            (!params.get("date_to") || day <= (params.get("date_to") ?? ""))
+          )
+        })
+        matched.sort((left, right) =>
+          (right.posted_at ?? "").localeCompare(left.posted_at ?? "")
+        )
+        if (params.get("oldest_first") === "true") matched.reverse()
+        const offset = Number(params.get("offset") ?? 0)
+        const limit = Number(params.get("limit") ?? 50)
+        return json({
+          rows: matched.slice(offset, offset + limit),
+          has_more: matched.length > offset + limit,
+        })
+      }
+      const originMatch = url.match(/\/api\/documents\/([^/]+)\/returns$/)
+      if (originMatch) {
+        const response = await legacyFetch(
+          "/api/documents?doc_type=purchase_return",
+          init
+        )
+        const rows = (await response.json()) as DocumentListRow[]
+        return json(
+          rows.filter((row) => row.originating_document_id === originMatch[1])
+        )
+      }
+      return legacyFetch(url, init)
+    })
+  )
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <Outlet />
+      </QueryClientProvider>
+    ),
+  })
+  const purchasesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/purchases",
+    component: PurchasesWorkspace,
+  })
+  const documentRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/documents/$documentId",
+    component: () => <p>Document page</p>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([purchasesRoute, documentRoute]),
+    history: createMemoryHistory({ initialEntries: ["/purchases"] }),
+  })
+  return render(
+    <SidebarProvider>
+      <RouterProvider router={router} />
+    </SidebarProvider>
+  )
+}
+
+describe("PurchasesWorkspace", () => {
+  it("expands and closes a bill reader without losing its tab or selected bill", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/api/documents?doc_type=supplier_purchase"))
+          return json([purchase])
+        if (input.endsWith("/api/documents/po1")) return json(purchase)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+    await user.click(await screen.findByRole("tab", { name: "Identifiers" }))
+    await user.click(screen.getByRole("button", { name: "Expand bill reader" }))
+    expect(
+      screen.queryByRole("region", { name: "purchases bill list" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Identifiers" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    await user.click(screen.getByRole("button", { name: "Show bill list" }))
+    expect(screen.getByRole("button", { name: "View PO-1" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByRole("tab", { name: "Identifiers" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    await user.click(screen.getByRole("button", { name: "Close bill reader" }))
+    expect(
+      screen.queryByRole("region", { name: "Bill PO-1" })
+    ).not.toBeInTheDocument()
+    const selectedBill = screen.getByRole("button", { name: "View PO-1" })
+    await waitFor(() => expect(selectedBill).toHaveFocus())
+    await user.click(selectedBill)
+    expect(
+      screen.getByRole("region", { name: "Bill PO-1" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Identifiers" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+  })
+
+  it("loads purchase bills past the first document page", async () => {
+    const bills = Array.from({ length: 55 }, (_, index) => ({
+      ...purchase,
+      id: `po-${index + 1}`,
+      doc_number: `PO-${String(index + 1).padStart(3, "0")}`,
+      posted_at: new Date(Date.UTC(2026, 0, 1, 0, 0, index + 1)).toISOString(),
+    }))
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.includes("/api/documents?doc_type=supplier_purchase"))
+          return json(bills)
+        if (url.includes("/api/documents?doc_type=")) return json([])
+        if (url.endsWith("/api/parties")) return json([])
+        return json([])
+      })
+    )
+    renderPurchases()
+    expect(
+      await screen.findByRole("button", { name: "View PO-055" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "View PO-001" })
+    ).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }))
+    expect(
+      await screen.findByRole("button", { name: "View PO-001" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps the filtered bill actions in the header menu", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.includes("/api/documents?doc_type=supplier_purchase")) {
+          return json([purchase])
+        }
+        if (url.includes("/api/documents?doc_type=")) return json([])
+        if (url.endsWith("/api/documents/po1")) return json(purchase)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+    await screen.findByRole("button", { name: "View PO-1" })
+
+    const actions = screen.getByRole("button", {
+      name: "More purchase actions",
+    })
+    expect(screen.queryByText("Sort: Oldest first")).not.toBeInTheDocument()
+    await user.click(actions)
+    expect(await screen.findByText("1 bill")).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "Download CSV" })).toBeEnabled()
+    expect(
+      screen.getByRole("menuitem", { name: "Purchase orders" })
+    ).toBeEnabled()
+    expect(
+      screen.getByRole("menuitemradio", { name: "Newest first" })
+    ).toHaveAttribute("aria-checked", "true")
+
+    await user.click(
+      screen.getByRole("menuitemradio", { name: "Oldest first" })
+    )
+    if (actions.getAttribute("aria-expanded") === "false") {
+      await user.click(actions)
+    }
+    expect(
+      screen.getByRole("menuitemradio", { name: "Oldest first" })
+    ).toHaveAttribute("aria-checked", "true")
+    await user.keyboard("{Escape}")
+
+    await user.type(
+      screen.getByRole("textbox", {
+        name: "Search bill, party, IMEI or serial",
+      }),
+      "missing bill"
+    )
+    await user.click(actions)
+    expect(await screen.findByText("0 bills")).toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitem", { name: "Download CSV" })
+    ).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("groups bills by Qatar date and opens a linked return from its purchase", async () => {
+    const linkedReturn = {
+      ...purchase,
+      id: "return-1",
+      doc_type: "purchase_return",
+      doc_number: "PR-1",
+      originating_document_id: "po1",
+      posted_at: "2026-01-02T00:00:00Z",
+      lines: [],
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.includes("/api/documents?doc_type=supplier_purchase")) {
+          return json([purchase])
+        }
+        if (url.includes("/api/documents?doc_type=customer_purchase")) {
+          return json([])
+        }
+        if (url.includes("/api/documents?doc_type=purchase_return")) {
+          return json([linkedReturn])
+        }
+        if (url.endsWith("/api/documents/po1")) return json(purchase)
+        if (url.endsWith("/api/documents/return-1")) return json(linkedReturn)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+
+    expect(
+      await screen.findByRole("region", { name: "1 January 2026" })
+    ).toContainElement(screen.getByRole("button", { name: "View PO-1" }))
+    await user.click(
+      await screen.findByRole("link", { name: "View return PR-1" })
+    )
+    expect(await screen.findByText("Document page")).toBeInTheDocument()
+  })
+
+  it("caps accessory return qty against remaining original quantity", async () => {
+    const posts: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = input
+        if (url.includes("/api/documents?doc_type=supplier_purchase")) {
+          return json([purchase])
+        }
+        if (url.includes("/api/documents?doc_type=customer_purchase")) {
+          return json([])
+        }
+        if (url.includes("/api/documents?doc_type=purchase_return")) {
+          return json([])
+        }
+        if (url.endsWith("/api/documents/po1")) return json(purchase)
+        if (url.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "per1",
+              name: "January",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+            },
+          ])
+        if (url.endsWith("/api/parties")) return json([])
+        if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (url.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "v-acc",
+              product_id: "p1",
+              sku: "QA-ACC",
+              name: "Case",
+              tracking_mode: "quantity",
+              condition_default: "new",
+              required_identifier_kind: null,
+              base_unit_id: "unit-each",
+              base_unit_name: "Each",
+              base_unit_symbol: "ea",
+              is_active: true,
+            },
+          ])
+        }
+        if (url.includes("/api/devices")) return json([])
+        if (url.endsWith("/api/cash-sessions")) return json([])
+        if (url.endsWith("/api/purchases/returns") && init?.method === "POST") {
+          posts.push(typeof init.body === "string" ? JSON.parse(init.body) : {})
+          return json(purchase)
+        }
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+    await user.click(await screen.findByRole("button", { name: "View PO-1" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Start supplier return" })
+    )
+    expect(
+      screen.queryByRole("button", { name: /Post.*return/ })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(posts).toHaveLength(0)
+    expect(await screen.findByLabelText("Original purchase")).toHaveTextContent(
+      "PO-1"
+    )
+    const help = screen.getByRole("button", { name: "About supplier returns" })
+    await user.click(help)
+    expect(
+      await screen.findByRole("dialog", { name: "About supplier returns" })
+    ).toHaveTextContent("Devices must still be available")
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(help).toHaveFocus())
+    expect(screen.getAllByText("Remaining 2.0000 ea").length).toBeGreaterThan(0)
+    await user.click(await screen.findByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    const qty = await screen.findByLabelText(/remaining 2.0000/i)
+    await user.type(qty, "3")
+    expect(qty).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByRole("alert")).toHaveTextContent("up to 2.0000")
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(posts).toHaveLength(0)
+    await user.clear(qty)
+    await user.type(qty, "0.5")
+    expect(screen.getByRole("alert")).toHaveTextContent("Use a whole quantity")
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.clear(qty)
+    await user.type(qty, "1")
+    expect(qty).toHaveAttribute("aria-invalid", "false")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(screen.getByLabelText("Cash QAR"), "8")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(
+      screen.getAllByRole("button", { name: "Post purchase return" })[0]
+    )
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({
+      original_purchase_id: "po1",
+      accessories: [{ variant_id: "v-acc", quantity: "1" }],
+    })
+  })
+
+  it("selects remaining labeled devices and clears them on origin change", async () => {
+    const purchaseWithDevice = {
+      ...purchase,
+      lines: [
+        ...purchase.lines,
+        {
+          line_no: 2,
+          line_kind: "device",
+          variant_id: "v-phone",
+          device_id: "dev1",
+          service_id: null,
+          quantity: "1",
+          unit_price: "1000.00",
+          unit_cost: "1000.00",
+          line_amount: "1000.00",
+          memo: "",
+          identity: {
+            recorded_at_posting: true,
+            product_name: "Phone",
+            variant_name: "128GB",
+            sku: "QA-PHONE",
+            imeis: ["111111111111111"],
+            serial: null,
+            serial_manufacturer_scope: null,
+            service_name: null,
+          },
+        },
+      ],
+    }
+    const purchase2 = {
+      ...purchase,
+      id: "po2",
+      doc_number: "PO-2",
+      lines: [],
+    }
+    const posts: { devices: { device_id: string }[] }[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = input
+        if (url.includes("/api/documents?doc_type=supplier_purchase")) {
+          return json([purchaseWithDevice, purchase2])
+        }
+        if (url.includes("/api/documents?doc_type=customer_purchase")) {
+          return json([])
+        }
+        if (url.includes("/api/documents?doc_type=purchase_return")) {
+          return json([])
+        }
+        if (url.endsWith("/api/documents/po1")) return json(purchaseWithDevice)
+        if (url.endsWith("/api/documents/po2")) return json(purchase2)
+        if (url.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "per1",
+              name: "January",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+            },
+          ])
+        if (url.endsWith("/api/parties")) return json([])
+        if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (url.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "v-phone",
+              product_id: "p1",
+              sku: "QA-PHONE",
+              name: "Renamed 128GB",
+              tracking_mode: "serialized",
+              condition_default: "new",
+              required_identifier_kind: "imei",
+              is_active: true,
+            },
+          ])
+        }
+        if (url.includes("/api/devices")) {
+          return json([
+            {
+              id: "dev1",
+              variant_id: "v-phone",
+              condition_at_acquisition: "new",
+              status: "available",
+              acquisition_cost: null,
+              current_cost: null,
+              notes: "",
+              identifiers: [
+                {
+                  id: "i1",
+                  identifier_type: "imei",
+                  value: "111111111111111",
+                  manufacturer_scope: null,
+                },
+              ],
+              warranties: [],
+            },
+          ])
+        }
+        if (url.endsWith("/api/cash-sessions")) return json([])
+        if (url.endsWith("/api/purchases/returns") && init?.method === "POST") {
+          posts.push(
+            (typeof init.body === "string" ? JSON.parse(init.body) : {}) as {
+              devices: { device_id: string }[]
+            }
+          )
+          return json(purchaseWithDevice)
+        }
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+    await user.click(await screen.findByRole("button", { name: "View PO-1" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Start supplier return" })
+    )
+    expect(await screen.findByLabelText("Original purchase")).toHaveTextContent(
+      "PO-1"
+    )
+    await user.click(await screen.findByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    const deviceBox = await screen.findByRole("checkbox", {
+      name: /QA-PHONE Phone 128GB · 111111111111111/,
+    })
+    await user.click(deviceBox)
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    const cash = screen.getByLabelText("Cash QAR")
+    await user.type(cash, "1000")
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await user.click(screen.getByLabelText("Original purchase"))
+    await user.click(await screen.findByRole("option", { name: /PO-2/ }))
+    expect(
+      screen.queryByRole("checkbox", {
+        name: /QA-PHONE Phone 128GB · 111111111111111/,
+      })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Cash QAR")).not.toBeInTheDocument()
+    await user.click(screen.getByLabelText("Original purchase"))
+    await user.click(await screen.findByRole("option", { name: /PO-1/ }))
+    const again = await screen.findByRole("checkbox", {
+      name: /QA-PHONE Phone 128GB · 111111111111111/,
+    })
+    expect(again).not.toBeChecked()
+    await user.click(again)
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(screen.getByLabelText("Cash QAR")).toHaveValue("")
+    await user.type(screen.getByLabelText("Cash QAR"), "1000")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(
+      screen.getAllByRole("button", { name: "Post purchase return" })[0]
+    )
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0].devices).toEqual([{ device_id: "dev1" }])
+    expect(JSON.stringify(posts[0].devices)).not.toContain("111111111111111")
+  })
+
+  it("finds bills by historical identifiers and shows only origin-linked returns", async () => {
+    const identifiedPurchase = {
+      ...purchase,
+      id: "sp10",
+      doc_number: "SP-000010",
+      party_id: "supplier-1",
+      posted_at: "2026-09-12T08:42:00Z",
+      lines: [
+        {
+          ...purchase.lines[0],
+          line_kind: "device",
+          variant_id: "phone-1",
+          device_id: "device-10",
+          quantity: "1.0000",
+          unit_price: "6800.00",
+          unit_cost: "6800.00",
+          line_amount: "6800.00",
+          identity: {
+            recorded_at_posting: true,
+            product_name: "Phone",
+            variant_name: "Pro 256GB",
+            sku: "PHONE-PRO",
+            imeis: ["111111111111111", "222222222222222"],
+            serial: "SN-HISTORICAL-10",
+            serial_manufacturer_scope: "manufacturer",
+            service_name: null,
+          },
+        },
+      ],
+      original_on_account: "2800.00",
+    }
+    const otherPurchase = {
+      ...purchase,
+      id: "cp11",
+      doc_type: "customer_purchase",
+      doc_number: "CP-000011",
+      party_id: "customer-1",
+      posted_at: "2026-09-11T08:42:00Z",
+    }
+    const linkedReturn = {
+      ...purchase,
+      id: "pr9",
+      doc_type: "purchase_return",
+      doc_number: "PR-000009",
+      originating_document_id: "sp10",
+      lines: [],
+      original_on_account: "0.00",
+    }
+    const unrelatedReturn = {
+      ...linkedReturn,
+      id: "pr8",
+      doc_number: "PR-000008",
+      originating_document_id: "cp11",
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = input
+        if (url.includes("/api/documents?doc_type=supplier_purchase")) {
+          return json([identifiedPurchase])
+        }
+        if (url.includes("/api/documents?doc_type=customer_purchase")) {
+          return json([otherPurchase])
+        }
+        if (url.includes("/api/documents?doc_type=purchase_return")) {
+          return json([linkedReturn, unrelatedReturn])
+        }
+        if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (url.endsWith("/api/parties")) {
+          return json([
+            {
+              id: "supplier-1",
+              display_name: "Gulf Mobile Trading",
+              is_customer: false,
+              is_supplier: true,
+              notes: "",
+              is_active: true,
+            },
+            {
+              id: "customer-1",
+              display_name: "Ahmed Hassan",
+              is_customer: true,
+              is_supplier: false,
+              notes: "",
+              is_active: true,
+            },
+          ])
+        }
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+
+    const search = await screen.findByLabelText(
+      "Search bill, party, IMEI or serial"
+    )
+    await user.type(search, "222222222222222")
+    expect(screen.getByRole("button", { name: "View SP-000010" })).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "View CP-000011" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText("Original supplier credit")).toBeVisible()
+    expect(
+      screen.getByText("Recorded at posting; not the current balance.")
+    ).toBeVisible()
+
+    await user.click(screen.getByRole("tab", { name: "Identifiers" }))
+    expect(
+      screen.getByText("Historical snapshot · one unit · dual IMEI")
+    ).toBeVisible()
+    expect(screen.getByText("111111111111111")).toBeVisible()
+    expect(screen.getByText("222222222222222")).toBeVisible()
+    expect(screen.getByText("SN-HISTORICAL-10")).toBeVisible()
+
+    await user.click(screen.getByRole("tab", { name: "Related returns" }))
+    expect(screen.getAllByText("PR-000009").length).toBeGreaterThan(0)
+    expect(screen.queryByText("PR-000008")).not.toBeInTheDocument()
+  })
+
+  it("retains an in-progress purchase draft when staff return to the bill reader", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = input
+        if (url.endsWith("/api/auth/me")) return json({})
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+
+    await user.click(
+      await screen.findByRole("button", { name: "New purchase" })
+    )
+    expect(
+      screen.getByRole("heading", { level: 1, name: "New purchase" })
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Source and items" })
+      ).toHaveFocus()
+    )
+    const unitCosts = screen.getAllByRole("textbox", { name: "Unit cost" })
+    await user.type(unitCosts[0], "123.45")
+    await user.click(screen.getByRole("button", { name: "Back to purchases" }))
+    await user.click(screen.getByRole("button", { name: "New purchase" }))
+
+    expect(
+      screen.getAllByRole("textbox", { name: "Unit cost" })[0]
+    ).toHaveValue("123.45")
+  })
+
+  it("offers a pack transaction unit and previews exact stock before adding", async () => {
+    const conversions: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith("/api/catalog/unit-profiles")) {
+          return json([
+            {
+              variant_id: "v-acc",
+              tracking_mode: "quantity",
+              base_unit_id: "unit-each",
+              base_unit_name: "Each",
+              base_unit_symbol: "ea",
+              stock_precision_class: "whole",
+              configuration_version: 1,
+              status: "configured",
+              packs: [
+                {
+                  id: "pack-box",
+                  pack_key: "pack-box",
+                  version: 1,
+                  variant_id: "v-acc",
+                  name: "Box",
+                  symbol: "box",
+                  stock_numerator: "12",
+                  stock_denominator: "1",
+                  is_active: true,
+                  superseded_by_id: null,
+                },
+              ],
+            },
+          ])
+        }
+        if (
+          url.endsWith("/api/catalog/conversions/validate") &&
+          init?.method === "POST"
+        ) {
+          conversions.push(
+            typeof init.body === "string" ? JSON.parse(init.body) : null
+          )
+          return json({
+            pack_version_id: "pack-box",
+            transaction_quantity: "2.0000",
+            stock_quantity: "24.0000",
+            stock_precision_class: "whole",
+          })
+        }
+        if (url.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "v-acc",
+              product_id: "p1",
+              sku: "QA-ACC",
+              name: "Case",
+              tracking_mode: "quantity",
+              condition_default: "new",
+              required_identifier_kind: null,
+              base_unit_id: "unit-each",
+              base_unit_name: "Each",
+              base_unit_symbol: "ea",
+              is_active: true,
+            },
+          ])
+        }
+        if (url.endsWith("/api/periods/open") || url.endsWith("/api/periods")) {
+          return json([
+            {
+              id: "per1",
+              name: "January",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+            },
+          ])
+        }
+        if (url.endsWith("/api/parties")) {
+          return json([
+            {
+              id: "supplier-1",
+              display_name: "Gulf Mobile Trading",
+              is_customer: false,
+              is_supplier: true,
+              notes: "",
+              is_active: true,
+            },
+          ])
+        }
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+    await user.click(
+      await screen.findByRole("button", { name: "New purchase" })
+    )
+    await user.click(screen.getByRole("tab", { name: "Accessory" }))
+    expect(screen.getByRole("tab", { name: "Accessory" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    await user.click(await screen.findByRole("combobox", { name: "Accessory" }))
+    await user.click(await screen.findByRole("option", { name: /QA-ACC Case/ }))
+    await user.click(screen.getByRole("combobox", { name: "Transaction unit" }))
+    await user.click(
+      await screen.findByRole("option", { name: /Box \(box\) · 12\/1 ea/ })
+    )
+    const qty = screen.getByRole("textbox", { name: /Qty/ })
+    await user.clear(qty)
+    await user.type(qty, "2")
+    await user.type(
+      screen.getByRole("textbox", { name: /Unit cost per box/ }),
+      "100.00"
+    )
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await waitFor(() => expect(conversions).toHaveLength(1))
+    expect(conversions[0]).toEqual({
+      pack_version_id: "pack-box",
+      quantity: "2",
+    })
+    expect(screen.getByText(/× 2 box/)).toBeInTheDocument()
+  })
+
+  it("submits packed supplier return with allocated original line value", async () => {
+    const packedPurchase = {
+      ...purchase,
+      lines: [
+        {
+          ...purchase.lines[0],
+          quantity: "24.0000",
+          unit_price: "8.33",
+          unit_cost: "8.33",
+          line_amount: "200.00",
+          identity: {
+            ...purchase.lines[0].identity,
+            pack_version_id: "pack-box",
+            pack_name: "Box",
+            pack_symbol: "box",
+            stock_numerator: "12",
+            stock_denominator: "1",
+            transaction_quantity: "2.0000",
+            transaction_unit_cost: "100.00",
+          },
+        },
+      ],
+    }
+    const posts: Record<string, unknown>[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input)
+        if (url.includes("/api/documents?doc_type=supplier_purchase")) {
+          return json([packedPurchase])
+        }
+        if (url.includes("/api/documents?doc_type=customer_purchase")) {
+          return json([])
+        }
+        if (url.includes("/api/documents?doc_type=purchase_return")) {
+          return json([])
+        }
+        if (url.endsWith("/api/documents/po1")) return json(packedPurchase)
+        if (url.endsWith("/api/periods/open")) {
+          return json([
+            {
+              id: "per1",
+              name: "January",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+            },
+          ])
+        }
+        if (url.endsWith("/api/parties")) return json([])
+        if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (url.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "v-acc",
+              product_id: "p1",
+              sku: "QA-ACC",
+              name: "Case",
+              tracking_mode: "quantity",
+              condition_default: "new",
+              required_identifier_kind: null,
+              base_unit_id: "unit-each",
+              base_unit_name: "Each",
+              base_unit_symbol: "ea",
+              is_active: true,
+            },
+          ])
+        }
+        if (url.includes("/api/devices")) return json([])
+        if (url.endsWith("/api/cash-sessions")) return json([])
+        if (url.endsWith("/api/purchases/returns") && init?.method === "POST") {
+          posts.push(
+            (typeof init.body === "string"
+              ? JSON.parse(init.body)
+              : {}) as Record<string, unknown>
+          )
+          return json(packedPurchase)
+        }
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+    await user.click(await screen.findByRole("button", { name: "View PO-1" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Start supplier return" })
+    )
+    await user.click(await screen.findByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    await user.type(await screen.findByLabelText(/remaining 24.0000/i), "12")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(screen.getByLabelText("Cash QAR"), "100")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(
+      screen.getAllByRole("button", { name: "Post purchase return" })[0]
+    )
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({
+      original_purchase_id: "po1",
+      accessories: [{ variant_id: "v-acc", quantity: "12" }],
+    })
+  })
+
+  it("closes the mobile bill drawer before focusing the contextual return", async () => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = input
+        if (url.includes("/api/documents?doc_type=supplier_purchase")) {
+          return json([purchase])
+        }
+        if (url.includes("/api/documents?doc_type=customer_purchase")) {
+          return json([])
+        }
+        if (url.includes("/api/documents?doc_type=purchase_return")) {
+          return json([])
+        }
+        if (url.endsWith("/api/documents/po1")) return json(purchase)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    try {
+      renderPurchases()
+      await user.click(await screen.findByRole("button", { name: "View PO-1" }))
+      expect(screen.getByRole("dialog")).toBeVisible()
+      await user.click(
+        screen.getByRole("button", { name: "Start supplier return" })
+      )
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      )
+      const heading = screen.getByRole("heading", {
+        name: "Return items",
+      })
+      await waitFor(() => expect(heading).toHaveFocus())
+      expect(
+        screen.queryByRole("textbox", {
+          name: "Search bill, party, IMEI or serial",
+        })
+      ).not.toBeInTheDocument()
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: originalWidth,
+      })
+    }
+  })
+
+  it("prints the full bill independently of the selected receipt tab", async () => {
+    const printable = {
+      ...purchase,
+      lines: [
+        {
+          ...purchase.lines[0],
+          line_kind: "device",
+          device_id: "device-print",
+          quantity: "1.0000",
+          unit_cost: "20.00",
+          line_amount: "20.00",
+          identity: {
+            recorded_at_posting: true,
+            product_name: "Print phone",
+            variant_name: "128GB",
+            sku: "PRINT-128",
+            imeis: ["351234567890123", "351234567890124"],
+            serial: "PRINT-SERIAL",
+            serial_manufacturer_scope: "manufacturer",
+            service_name: null,
+          },
+        },
+      ],
+      settlements: [
+        {
+          id: "settlement-print",
+          method: "bank_transfer",
+          amount: "15.00",
+          terminal_reference: null,
+          cash_session_id: null,
+        },
+      ],
+      original_on_account: "5.00",
+    }
+    const linkedReturn = {
+      ...purchase,
+      id: "return-print",
+      doc_type: "purchase_return",
+      doc_number: "PR-PRINT",
+      originating_document_id: "po1",
+      lines: [],
+    }
+    const print = vi.spyOn(window, "print").mockImplementation(() => undefined)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = input
+        if (url.includes("/api/documents?doc_type=supplier_purchase")) {
+          return json([printable])
+        }
+        if (url.includes("/api/documents?doc_type=customer_purchase")) {
+          return json([])
+        }
+        if (url.includes("/api/documents?doc_type=purchase_return")) {
+          return json([linkedReturn])
+        }
+        if (url.endsWith("/api/parties")) return json([])
+        if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+
+    await user.click(
+      await screen.findByRole("tab", { name: "Related returns" })
+    )
+    await user.click(screen.getByRole("button", { name: "Print" }))
+
+    expect(print).toHaveBeenCalledOnce()
+    const printableReceipt = document.querySelector(".purchase-print-receipt")
+    expect(printableReceipt).toHaveTextContent("Line total")
+    expect(printableReceipt).toHaveTextContent("Recorded tender")
+    expect(printableReceipt).toHaveTextContent("Original on-account amount")
+    expect(printableReceipt).toHaveTextContent("351234567890123")
+    expect(printableReceipt).toHaveTextContent("351234567890124")
+    expect(printableReceipt).toHaveTextContent("PRINT-SERIAL")
+  })
+})

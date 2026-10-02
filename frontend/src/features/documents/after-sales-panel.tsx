@@ -1,0 +1,469 @@
+import { useNewSale } from "@/features/sell/use-new-sale"
+import { useMemo, useRef, useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import { toast } from "sonner"
+
+import { AppSelect } from "@/components/app-select"
+import { ErrorAlert } from "@/components/query-state"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  createFulfillment,
+  fetchFulfillmentPreview,
+  fetchFulfillments,
+  transitionFulfillment,
+} from "@/lib/api"
+import { newIdempotencyKey } from "@/lib/idempotency"
+import { keys } from "@/lib/query-keys"
+import type {
+  FulfillmentEligibleLine,
+  FulfillmentMode,
+  FulfillmentRecord,
+  LineIdentityView,
+} from "@/lib/types"
+
+function titleCase(value: string) {
+  return value
+    .split("_")
+    .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
+    .join(" ")
+}
+
+function lineLabel(line: {
+  line_kind: string
+  line_no: number
+  identity: LineIdentityView
+}) {
+  if (line.line_kind === "service") {
+    return line.identity.service_name ?? `Service line ${line.line_no}`
+  }
+  const item = line.identity.variant_name ?? `Item line ${line.line_no}`
+  const identifier = line.identity.imeis[0] ?? line.identity.serial
+  return identifier ? `${item} · ${identifier}` : item
+}
+
+function nextStatuses(record: FulfillmentRecord): string[] {
+  const key = `${record.mode}:${record.status}`
+  const transitions: Record<string, string[]> = {
+    "pickup:pending": ["ready", "cancelled"],
+    "pickup:ready": ["collected", "cancelled"],
+    "delivery:pending": ["ready", "cancelled"],
+    "delivery:ready": ["out_for_delivery", "cancelled"],
+    "delivery:out_for_delivery": ["delivered", "cancelled"],
+    "immediate_service:pending": ["completed", "cancelled"],
+  }
+  return transitions[key] ?? []
+}
+
+function availableForMode(
+  line: FulfillmentEligibleLine,
+  mode: FulfillmentMode
+) {
+  return mode === "immediate_service"
+    ? line.line_kind === "service"
+    : line.line_kind !== "service"
+}
+
+export function AfterSalesPanel({ documentId }: { documentId: string }) {
+  const { openSale } = useNewSale()
+  const queryClient = useQueryClient()
+  const workspace = useQuery({
+    queryKey: keys.fulfillments(documentId),
+    queryFn: () => fetchFulfillments(documentId),
+  })
+  const [creating, setCreating] = useState(false)
+  const [mode, setMode] = useState<FulfillmentMode>("pickup")
+  const [address, setAddress] = useState("")
+  const [notes, setNotes] = useState("")
+  const [quantities, setQuantities] = useState<Record<number, string>>({})
+  const [previewId, setPreviewId] = useState("")
+  const createAttempt = useRef<{
+    fingerprint: string
+    request: Parameters<typeof createFulfillment>[1]
+  } | null>(null)
+  const transitionAttempt = useRef<{
+    fingerprint: string
+    request: Parameters<typeof transitionFulfillment>[1]
+  } | null>(null)
+  const preview = useQuery({
+    queryKey: keys.fulfillmentPreview(previewId),
+    queryFn: () => fetchFulfillmentPreview(previewId),
+    enabled: Boolean(previewId),
+  })
+  const modeOptions = useMemo(() => {
+    const result = [{ value: "pickup", label: "Pickup" }]
+    if (workspace.data?.delivery_enabled) {
+      result.push({ value: "delivery", label: "Delivery" })
+    }
+    if (workspace.data?.immediate_services_enabled) {
+      result.push({ value: "immediate_service", label: "Immediate service" })
+    }
+    return result
+  }, [workspace.data])
+  const eligible = (workspace.data?.eligible_lines ?? []).filter(
+    (line) =>
+      availableForMode(line, mode) && Number(line.remaining_quantity) > 0
+  )
+  const create = useMutation({
+    mutationFn: () => {
+      const operation = {
+        mode,
+        address: mode === "delivery" ? address : undefined,
+        notes,
+        lines: eligible
+          .filter((line) => Number(quantities[line.line_no] ?? 0) > 0)
+          .map((line) => ({
+            line_no: line.line_no,
+            quantity: quantities[line.line_no],
+          })),
+      }
+      const fingerprint = JSON.stringify(operation)
+      if (createAttempt.current?.fingerprint !== fingerprint) {
+        createAttempt.current = {
+          fingerprint,
+          request: {
+            idempotency_key: newIdempotencyKey("ff"),
+            ...operation,
+          },
+        }
+      }
+      return createFulfillment(documentId, createAttempt.current.request)
+    },
+    onSuccess: () => {
+      createAttempt.current = null
+      toast.success("Fulfillment record created")
+      setCreating(false)
+      setAddress("")
+      setNotes("")
+      setQuantities({})
+      void queryClient.invalidateQueries({
+        queryKey: keys.fulfillments(documentId),
+      })
+    },
+  })
+  const transition = useMutation({
+    mutationFn: ({
+      record,
+      status,
+    }: {
+      record: FulfillmentRecord
+      status: string
+    }) => {
+      const operation = {
+        fulfillment_id: record.id,
+        expected_version: record.version,
+        status,
+      }
+      const fingerprint = JSON.stringify(operation)
+      if (transitionAttempt.current?.fingerprint !== fingerprint) {
+        transitionAttempt.current = {
+          fingerprint,
+          request: {
+            idempotency_key: newIdempotencyKey("fft"),
+            expected_version: operation.expected_version,
+            status: operation.status,
+          },
+        }
+      }
+      return transitionFulfillment(record.id, transitionAttempt.current.request)
+    },
+    onSuccess: () => {
+      transitionAttempt.current = null
+      toast.success("Operational status updated")
+      void queryClient.invalidateQueries({
+        queryKey: keys.fulfillments(documentId),
+      })
+    },
+  })
+
+  if (workspace.isPending) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Loading after-sales history…
+      </p>
+    )
+  }
+  if (workspace.error) return <ErrorAlert error={workspace.error} />
+  if (!workspace.data) return null
+  const hasPhysical = workspace.data.eligible_lines.some(
+    (line) => line.line_kind !== "service"
+  )
+  const hasService = workspace.data.eligible_lines.some(
+    (line) => line.line_kind === "service"
+  )
+  const canCreate =
+    workspace.data.sale_status === "posted" &&
+    (hasPhysical || (workspace.data.immediate_services_enabled && hasService))
+
+  return (
+    <section
+      className="no-print flex max-w-[60rem] flex-col gap-4"
+      aria-labelledby="after-sales-title"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2
+            id="after-sales-title"
+            className="font-heading text-xl font-semibold"
+          >
+            Fulfillment and after-sales
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Operational history only. Payment, accounting, stock, and return
+            posting stay separate.
+          </p>
+        </div>
+        {canCreate ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setCreating((value) => !value)}
+          >
+            {creating ? "Close form" : "Add fulfillment record"}
+          </Button>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          nativeButton={false}
+          variant="outline"
+          render={<Link to="/sales" search={{ original: documentId }} />}
+        >
+          Start return
+        </Button>
+        <Button variant="outline" onClick={() => openSale(documentId)}>
+          Start separate replacement sale
+        </Button>
+      </div>
+
+      {!workspace.data.delivery_enabled ? (
+        <Alert>
+          <AlertTitle>Delivery controls are off</AlertTitle>
+          <AlertDescription>
+            Pickup and applicable immediate-service records remain available.
+            Enable Delivery in Settings only if the shop offers it.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {workspace.data.sale_status === "reversed" ? (
+        <Alert>
+          <AlertTitle>Sale reversed</AlertTitle>
+          <AlertDescription>
+            Operational history remains readable. New records and forward status
+            changes are disabled.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {creating ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>New operational record</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-col gap-4">
+              <Field>
+                <FieldLabel htmlFor="fulfillment-mode">Mode</FieldLabel>
+                <AppSelect
+                  id="fulfillment-mode"
+                  value={mode}
+                  onChange={(value) => {
+                    setMode(value as FulfillmentMode)
+                    setQuantities({})
+                  }}
+                  placeholder="Choose mode"
+                  options={modeOptions}
+                />
+              </Field>
+              {mode === "delivery" ? (
+                <Field>
+                  <FieldLabel htmlFor="fulfillment-address">
+                    Delivery address snapshot
+                  </FieldLabel>
+                  <Textarea
+                    id="fulfillment-address"
+                    value={address}
+                    onChange={(event) => setAddress(event.target.value)}
+                  />
+                </Field>
+              ) : null}
+              <div className="grid gap-3 sm:grid-cols-2">
+                {eligible.map((line) => (
+                  <Field key={line.document_line_id}>
+                    <FieldLabel htmlFor={`fulfillment-line-${line.line_no}`}>
+                      {lineLabel(line)} · up to {line.remaining_quantity}
+                    </FieldLabel>
+                    {line.line_kind === "device" ? (
+                      <Button
+                        id={`fulfillment-line-${line.line_no}`}
+                        type="button"
+                        variant={
+                          quantities[line.line_no] === "1"
+                            ? "default"
+                            : "outline"
+                        }
+                        aria-pressed={quantities[line.line_no] === "1"}
+                        onClick={() =>
+                          setQuantities((current) => ({
+                            ...current,
+                            [line.line_no]:
+                              current[line.line_no] === "1" ? "" : "1",
+                          }))
+                        }
+                      >
+                        {quantities[line.line_no] === "1"
+                          ? "Device selected"
+                          : "Include whole device"}
+                      </Button>
+                    ) : (
+                      <Input
+                        id={`fulfillment-line-${line.line_no}`}
+                        inputMode="decimal"
+                        value={quantities[line.line_no] ?? ""}
+                        onChange={(event) =>
+                          setQuantities((current) => ({
+                            ...current,
+                            [line.line_no]: event.target.value,
+                          }))
+                        }
+                        placeholder="0"
+                      />
+                    )}
+                  </Field>
+                ))}
+              </div>
+              <Field>
+                <FieldLabel htmlFor="fulfillment-notes">Staff note</FieldLabel>
+                <Textarea
+                  id="fulfillment-notes"
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                />
+              </Field>
+              {create.error ? <ErrorAlert error={create.error} /> : null}
+              <Button
+                type="button"
+                disabled={
+                  create.isPending ||
+                  (mode === "delivery" && !address.trim()) ||
+                  !eligible.some(
+                    (line) => Number(quantities[line.line_no] ?? 0) > 0
+                  )
+                }
+                onClick={() => create.mutate()}
+              >
+                Create pending record
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {transition.error ? <ErrorAlert error={transition.error} /> : null}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {workspace.data.records.map((record) => (
+          <Card key={record.id}>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>{titleCase(record.mode)}</CardTitle>
+                <Badge variant="outline">{titleCase(record.status)}</Badge>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                Version {record.version}
+              </p>
+            </CardHeader>
+            <CardContent>
+              <div className="flex flex-col gap-4">
+                <ul className="flex flex-col gap-1 text-sm">
+                  {record.lines.map((line) => (
+                    <li key={line.document_line_id}>
+                      {lineLabel(line)} · {line.quantity}
+                    </li>
+                  ))}
+                </ul>
+                {record.address_snapshot ? (
+                  <p className="text-sm whitespace-pre-wrap">
+                    {record.address_snapshot}
+                  </p>
+                ) : null}
+                <ol className="flex flex-col gap-2 border-s ps-4 text-sm">
+                  {record.events.map((event, index) => (
+                    <li key={`${event.created_at}-${index}`}>
+                      <span className="font-medium">
+                        {titleCase(event.to_status)}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {" "}
+                        · {new Date(event.created_at).toLocaleString()}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+                <div className="flex flex-wrap gap-2">
+                  {nextStatuses(record)
+                    .filter(
+                      (status) =>
+                        workspace.data.sale_status === "posted" ||
+                        status === "cancelled"
+                    )
+                    .map((status) => (
+                      <Button
+                        key={status}
+                        type="button"
+                        size="sm"
+                        variant={status === "cancelled" ? "outline" : "default"}
+                        disabled={transition.isPending}
+                        onClick={() => transition.mutate({ record, status })}
+                      >
+                        Mark {titleCase(status)}
+                      </Button>
+                    ))}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setPreviewId(record.id)}
+                  >
+                    Local preview
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      {!workspace.data.records.length ? (
+        <p className="text-sm text-muted-foreground">
+          No fulfillment or service-completion records yet.
+        </p>
+      ) : null}
+      {previewId && preview.data ? (
+        <Alert>
+          <AlertTitle>{preview.data.notification_subject}</AlertTitle>
+          <AlertDescription>
+            <div className="flex flex-col gap-2">
+              <p>{preview.data.notification_body}</p>
+              <p className="font-medium">Preview only · nothing was sent</p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setPreviewId("")}
+              >
+                Close preview
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+    </section>
+  )
+}

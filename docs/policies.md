@@ -1,0 +1,110 @@
+# Business policies and constraints
+
+These are binding approved rules, not a feature wish list or production certification. Engineering choices must preserve them. Ask the owner before introducing a new financial, stock, authorization or workflow policy.
+
+## Cross-cutting invariants
+
+- Posted business documents, identity/pricing/discount snapshots, pack versions, stock facts, balances and audit facts are immutable. Repository-document cleanup never authorizes deleting business history.
+- Preserve exact decimals, half-away money rounding, current tax behavior, deterministic allocation, atomic posting, open-period checks, idempotency, authorization and audit.
+- Shared party, location, variant/device, lot and reservation writes must follow the established lock order. No path bypasses credit, available-to-promise, negative-stock or identity safeguards.
+- Ordinary sales and receipts operate at the current shop. Explicit internal-transfer locations do not authorize automatic shop switching or multi-shop tenancy.
+- Use Asia/Qatar at specified input/display boundaries and UTC for persisted instants.
+- Preserve dark mode, RTL, keyboard access and 390×844 behavior.
+- Never use or migrate protected PostgreSQL 5433, load/change `backend/.env` for newer-code testing, or disturb existing services on 5173/8080. Use owned disposable databases and alternate ports. Do not modify Git history/staging without permission.
+- Implementation, automated tests, independent review, browser acceptance, hardware checks and production approval are distinct claims.
+
+## Credit
+
+- Exposure is positive posted open customer AR plus proposed new on-account amount. Never net supplier AP.
+- Exclude accepted orders, reservations and unapplied deposits. Deposits reduce exposure only when allocated.
+- Enforce at every invoice-posting path, including nested/shared sale paths; not at order acceptance.
+- Customer-specific optional limit overrides optional group limit. Both absent means unlimited; explicit zero means no new credit.
+- Breaches hard-block. Only owner can authorize a reasoned, audited per-transaction override.
+- Accountant may maintain limits. Owner/accountant may view controls; cashier receives denial/available-credit information without accounting-cost disclosure.
+- Overdue AR warns but does not add a hard block.
+- Serialize exposure-increasing transactions so concurrent invoices cannot bypass limits. Never rewrite existing balances.
+
+## Promotions and discount entitlement
+
+- Percentage and fixed-QAR rules support explicit item/category/customer-group eligibility sets. Unrestricted rules apply to all relevant customers/items.
+- One winning promotion per line: priority, then stable ID tie-break. No stacking.
+- Owner/accountant configure rules; cashier price-override authority does not expand.
+- Automatic promotions cannot coexist with manual document discounts. Owner/accountant may explicitly replace promotions with a manual discount and mandatory reason; cashier cannot. Preserve standalone manual-discount permissions.
+- Allocate new-document discounts proportionally over eligible gross lines using deterministic largest remainder; stable line order breaks cent ties.
+- A winning fixed-QAR promotion applies once per document, clamps to the aggregate gross of only the lines it wins, then allocates across those lines. Percentage promotions remain line-based.
+- Snapshot each line's net entitlement. Partial fulfillment/returns allocate remaining entitlement by remaining stock quantity; final movement exhausts residual cents.
+- Legacy posted documents retain their cumulative document-return entitlement algorithm. Do not retroactively replace it.
+- Accepted orders freeze prices and discounts; fulfillment does not rerun current promotions.
+- Promotion times use Asia/Qatar input and UTC persistence; start inclusive, end exclusive.
+
+**Excluded:** buy-X-get-Y, coupons, bundles and minimum-spend rules.
+
+## Units, packs and valuation
+
+- Preserve exact base-unit precision, exact conversion and immutable pack versions/snapshots. Superseded versions remain valid through frozen document/order identity.
+- Device costing uses specific identification. Quantity inventory uses approved per-(location, variant) moving weighted average.
+- Full depletion removes remaining pool cents. No historical recosting.
+- Physical lot/FEFO tracking does not replace financial costing.
+- Pack effective dates and workflow-specific pack allowlists are not authorized.
+
+## Internal transfers
+
+- Same-business transfers only; ownership continues in transit. Transit cannot be sold or reserved.
+- Drafts are cancellable. Dispatch removes source availability and carries exact source issue value into transit.
+- Partial receipt adds carried value to destination average. Undelivered remainder may return to source at carried value.
+- Received legs cannot be generically cancelled/reversed; use a new reverse-direction transfer.
+- Owner/accountant may dispatch/receive. Only owner may approve reasoned transit loss to dedicated inventory-loss expense.
+- No negative stock. Locations bearing stock or in-transit inventory cannot be deactivated.
+- Transit is an explicit inventory location/subpool under existing inventory control accounts. Normal transfer legs create no revenue or automatic P&L; no separate transit-control-account policy is introduced.
+- Location selection belongs to transfers; ordinary sales/receipts remain current-shop operations.
+
+## Stocktakes and adjustments
+
+- No operational stock freeze. Capture expected stock; intervening relevant mutation makes posting stale and requires rebase plus explicit recount confirmation.
+- Owner/accountant may create/count. Owner alone approves with mandatory reason. Self-approval is allowed but audited. Cashier has no stocktake access.
+- Draft/count/preview is nonposting. Approval/posting is atomic in an open period.
+- Shortages debit stock-loss expense; surpluses credit inventory-gain income, with corresponding inventory effects.
+- Quantity shortages use current pool issue value. Surplus uses current average; without a positive pool, owner supplies documented unit cost.
+- Serialized shortages write off known devices. Unknown serialized surplus must use identifier-validated intake; adjustment cannot invent a device.
+- Owner may post standalone reasoned adjustments under the same controls.
+- Reasons: count correction, damage, loss, found stock, other. Other requires a note.
+- No negative resulting inventory or duplicate identity. No generic reversal/silent undo.
+
+## Reservations
+
+- Optional explicit owner/accountant Reserve action on accepted orders only. Acceptance itself never reserves.
+- Hold exact device IDs or quantity stock at a named source/current location; never services or transit.
+- Every request must be fully satisfiable or fail atomically. Staff may request less than remaining demand.
+- Available-to-promise is physical available inventory minus active reservations. No backorder promises, priority or overbooking.
+- Direct sales, transfers, supplier returns and negative adjustments respect other orders' holds.
+- Own fulfillment consumes holds atomically; unreserved fulfillment checks availability. Partial fulfillment leaves only unconsumed remainder held.
+- Sale returns do not reopen demand or reservations. Generic reversal of fulfillment-linked sales remains forbidden.
+- Owner/accountant may release or extend with mandatory reason.
+- Optional staff-entered expiry; **no default TTL**. Persist UTC, display Asia/Qatar.
+- Expiry frees availability at the expiry instant even if cleanup is delayed. Inventory access and periodic job perform idempotent expiry auditing/cleanup.
+- Eligible order cancellation atomically releases only that order's holds. Cashier cancellation authority does not grant general release authority.
+- No customer messages.
+
+## Lots, expiry and quarantine
+
+- Opt-in for quantity variants only. Enabled variants require supplier lot identifier on intake; expiry is mandatory only when expiry tracking is enabled.
+- Existing stock remains legacy-unattributed. Never fabricate lots or dates.
+- Legacy attribution requires audited provenance/count facts and does not change aggregate stock or value.
+- Combine balances only for identical variant, supplier, lot and expiry. Moves/splits preserve identity; never merge different lots.
+- FEFO selects earliest expiry first, known no-expiry lots last.
+- Legacy-unattributed stock on newly expiry-tracked variants is quarantined until attributed.
+- Expired stock cannot be sold; **no override**. Expiry date remains sellable through that date's Asia/Qatar end-of-day.
+- Expired returns enter quarantine, not automatic write-off. Device/service paths are unaffected.
+- Return identity derives from original issue identity; unidentified/ambiguous physical returns enter quarantine pending identification.
+- Shortages reduce explicitly identified lot balances. Tracked surplus needs real lot facts.
+- Expiry warning window defaults to 30 days, configurable by owner/accountant.
+
+## Product and release exclusions
+
+- No payment-provider charging or PAN storage. Standalone terminal references are bookkeeping only.
+- No offline mode, multi-shop tenancy, payroll, FX, tax filing or guessed Qatar tax rules.
+- No repair-workshop workflow; warranty text is configurable, not legal guidance.
+- No automatic customer messaging, historical recosting, transfer revenue, expired-sale override, fabricated lot facts or generic adjustment/received-transfer/linked-fulfillment reversals.
+- No deployment, production certification, hardware certification or statutory/accountant approval follows from local tests.
+
+Current implementation and evidence: [Status](status.md). Detailed behavior and permissions: [API](api.md).

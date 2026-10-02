@@ -1,0 +1,2092 @@
+import { RecordPanel } from "@/components/ui/record-panel"
+import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
+import {
+  Add01Icon,
+  Delete02Icon,
+  MoreVerticalIcon,
+  Settings02Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
+import { AppSelect } from "@/components/app-select"
+import { MoneyText } from "@/components/money-text"
+import { PageHeader } from "@/components/page-header"
+import { SidebarTrigger } from "@/components/ui/sidebar"
+import { PeriodField } from "@/components/period-field"
+import { PostingReview } from "@/components/posting-review"
+import {
+  ErrorAlert,
+  PermissionAlert,
+  QueryGate,
+} from "@/components/query-state"
+import { RecordsTable } from "@/components/records-table"
+import { SettlementFields } from "@/components/settlement-fields"
+import { StepFlow, StepPanel } from "@/components/step-flow"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  cancelPurchaseOrder,
+  confirmPurchaseOrder,
+  createPurchaseOrder,
+  deleteReorderPolicy,
+  fetchParties,
+  fetchPurchaseOrder,
+  fetchPurchaseOrders,
+  fetchReorderPlanning,
+  fetchVariantUnitProfiles,
+  validateCatalogConversion,
+  fetchVariants,
+  receivePurchaseOrder,
+  upsertReorderPolicy,
+  updatePurchaseOrder,
+} from "@/lib/api"
+import { useAuth } from "@/lib/auth"
+import { QuickPartySheet } from "@/features/parties/quick-party-sheet"
+import { ApiRequestError } from "@/lib/http"
+import { useIdempotencyKey } from "@/lib/idempotency"
+import {
+  addMoney,
+  allocateRemainingReceiptValue,
+  multiplyMoneyByQuantity,
+  parseStaffMoney,
+  quantityPositive,
+  subMoney,
+} from "@/lib/money"
+import { keys } from "@/lib/query-keys"
+import { isBooksRole } from "@/lib/roles"
+import {
+  buildSettlements,
+  EMPTY_SETTLEMENT,
+  hasValidSettlements,
+  settlementsDraftTotal,
+  type SettlementDraft,
+} from "@/lib/settlement"
+import type {
+  PurchaseOrder,
+  PurchaseOrderLine,
+  PurchaseOrderLineWrite,
+  Party,
+  ReorderSuggestion,
+  Variant,
+} from "@/lib/types"
+import { PurchaseOrderBrowser } from "./purchase-order-browser"
+import { PurchaseWorkflowHeader } from "./purchase-workflow-header"
+
+type DraftLine = PurchaseOrderLineWrite & { local_id: string }
+type ReceiptDeviceDraft = {
+  local_id: string
+  condition: "new" | "used" | "refurbished"
+  identifier: string
+  manufacturer_scope: string
+}
+
+function blankLine(): DraftLine {
+  return {
+    local_id: crypto.randomUUID(),
+    variant_id: "",
+    quantity: "1",
+    unit_cost: "",
+  }
+}
+
+function orderStatus(status: PurchaseOrder["status"]) {
+  return status === "draft"
+    ? "Draft"
+    : status === "confirmed"
+      ? "Confirmed"
+      : "Cancelled"
+}
+
+function receiptStatus(status: PurchaseOrder["receipt_status"]) {
+  return status === "not_received"
+    ? "Not received"
+    : status === "partially_received"
+      ? "Partially received"
+      : "Fully received"
+}
+
+function saveFailure(error: unknown) {
+  if (
+    error instanceof ApiRequestError &&
+    error.message === "active supplier not found"
+  ) {
+    return {
+      title: "Supplier is no longer active",
+      recovery:
+        "Your draft is still here. Go back, choose an active supplier, then review again.",
+      kind: "supplier" as const,
+    }
+  }
+  if (
+    error instanceof ApiRequestError &&
+    error.code === "conflict" &&
+    error.message.includes("purchase order changed")
+  ) {
+    return {
+      title: "Purchase order changed",
+      recovery:
+        "Your entered values are still here. Refresh the order version, review the retained draft, then retry.",
+      kind: "version" as const,
+    }
+  }
+  return {
+    title: "Could not save purchase order",
+    recovery: undefined,
+    kind: "other" as const,
+  }
+}
+
+function lineAmount(line: DraftLine) {
+  const money = parseStaffMoney(line.unit_cost)
+  if (!money || !quantityPositive(line.quantity)) return null
+  try {
+    return multiplyMoneyByQuantity(money, line.quantity)
+  } catch {
+    return null
+  }
+}
+
+export function PurchaseOrdersWorkspace({
+  createRequested = false,
+}: {
+  createRequested?: boolean
+}) {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const canWrite = user ? isBooksRole(user.role) : false
+  const queryClient = useQueryClient()
+  const createKey = useIdempotencyKey("purchase-order")
+  const createHandledRef = useRef(false)
+  const [mode, setMode] = useState<
+    "list" | "planning" | "edit" | "detail" | "receive"
+  >("list")
+  const [editing, setEditing] = useState<PurchaseOrder | null>(null)
+  const [lastSavedOrder, setLastSavedOrder] = useState<PurchaseOrder | null>(
+    null
+  )
+  const [selected, setSelected] = useState<PurchaseOrder | null>(null)
+  const [supplierId, setSupplierId] = useState("")
+  const [quickSupplierOpen, setQuickSupplierOpen] = useState(false)
+  const [supplierReference, setSupplierReference] = useState("")
+  const [memo, setMemo] = useState("")
+  const [lines, setLines] = useState<DraftLine[]>([blankLine()])
+
+  const orders = useQuery({
+    queryKey: keys.purchaseOrders,
+    queryFn: fetchPurchaseOrders,
+    enabled: canWrite,
+  })
+  const parties = useQuery({
+    queryKey: keys.parties,
+    queryFn: fetchParties,
+    enabled: canWrite,
+  })
+  const variants = useQuery({
+    queryKey: keys.variants,
+    queryFn: () => fetchVariants(),
+    enabled: canWrite,
+  })
+  const reorderPlanning = useQuery({
+    queryKey: keys.reorderPlanning,
+    queryFn: fetchReorderPlanning,
+    enabled: canWrite,
+  })
+  const unitProfiles = useQuery({
+    queryKey: keys.catalogUnitProfiles,
+    queryFn: fetchVariantUnitProfiles,
+    enabled: canWrite,
+  })
+
+  const suppliers = (parties.data ?? []).filter(
+    (party) => party.is_supplier && party.is_active
+  )
+  const activeVariants = (variants.data ?? []).filter(
+    (variant) => variant.is_active
+  )
+  const variantById = useMemo(
+    () => new Map(activeVariants.map((variant) => [variant.id, variant])),
+    [activeVariants]
+  )
+  const profileByVariantId = useMemo(
+    () =>
+      new Map(
+        (unitProfiles.data ?? []).map((profile) => [
+          profile.variant_id,
+          profile,
+        ])
+      ),
+    [unitProfiles.data]
+  )
+  const draftValid = Boolean(
+    supplierId &&
+    lines.length > 0 &&
+    lines.every((line) => {
+      const variant = variantById.get(line.variant_id)
+      const money = parseStaffMoney(line.unit_cost)
+      const serializedWhole =
+        variant?.tracking_mode !== "serialized" ||
+        /^\d+(?:\.0{1,4})?$/.test(line.quantity.trim())
+      return (
+        variant &&
+        quantityPositive(line.quantity) &&
+        money &&
+        Number(money) > 0 &&
+        serializedWhole
+      )
+    }) &&
+    new Set(lines.map((line) => line.variant_id)).size === lines.length
+  )
+  const draftTotal = lines.reduce((total, line) => {
+    const amount = lineAmount(line)
+    return amount ? addMoney(total, amount) : total
+  }, "0.00")
+
+  const saveMutation = useMutation({
+    mutationFn: async ({ confirm }: { confirm: boolean }) => {
+      await Promise.all(
+        lines
+          .filter((line) => line.pack_version_id)
+          .map((line) =>
+            validateCatalogConversion({
+              pack_version_id: line.pack_version_id!,
+              quantity: line.quantity,
+            })
+          )
+      )
+      const bodyLines = lines.map(({ local_id: _localId, ...line }) => line)
+      const saved = editing
+        ? await updatePurchaseOrder(editing.id, {
+            expected_version: editing.version,
+            supplier_id: supplierId,
+            supplier_reference: supplierReference,
+            memo,
+            lines: bodyLines,
+          })
+        : await createPurchaseOrder({
+            idempotency_key: createKey.key,
+            supplier_id: supplierId,
+            supplier_reference: supplierReference,
+            memo,
+            lines: bodyLines,
+          })
+      if (!confirm) return saved
+      setLastSavedOrder(saved)
+      return confirmPurchaseOrder(saved.id, saved.version)
+    },
+    onSuccess: async (order) => {
+      if (!editing) createKey.rotate()
+      await queryClient.invalidateQueries({ queryKey: keys.purchaseOrders })
+      await queryClient.invalidateQueries({ queryKey: keys.reorderPlanning })
+      queryClient.setQueryData(keys.purchaseOrder(order.id), order)
+      setSelected(order)
+      setEditing(null)
+      setLastSavedOrder(null)
+      setMode("detail")
+    },
+    onError: async (error) => {
+      if (saveFailure(error).kind === "supplier") {
+        await queryClient.invalidateQueries({ queryKey: keys.parties })
+      }
+    },
+  })
+  const cancelMutation = useMutation({
+    mutationFn: (order: PurchaseOrder) =>
+      cancelPurchaseOrder(order.id, order.version),
+    onSuccess: async (order) => {
+      await queryClient.invalidateQueries({ queryKey: keys.purchaseOrders })
+      await queryClient.invalidateQueries({ queryKey: keys.reorderPlanning })
+      setSelected(order)
+    },
+  })
+
+  useEffect(() => {
+    if (!createRequested) {
+      createHandledRef.current = false
+      return
+    }
+    if (!canWrite || createHandledRef.current) return
+    createHandledRef.current = true
+    setEditing(null)
+    setLastSavedOrder(null)
+    setSupplierId("")
+    setSupplierReference("")
+    setMemo("")
+    setLines([blankLine()])
+    saveMutation.reset()
+    setMode("edit")
+    void navigate({
+      to: "/purchase-orders",
+      search: { create: undefined },
+      replace: true,
+    })
+  }, [canWrite, createRequested, navigate, saveMutation])
+
+  if (!canWrite) {
+    return (
+      <div className="flex min-w-0 flex-col gap-6">
+        <PageHeader title="Purchase orders" />
+        <PermissionAlert action="view or manage supplier purchase orders" />
+      </div>
+    )
+  }
+
+  const beginNew = () => {
+    setEditing(null)
+    setLastSavedOrder(null)
+    setSupplierId("")
+    setSupplierReference("")
+    setMemo("")
+    setLines([blankLine()])
+    saveMutation.reset()
+    setMode("edit")
+  }
+  const beginEdit = (order: PurchaseOrder) => {
+    setEditing(order)
+    setLastSavedOrder(null)
+    setSupplierId(order.supplier_id)
+    setSupplierReference(order.supplier_reference)
+    setMemo(order.memo)
+    setLines(
+      order.lines.map((line) => ({
+        local_id: line.id,
+        id: line.id,
+        variant_id: line.variant_id,
+        quantity: line.pack_version_id
+          ? (line.transaction_quantity ?? line.quantity)
+          : line.quantity,
+        unit_cost: line.pack_version_id
+          ? (line.transaction_unit_cost ?? line.unit_cost)
+          : line.unit_cost,
+        ...(line.pack_version_id
+          ? { pack_version_id: line.pack_version_id }
+          : {}),
+      }))
+    )
+    saveMutation.reset()
+    setMode("edit")
+  }
+  const beginPlannedDraft = (suggestion: ReorderSuggestion) => {
+    setEditing(null)
+    setLastSavedOrder(null)
+    setSupplierId(
+      suggestion.preferred_supplier_eligible
+        ? (suggestion.preferred_supplier_id ?? "")
+        : ""
+    )
+    setSupplierReference("")
+    setMemo(`Reorder plan · ${suggestion.sku}`)
+    setLines([
+      {
+        local_id: crypto.randomUUID(),
+        variant_id: suggestion.variant_id,
+        quantity:
+          suggestion.suggested_transaction_quantity ??
+          suggestion.suggested_quantity,
+        unit_cost: "",
+        ...(suggestion.active_pack_version_id &&
+        suggestion.suggested_transaction_quantity
+          ? { pack_version_id: suggestion.active_pack_version_id }
+          : {}),
+      },
+    ])
+    saveMutation.reset()
+    setMode("edit")
+  }
+  const refreshEditingVersion = async () => {
+    const orderToRefresh = editing ?? lastSavedOrder
+    if (!orderToRefresh) return
+    const latest = await fetchPurchaseOrder(orderToRefresh.id)
+    setEditing(latest)
+    queryClient.setQueryData(keys.purchaseOrder(latest.id), latest)
+  }
+  const currentSaveFailure = saveMutation.error
+    ? saveFailure(saveMutation.error)
+    : null
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <QuickPartySheet
+        open={quickSupplierOpen}
+        onOpenChange={setQuickSupplierOpen}
+        origin="purchase"
+        kind="supplier"
+        existingParties={parties.data ?? []}
+        onSelected={setSupplierId}
+      />
+      {mode === "list" ? (
+        <CenteredWorkspaceHeader
+          title="Purchase orders"
+          leading={
+            <SidebarTrigger className="relative z-10 size-11 shrink-0" />
+          }
+          trailing={
+            <div className="relative z-10 ms-auto flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="hidden lg:inline-flex"
+                onClick={() => setMode("planning")}
+              >
+                Reorder planning
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      aria-label="More purchase order actions"
+                      className="w-9 max-md:w-11 md:w-9 lg:hidden"
+                    />
+                  }
+                >
+                  <HugeiconsIcon
+                    icon={MoreVerticalIcon}
+                    aria-hidden="true"
+                    className="size-5"
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem onClick={() => setMode("planning")}>
+                      Reorder planning
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button
+                type="button"
+                aria-label="New purchase order"
+                size="header-action"
+                className="hidden md:inline-flex"
+                onClick={beginNew}
+              >
+                <HugeiconsIcon
+                  icon={Add01Icon}
+                  className="hidden xl:block"
+                  aria-hidden="true"
+                />
+                <span className="xl:hidden">New</span>
+                <span className="hidden xl:inline">New purchase order</span>
+              </Button>
+            </div>
+          }
+        />
+      ) : (
+        <PurchaseWorkflowHeader
+          title={
+            mode === "planning"
+              ? "Reorder planning"
+              : mode === "edit"
+                ? editing
+                  ? `Edit ${editing.order_number}`
+                  : "New purchase order"
+                : mode === "receive"
+                  ? `Receive ${selected?.order_number ?? "order"}`
+                  : selected
+                    ? `Order ${selected.order_number}`
+                    : "Order details"
+          }
+          description={
+            mode === "planning"
+              ? "Set stock thresholds and turn suggestions into draft supplier orders."
+              : mode === "edit"
+                ? "Choose a supplier and quantities, then save a draft or confirm the order."
+                : mode === "receive"
+                  ? "Record the quantities physically received against this order."
+                  : "Review the order, outstanding quantities, and posted receipts."
+          }
+          backLabel={mode === "receive" ? "Back to order" : "Back to orders"}
+          onBack={() => setMode(mode === "receive" ? "detail" : "list")}
+        />
+      )}
+      {mode === "list" ? (
+        <p className="hidden rounded-lg bg-primary/5 px-4 py-2.5 text-sm text-foreground/80 md:block">
+          Confirming an order records intent only. Receiving posts stock and
+          supplier accounting in a linked purchase.{" "}
+          <Link
+            to="/purchases"
+            className="font-medium text-primary underline underline-offset-4"
+          >
+            View posted purchases
+          </Link>
+        </p>
+      ) : mode === "edit" || mode === "receive" ? (
+        <p className="rounded-lg bg-primary/5 px-4 py-2.5 text-sm text-foreground/80">
+          {mode === "edit"
+            ? "An order plans what to buy. Saving or confirming it does not add stock or create a payable."
+            : "Posting this receipt adds the received stock and creates a linked purchase with supplier accounting."}{" "}
+          <Link
+            to="/purchases"
+            className="font-medium text-primary underline underline-offset-4"
+          >
+            View posted purchases
+          </Link>
+        </p>
+      ) : null}
+
+      {mode === "list" ? (
+        <QueryGate
+          isPending={orders.isPending}
+          error={orders.error}
+          onRetry={() => orders.refetch()}
+          isRetrying={orders.isFetching}
+          errorTitle="Could not load purchase orders"
+        >
+          <PurchaseOrderBrowser
+            orders={orders.data ?? []}
+            onOpen={(order) => {
+              setSelected(order)
+              setMode("detail")
+            }}
+            onReceive={(order) => {
+              setSelected(order)
+              setMode("receive")
+            }}
+          />
+        </QueryGate>
+      ) : null}
+
+      {mode === "planning" ? (
+        <ReorderPlanning
+          suggestions={reorderPlanning.data ?? []}
+          variants={activeVariants}
+          suppliers={suppliers}
+          isPending={reorderPlanning.isPending}
+          error={reorderPlanning.error}
+          onRetry={() => reorderPlanning.refetch()}
+          isRetrying={reorderPlanning.isFetching}
+          onPlan={beginPlannedDraft}
+        />
+      ) : null}
+
+      {mode === "detail" && selected ? (
+        <OrderDetail
+          order={selected}
+          pending={cancelMutation.isPending}
+          error={cancelMutation.error}
+          onEdit={() => beginEdit(selected)}
+          onCancel={() => cancelMutation.mutate(selected)}
+          onReceive={() => setMode("receive")}
+        />
+      ) : null}
+
+      {mode === "receive" && selected ? (
+        <ReceiptFlow
+          key={`${selected.id}-${selected.version}`}
+          order={selected}
+          onPosted={(order) => {
+            setSelected(order)
+            setEditing(null)
+            setMode("detail")
+          }}
+        />
+      ) : null}
+
+      {mode === "edit" ? (
+        <StepFlow
+          key={editing?.id ?? createKey.key}
+          pending={saveMutation.isPending}
+          steps={[
+            {
+              title: "Supplier and order lines",
+              description:
+                "Choose an active supplier and ordered quantities. Serial numbers belong to receiving, not ordering.",
+              valid: draftValid,
+              hint: "Choose a supplier and add unique items with positive quantities and costs.",
+            },
+            {
+              title: "Review purchase order",
+              description:
+                "Confirm the commercial intent or save it as a draft. Neither action receives stock.",
+            },
+          ]}
+        >
+          <StepPanel step={0}>
+            {parties.error || variants.error ? (
+              <ErrorAlert
+                error={parties.error ?? variants.error}
+                title="Could not load order choices"
+                onRetry={() => {
+                  void parties.refetch()
+                  void variants.refetch()
+                }}
+                isRetrying={parties.isFetching || variants.isFetching}
+              />
+            ) : null}
+            <Field className="max-w-xl">
+              <FieldLabel htmlFor="order-supplier">Supplier</FieldLabel>
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <AppSelect
+                    id="order-supplier"
+                    value={supplierId}
+                    onChange={setSupplierId}
+                    placeholder="Select supplier"
+                    options={suppliers.map((party) => ({
+                      value: party.id,
+                      label: party.display_name,
+                    }))}
+                    disabled={parties.isPending || parties.isError}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setQuickSupplierOpen(true)}
+                >
+                  Add supplier
+                </Button>
+              </div>
+            </Field>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>Missing an item?</span>
+              <Link
+                to="/catalog"
+                search={{ create: true }}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-primary underline underline-offset-4"
+              >
+                Add it in Catalog
+              </Link>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => void variants.refetch()}
+              >
+                Refresh items
+              </Button>
+            </div>
+            <div className="flex flex-col gap-3">
+              {lines.map((line, index) => {
+                const variant = variantById.get(line.variant_id)
+                return (
+                  <RecordPanel
+                    key={line.local_id}
+                    padding="default"
+                    className="grid lg:grid-cols-[minmax(0,2fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_auto]"
+                    spacing="compact"
+                  >
+                    <Field>
+                      <FieldLabel htmlFor={`order-variant-${line.local_id}`}>
+                        Item {index + 1}
+                      </FieldLabel>
+                      <AppSelect
+                        id={`order-variant-${line.local_id}`}
+                        value={line.variant_id}
+                        onChange={(value) =>
+                          setLines((current) =>
+                            current.map((item) =>
+                              item.local_id === line.local_id
+                                ? {
+                                    ...item,
+                                    variant_id: value,
+                                    pack_version_id: undefined,
+                                  }
+                                : item
+                            )
+                          )
+                        }
+                        placeholder="Select variant"
+                        options={activeVariants.map((item) => ({
+                          value: item.id,
+                          label: `${item.sku} · ${item.name}`,
+                        }))}
+                        disabled={variants.isPending || variants.isError}
+                      />
+                      {variant?.tracking_mode === "serialized" ? (
+                        <FieldDescription>
+                          Order whole units. IMEI or serial is captured only
+                          when received.
+                        </FieldDescription>
+                      ) : variant ? (
+                        <FieldDescription>
+                          Quantity precision up to four decimals
+                          {variant.base_unit_symbol
+                            ? ` · ${variant.base_unit_symbol}`
+                            : ""}
+                          .
+                        </FieldDescription>
+                      ) : null}
+                    </Field>
+                    {variant?.tracking_mode === "quantity" ? (
+                      <Field>
+                        <FieldLabel htmlFor={`order-unit-${line.local_id}`}>
+                          Transaction unit
+                        </FieldLabel>
+                        <AppSelect
+                          id={`order-unit-${line.local_id}`}
+                          value={line.pack_version_id ?? ""}
+                          placeholder="Stock unit"
+                          onChange={(pack_version_id) =>
+                            setLines((current) =>
+                              current.map((item) =>
+                                item.local_id === line.local_id
+                                  ? {
+                                      ...item,
+                                      ...(pack_version_id
+                                        ? { pack_version_id }
+                                        : { pack_version_id: undefined }),
+                                    }
+                                  : item
+                              )
+                            )
+                          }
+                          options={[
+                            {
+                              value: "",
+                              label: variant.base_unit_symbol
+                                ? `Stock unit (${variant.base_unit_symbol})`
+                                : "Stock unit",
+                            },
+                            ...(profileByVariantId.get(variant.id)?.packs ?? [])
+                              .filter(
+                                (pack) =>
+                                  pack.is_active ||
+                                  pack.id === line.pack_version_id
+                              )
+                              .map((pack) => ({
+                                value: pack.id,
+                                label: `${pack.name} (${pack.symbol}) · ${pack.stock_numerator}/${pack.stock_denominator}`,
+                              })),
+                          ]}
+                        />
+                      </Field>
+                    ) : null}
+                    <Field>
+                      <FieldLabel htmlFor={`order-qty-${line.local_id}`}>
+                        Quantity
+                        {line.pack_version_id
+                          ? ` (${
+                              profileByVariantId
+                                .get(variant?.id ?? "")
+                                ?.packs.find(
+                                  (pack) => pack.id === line.pack_version_id
+                                )?.symbol ?? "pack"
+                            })`
+                          : ""}
+                      </FieldLabel>
+                      <Input
+                        id={`order-qty-${line.local_id}`}
+                        inputMode="decimal"
+                        value={line.quantity}
+                        onChange={(event) =>
+                          setLines((current) =>
+                            current.map((item) =>
+                              item.local_id === line.local_id
+                                ? { ...item, quantity: event.target.value }
+                                : item
+                            )
+                          )
+                        }
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`order-cost-${line.local_id}`}>
+                        Unit cost
+                      </FieldLabel>
+                      <Input
+                        id={`order-cost-${line.local_id}`}
+                        inputMode="decimal"
+                        value={line.unit_cost}
+                        onChange={(event) =>
+                          setLines((current) =>
+                            current.map((item) =>
+                              item.local_id === line.local_id
+                                ? { ...item, unit_cost: event.target.value }
+                                : item
+                            )
+                          )
+                        }
+                        placeholder="0.00"
+                      />
+                    </Field>
+                    {lines.length > 1 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Remove item ${index + 1}`}
+                        onClick={() =>
+                          setLines((current) =>
+                            current.filter(
+                              (item) => item.local_id !== line.local_id
+                            )
+                          )
+                        }
+                      >
+                        <HugeiconsIcon icon={Delete02Icon} />
+                      </Button>
+                    ) : null}
+                  </RecordPanel>
+                )
+              })}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setLines((current) => [...current, blankLine()])}
+              >
+                Add line
+              </Button>
+            </div>
+            <details
+              key={editing?.id ?? "new"}
+              className="max-w-xl rounded-lg border px-4 py-3"
+              open={Boolean(supplierReference || memo)}
+            >
+              <summary className="cursor-pointer text-sm font-medium">
+                Reference and notes (optional)
+              </summary>
+              <div className="mt-4 flex flex-col gap-4">
+                <Field>
+                  <FieldLabel htmlFor="order-supplier-reference">
+                    Supplier reference
+                  </FieldLabel>
+                  <Input
+                    id="order-supplier-reference"
+                    value={supplierReference}
+                    maxLength={200}
+                    onChange={(event) =>
+                      setSupplierReference(event.target.value)
+                    }
+                    placeholder="Supplier quote or order reference"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="order-memo">Memo</FieldLabel>
+                  <Textarea
+                    id="order-memo"
+                    value={memo}
+                    maxLength={2000}
+                    onChange={(event) => setMemo(event.target.value)}
+                    placeholder="Internal purchasing note"
+                  />
+                </Field>
+              </div>
+            </details>
+          </StepPanel>
+          <StepPanel step={1}>
+            <OrderReview
+              supplier={
+                suppliers.find((party) => party.id === supplierId)
+                  ?.display_name ?? "Supplier"
+              }
+              supplierReference={supplierReference}
+              memo={memo}
+              lines={lines}
+              variants={variantById}
+              total={draftTotal}
+            />
+            {saveMutation.error && currentSaveFailure ? (
+              <ErrorAlert
+                error={saveMutation.error}
+                title={currentSaveFailure.title}
+                recovery={currentSaveFailure.recovery}
+                onRetry={
+                  currentSaveFailure.kind === "version"
+                    ? () => void refreshEditingVersion()
+                    : undefined
+                }
+                retryLabel="Refresh order version"
+              />
+            ) : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => saveMutation.mutate({ confirm: false })}
+                disabled={!draftValid || saveMutation.isPending}
+              >
+                Save draft
+              </Button>
+              <Button
+                type="button"
+                onClick={() => saveMutation.mutate({ confirm: true })}
+                disabled={!draftValid || saveMutation.isPending}
+              >
+                Confirm order
+              </Button>
+            </div>
+          </StepPanel>
+        </StepFlow>
+      ) : null}
+    </div>
+  )
+}
+
+function ReorderPlanning({
+  suggestions,
+  variants,
+  suppliers,
+  isPending,
+  error,
+  onRetry,
+  isRetrying,
+  onPlan,
+}: {
+  suggestions: ReorderSuggestion[]
+  variants: Variant[]
+  suppliers: Party[]
+  isPending: boolean
+  error: Error | null
+  onRetry: () => unknown
+  isRetrying: boolean
+  onPlan: (suggestion: ReorderSuggestion) => void
+}) {
+  const queryClient = useQueryClient()
+  const [variantId, setVariantId] = useState("")
+  const [reorderPoint, setReorderPoint] = useState("")
+  const [targetQuantity, setTargetQuantity] = useState("")
+  const [preferredSupplierId, setPreferredSupplierId] = useState("")
+  const [configuring, setConfiguring] = useState(false)
+  const quantityVariants = variants.filter(
+    (variant) => variant.tracking_mode === "quantity" && variant.base_unit_id
+  )
+  const quantityPattern = /^\d+(?:\.\d{1,4})?$/
+  const formValid = Boolean(
+    variantId &&
+    quantityPattern.test(reorderPoint.trim()) &&
+    quantityPattern.test(targetQuantity.trim()) &&
+    Number(targetQuantity) >= Number(reorderPoint)
+  )
+
+  const resetForm = () => {
+    setVariantId("")
+    setReorderPoint("")
+    setTargetQuantity("")
+    setPreferredSupplierId("")
+    setConfiguring(false)
+  }
+  const editPolicy = (suggestion: ReorderSuggestion) => {
+    setVariantId(suggestion.variant_id)
+    setReorderPoint(suggestion.reorder_point)
+    setTargetQuantity(suggestion.target_quantity)
+    setPreferredSupplierId(
+      suggestion.preferred_supplier_eligible
+        ? (suggestion.preferred_supplier_id ?? "")
+        : ""
+    )
+    setConfiguring(true)
+  }
+  const savePolicy = useMutation({
+    mutationFn: () =>
+      upsertReorderPolicy(variantId, {
+        reorder_point: reorderPoint,
+        target_quantity: targetQuantity,
+        preferred_supplier_id: preferredSupplierId || null,
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: keys.reorderPlanning })
+      resetForm()
+    },
+  })
+  const removePolicy = useMutation({
+    mutationFn: deleteReorderPolicy,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: keys.reorderPlanning })
+      resetForm()
+    },
+  })
+
+  return (
+    <section className="flex flex-col gap-5" aria-label="Reorder suggestions">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Suggestions use current on-hand stock and outstanding confirmed
+          orders. Drafts, cancelled orders, and serialized items are excluded.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            resetForm()
+            setConfiguring(true)
+          }}
+        >
+          <HugeiconsIcon icon={Settings02Icon} data-icon="inline-start" />
+          Configure item
+        </Button>
+      </div>
+
+      {configuring ? (
+        <RecordPanel
+          padding="default"
+          className="flex flex-col"
+          spacing="default"
+        >
+          <div>
+            <h3 className="font-semibold">Reorder policy</h3>
+            <p className="text-sm text-muted-foreground">
+              Thresholds use stock units and allow up to four decimals. A plan
+              uses one active pack only when its exact equivalent is known.
+            </p>
+          </div>
+          {savePolicy.error || removePolicy.error ? (
+            <ErrorAlert
+              error={savePolicy.error ?? removePolicy.error}
+              title="Could not save reorder policy"
+              recovery="Review the threshold and active supplier, then try again."
+            />
+          ) : null}
+          <FieldGroup
+            density="compact"
+            className="grid md:grid-cols-2 xl:grid-cols-4"
+          >
+            <Field className="md:col-span-2">
+              <FieldLabel htmlFor="reorder-variant">Quantity item</FieldLabel>
+              <AppSelect
+                id="reorder-variant"
+                value={variantId}
+                onChange={setVariantId}
+                placeholder="Select quantity item"
+                options={quantityVariants.map((variant) => ({
+                  value: variant.id,
+                  label: `${variant.sku} · ${variant.name}`,
+                }))}
+                disabled={
+                  savePolicy.isPending ||
+                  Boolean(
+                    suggestions.find((item) => item.variant_id === variantId)
+                  )
+                }
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="reorder-point">Reorder point</FieldLabel>
+              <Input
+                id="reorder-point"
+                inputMode="decimal"
+                value={reorderPoint}
+                onChange={(event) => setReorderPoint(event.target.value)}
+                placeholder="0.0000"
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="reorder-target">Target quantity</FieldLabel>
+              <Input
+                id="reorder-target"
+                inputMode="decimal"
+                value={targetQuantity}
+                onChange={(event) => setTargetQuantity(event.target.value)}
+                placeholder="0.0000"
+              />
+              <FieldDescription>
+                Must be at least the reorder point.
+              </FieldDescription>
+            </Field>
+            <Field className="md:col-span-2">
+              <FieldLabel htmlFor="reorder-supplier">
+                Preferred supplier
+              </FieldLabel>
+              <AppSelect
+                id="reorder-supplier"
+                value={preferredSupplierId}
+                onChange={setPreferredSupplierId}
+                placeholder="No preferred supplier"
+                options={[
+                  { value: "", label: "No preferred supplier" },
+                  ...suppliers.map((supplier) => ({
+                    value: supplier.id,
+                    label: supplier.display_name,
+                  })),
+                ]}
+              />
+              <FieldDescription>
+                Optional. Cost is never copied into a draft.
+              </FieldDescription>
+            </Field>
+          </FieldGroup>
+          <div className="flex flex-wrap justify-end gap-2">
+            {suggestions.some((item) => item.variant_id === variantId) ? (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => removePolicy.mutate(variantId)}
+                disabled={removePolicy.isPending}
+              >
+                Remove policy
+              </Button>
+            ) : null}
+            <Button type="button" variant="outline" onClick={resetForm}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => savePolicy.mutate()}
+              disabled={!formValid || savePolicy.isPending}
+            >
+              Save policy
+            </Button>
+          </div>
+        </RecordPanel>
+      ) : null}
+
+      <QueryGate
+        isPending={isPending}
+        error={error}
+        onRetry={onRetry}
+        isRetrying={isRetrying}
+        errorTitle="Could not load reorder planning"
+      >
+        {suggestions.length === 0 ? (
+          <Empty className="min-h-64">
+            <EmptyHeader>
+              <EmptyTitle>No reorder policies configured</EmptyTitle>
+              <EmptyDescription>
+                Configure a quantity item to see when it needs reordering.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <>
+            <RecordPanel scroll="horizontal" className="hidden md:block">
+              <RecordsTable
+                rows={suggestions.map((item) => ({
+                  ...item,
+                  id: item.variant_id,
+                }))}
+                caption="Configured reorder policies"
+                emptyTitle="No reorder policies configured"
+                emptyDescription="Configure a quantity item to calculate its current-shop reorder suggestion."
+                columns={[
+                  {
+                    id: "item",
+                    header: "Item",
+                    width: "identity",
+                    cell: (item) => (
+                      <div>
+                        <p className="font-medium">
+                          {item.product_name} · {item.variant_name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {item.sku} · {item.base_unit_symbol}
+                        </p>
+                        {!item.item_eligible ? (
+                          <p className="text-xs font-medium text-destructive">
+                            {item.item_unavailable_reason ??
+                              "Item is unavailable"}
+                          </p>
+                        ) : null}
+                      </div>
+                    ),
+                  },
+                  {
+                    id: "on-hand",
+                    header: "On hand",
+                    numeric: true,
+                    cell: (item) => item.on_hand,
+                  },
+                  {
+                    id: "outstanding",
+                    header: "On order",
+                    numeric: true,
+                    cell: (item) => item.outstanding_quantity,
+                  },
+                  {
+                    id: "position",
+                    header: "Position",
+                    numeric: true,
+                    cell: (item) => item.inventory_position,
+                  },
+                  {
+                    id: "threshold",
+                    header: "Point / target",
+                    numeric: true,
+                    cell: (item) =>
+                      `${item.reorder_point} / ${item.target_quantity}`,
+                  },
+                  {
+                    id: "suggested",
+                    header: "Suggested",
+                    numeric: true,
+                    cell: (item) => (
+                      <span
+                        className={
+                          item.needs_reorder
+                            ? "font-semibold text-foreground"
+                            : "text-muted-foreground"
+                        }
+                      >
+                        {item.suggested_quantity}
+                        {item.suggested_transaction_quantity &&
+                        item.active_pack_symbol
+                          ? ` · ${item.suggested_transaction_quantity} ${item.active_pack_symbol}`
+                          : ""}
+                      </span>
+                    ),
+                  },
+                ]}
+                rowActions={(item) => (
+                  <div className="flex justify-end gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => editPolicy(item)}
+                    >
+                      Configure
+                    </Button>
+                    {item.needs_reorder && item.item_eligible ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => onPlan(item)}
+                      >
+                        Plan order
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
+              />
+            </RecordPanel>
+            <div className="flex flex-col gap-3 md:hidden">
+              {suggestions.map((item) => (
+                <RecordPanel
+                  key={item.variant_id}
+                  render={<article />}
+                  padding="default"
+                  spacing="compact"
+                  className="flex flex-col"
+                >
+                  <div>
+                    <p className="font-medium">
+                      {item.product_name} · {item.variant_name}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {item.sku} · {item.base_unit_symbol}
+                    </p>
+                    {!item.item_eligible ? (
+                      <p className="mt-1 text-xs font-medium text-destructive">
+                        {item.item_unavailable_reason ?? "Item is unavailable"}
+                      </p>
+                    ) : null}
+                  </div>
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm tabular-nums">
+                    <div>
+                      <dt className="text-muted-foreground">On hand</dt>
+                      <dd>{item.on_hand}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">On order</dt>
+                      <dd>{item.outstanding_quantity}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Point / target</dt>
+                      <dd>
+                        {item.reorder_point} / {item.target_quantity}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Suggested</dt>
+                      <dd className="font-semibold">
+                        {item.suggested_quantity}
+                        {item.suggested_transaction_quantity &&
+                        item.active_pack_symbol
+                          ? ` · ${item.suggested_transaction_quantity} ${item.active_pack_symbol}`
+                          : ""}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="text-xs text-muted-foreground">
+                    {item.preferred_supplier_name
+                      ? `${item.preferred_supplier_name}${item.preferred_supplier_eligible ? "" : " · unavailable"}`
+                      : "No preferred supplier"}
+                  </p>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => editPolicy(item)}
+                    >
+                      Configure
+                    </Button>
+                    {item.needs_reorder && item.item_eligible ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => onPlan(item)}
+                      >
+                        Plan order
+                      </Button>
+                    ) : null}
+                  </div>
+                </RecordPanel>
+              ))}
+            </div>
+            {suggestions.some(
+              (item) =>
+                item.preferred_supplier_id && !item.preferred_supplier_eligible
+            ) ? (
+              <p className="text-sm text-muted-foreground">
+                Inactive parties and parties without the supplier role remain
+                visible but are not preselected in new drafts.
+              </p>
+            ) : null}
+          </>
+        )}
+      </QueryGate>
+    </section>
+  )
+}
+
+function OrderReview({
+  supplier,
+  supplierReference,
+  memo,
+  lines,
+  variants,
+  total,
+}: {
+  supplier: string
+  supplierReference: string
+  memo: string
+  lines: DraftLine[]
+  variants: Map<string, { sku: string; name: string; tracking_mode: string }>
+  total: string
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="border-y py-3">
+        <p className="text-sm text-muted-foreground">Supplier</p>
+        <p className="font-medium">{supplier}</p>
+        {supplierReference ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            Supplier reference {supplierReference}
+          </p>
+        ) : null}
+        {memo ? <p className="mt-2 text-sm">{memo}</p> : null}
+      </div>
+      <RecordPanel scroll="horizontal">
+        <RecordsTable
+          rows={lines.map((line) => ({ ...line, id: line.local_id }))}
+          emptyTitle="No lines"
+          emptyDescription="Return and add an item."
+          columns={[
+            {
+              id: "item",
+              header: "Item",
+              width: "identity",
+              cell: (line) => {
+                const variant = variants.get(line.variant_id)
+                return (
+                  <div>
+                    <p>{variant?.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {variant?.sku} · {variant?.tracking_mode}
+                    </p>
+                  </div>
+                )
+              },
+            },
+            {
+              id: "qty",
+              header: "Qty",
+              numeric: true,
+              cell: (line) => line.quantity,
+            },
+            {
+              id: "cost",
+              header: "Unit cost",
+              numeric: true,
+              cell: (line) => (
+                <MoneyText value={parseStaffMoney(line.unit_cost) ?? "0.00"} />
+              ),
+            },
+            {
+              id: "amount",
+              header: "Amount",
+              numeric: true,
+              cell: (line) => <MoneyText value={lineAmount(line) ?? "0.00"} />,
+            },
+          ]}
+        />
+      </RecordPanel>
+      <div className="flex justify-between border-y-2 py-3 font-semibold">
+        <span>Order total</span>
+        <MoneyText value={total} />
+      </div>
+    </div>
+  )
+}
+
+function OrderDetail({
+  order,
+  pending,
+  error,
+  onEdit,
+  onCancel,
+  onReceive,
+}: {
+  order: PurchaseOrder
+  pending: boolean
+  error: unknown
+  onEdit: () => void
+  onCancel: () => void
+  onReceive: () => void
+}) {
+  const canReceive =
+    order.status === "confirmed" && order.receipt_status !== "fully_received"
+  const canCancel = order.status !== "cancelled" && order.receipts.length === 0
+  return (
+    <section className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-heading text-xl font-semibold">
+              {order.supplier_name}
+            </h2>
+            <Badge variant="outline">{orderStatus(order.status)}</Badge>
+            {order.status === "confirmed" ? (
+              <Badge variant="outline">
+                {receiptStatus(order.receipt_status)}
+              </Badge>
+            ) : null}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Version {order.version}
+          </p>
+          {order.supplier_reference ? (
+            <p className="text-sm text-muted-foreground">
+              Supplier reference {order.supplier_reference}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {order.status === "draft" ? (
+            <Button type="button" variant="outline" onClick={onEdit}>
+              Edit draft
+            </Button>
+          ) : null}
+          {canReceive ? (
+            <Button type="button" onClick={onReceive}>
+              Receive items
+            </Button>
+          ) : null}
+          {canCancel ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onCancel}
+              disabled={pending}
+            >
+              Cancel order
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {error ? (
+        <ErrorAlert
+          error={error}
+          title="Could not cancel purchase order"
+          recovery="Refresh the order before retrying if another user changed it. Orders with posted receipts cannot be cancelled."
+        />
+      ) : null}
+      {order.memo ? <p className="text-sm">{order.memo}</p> : null}
+      <div className="flex flex-col gap-2 md:hidden" aria-label="Order lines">
+        {order.lines.map((line) => (
+          <RecordPanel key={line.id} padding="sm">
+            <p className="font-medium">
+              {line.product_name} · {line.variant_name}
+            </p>
+            <p className="text-xs text-muted-foreground">{line.sku}</p>
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+              <div>
+                <dt className="text-muted-foreground">Ordered</dt>
+                <dd>{line.quantity}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Received</dt>
+                <dd>{line.received_quantity}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Remaining</dt>
+                <dd>{line.remaining_quantity}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Unit cost</dt>
+                <dd>
+                  <MoneyText value={line.unit_cost} />
+                </dd>
+              </div>
+            </dl>
+          </RecordPanel>
+        ))}
+      </div>
+      <RecordPanel scroll="horizontal" className="hidden md:block">
+        <RecordsTable
+          rows={order.lines}
+          emptyTitle="No lines"
+          emptyDescription="This order has no lines."
+          columns={[
+            {
+              id: "item",
+              header: "Item",
+              width: "identity",
+              cell: (line) => (
+                <div>
+                  <p>
+                    {line.product_name} · {line.variant_name}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {line.sku} · {line.tracking_mode}
+                    {line.base_unit_symbol ? ` · ${line.base_unit_symbol}` : ""}
+                  </p>
+                </div>
+              ),
+            },
+            {
+              id: "ordered",
+              header: "Ordered",
+              numeric: true,
+              cell: (line) => line.quantity,
+            },
+            {
+              id: "received",
+              header: "Received",
+              numeric: true,
+              cell: (line) => line.received_quantity,
+            },
+            {
+              id: "remaining",
+              header: "Remaining",
+              numeric: true,
+              cell: (line) => line.remaining_quantity,
+            },
+            {
+              id: "cost",
+              header: "Unit cost",
+              numeric: true,
+              cell: (line) => <MoneyText value={line.unit_cost} />,
+            },
+          ]}
+        />
+      </RecordPanel>
+      <div className="flex justify-between border-y-2 py-3 font-semibold">
+        <span>Order total</span>
+        <MoneyText value={order.total} />
+      </div>
+      {order.receipts.length > 0 ? (
+        <section
+          className="flex flex-col gap-2"
+          aria-labelledby="posted-receipts-title"
+        >
+          <h3
+            id="posted-receipts-title"
+            className="font-heading text-lg font-semibold"
+          >
+            Posted receipts
+          </h3>
+          <RecordPanel divided>
+            {order.receipts.map((receipt) => (
+              <div
+                key={receipt.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-3"
+              >
+                <div>
+                  <Link
+                    to="/documents/$documentId"
+                    params={{ documentId: receipt.document_id }}
+                    className="font-medium underline underline-offset-4"
+                  >
+                    {receipt.document_number}
+                  </Link>
+                  <p className="text-xs text-muted-foreground">
+                    Posted purchase · {receipt.posted_at.slice(0, 10)} · stock
+                    and journal details on document
+                  </p>
+                </div>
+                <MoneyText value={receipt.total} />
+              </div>
+            ))}
+          </RecordPanel>
+          <p className="text-sm text-muted-foreground">
+            Supplier returns are separate posted documents and do not reopen
+            ordered quantity.
+          </p>
+        </section>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          No stock or accounting has been posted for this order yet.
+        </p>
+      )}
+    </section>
+  )
+}
+
+function blankReceiptDevice(): ReceiptDeviceDraft {
+  return {
+    local_id: crypto.randomUUID(),
+    condition: "new",
+    identifier: "",
+    manufacturer_scope: "",
+  }
+}
+
+function ReceiptFlow({
+  order,
+  onPosted,
+}: {
+  order: PurchaseOrder
+  onPosted: (order: PurchaseOrder) => void
+}) {
+  const queryClient = useQueryClient()
+  const receiptKey = useIdempotencyKey("purchase-order-receipt")
+  const [quantities, setQuantities] = useState<Record<string, string>>({})
+  const [lotCodes, setLotCodes] = useState<Record<string, string>>({})
+  const [lotExpiries, setLotExpiries] = useState<Record<string, string>>({})
+  const [devices, setDevices] = useState<Record<string, ReceiptDeviceDraft[]>>(
+    {}
+  )
+  const [periodId, setPeriodId] = useState("")
+  const [memo, setMemo] = useState("")
+  const [settlement, setSettlement] =
+    useState<SettlementDraft>(EMPTY_SETTLEMENT)
+
+  const selectedLines = order.lines.filter((line) =>
+    quantityPositive(quantities[line.id] ?? "")
+  )
+  const quantitiesValid =
+    selectedLines.length > 0 &&
+    selectedLines.every((line) => {
+      const value = quantities[line.id] ?? ""
+      const quantity = Number(value)
+      const remaining = Number(line.remaining_quantity)
+      if (
+        !/^\d+(?:\.\d{1,4})?$/.test(value.trim()) ||
+        !Number.isFinite(quantity) ||
+        quantity <= 0 ||
+        quantity > remaining
+      )
+        return false
+      if (line.tracking_mode !== "serialized") return true
+      return Number.isInteger(quantity) && devices[line.id]?.length === quantity
+    })
+  const identifiersValid =
+    quantitiesValid &&
+    selectedLines.every((line) => {
+      if (line.tracking_mode !== "serialized") return true
+      const kind = line.required_identifier_kind ?? "imei"
+      return (devices[line.id] ?? []).every(
+        (device) =>
+          device.identifier.trim().length > 0 &&
+          (kind !== "serial" || device.manufacturer_scope.trim().length > 0)
+      )
+    })
+  const receiptTotal = selectedLines.reduce((total, line) => {
+    try {
+      const quantity = quantities[line.id] ?? "0"
+      const amount = line.pack_version_id
+        ? allocateRemainingReceiptValue(
+            subMoney(line.line_amount, line.received_line_amount ?? "0.00"),
+            quantity,
+            line.remaining_quantity
+          )
+        : multiplyMoneyByQuantity(line.unit_cost, quantity)
+      return addMoney(total, amount)
+    } catch {
+      return total
+    }
+  }, "0.00")
+  const settlementTotal = settlementsDraftTotal(settlement, true)
+  const settlementValid =
+    Boolean(periodId) &&
+    hasValidSettlements(settlement, true) &&
+    settlementTotal === receiptTotal
+
+  const updateQuantity = (line: PurchaseOrderLine, value: string) => {
+    setQuantities((current) => ({ ...current, [line.id]: value }))
+    if (line.tracking_mode !== "serialized") return
+    const count = /^\d+$/.test(value.trim()) ? Number(value) : 0
+    setDevices((current) => {
+      const existing = current[line.id] ?? []
+      const next = existing.slice(0, count)
+      while (next.length < count && next.length < 200)
+        next.push(blankReceiptDevice())
+      return { ...current, [line.id]: next }
+    })
+  }
+  const updateDevice = (
+    lineId: string,
+    deviceId: string,
+    patch: Partial<ReceiptDeviceDraft>
+  ) => {
+    setDevices((current) => ({
+      ...current,
+      [lineId]: (current[lineId] ?? []).map((device) =>
+        device.local_id === deviceId ? { ...device, ...patch } : device
+      ),
+    }))
+  }
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      receivePurchaseOrder(order.id, {
+        idempotency_key: receiptKey.key,
+        expected_version: order.version,
+        period_id: periodId,
+        memo,
+        lines: selectedLines.map((line) => ({
+          order_line_id: line.id,
+          quantity: quantities[line.id],
+          supplier_lot_code: lotCodes[line.id]?.trim() || null,
+          expiry_date: lotExpiries[line.id]?.trim() || null,
+          devices:
+            line.tracking_mode === "serialized"
+              ? (devices[line.id] ?? []).map((device) => {
+                  const kind = line.required_identifier_kind ?? "imei"
+                  return {
+                    condition: device.condition,
+                    identifiers: [
+                      {
+                        identifier_type: kind,
+                        value: device.identifier.trim(),
+                        manufacturer_scope:
+                          kind === "serial"
+                            ? device.manufacturer_scope.trim()
+                            : null,
+                      },
+                    ],
+                  }
+                })
+              : undefined,
+        })),
+        settlements: buildSettlements(settlement, true),
+      }),
+    onSuccess: async (result) => {
+      receiptKey.rotate()
+      queryClient.setQueryData(keys.purchaseOrder(order.id), result.order)
+      queryClient.setQueryData(
+        keys.document(result.document.id),
+        result.document
+      )
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.purchaseOrders }),
+        queryClient.invalidateQueries({ queryKey: keys.reorderPlanning }),
+        queryClient.invalidateQueries({ queryKey: keys.documents() }),
+        queryClient.invalidateQueries({ queryKey: keys.reports.stock }),
+      ])
+      onPosted(result.order)
+    },
+  })
+
+  return (
+    <StepFlow
+      pending={mutation.isPending}
+      steps={[
+        {
+          title: "Received items",
+          description:
+            "Enter only quantities physically received now. Confirmed order costs are fixed.",
+          valid: identifiersValid,
+          hint: "Enter a positive quantity within remaining stock and identifiers for every serialized unit.",
+        },
+        {
+          title: "Settlement and period",
+          description:
+            "Allocate the exact receipt total using the existing purchase settlement rules.",
+          valid: settlementValid,
+          hint: "Choose an open period and enter settlements equal to the receipt total.",
+        },
+        {
+          title: "Review receipt",
+          description:
+            "Posting updates stock, supplier accounting, receipt progress, and audit history together.",
+        },
+      ]}
+    >
+      <StepPanel step={0}>
+        <div className="flex flex-col gap-4">
+          {order.lines
+            .filter((line) => Number(line.remaining_quantity) > 0)
+            .map((line) => (
+              <RecordPanel
+                key={line.id}
+                render={<section />}
+                padding="default"
+                spacing="compact"
+                className="flex flex-col"
+              >
+                <div>
+                  <p className="font-medium">
+                    {line.product_name} · {line.variant_name}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {line.sku} · Remaining {line.remaining_quantity}
+                    {line.base_unit_symbol ? ` ${line.base_unit_symbol}` : ""}
+                    {line.pack_symbol
+                      ? ` · Ordered ${line.transaction_quantity} ${line.pack_symbol} at`
+                      : " · Snapshot cost"}{" "}
+                    <MoneyText value={line.unit_cost} />
+                    {line.pack_symbol ? ` per ${line.pack_symbol}` : ""}
+                  </p>
+                </div>
+                <Field className="max-w-xs">
+                  <FieldLabel htmlFor={`receipt-quantity-${line.id}`}>
+                    Receive now
+                    {line.base_unit_symbol ? ` (${line.base_unit_symbol})` : ""}
+                  </FieldLabel>
+                  <Input
+                    id={`receipt-quantity-${line.id}`}
+                    inputMode="decimal"
+                    value={quantities[line.id] ?? ""}
+                    onChange={(event) =>
+                      updateQuantity(line, event.target.value)
+                    }
+                    placeholder="0"
+                  />
+                  <FieldDescription>
+                    Cannot exceed {line.remaining_quantity}.{" "}
+                    {line.pack_symbol
+                      ? "Packed-order receipts allocate remaining confirmed line value by stock quantity; final receipt exhausts remaining cents."
+                      : ""}
+                  </FieldDescription>
+                </Field>
+                {line.tracking_mode !== "serialized" ? (
+                  <FieldGroup
+                    density="compact"
+                    layout="responsive-two-column"
+                    className="max-w-xl"
+                  >
+                    <Field>
+                      <FieldLabel htmlFor={`receipt-lot-${line.id}`}>
+                        Supplier lot (if lot-tracked)
+                      </FieldLabel>
+                      <Input
+                        id={`receipt-lot-${line.id}`}
+                        value={lotCodes[line.id] ?? ""}
+                        onChange={(event) =>
+                          setLotCodes((current) => ({
+                            ...current,
+                            [line.id]: event.target.value,
+                          }))
+                        }
+                        placeholder="Required when variant is lot-tracked"
+                        autoComplete="off"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`receipt-expiry-${line.id}`}>
+                        Expiry YYYY-MM-DD (if expiry-tracked)
+                      </FieldLabel>
+                      <Input
+                        id={`receipt-expiry-${line.id}`}
+                        value={lotExpiries[line.id] ?? ""}
+                        onChange={(event) =>
+                          setLotExpiries((current) => ({
+                            ...current,
+                            [line.id]: event.target.value,
+                          }))
+                        }
+                        placeholder="YYYY-MM-DD"
+                        autoComplete="off"
+                      />
+                    </Field>
+                  </FieldGroup>
+                ) : null}
+                {line.tracking_mode === "serialized" &&
+                  (devices[line.id] ?? []).map((device, index) => {
+                    const kind = line.required_identifier_kind ?? "imei"
+                    return (
+                      <div key={device.local_id} className="border-t pt-3">
+                        <FieldGroup
+                          density="compact"
+                          className="grid sm:grid-cols-3"
+                        >
+                          <Field>
+                            <FieldLabel
+                              htmlFor={`receipt-condition-${device.local_id}`}
+                            >
+                              Unit {index + 1} condition
+                            </FieldLabel>
+                            <AppSelect
+                              id={`receipt-condition-${device.local_id}`}
+                              value={device.condition}
+                              onChange={(condition) =>
+                                updateDevice(line.id, device.local_id, {
+                                  condition:
+                                    condition as ReceiptDeviceDraft["condition"],
+                                })
+                              }
+                              placeholder="Select condition"
+                              options={[
+                                { value: "new", label: "New" },
+                                { value: "used", label: "Used" },
+                                { value: "refurbished", label: "Refurbished" },
+                              ]}
+                            />
+                          </Field>
+                          <Field>
+                            <FieldLabel
+                              htmlFor={`receipt-identifier-${device.local_id}`}
+                            >
+                              {kind === "serial" ? "Serial" : "IMEI"}
+                            </FieldLabel>
+                            <Input
+                              id={`receipt-identifier-${device.local_id}`}
+                              inputMode={kind === "imei" ? "numeric" : "text"}
+                              value={device.identifier}
+                              onChange={(event) =>
+                                updateDevice(line.id, device.local_id, {
+                                  identifier: event.target.value,
+                                })
+                              }
+                            />
+                          </Field>
+                          {kind === "serial" ? (
+                            <Field>
+                              <FieldLabel
+                                htmlFor={`receipt-scope-${device.local_id}`}
+                              >
+                                Manufacturer
+                              </FieldLabel>
+                              <Input
+                                id={`receipt-scope-${device.local_id}`}
+                                value={device.manufacturer_scope}
+                                onChange={(event) =>
+                                  updateDevice(line.id, device.local_id, {
+                                    manufacturer_scope: event.target.value,
+                                  })
+                                }
+                              />
+                            </Field>
+                          ) : null}
+                        </FieldGroup>
+                      </div>
+                    )
+                  })}
+              </RecordPanel>
+            ))}
+          <div className="flex justify-between border-y py-3 font-semibold">
+            <span>Receipt total</span>
+            <MoneyText value={receiptTotal} />
+          </div>
+        </div>
+      </StepPanel>
+      <StepPanel step={1}>
+        <div className="flex flex-col gap-5">
+          <FieldGroup density="compact" layout="responsive-two-column">
+            <PeriodField
+              id="purchase-order-receipt-period"
+              value={periodId}
+              onChange={setPeriodId}
+            />
+            <Field>
+              <FieldLabel htmlFor="purchase-order-receipt-memo">
+                Receipt memo
+              </FieldLabel>
+              <Textarea
+                id="purchase-order-receipt-memo"
+                value={memo}
+                maxLength={2000}
+                onChange={(event) => setMemo(event.target.value)}
+                placeholder="Optional receiving note"
+              />
+            </Field>
+          </FieldGroup>
+          <SettlementFields
+            idPrefix="purchase-order-receipt"
+            value={settlement}
+            onChange={setSettlement}
+            allowOnAccount
+            showCashSession={Boolean(settlement.cash.trim())}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3 border-y py-3">
+            <p className="text-sm">
+              Settlement total <MoneyText value={settlementTotal ?? "0.00"} />{" "}
+              of <MoneyText value={receiptTotal} />
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                setSettlement({ ...EMPTY_SETTLEMENT, on_account: receiptTotal })
+              }
+            >
+              Put full receipt on account
+            </Button>
+          </div>
+        </div>
+      </StepPanel>
+      <StepPanel step={2}>
+        <div className="flex flex-col gap-4">
+          <PostingReview
+            items={[
+              { label: "Supplier", value: order.supplier_name },
+              ...(order.supplier_reference
+                ? [
+                    {
+                      label: "Supplier reference",
+                      value: order.supplier_reference,
+                    },
+                  ]
+                : []),
+              { label: "Order", value: order.order_number },
+              { label: "Items received now", value: selectedLines.length },
+              {
+                label: "Posted purchase total",
+                value: <MoneyText value={receiptTotal} />,
+              },
+              {
+                label: "Settlement",
+                value: <MoneyText value={settlementTotal ?? "0.00"} />,
+              },
+              { label: "Pricing", value: "Confirmed unit-cost snapshots" },
+            ]}
+            warning={
+              <p className="text-sm text-muted-foreground">
+                This creates a posted purchase, stock events, journal, supplier
+                subledger entry when on account, and receipt progress in one
+                transaction.
+              </p>
+            }
+          />
+          {mutation.error ? (
+            <ErrorAlert
+              error={mutation.error}
+              title="Could not post receipt"
+              recovery="Your receipt entries are still here. Correct the stated issue or refresh the order if its remaining quantity changed."
+            />
+          ) : null}
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              disabled={
+                !identifiersValid || !settlementValid || mutation.isPending
+              }
+              onClick={() => mutation.mutate()}
+            >
+              Post receipt
+            </Button>
+          </div>
+        </div>
+      </StepPanel>
+    </StepFlow>
+  )
+}

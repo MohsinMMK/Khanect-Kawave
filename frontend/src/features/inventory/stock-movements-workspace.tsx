@@ -1,0 +1,677 @@
+import { RecordPanel } from "@/components/ui/record-panel"
+import { RegisterPagination } from "@/components/register-pagination"
+import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import {
+  ArrowRight01Icon,
+  Cancel01Icon,
+  Download04Icon,
+  FilterHorizontalIcon,
+  Package01Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import { useEffect, useState, useSyncExternalStore } from "react"
+
+import { AppSelect } from "@/components/app-select"
+import { DatePickerField } from "@/components/date-picker-field"
+import { MoneyText } from "@/components/money-text"
+import { ErrorAlert, QueryGate } from "@/components/query-state"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from "@/components/ui/drawer"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { SidebarTrigger } from "@/components/ui/sidebar"
+import { download } from "@/features/accounting/accounting-model"
+import {
+  fetchInventoryLocations,
+  fetchStockMovements,
+  fetchStockMovementsCsv,
+  fetchVariants,
+} from "@/lib/api"
+import { useAuth } from "@/lib/auth"
+import { keys } from "@/lib/query-keys"
+import type {
+  InventoryLocation,
+  StockMovement,
+  StockMovementFilters,
+  Variant,
+} from "@/lib/types"
+import { cn } from "@/lib/utils"
+
+import {
+  EVENT_KINDS,
+  formatOccurredAt,
+  movementDirection,
+  movementLabel,
+  movementQuantity,
+} from "./stock-movement-display"
+import { StockMovementDetails } from "./stock-movement-details"
+
+const emptyFilters: StockMovementFilters = {}
+const DETAIL_PANE_BREAKPOINT = 1280
+const DESKTOP_FILTER_BREAKPOINT = 768
+
+function subscribeDetailPane(onChange: () => void) {
+  const query = window.matchMedia(`(min-width: ${DETAIL_PANE_BREAKPOINT}px)`)
+  query.addEventListener("change", onChange)
+  return () => query.removeEventListener("change", onChange)
+}
+
+function useHasDetailPane() {
+  return useSyncExternalStore(
+    subscribeDetailPane,
+    () => window.innerWidth >= DETAIL_PANE_BREAKPOINT,
+    () => false
+  )
+}
+
+function subscribeDesktopFilters(onChange: () => void) {
+  const query = window.matchMedia(`(min-width: ${DESKTOP_FILTER_BREAKPOINT}px)`)
+  query.addEventListener("change", onChange)
+  return () => query.removeEventListener("change", onChange)
+}
+
+function useHasDesktopFilters() {
+  return useSyncExternalStore(
+    subscribeDesktopFilters,
+    () => window.innerWidth >= DESKTOP_FILTER_BREAKPOINT,
+    () => false
+  )
+}
+
+type FilterFieldsProps = {
+  idPrefix: string
+  draft: StockMovementFilters
+  dateRangeInvalid: boolean
+  locations: InventoryLocation[]
+  variants: Variant[]
+  locationPending: boolean
+  variantPending: boolean
+  locationError: unknown
+  variantError: unknown
+  onRetryLocations: () => void
+  onRetryVariants: () => void
+  onUpdate: (key: keyof StockMovementFilters, value: string) => void
+}
+
+function FilterFields({
+  idPrefix,
+  draft,
+  dateRangeInvalid,
+  locations,
+  variants,
+  locationPending,
+  variantPending,
+  locationError,
+  variantError,
+  onRetryLocations,
+  onRetryVariants,
+  onUpdate,
+}: FilterFieldsProps) {
+  return (
+    <div className="grid min-w-0 gap-4 md:grid-cols-2 lg:grid-cols-4">
+      {locationError ? (
+        <div className="md:col-span-2 lg:col-span-4">
+          <ErrorAlert
+            error={locationError}
+            title="Could not load location filters"
+            onRetry={onRetryLocations}
+          />
+        </div>
+      ) : null}
+      {variantError ? (
+        <div className="md:col-span-2 lg:col-span-4">
+          <ErrorAlert
+            error={variantError}
+            title="Could not load variant filters"
+            onRetry={onRetryVariants}
+          />
+        </div>
+      ) : null}
+      <DatePickerField
+        id={`${idPrefix}-from`}
+        label="From date (UTC)"
+        value={draft.from_date ?? ""}
+        onChange={(value) => onUpdate("from_date", value)}
+        aria-invalid={dateRangeInvalid}
+      />
+      <DatePickerField
+        id={`${idPrefix}-to`}
+        label="To date (UTC)"
+        value={draft.to_date ?? ""}
+        onChange={(value) => onUpdate("to_date", value)}
+        aria-invalid={dateRangeInvalid}
+      />
+      <Field className="min-w-0">
+        <FieldLabel htmlFor={`${idPrefix}-location`}>Location</FieldLabel>
+        <AppSelect
+          id={`${idPrefix}-location`}
+          value={draft.location_id ?? ""}
+          onChange={(value) => onUpdate("location_id", value)}
+          placeholder="All locations"
+          clearLabel="All locations"
+          disabled={locationPending || Boolean(locationError)}
+          options={locations.map((item) => ({
+            value: item.id,
+            label: `${item.code} · ${item.name}`,
+          }))}
+        />
+      </Field>
+      <Field className="min-w-0">
+        <FieldLabel htmlFor={`${idPrefix}-kind`}>Movement type</FieldLabel>
+        <AppSelect
+          id={`${idPrefix}-kind`}
+          value={draft.event_kind ?? ""}
+          onChange={(value) => onUpdate("event_kind", value)}
+          placeholder="All types"
+          clearLabel="All types"
+          options={EVENT_KINDS}
+        />
+      </Field>
+      <Field className="min-w-0">
+        <FieldLabel htmlFor={`${idPrefix}-variant`}>Variant</FieldLabel>
+        <AppSelect
+          id={`${idPrefix}-variant`}
+          value={draft.variant_id ?? ""}
+          onChange={(value) => onUpdate("variant_id", value)}
+          placeholder="All variants"
+          clearLabel="All variants"
+          disabled={variantPending || Boolean(variantError)}
+          options={variants.map((item) => ({
+            value: item.id,
+            label: `${item.sku} · ${item.name}`,
+          }))}
+        />
+      </Field>
+      <Field className="min-w-0">
+        <FieldLabel htmlFor={`${idPrefix}-device`}>Device ID</FieldLabel>
+        <Input
+          id={`${idPrefix}-device`}
+          value={draft.device_id ?? ""}
+          onChange={(event) => onUpdate("device_id", event.target.value.trim())}
+          placeholder="Exact device ID"
+        />
+      </Field>
+      {dateRangeInvalid ? (
+        <p className="text-sm text-destructive md:col-span-2 lg:col-span-4">
+          From date cannot be after to date.
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+function MovementRegister({
+  rows,
+  selectedId,
+  onSelect,
+}: {
+  rows: StockMovement[]
+  selectedId: string | null
+  onSelect: (row: StockMovement) => void
+}) {
+  if (rows.length === 0) {
+    return (
+      <Empty className="min-h-64">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyTitle>No stock movements found</EmptyTitle>
+          <EmptyDescription>
+            Try clearing or widening the current filters.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
+  }
+
+  return (
+    <RecordPanel
+      aria-label="Posted stock movement history"
+      render={<section />}
+      className="min-w-0"
+    >
+      <div className="hidden grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_5.5rem] gap-2 border-b px-3 py-3 text-xs font-medium text-muted-foreground xl:grid 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_5.5rem]">
+        <span>Occurred</span>
+        <span>Movement</span>
+        <span>Item</span>
+        <span className="hidden 2xl:block">Location</span>
+        <span className="text-end">Qty</span>
+        <span className="text-end">Value</span>
+        <span>Source</span>
+      </div>
+      <div role="list" className="divide-y divide-border/70">
+        {rows.map((row) => {
+          const selected = selectedId === row.id
+          const itemName = `${row.product_name} · ${row.variant_name}`
+          const direction = movementDirection(row)
+          return (
+            <div
+              key={row.id}
+              role="listitem"
+              className={cn(
+                "relative min-w-0 transition-colors hover:bg-muted/35",
+                selected && "bg-primary/5 hover:bg-primary/8"
+              )}
+            >
+              <div className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto_1rem] gap-x-2 gap-y-1 px-4 py-3 xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_5.5rem] xl:items-center xl:gap-2 xl:px-3 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_5.5rem]">
+                <button
+                  type="button"
+                  className="absolute inset-0 z-10 rounded-sm focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
+                  aria-label={`View movement details for ${itemName} on ${formatOccurredAt(row.occurred_at)}`}
+                  aria-pressed={selected}
+                  onClick={() => onSelect(row)}
+                />
+                <p
+                  className="col-start-1 row-start-1 min-w-0 text-xs text-muted-foreground tabular-nums xl:col-auto xl:row-auto xl:text-xs"
+                  dir="ltr"
+                >
+                  {formatOccurredAt(row.occurred_at)}
+                </p>
+                <p className="col-start-1 row-start-2 min-w-0 text-sm font-medium xl:col-auto xl:row-auto xl:text-xs">
+                  <span
+                    className={cn(
+                      "me-2 inline-block size-1.5 rounded-full align-middle",
+                      direction === "in" ? "bg-success" : "bg-muted-foreground"
+                    )}
+                    aria-hidden="true"
+                  />
+                  {movementLabel(row)}
+                </p>
+                <div className="col-start-1 row-start-3 min-w-0 xl:col-auto xl:row-auto">
+                  <p
+                    className="text-sm font-medium break-words xl:text-xs"
+                    dir="auto"
+                  >
+                    {itemName}
+                  </p>
+                  <p
+                    className="mt-0.5 hidden truncate text-xs text-muted-foreground xl:block xl:text-xs"
+                    dir="auto"
+                  >
+                    {row.sku}
+                    {row.device_id ? ` · Device ${row.device_id}` : ""}
+                  </p>
+                </div>
+                <p
+                  className="hidden min-w-0 truncate text-xs text-muted-foreground 2xl:block"
+                  dir="auto"
+                >
+                  {row.location_name}
+                </p>
+                <div className="col-start-2 row-start-1 self-start text-end xl:col-auto xl:row-auto xl:self-center">
+                  <p
+                    className={cn(
+                      "text-sm font-semibold tabular-nums xl:text-xs",
+                      direction === "in" ? "text-primary" : "text-foreground"
+                    )}
+                    dir="ltr"
+                  >
+                    {movementQuantity(row)}
+                  </p>
+                  <p
+                    className="mt-0.5 text-xs text-muted-foreground tabular-nums xl:hidden"
+                    dir="ltr"
+                  >
+                    <MoneyText value={row.value_amount} />
+                  </p>
+                </div>
+                <p
+                  className="hidden text-end text-xs tabular-nums xl:block"
+                  dir="ltr"
+                >
+                  <MoneyText value={row.value_amount} />
+                </p>
+                <div className="col-span-2 col-start-1 row-start-4 min-w-0 text-xs text-muted-foreground xl:col-auto xl:col-span-1 xl:row-auto">
+                  {row.document_id ? (
+                    <Link
+                      to="/documents/$documentId"
+                      params={{ documentId: row.document_id }}
+                      className="relative z-20 inline-flex min-h-7 items-center text-primary underline underline-offset-4 hover:text-primary/80"
+                    >
+                      {row.document_number ?? "Posted document"}
+                    </Link>
+                  ) : (
+                    <span>{row.document_type ?? "No document"}</span>
+                  )}
+                  <span className="ms-2 xl:hidden" dir="auto">
+                    · {row.location_name}
+                  </span>
+                </div>
+                <HugeiconsIcon
+                  icon={ArrowRight01Icon}
+                  size={16}
+                  strokeWidth={1.7}
+                  className="col-start-3 row-start-2 self-center text-muted-foreground xl:hidden rtl:rotate-180"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </RecordPanel>
+  )
+}
+
+export function StockMovementsWorkspace() {
+  const { user } = useAuth()
+  const hasDetailPane = useHasDetailPane()
+  const hasDesktopFilters = useHasDesktopFilters()
+  const [draft, setDraft] = useState<StockMovementFilters>(emptyFilters)
+  const [applied, setApplied] = useState<StockMovementFilters>(emptyFilters)
+  const [cursor, setCursor] = useState<string | undefined>()
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false)
+  const [detailDrawerOpen, setDetailDrawerOpen] = useState(false)
+  const [selectedMovementId, setSelectedMovementId] = useState<string | null>(
+    null
+  )
+  const [exportError, setExportError] = useState<string | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const dateRangeInvalid = Boolean(
+    draft.from_date && draft.to_date && draft.from_date > draft.to_date
+  )
+
+  useEffect(() => {
+    const desktopFilters = window.matchMedia(
+      `(min-width: ${DESKTOP_FILTER_BREAKPOINT}px)`
+    )
+    const detailPane = window.matchMedia(
+      `(min-width: ${DETAIL_PANE_BREAKPOINT}px)`
+    )
+    const closeFilterDrawer = () => {
+      if (desktopFilters.matches) setFilterDrawerOpen(false)
+    }
+    const closeDetailDrawer = () => {
+      if (detailPane.matches) setDetailDrawerOpen(false)
+    }
+    desktopFilters.addEventListener("change", closeFilterDrawer)
+    detailPane.addEventListener("change", closeDetailDrawer)
+    return () => {
+      desktopFilters.removeEventListener("change", closeFilterDrawer)
+      detailPane.removeEventListener("change", closeDetailDrawer)
+    }
+  }, [])
+
+  const locations = useQuery({
+    queryKey: keys.inventoryLocations,
+    queryFn: fetchInventoryLocations,
+    enabled: user?.role !== "cashier",
+  })
+  const variants = useQuery({
+    queryKey: keys.variants,
+    queryFn: () => fetchVariants(),
+    enabled: user?.role !== "cashier",
+  })
+  const requestFilters = { ...applied, cursor, limit: 50 }
+  const movements = useQuery({
+    queryKey: keys.stockMovements(requestFilters),
+    queryFn: () => fetchStockMovements(requestFilters),
+    enabled: user?.role !== "cashier",
+  })
+
+  if (user?.role === "cashier") {
+    return (
+      <Alert>
+        <AlertTitle>Stock movement history is restricted</AlertTitle>
+        <AlertDescription>
+          Owner or accountant access is required because this view contains
+          inventory costs and values.
+        </AlertDescription>
+      </Alert>
+    )
+  }
+
+  const rows = movements.data?.rows ?? []
+  const selectedMovement =
+    rows.find((row) => row.id === selectedMovementId) ?? rows[0] ?? null
+  const activeFilterCount = Object.values(applied).filter(Boolean).length
+  const filterFields = {
+    draft,
+    dateRangeInvalid,
+    locations: locations.data ?? [],
+    variants: variants.data ?? [],
+    locationPending: locations.isPending,
+    variantPending: variants.isPending,
+    locationError: locations.error,
+    variantError: variants.error,
+    onRetryLocations: () => void locations.refetch(),
+    onRetryVariants: () => void variants.refetch(),
+    onUpdate: (key: keyof StockMovementFilters, value: string) =>
+      setDraft((current) => ({ ...current, [key]: value || undefined })),
+  }
+
+  const applyFilters = () => {
+    if (dateRangeInvalid) return
+    setCursor(undefined)
+    setApplied(draft)
+    setSelectedMovementId(null)
+    setDetailDrawerOpen(false)
+    setFilterDrawerOpen(false)
+  }
+
+  const clearFilters = () => {
+    setDraft(emptyFilters)
+    setApplied(emptyFilters)
+    setCursor(undefined)
+    setSelectedMovementId(null)
+    setDetailDrawerOpen(false)
+    setFilterDrawerOpen(false)
+  }
+
+  const exportCsv = async () => {
+    setExportError(null)
+    setExporting(true)
+    try {
+      download(
+        "stock-movements.csv",
+        await fetchStockMovementsCsv({ ...applied, limit: 100 })
+      )
+    } catch (error) {
+      setExportError(
+        error instanceof Error ? error.message : "Could not export movements."
+      )
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <CenteredWorkspaceHeader
+        title="Stock movements"
+        leading={
+          <SidebarTrigger className="relative z-10 size-11 shrink-0 md:hidden" />
+        }
+      />
+
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="flex-1 justify-center md:flex-none"
+          aria-expanded={filterDrawerOpen}
+          onClick={() => setFilterDrawerOpen((current) => !current)}
+        >
+          <HugeiconsIcon
+            icon={FilterHorizontalIcon}
+            size={18}
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          {hasDesktopFilters && filterDrawerOpen ? "Hide filters" : "Filters"}
+          {activeFilterCount ? ` · ${activeFilterCount}` : ""}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="flex-1 justify-center md:flex-none"
+          onClick={() => void exportCsv()}
+          disabled={exporting}
+          aria-label="Export first 100 rows as CSV"
+        >
+          <HugeiconsIcon
+            icon={Download04Icon}
+            size={18}
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          {exporting ? "Exporting" : "Export CSV"}
+        </Button>
+      </div>
+
+      {hasDesktopFilters && filterDrawerOpen ? (
+        <section aria-label="Movement filters" className="min-w-0">
+          <FilterFields idPrefix="movement" {...filterFields} />
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              onClick={applyFilters}
+              disabled={dateRangeInvalid}
+            >
+              Apply filters
+            </Button>
+            <Button type="button" variant="outline" onClick={clearFilters}>
+              Clear
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
+      {!hasDesktopFilters ? (
+        <Drawer
+          open={filterDrawerOpen}
+          onOpenChange={setFilterDrawerOpen}
+          showSwipeHandle
+        >
+          <DrawerContent className="max-h-[90dvh] min-h-0 w-full [--drawer-inset:0px]">
+            <DrawerHeader variant="toolbar">
+              <div>
+                <DrawerTitle variant="toolbar">Filter movements</DrawerTitle>
+                <DrawerDescription className="sr-only">
+                  Choose filters for the posted movement history.
+                </DrawerDescription>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Close filters"
+                onClick={() => setFilterDrawerOpen(false)}
+              >
+                <HugeiconsIcon
+                  icon={Cancel01Icon}
+                  size={18}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+              </Button>
+            </DrawerHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+              <FilterFields idPrefix="movement-mobile" {...filterFields} />
+            </div>
+            <div className="flex shrink-0 gap-2 border-t bg-background px-5 py-4">
+              <Button
+                type="button"
+                className="flex-1"
+                onClick={applyFilters}
+                disabled={dateRangeInvalid}
+              >
+                Apply filters
+              </Button>
+              <Button type="button" variant="outline" onClick={clearFilters}>
+                Clear
+              </Button>
+            </div>
+          </DrawerContent>
+        </Drawer>
+      ) : null}
+
+      {exportError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Export failed</AlertTitle>
+          <AlertDescription>{exportError}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <QueryGate
+        isPending={movements.isPending}
+        error={movements.error}
+        onRetry={() => void movements.refetch()}
+        isRetrying={movements.isFetching}
+        errorTitle="Could not load stock movements"
+      >
+        <div
+          className={cn(
+            "grid min-w-0 items-start gap-4",
+            hasDetailPane &&
+              selectedMovement &&
+              "xl:grid-cols-[minmax(0,1fr)_19rem]"
+          )}
+        >
+          <div className="min-w-0">
+            <MovementRegister
+              rows={rows}
+              selectedId={selectedMovement?.id ?? null}
+              onSelect={(row) => {
+                setSelectedMovementId(row.id)
+                if (!hasDetailPane) setDetailDrawerOpen(true)
+              }}
+            />
+            {rows.length > 0 ? (
+              <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                <span>
+                  {rows.length} {rows.length === 1 ? "movement" : "movements"}{" "}
+                  on this page
+                </span>
+                <RegisterPagination
+                  label="Stock movement pages"
+                  canNext={Boolean(movements.data?.next_cursor)}
+                  pending={movements.isFetching}
+                  nextLabel="Next page"
+                  onNext={() => {
+                    setSelectedMovementId(null)
+                    setDetailDrawerOpen(false)
+                    setCursor(movements.data?.next_cursor ?? undefined)
+                  }}
+                />
+              </div>
+            ) : null}
+          </div>
+          {hasDetailPane ? (
+            <StockMovementDetails
+              movement={selectedMovement}
+              wide
+              open={false}
+              onClose={() => setDetailDrawerOpen(false)}
+            />
+          ) : null}
+        </div>
+      </QueryGate>
+      {!hasDetailPane ? (
+        <StockMovementDetails
+          movement={selectedMovement}
+          wide={false}
+          open={detailDrawerOpen}
+          onClose={() => setDetailDrawerOpen(false)}
+        />
+      ) : null}
+    </div>
+  )
+}

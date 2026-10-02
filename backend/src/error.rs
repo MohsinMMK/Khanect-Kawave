@@ -1,0 +1,185 @@
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
+
+#[derive(Debug, Clone)]
+pub struct AppError {
+    pub status: StatusCode,
+    pub code: &'static str,
+    pub message: String,
+}
+
+#[derive(Serialize)]
+struct ErrorEnvelope<'a> {
+    error: ErrorBody<'a>,
+}
+
+#[derive(Serialize)]
+struct ErrorBody<'a> {
+    code: &'a str,
+    message: &'a str,
+}
+
+impl AppError {
+    pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn unauthenticated() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+            "authentication required",
+        )
+    }
+
+    pub fn forbidden() -> Self {
+        Self::new(StatusCode::FORBIDDEN, "forbidden", "not permitted")
+    }
+
+    pub fn csrf() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "csrf_rejected",
+            "origin or csrf check failed",
+        )
+    }
+
+    pub fn validation(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "validation_failed", message)
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, "not_found", message)
+    }
+
+    pub fn conflict(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::CONFLICT, "conflict", message)
+    }
+
+    pub fn idempotency_mismatch() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "idempotency_mismatch",
+            "idempotency key reused with a different payload",
+        )
+    }
+
+    pub fn period_closed() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "period_closed",
+            "period is closed or missing",
+        )
+    }
+
+    pub fn unbalanced_journal() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "unbalanced_journal",
+            "journal debits must equal credits",
+        )
+    }
+
+    pub fn rate_limited() -> Self {
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "too many login attempts",
+        )
+    }
+
+    pub fn unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "database_unavailable",
+            "database is not ready",
+        )
+    }
+
+    pub fn internal() -> Self {
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "request failed",
+        )
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let body = Json(ErrorEnvelope {
+            error: ErrorBody {
+                code: self.code,
+                message: &self.message,
+            },
+        });
+        (self.status, body).into_response()
+    }
+}
+
+impl From<sqlx::Error> for AppError {
+    fn from(error: sqlx::Error) -> Self {
+        match &error {
+            sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
+                Self::conflict("duplicate value")
+            }
+            sqlx::Error::Database(db)
+                if db.constraint() == Some("variants_base_unit_history_lock")
+                    || db.constraint() == Some("catalog_base_units_referenced_active") =>
+            {
+                Self::conflict("catalog unit is locked by existing quantity history")
+            }
+            sqlx::Error::Database(db)
+                if db.constraint() == Some("variants_purchase_order_receiving_semantics_lock") =>
+            {
+                Self::conflict(
+                    "catalog receiving settings are locked by an outstanding confirmed purchase order",
+                )
+            }
+            sqlx::Error::Database(db)
+                if db.constraint() == Some("variants_sales_order_fulfillment_semantics_lock") =>
+            {
+                Self::conflict(
+                    "catalog fulfillment settings are locked by an outstanding accepted sales order",
+                )
+            }
+            sqlx::Error::Database(db)
+                if db.constraint() == Some("variants_reorder_policy_semantics_lock") =>
+            {
+                Self::conflict(
+                    "catalog unit and tracking mode are locked while a reorder policy exists",
+                )
+            }
+            sqlx::Error::Database(db)
+                if db.constraint() == Some("inventory_locations_current_active")
+                    || db.constraint() == Some("shop_settings_current_location_active") =>
+            {
+                Self::conflict("the current shop location must remain active")
+            }
+            sqlx::Error::Database(db)
+                if db.constraint() == Some("shop_settings_location_change_after_stock_history") =>
+            {
+                Self::conflict("current location cannot change after stock history exists")
+            }
+            sqlx::Error::Database(db) if db.code().as_deref() == Some("23514") => {
+                Self::validation("stored values violate a data constraint")
+            }
+            sqlx::Error::Database(db) if db.code().as_deref() == Some("57014") => Self::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "statement_timeout",
+                "report took too long; narrow the date range",
+            ),
+            sqlx::Error::RowNotFound => Self::not_found("not found"),
+            _ => {
+                tracing::error!(error = %error, "database operation failed");
+                Self::internal()
+            }
+        }
+    }
+}

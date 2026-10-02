@@ -1,0 +1,444 @@
+use axum::Router;
+use axum::extract::DefaultBodyLimit;
+use axum::middleware;
+use axum::routing::{get, patch, post, put};
+use tower_http::compression::CompressionLayer;
+use tower_http::trace::TraceLayer;
+
+use crate::AppState;
+use crate::auth::require_write_origin;
+use crate::config::MAX_BODY_BYTES;
+
+mod accounts;
+mod auth;
+mod business;
+mod catalog;
+mod catalog_media;
+mod fulfillment;
+mod health;
+mod inventory;
+mod journals;
+mod locations;
+mod lots;
+mod parties;
+mod periods;
+mod pos;
+mod pricing;
+mod purchase_orders;
+mod reorder;
+mod sales_work;
+mod settings;
+mod stocktakes;
+mod users;
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/api/health", get(health::health))
+        .route("/api/ready", get(health::ready))
+        .route("/api/openapi.json", get(health::openapi))
+        .route("/api/auth/login", post(auth::login))
+        .route("/api/auth/logout", post(auth::logout))
+        .route("/api/auth/me", get(auth::me))
+        .route("/api/pos/bootstrap", get(pos::bootstrap))
+        .route("/api/pos/sell-bootstrap", get(pos::sell_bootstrap))
+        .route("/api/users", get(users::list).post(users::create))
+        .route("/api/users/{id}", patch(users::patch))
+        .route("/api/settings", get(settings::get).patch(settings::patch))
+        .route("/api/readiness", get(settings::readiness))
+        .route("/api/home-summary", get(business::home_summary_get))
+        .route(
+            "/api/inventory/locations",
+            get(locations::list).post(locations::create),
+        )
+        .route("/api/inventory/locations/{id}", patch(locations::update))
+        .route("/api/accounts", get(accounts::list).post(accounts::create))
+        .route("/api/periods", get(periods::list).post(periods::create))
+        .route("/api/periods/open", get(periods::list_open))
+        .route("/api/periods/{id}/close", post(periods::close))
+        .route("/api/periods/{id}/reopen", post(periods::reopen))
+        .route("/api/parties", get(parties::list).post(parties::create))
+        .route(
+            "/api/parties/imports/preview",
+            post(parties::preview_import),
+        )
+        .route("/api/parties/imports/commit", post(parties::commit_import))
+        .route(
+            "/api/parties/{id}",
+            get(parties::get).patch(parties::update),
+        )
+        .route("/api/parties/{id}/archive", post(parties::archive))
+        .route("/api/parties/{id}/restore", post(parties::restore))
+        .route("/api/parties/{id}/activity", get(parties::activity))
+        .route("/api/parties/{id}/statement", get(business::statement))
+        .route(
+            "/api/parties/{id}/open-documents",
+            get(business::open_documents),
+        )
+        .route(
+            "/api/products",
+            get(catalog::list_products).post(catalog::create_product),
+        )
+        .route(
+            "/api/catalog/categories",
+            get(catalog::list_categories).post(catalog::create_category),
+        )
+        .route(
+            "/api/brands",
+            get(catalog_media::list_brands)
+                .post(catalog_media::create_brand)
+                .layer(DefaultBodyLimit::max(730_000)),
+        )
+        .route(
+            "/api/brands/{id}",
+            get(catalog_media::get_brand)
+                .patch(catalog_media::update_brand)
+                .layer(DefaultBodyLimit::max(730_000)),
+        )
+        .route("/api/brands/{id}/logo", get(catalog_media::get_logo))
+        .route(
+            "/api/catalog/base-units",
+            get(catalog::list_base_units).post(catalog::create_base_unit),
+        )
+        .route(
+            "/api/catalog/base-units/{id}",
+            patch(catalog::update_base_unit),
+        )
+        .route(
+            "/api/catalog/imports/preview",
+            post(catalog::preview_import),
+        )
+        .route("/api/catalog/imports/commit", post(catalog::commit_import))
+        .route(
+            "/api/products/{id}",
+            get(catalog::get_product).patch(catalog::update_product),
+        )
+        .route(
+            "/api/products/{id}/variants",
+            get(catalog::list_product_variants).post(catalog::create_variant),
+        )
+        .route(
+            "/api/products/{id}/trims",
+            get(catalog::list_product_trims).post(catalog::create_product_trim),
+        )
+        .route(
+            "/api/products/{product_id}/trims/{trim_id}",
+            patch(catalog::update_product_trim).delete(catalog::delete_product_trim),
+        )
+        .route("/api/variants", get(catalog::list_variants))
+        .route(
+            "/api/variants/{id}/images",
+            get(catalog_media::list_images)
+                .post(catalog_media::create_image)
+                .layer(DefaultBodyLimit::max(1_400_000)),
+        )
+        .route(
+            "/api/variants/{id}/images/{image_id}",
+            get(catalog_media::get_image)
+                .patch(catalog_media::update_image)
+                .delete(catalog_media::delete_image)
+                .layer(DefaultBodyLimit::max(1_400_000)),
+        )
+        .route(
+            "/api/catalog/barcodes/{barcode}",
+            get(catalog::get_variant_by_barcode),
+        )
+        .route(
+            "/api/variants/{id}",
+            get(catalog::get_variant).patch(catalog::update_variant),
+        )
+        .route(
+            "/api/variants/{id}/suppliers",
+            get(catalog::list_variant_suppliers),
+        )
+        .route(
+            "/api/variants/{id}/base-unit",
+            patch(catalog::assign_variant_base_unit),
+        )
+        .route(
+            "/api/catalog/unit-profiles",
+            get(catalog::list_unit_profiles),
+        )
+        .route(
+            "/api/variants/{id}/unit-profile",
+            put(catalog::configure_variant_unit),
+        )
+        .route("/api/variants/{id}/packs", post(catalog::create_pack))
+        .route(
+            "/api/catalog/packs/{id}/versions",
+            post(catalog::revise_pack),
+        )
+        .route(
+            "/api/catalog/conversions/validate",
+            post(catalog::validate_conversion),
+        )
+        .route(
+            "/api/services",
+            get(catalog::list_services).post(catalog::create_service),
+        )
+        .route(
+            "/api/services/{id}",
+            get(catalog::get_service).patch(catalog::update_service),
+        )
+        .route(
+            "/api/pricing/groups",
+            get(pricing::price_groups).post(pricing::create_price_group),
+        )
+        .route(
+            "/api/pricing/groups/{id}",
+            patch(pricing::update_price_group),
+        )
+        .route(
+            "/api/customer-groups",
+            get(pricing::customer_groups).post(pricing::create_customer_group),
+        )
+        .route(
+            "/api/customer-groups/{id}",
+            patch(pricing::update_customer_group),
+        )
+        .route(
+            "/api/pricing/items/{kind}/{id}",
+            get(pricing::item_pricing).put(pricing::replace_item_pricing),
+        )
+        .route(
+            "/api/promotions",
+            get(pricing::promotions).post(pricing::create_promotion),
+        )
+        .route(
+            "/api/promotions/{id}",
+            get(pricing::promotion).patch(pricing::update_promotion),
+        )
+        .route("/api/promotions/preview", post(pricing::promotion_preview))
+        .route("/api/pricing/resolve", get(pricing::resolve))
+        .route("/api/journals", post(journals::create))
+        .route("/api/journals/{id}", get(journals::get))
+        .route("/api/purchases", post(business::create_purchase))
+        .route(
+            "/api/purchase-orders",
+            get(purchase_orders::list).post(purchase_orders::create),
+        )
+        .route(
+            "/api/purchase-orders/{id}",
+            get(purchase_orders::get).put(purchase_orders::update),
+        )
+        .route(
+            "/api/purchase-orders/{id}/confirm",
+            post(purchase_orders::confirm),
+        )
+        .route(
+            "/api/purchase-orders/{id}/cancel",
+            post(purchase_orders::cancel),
+        )
+        .route(
+            "/api/purchase-orders/{id}/receipts",
+            post(purchase_orders::receive),
+        )
+        .route("/api/reorder-planning", get(reorder::list))
+        .route(
+            "/api/reorder-policies/{variant_id}",
+            axum::routing::put(reorder::upsert).delete(reorder::delete),
+        )
+        .route("/api/sales", post(business::create_sale))
+        .route(
+            "/api/sales-work",
+            get(sales_work::list).post(sales_work::create),
+        )
+        .route("/api/sales-work/page", get(sales_work::page))
+        .route(
+            "/api/sales-work/{id}",
+            get(sales_work::get).put(sales_work::update),
+        )
+        .route("/api/sales-work/{id}/issue", post(sales_work::issue))
+        .route("/api/sales-work/{id}/accept", post(sales_work::accept))
+        .route("/api/sales-work/{id}/cancel", post(sales_work::cancel))
+        .route(
+            "/api/sales-work/{id}/fulfillments",
+            post(sales_work::fulfill),
+        )
+        .route(
+            "/api/sales-work/{id}/reservations",
+            get(sales_work::list_reservations).post(sales_work::reserve),
+        )
+        .route(
+            "/api/sales-work/reservations/{id}/release",
+            post(sales_work::release_reservation),
+        )
+        .route(
+            "/api/sales-work/reservations/{id}/extend",
+            post(sales_work::extend_reservation),
+        )
+        .route(
+            "/api/sales-work/reservations/sweep",
+            post(sales_work::sweep_reservations),
+        )
+        .route(
+            "/api/sales/returns/preview",
+            post(business::sale_return_preview),
+        )
+        .route("/api/sales/returns", post(business::create_sale_return))
+        .route(
+            "/api/purchases/returns",
+            post(business::create_purchase_return),
+        )
+        .route("/api/trade-ins", post(business::create_trade_in))
+        .route("/api/receipts", post(business::create_receipt))
+        .route("/api/payments", post(business::create_payment))
+        .route("/api/deposits", post(business::create_deposit))
+        .route("/api/deposits/refunds", post(business::refund_deposit))
+        .route("/api/advances", post(business::create_advance))
+        .route("/api/advances/refunds", post(business::refund_advance))
+        .route("/api/expenses", post(business::create_expense))
+        .route(
+            "/api/expense-categories",
+            get(business::expense_categories_list).post(business::expense_categories_create),
+        )
+        .route(
+            "/api/expense-categories/{id}",
+            patch(business::expense_categories_update),
+        )
+        .route("/api/due-queue", get(business::due_queue_list))
+        .route("/api/opening-balances", post(business::create_opening))
+        .route("/api/documents", get(business::documents))
+        .route("/api/documents/page", get(business::documents_page))
+        .route(
+            "/api/documents/{id}/returns",
+            get(business::document_returns),
+        )
+        .route("/api/documents/{id}", get(business::document))
+        .route(
+            "/api/documents/{id}/fulfillments",
+            get(fulfillment::list).post(fulfillment::create),
+        )
+        .route(
+            "/api/fulfillments/{id}/transition",
+            post(fulfillment::transition),
+        )
+        .route("/api/fulfillments/{id}/preview", get(fulfillment::preview))
+        .route("/api/documents/{id}/reverse", post(business::reverse))
+        .route("/api/devices", get(business::devices))
+        .route("/api/devices/page", get(business::devices_page))
+        .route("/api/devices/{id}", get(business::device))
+        .route(
+            "/api/devices/{id}/identifier-corrections",
+            post(business::identifier_correct),
+        )
+        .route(
+            "/api/devices/{id}/release-hold",
+            post(business::device_release),
+        )
+        .route(
+            "/api/devices/{id}/write-off",
+            post(business::device_write_off),
+        )
+        .route(
+            "/api/cash-sessions",
+            get(business::cash_list).post(business::cash_open),
+        )
+        .route("/api/cash-sessions/{id}", get(business::cash_get))
+        .route(
+            "/api/cash-sessions/{id}/reconciliation",
+            get(business::cash_reconciliation),
+        )
+        .route(
+            "/api/cash-sessions/{id}/movements",
+            post(business::cash_move),
+        )
+        .route("/api/cash-sessions/{id}/close", post(business::cash_close))
+        .route("/api/card-settlements", post(business::card_settle))
+        .route(
+            "/api/reports/trial-balance",
+            get(business::report_trial_balance),
+        )
+        .route("/api/reports/profit-and-loss", get(business::report_pnl))
+        .route("/api/reports/balance-sheet", get(business::report_bs))
+        .route("/api/reports/general-ledger", get(business::report_gl))
+        .route("/api/reports/stock-valuation", get(business::report_stock))
+        .route(
+            "/api/inventory/stock-movements",
+            get(business::stock_movements),
+        )
+        .route(
+            "/api/stocktakes",
+            get(stocktakes::list).post(stocktakes::create),
+        )
+        .route("/api/stocktakes/{id}", get(stocktakes::get))
+        .route("/api/stocktakes/{id}/counts", put(stocktakes::count))
+        .route("/api/stocktakes/{id}/rebase", post(stocktakes::rebase))
+        .route("/api/stocktakes/{id}/approve", post(stocktakes::approve))
+        .route(
+            "/api/variants/{id}/lot-settings",
+            get(lots::get_settings_route).put(lots::put_settings_route),
+        )
+        .route("/api/variants/{id}/lot-balances", get(lots::balances_route))
+        .route(
+            "/api/variants/{id}/lot-attribution",
+            post(lots::attribute_route),
+        )
+        .route("/api/inventory/lot-alerts", get(lots::alerts_route))
+        .route(
+            "/api/inventory/adjustments",
+            get(inventory::list_adjustments).post(inventory::create_adjustment),
+        )
+        .route(
+            "/api/inventory/transfers",
+            get(inventory::list_transfers).post(inventory::create_transfer),
+        )
+        .route(
+            "/api/inventory/transfers/{id}",
+            get(inventory::get_transfer),
+        )
+        .route(
+            "/api/inventory/transfers/{id}/cancel",
+            post(inventory::cancel_transfer),
+        )
+        .route(
+            "/api/inventory/transfers/{id}/dispatch",
+            post(inventory::dispatch_transfer),
+        )
+        .route(
+            "/api/inventory/transfers/{id}/receive",
+            post(inventory::receive_transfer),
+        )
+        .route(
+            "/api/inventory/transfers/{id}/return",
+            post(inventory::return_transfer),
+        )
+        .route(
+            "/api/inventory/transfers/{id}/loss",
+            post(inventory::loss_transfer),
+        )
+        .route("/api/reports/ar", get(business::report_ar))
+        .route("/api/reports/ap", get(business::report_ap))
+        .route(
+            "/api/reports/operational/{kind}",
+            get(business::operational_report_get),
+        )
+        .route(
+            "/api/operational-alerts",
+            get(business::operational_alerts_get),
+        )
+        .route("/api/device-warranties", get(business::device_warranties))
+        .route(
+            "/api/warranty-policies",
+            get(business::warranty_policies_list).post(business::warranty_policies_create),
+        )
+        .route(
+            "/api/warranty-claims",
+            get(business::warranty_claims_list).post(business::warranty_claims_create),
+        )
+        .route(
+            "/api/warranty-claims/page",
+            get(business::warranty_claims_page),
+        )
+        .route(
+            "/api/warranty-claims/{id}",
+            get(business::warranty_claims_get).patch(business::warranty_claims_patch),
+        )
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_write_origin,
+        ))
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(CompressionLayer::new().gzip(true))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}

@@ -1,0 +1,285 @@
+"use client"
+
+import * as React from "react"
+import { cn } from "cn"
+
+function Table({
+  className,
+  density = "default",
+  ...props
+}: React.ComponentProps<"table"> & {
+  density?: "default" | "compact" | "compact-mobile"
+}) {
+  return (
+    <div
+      data-slot="table-container"
+      className="relative w-full overflow-x-auto"
+    >
+      <table
+        data-slot="table"
+        data-density={density}
+        className={cn(
+          "w-full caption-bottom text-sm",
+          density === "compact" && "text-xs [&_td]:p-2 [&_th]:h-10 [&_th]:px-2",
+          density === "compact-mobile" &&
+            "max-md:[&_td]:p-2 max-md:[&_th]:px-2",
+          className
+        )}
+        {...props}
+      />
+    </div>
+  )
+}
+
+function TableHeader({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"thead"> & {
+  variant?: "default" | "grouped" | "muted"
+}) {
+  return (
+    <thead
+      data-slot="table-header"
+      data-variant={variant}
+      className={cn(
+        "[&_tr]:border-b",
+        variant === "grouped" && "hidden lg:table-header-group [&_tr]:border-0",
+        variant === "muted" && "bg-muted/30",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
+  return (
+    <tbody
+      data-slot="table-body"
+      className={cn("[&_tr:last-child]:border-0", className)}
+      {...props}
+    />
+  )
+}
+
+function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
+  return (
+    <tfoot
+      data-slot="table-footer"
+      className={cn(
+        "border-t bg-muted/50 font-medium [&>tr]:last:border-b-0",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+function TableRow({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"tr"> & {
+  variant?:
+    | "default"
+    | "empty"
+    | "column-heading"
+    | "group-heading"
+    | "group-item"
+    | "group-detail"
+    | "tree-item"
+    | "total"
+}) {
+  return (
+    <tr
+      data-slot="table-row"
+      data-variant={variant}
+      className={cn(
+        "border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
+        variant === "empty" && "hover:bg-transparent",
+        variant === "column-heading" && "bg-muted/30",
+        variant === "group-heading" && "border-0 bg-muted/60",
+        variant === "group-item" && "border-0",
+        variant === "group-detail" && "border-0 bg-muted/20",
+        variant === "tree-item" && "border-0 hover:bg-transparent",
+        variant === "total" &&
+          "font-heading font-semibold hover:bg-transparent",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+type RecordColumnProps = {
+  columnWidth?: "identity" | "compact" | "money"
+  hideOnMobile?: boolean
+  numeric?: boolean
+}
+
+function TableHead({
+  className,
+  variant = "default",
+  columnWidth,
+  hideOnMobile = false,
+  numeric = false,
+  printHidden = false,
+  ...props
+}: React.ComponentProps<"th"> &
+  RecordColumnProps & {
+    variant?: "default" | "records"
+    printHidden?: boolean
+  }) {
+  return (
+    <th
+      data-slot="table-head"
+      data-variant={variant}
+      className={cn(
+        "h-12 px-3 text-start align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pe-0",
+        variant === "records" && hideOnMobile && "hidden md:table-cell",
+        variant === "records" && columnWidth === "identity" && "min-w-56",
+        variant === "records" && columnWidth === "compact" && "w-28",
+        variant === "records" && columnWidth === "money" && "w-32",
+        variant === "records" &&
+          (columnWidth === "money" || numeric) &&
+          "text-end tabular-nums",
+        printHidden && "no-print",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+function TableCell({
+  className,
+  variant = "default",
+  columnWidth,
+  hideOnMobile = false,
+  numeric = false,
+  wrap = false,
+  printHidden = false,
+  tone = "default",
+  treeLevel = 1,
+  treeLast = false,
+  parentContinues = false,
+  branchHidden = false,
+  children,
+  ...props
+}: React.ComponentProps<"td"> & {
+  variant?:
+    | "default"
+    | "flush"
+    | "numeric"
+    | "group-heading"
+    | "group-detail"
+    | "tree-connector"
+    | "catalog-branch"
+    | "nested-empty"
+    | "tree-action"
+    | "records"
+    | "row-actions"
+    | "catalog-actions"
+  treeLevel?: 1 | 2
+  treeLast?: boolean
+  parentContinues?: boolean
+  branchHidden?: boolean
+  wrap?: boolean
+  printHidden?: boolean
+  tone?: "default" | "destructive"
+} & RecordColumnProps) {
+  return (
+    <td
+      data-slot="table-cell"
+      data-variant={variant}
+      className={cn(
+        "p-3 align-middle whitespace-nowrap [&:has([role=checkbox])]:pe-0",
+        variant === "flush" && "p-0",
+        variant === "numeric" && "text-end tabular-nums",
+        variant === "group-heading" && "py-0",
+        variant === "group-detail" && "py-2 ps-12 whitespace-normal",
+        variant === "tree-connector" &&
+          "relative whitespace-normal before:pointer-events-none before:absolute before:inset-s-5 before:top-0 before:bottom-0 before:border-s before:border-border after:pointer-events-none after:absolute after:inset-s-5 after:top-1/2 after:w-6 after:border-t after:border-border",
+        variant === "row-actions" && "w-20 text-end md:w-16",
+        variant === "catalog-actions" && "w-40 text-end md:w-36",
+        variant === "catalog-branch" && "relative whitespace-normal",
+        variant === "catalog-branch" && treeLevel === 1 && "ps-12",
+        variant === "catalog-branch" && treeLevel === 2 && "ps-20",
+        variant === "nested-empty" && "ps-12 whitespace-normal",
+        variant === "tree-action" && "py-2 ps-8",
+        variant === "records" && !wrap && "max-w-[16rem] truncate",
+        variant === "records" && hideOnMobile && "hidden md:table-cell",
+        wrap && "whitespace-normal",
+        tone === "destructive" && "font-semibold text-destructive",
+        variant === "records" &&
+          columnWidth === "identity" &&
+          "max-w-[28rem] min-w-56 whitespace-normal",
+        variant === "records" && columnWidth === "compact" && "w-28",
+        variant === "records" && columnWidth === "money" && "w-32",
+        variant === "records" &&
+          (columnWidth === "money" || numeric) &&
+          "text-end tabular-nums",
+        printHidden && "no-print",
+        className
+      )}
+      {...props}
+    >
+      {variant === "catalog-branch" ? (
+        <>
+          {parentContinues ? (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 inset-s-5 border-s border-border"
+            />
+          ) : null}
+          {!branchHidden ? (
+            <svg
+              aria-hidden="true"
+              fill="none"
+              viewBox="0 0 32 48"
+              preserveAspectRatio="none"
+              className={cn(
+                "pointer-events-none absolute inset-y-0 h-full w-8 overflow-visible stroke-border rtl:-scale-x-100",
+                treeLevel === 1 ? "start-2" : "start-10"
+              )}
+            >
+              <path
+                d="M12 0 V16 Q12 24 20 24 H32"
+                vectorEffect="non-scaling-stroke"
+              />
+              {!treeLast ? (
+                <path d="M12 16 V48" vectorEffect="non-scaling-stroke" />
+              ) : null}
+            </svg>
+          ) : null}
+        </>
+      ) : null}
+      {children}
+    </td>
+  )
+}
+
+function TableCaption({
+  className,
+  ...props
+}: React.ComponentProps<"caption">) {
+  return (
+    <caption
+      data-slot="table-caption"
+      className={cn("mt-4 text-sm text-muted-foreground", className)}
+      {...props}
+    />
+  )
+}
+
+export {
+  Table,
+  TableHeader,
+  TableBody,
+  TableFooter,
+  TableHead,
+  TableRow,
+  TableCell,
+  TableCaption,
+}

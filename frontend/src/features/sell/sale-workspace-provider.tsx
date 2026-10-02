@@ -1,0 +1,216 @@
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { useNavigate, useRouterState } from "@tanstack/react-router"
+
+import { FormSheet } from "@/components/form-sheet"
+import { LoadingBlock } from "@/components/query-state"
+import { Button } from "@/components/ui/button"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { NewSaleContext } from "./use-new-sale"
+import { prefetchSell } from "@/lib/prefetch"
+
+const loadWorkspace = () => import("@/features/sell/sell-workspace")
+const SaleWorkspace = lazy(() =>
+  loadWorkspace().then((module) => ({ default: module.SellWorkspace }))
+)
+
+/** One state owner survives closing the overlay and changing the background page. */
+export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  })
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<{
+    generation: number
+    replacementFor?: string
+  } | null>(null)
+  const [replacementRequest, setReplacementRequest] = useState<string | null>(
+    null
+  )
+  const draftRef = useRef(draft)
+  useEffect(() => {
+    draftRef.current = draft
+  }, [draft])
+  const resetOnNextOpen = useRef(false)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+
+  const warmSale = useCallback(() => {
+    // Module loading is also awaited by Suspense; prefetch has endpoint fallback.
+    void loadWorkspace().catch((error: unknown) => {
+      console.error("Could not preload the sale workspace", error)
+    })
+    void prefetchSell(queryClient)
+  }, [queryClient])
+
+  useEffect(() => {
+    const timer = window.setTimeout(warmSale, 750)
+    return () => window.clearTimeout(timer)
+  }, [warmSale])
+
+  const openSale = useCallback(
+    (replacementFor?: string) => {
+      returnFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null
+      const current = draftRef.current
+      if (
+        replacementFor &&
+        current &&
+        !resetOnNextOpen.current &&
+        current.replacementFor !== replacementFor
+      ) {
+        setReplacementRequest(replacementFor)
+        return
+      }
+      if (!current || resetOnNextOpen.current) {
+        resetOnNextOpen.current = false
+        setDraft({
+          generation: (current?.generation ?? -1) + 1,
+          replacementFor,
+        })
+      }
+      setOpen(true)
+      warmSale()
+    },
+    [warmSale]
+  )
+
+  function changeOpen(next: boolean) {
+    setOpen(next)
+    if (!next && pathname === "/sell") void navigate({ to: "/", replace: true })
+  }
+
+  useEffect(() => {
+    function handleShortcut(event: KeyboardEvent) {
+      if (
+        !event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.repeat ||
+        event.isComposing ||
+        (event.code !== "KeyN" && event.key.toLowerCase() !== "n")
+      )
+        return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        target.closest(
+          'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="dialog"], [role="alertdialog"]'
+        )
+      )
+        return
+      if (
+        document.querySelector(
+          '[role="dialog"][data-open], [role="alertdialog"][data-open]'
+        )
+      )
+        return
+      event.preventDefault()
+      openSale()
+    }
+    window.addEventListener("keydown", handleShortcut)
+    return () => window.removeEventListener("keydown", handleShortcut)
+  }, [openSale])
+
+  return (
+    <NewSaleContext.Provider value={{ openSale, warmSale }}>
+      {children}
+      {draft ? (
+        <Suspense
+          fallback={
+            <FormSheet
+              open={open}
+              onOpenChange={changeOpen}
+              title="New sale"
+              presentation="sale"
+              size="xl"
+              returnFocusRef={returnFocusRef}
+              footer={
+                <Button variant="outline" onClick={() => changeOpen(false)}>
+                  Close
+                </Button>
+              }
+              showMobileClose={false}
+            >
+              <LoadingBlock label="Preparing new sale" />
+            </FormSheet>
+          }
+        >
+          <SaleWorkspace
+            key={draft.generation}
+            open={open}
+            onOpenChange={changeOpen}
+            initialReplacementFor={draft.replacementFor}
+            returnFocusRef={returnFocusRef}
+            onCompleted={() => {
+              resetOnNextOpen.current = true
+            }}
+            onStartAnother={() => {
+              resetOnNextOpen.current = false
+              setDraft((current) => ({
+                generation: (current?.generation ?? 0) + 1,
+              }))
+            }}
+          />
+        </Suspense>
+      ) : null}
+      <AlertDialog
+        open={replacementRequest !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setReplacementRequest(null)
+            changeOpen(false)
+          }
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Start a replacement sale?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Discard the current sale draft and start a separate replacement
+              sale. Nothing has been posted.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep draft</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const replacementFor = replacementRequest ?? undefined
+                setReplacementRequest(null)
+                resetOnNextOpen.current = false
+                setDraft((current) => ({
+                  generation: (current?.generation ?? 0) + 1,
+                  replacementFor,
+                }))
+                setOpen(true)
+              }}
+            >
+              Discard and start replacement
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </NewSaleContext.Provider>
+  )
+}

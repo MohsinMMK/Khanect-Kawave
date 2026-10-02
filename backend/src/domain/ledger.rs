@@ -1,0 +1,1545 @@
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use sqlx::Row;
+use sqlx::{Postgres, Transaction};
+
+use crate::error::AppError;
+use crate::ids::new_id;
+use crate::money::{money_string, parse_money, parse_quantity};
+
+use super::period::lock_open_period;
+use super::posting::{BalancedLine, JournalLineInput};
+use super::pricing::PricingSnapshot;
+
+#[derive(Debug, Clone)]
+pub struct LedgerPost {
+    pub document_id: String,
+    pub doc_type: &'static str,
+    pub number_prefix: &'static str,
+    pub period_id: String,
+    pub party_id: Option<String>,
+    pub originating_document_id: Option<String>,
+    pub linked_document_id: Option<String>,
+    pub offset_amount: Option<Decimal>,
+    pub memo: String,
+    pub lines: Vec<BalancedLine>,
+    pub source: &'static str,
+    pub reversal_of_journal_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PostedLedger {
+    pub document_id: String,
+    pub journal_id: String,
+    pub posted_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DocumentView {
+    pub id: String,
+    pub doc_type: String,
+    pub status: String,
+    pub doc_number: String,
+    pub period_id: Option<String>,
+    pub party_id: Option<String>,
+    pub originating_document_id: Option<String>,
+    pub linked_document_id: Option<String>,
+    pub sales_work_item_id: Option<String>,
+    pub currency: String,
+    pub memo: String,
+    pub offset_amount: Option<String>,
+    pub posted_at: Option<String>,
+    pub journal_id: Option<String>,
+    pub tax_status: String,
+    pub tax_applied: bool,
+    pub lines: Vec<DocumentLineView>,
+    pub journal_lines: Vec<super::posting::JournalLineView>,
+    pub settlements: Vec<SettlementView>,
+    /// Posted on-account AR/AP `amount`. Not `open_amount`. Not line total minus tender.
+    pub original_on_account: String,
+}
+
+/// List row. Full lines, journal, and settlements stay on `load_document`.
+#[derive(Debug, Clone, Serialize)]
+pub struct DocumentSummary {
+    pub id: String,
+    pub doc_type: String,
+    pub status: String,
+    pub doc_number: String,
+    pub party_id: Option<String>,
+    pub party_name: Option<String>,
+    pub originating_document_id: Option<String>,
+    pub total: String,
+    pub item_count: i64,
+    pub posted_at: Option<String>,
+    pub search_text: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DocumentPage {
+    pub rows: Vec<DocumentSummary>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DocumentLineView {
+    pub line_no: i32,
+    pub line_kind: String,
+    pub variant_id: Option<String>,
+    pub device_id: Option<String>,
+    pub service_id: Option<String>,
+    pub quantity: String,
+    pub unit_price: String,
+    pub unit_cost: Option<String>,
+    pub line_amount: String,
+    pub memo: String,
+    pub identity: LineIdentityView,
+    pub pricing: Option<PricingSnapshot>,
+}
+
+/// Catalog/identifier text frozen at posting. Missing snapshot is not current catalog.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct LineIdentityView {
+    pub recorded_at_posting: bool,
+    pub brand: Option<String>,
+    pub trim_name: Option<String>,
+    pub attributes: Vec<super::catalog::CatalogAttribute>,
+    pub product_name: Option<String>,
+    pub variant_name: Option<String>,
+    pub sku: Option<String>,
+    pub base_unit_name: Option<String>,
+    pub base_unit_symbol: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stock_precision_class: Option<String>,
+    pub imeis: Vec<String>,
+    pub serial: Option<String>,
+    pub serial_manufacturer_scope: Option<String>,
+    pub service_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pack_version_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pack_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pack_symbol: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stock_numerator: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stock_denominator: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transaction_quantity: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transaction_unit_cost: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transaction_unit_price: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partial_pack_fulfillment: Option<bool>,
+}
+
+impl LineIdentityView {
+    pub fn unrecorded() -> Self {
+        Self {
+            recorded_at_posting: false,
+            brand: None,
+            trim_name: None,
+            attributes: Vec::new(),
+            product_name: None,
+            variant_name: None,
+            sku: None,
+            base_unit_name: None,
+            base_unit_symbol: None,
+            stock_precision_class: None,
+            imeis: Vec::new(),
+            serial: None,
+            serial_manufacturer_scope: None,
+            service_name: None,
+            pack_version_id: None,
+            pack_name: None,
+            pack_symbol: None,
+            stock_numerator: None,
+            stock_denominator: None,
+            transaction_quantity: None,
+            transaction_unit_cost: None,
+            transaction_unit_price: None,
+            partial_pack_fulfillment: None,
+        }
+    }
+}
+
+fn json_opt_string(value: &serde_json::Value, key: &str) -> Option<String> {
+    match value.get(key) {
+        Some(serde_json::Value::String(text)) if !text.is_empty() => Some(text.clone()),
+        _ => None,
+    }
+}
+
+pub fn line_identity_from_snapshot(snapshot: Option<serde_json::Value>) -> LineIdentityView {
+    let Some(value) = snapshot else {
+        return LineIdentityView::unrecorded();
+    };
+    let imeis = value
+        .get("imeis")
+        .and_then(|item| item.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .filter(|item| !item.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    LineIdentityView {
+        recorded_at_posting: true,
+        brand: json_opt_string(&value, "brand"),
+        trim_name: json_opt_string(&value, "trim_name"),
+        attributes: value
+            .get("attributes")
+            .and_then(|attributes| serde_json::from_value(attributes.clone()).ok())
+            .unwrap_or_default(),
+        product_name: json_opt_string(&value, "product_name"),
+        variant_name: json_opt_string(&value, "variant_name"),
+        sku: json_opt_string(&value, "sku"),
+        base_unit_name: json_opt_string(&value, "base_unit_name"),
+        base_unit_symbol: json_opt_string(&value, "base_unit_symbol"),
+        stock_precision_class: json_opt_string(&value, "stock_precision_class"),
+        imeis,
+        serial: json_opt_string(&value, "serial"),
+        serial_manufacturer_scope: json_opt_string(&value, "serial_manufacturer_scope"),
+        service_name: json_opt_string(&value, "service_name"),
+        pack_version_id: json_opt_string(&value, "pack_version_id"),
+        pack_name: json_opt_string(&value, "pack_name"),
+        pack_symbol: json_opt_string(&value, "pack_symbol"),
+        stock_numerator: json_opt_string(&value, "stock_numerator"),
+        stock_denominator: json_opt_string(&value, "stock_denominator"),
+        transaction_quantity: json_opt_string(&value, "transaction_quantity"),
+        transaction_unit_cost: json_opt_string(&value, "transaction_unit_cost"),
+        transaction_unit_price: json_opt_string(&value, "transaction_unit_price"),
+        partial_pack_fulfillment: value
+            .get("partial_pack_fulfillment")
+            .and_then(serde_json::Value::as_bool),
+    }
+}
+
+fn nonempty_id(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|item| !item.is_empty())
+}
+
+pub(crate) async fn capture_line_identity(
+    tx: &mut Transaction<'_, Postgres>,
+    variant_id: Option<&str>,
+    device_id: Option<&str>,
+    service_id: Option<&str>,
+) -> Result<serde_json::Value, AppError> {
+    let mut brand: Option<String> = None;
+    let mut trim_name: Option<String> = None;
+    let mut attributes = serde_json::json!([]);
+    let mut product_name: Option<String> = None;
+    let mut variant_name: Option<String> = None;
+    let mut sku: Option<String> = None;
+    let mut base_unit_name: Option<String> = None;
+    let mut base_unit_symbol: Option<String> = None;
+    let mut stock_precision_class: Option<String> = None;
+    let mut category_id: Option<String> = None;
+    let mut category_name: Option<String> = None;
+    let mut imeis: Vec<String> = Vec::new();
+    let mut serial: Option<String> = None;
+    let mut serial_manufacturer_scope: Option<String> = None;
+    let mut service_name: Option<String> = None;
+
+    let variant_id = nonempty_id(variant_id);
+    let device_id = nonempty_id(device_id);
+    let service_id = nonempty_id(service_id);
+
+    if let Some(variant_id) = variant_id
+        && let Some(row) = sqlx::query(
+            "SELECT p.name AS product_name, v.name AS variant_name, v.sku,
+                    COALESCE(b.name, NULLIF(p.brand, '')) AS brand, t.name AS trim_name, p.attributes,
+                    u.name AS base_unit_name, u.symbol AS base_unit_symbol,
+                    v.stock_precision_class,
+                    c.id AS category_id, c.name AS category_name
+             FROM variants v
+             JOIN products p ON p.id = v.product_id
+             LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
+             LEFT JOIN catalog_categories c ON c.id = p.category_id
+             LEFT JOIN brands b ON b.id = p.brand_id
+             LEFT JOIN product_trims t ON t.id = v.trim_id
+             WHERE v.id = $1
+             FOR SHARE OF v, p",
+        )
+        .bind(variant_id)
+        .fetch_optional(&mut **tx)
+        .await?
+    {
+        brand = row.try_get("brand")?;
+        trim_name = row.try_get("trim_name")?;
+        attributes = row.try_get("attributes")?;
+        product_name = Some(row.try_get("product_name")?);
+        variant_name = Some(row.try_get("variant_name")?);
+        sku = Some(row.try_get("sku")?);
+        base_unit_name = row.try_get("base_unit_name")?;
+        base_unit_symbol = row.try_get("base_unit_symbol")?;
+        stock_precision_class = row.try_get("stock_precision_class")?;
+        category_id = row.try_get("category_id")?;
+        category_name = row.try_get("category_name")?;
+    }
+
+    if let Some(device_id) = device_id {
+        if product_name.is_none()
+            && let Some(row) = sqlx::query(
+                "SELECT p.name AS product_name, v.name AS variant_name, v.sku,
+                    COALESCE(b.name, NULLIF(p.brand, '')) AS brand, t.name AS trim_name, p.attributes,
+                        u.name AS base_unit_name, u.symbol AS base_unit_symbol,
+                        v.stock_precision_class,
+                        c.id AS category_id, c.name AS category_name
+                 FROM devices d
+                 JOIN variants v ON v.id = d.variant_id
+                 JOIN products p ON p.id = v.product_id
+                 LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
+                 LEFT JOIN catalog_categories c ON c.id = p.category_id
+             LEFT JOIN brands b ON b.id = p.brand_id
+             LEFT JOIN product_trims t ON t.id = v.trim_id
+                 WHERE d.id = $1
+                 FOR SHARE OF v, p",
+            )
+            .bind(device_id)
+            .fetch_optional(&mut **tx)
+            .await?
+        {
+            brand = row.try_get("brand")?;
+            trim_name = row.try_get("trim_name")?;
+            attributes = row.try_get("attributes")?;
+            product_name = Some(row.try_get("product_name")?);
+            variant_name = Some(row.try_get("variant_name")?);
+            sku = Some(row.try_get("sku")?);
+            base_unit_name = row.try_get("base_unit_name")?;
+            base_unit_symbol = row.try_get("base_unit_symbol")?;
+            stock_precision_class = row.try_get("stock_precision_class")?;
+            category_id = row.try_get("category_id")?;
+            category_name = row.try_get("category_name")?;
+        }
+        let rows = sqlx::query(
+            "SELECT identifier_type, value, manufacturer_scope
+             FROM device_identifiers
+             WHERE device_id = $1
+             ORDER BY created_at, id",
+        )
+        .bind(device_id)
+        .fetch_all(&mut **tx)
+        .await?;
+        for row in rows {
+            let kind: String = row.try_get("identifier_type")?;
+            let value: String = row.try_get("value")?;
+            match kind.as_str() {
+                "imei" if !value.is_empty() => imeis.push(value),
+                "serial" if serial.is_none() && !value.is_empty() => {
+                    serial = Some(value);
+                    serial_manufacturer_scope = row.try_get("manufacturer_scope")?;
+                }
+                _ => {}
+            }
+        }
+        imeis.sort();
+    }
+
+    if let Some(captured_category_id) = category_id.as_deref() {
+        category_name =
+            sqlx::query_scalar("SELECT name FROM catalog_categories WHERE id = $1 FOR SHARE")
+                .bind(captured_category_id)
+                .fetch_optional(&mut **tx)
+                .await?;
+    }
+
+    if let Some(service_id) = service_id {
+        service_name = sqlx::query_scalar("SELECT name FROM services WHERE id = $1")
+            .bind(service_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    }
+
+    Ok(serde_json::json!({
+        "brand": brand,
+        "trim_name": trim_name,
+        "attributes": attributes,
+        "product_name": product_name,
+        "variant_name": variant_name,
+        "sku": sku,
+        "base_unit_name": base_unit_name,
+        "base_unit_symbol": base_unit_symbol,
+        "stock_precision_class": stock_precision_class,
+        "category_id": category_id,
+        "category_name": category_name,
+        "category_snapshot_source": if variant_id.is_some() || device_id.is_some() {
+            "captured_at_posting"
+        } else {
+            "not_applicable"
+        },
+        "imeis": imeis,
+        "serial": serial,
+        "serial_manufacturer_scope": serial_manufacturer_scope,
+        "service_name": service_name,
+    }))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SettlementView {
+    pub id: String,
+    pub method: String,
+    pub amount: String,
+    pub terminal_reference: Option<String>,
+    pub cash_session_id: Option<String>,
+}
+
+pub fn hash_payload(value: &serde_json::Value) -> String {
+    let bytes = serde_json::to_vec(value).unwrap_or_default();
+    hex::encode(Sha256::digest(bytes))
+}
+
+pub fn require_idempotency_key(key: &str) -> Result<(), AppError> {
+    if key.trim().is_empty() || key.len() > 80 {
+        return Err(AppError::validation(
+            "idempotency_key must be 1 to 80 characters",
+        ));
+    }
+    Ok(())
+}
+
+pub async fn lock_idempotency(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    key: &str,
+    hash: &str,
+) -> Result<Option<(String, Option<String>)>, AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("{actor_id}:{key}"))
+        .execute(&mut **tx)
+        .await?;
+    let row = sqlx::query(
+        "SELECT payload_hash, document_id, journal_id FROM idempotency_keys
+         WHERE actor_user_id = $1 AND request_key = $2",
+    )
+    .bind(actor_id)
+    .bind(key.trim())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let stored_hash: String = row.try_get("payload_hash")?;
+    if stored_hash != hash {
+        return Err(AppError::idempotency_mismatch());
+    }
+    let document_id: Option<String> = row.try_get("document_id")?;
+    let journal_id: Option<String> = row.try_get("journal_id")?;
+    Ok(Some((document_id.unwrap_or_default(), journal_id)))
+}
+
+pub async fn record_idempotency(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    key: &str,
+    hash: &str,
+    document_id: &str,
+    journal_id: Option<&str>,
+) -> Result<(), AppError> {
+    record_idempotency_optional(tx, actor_id, key, hash, Some(document_id), journal_id).await
+}
+
+pub async fn record_idempotency_optional(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    key: &str,
+    hash: &str,
+    document_id: Option<&str>,
+    journal_id: Option<&str>,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO idempotency_keys (
+            actor_user_id, request_key, payload_hash, document_id, journal_id
+         ) VALUES ($1,$2,$3,$4,$5)",
+    )
+    .bind(actor_id)
+    .bind(key.trim())
+    .bind(hash)
+    .bind(document_id)
+    .bind(journal_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub async fn account_by_purpose(
+    tx: &mut Transaction<'_, Postgres>,
+    purpose: &str,
+) -> Result<String, AppError> {
+    sqlx::query_scalar("SELECT id FROM accounts WHERE account_purpose = $1 AND is_active = TRUE")
+        .bind(purpose)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(AppError::internal)
+}
+
+/// Active purpose → account id. One read for a posting transaction.
+pub async fn load_purpose_chart(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<HashMap<String, String>, AppError> {
+    let rows = sqlx::query(
+        "SELECT account_purpose, id FROM accounts
+         WHERE is_active = TRUE",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut chart = HashMap::with_capacity(rows.len());
+    for row in rows {
+        chart.insert(
+            row.try_get::<String, _>("account_purpose")?,
+            row.try_get::<String, _>("id")?,
+        );
+    }
+    Ok(chart)
+}
+
+pub fn chart_account(chart: &HashMap<String, String>, purpose: &str) -> Result<String, AppError> {
+    chart.get(purpose).cloned().ok_or_else(AppError::internal)
+}
+
+pub fn debit(
+    account_id: String,
+    amount: Decimal,
+    party_id: Option<String>,
+    memo: &str,
+) -> BalancedLine {
+    BalancedLine {
+        account_id,
+        debit: amount,
+        credit: Decimal::ZERO,
+        party_id,
+        memo: memo.to_string(),
+    }
+}
+
+pub fn credit(
+    account_id: String,
+    amount: Decimal,
+    party_id: Option<String>,
+    memo: &str,
+) -> BalancedLine {
+    BalancedLine {
+        account_id,
+        debit: Decimal::ZERO,
+        credit: amount,
+        party_id,
+        memo: memo.to_string(),
+    }
+}
+
+pub fn merge_balanced_lines(lines: Vec<BalancedLine>) -> Result<Vec<BalancedLine>, AppError> {
+    let mut merged: Vec<BalancedLine> = Vec::new();
+    for line in lines {
+        if line.debit == Decimal::ZERO && line.credit == Decimal::ZERO {
+            continue;
+        }
+        if let Some(existing) = merged.iter_mut().find(|row| {
+            row.account_id == line.account_id
+                && row.party_id == line.party_id
+                && row.memo == line.memo
+        }) {
+            existing.debit += line.debit;
+            existing.credit += line.credit;
+        } else {
+            merged.push(line);
+        }
+    }
+    let mut out = Vec::new();
+    for mut line in merged {
+        if line.debit == line.credit {
+            continue;
+        }
+        if line.debit > line.credit {
+            line.debit -= line.credit;
+            line.credit = Decimal::ZERO;
+        } else {
+            line.credit -= line.debit;
+            line.debit = Decimal::ZERO;
+        }
+        out.push(line);
+    }
+    if out.len() < 2 {
+        return Err(AppError::validation("journal requires at least two lines"));
+    }
+    let debit_total: Decimal = out.iter().map(|line| line.debit).sum();
+    let credit_total: Decimal = out.iter().map(|line| line.credit).sum();
+    if debit_total != credit_total {
+        return Err(AppError::unbalanced_journal());
+    }
+    Ok(out)
+}
+
+pub async fn post_ledger(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    post: LedgerPost,
+) -> Result<PostedLedger, AppError> {
+    lock_open_period(tx, &post.period_id).await?;
+    let lines = merge_balanced_lines(post.lines)?;
+    let posted_at = Utc::now();
+    let journal_id = new_id();
+    let doc_number = format!("{}-{}", post.number_prefix, &post.document_id[..8]);
+
+    sqlx::query(
+        "INSERT INTO documents (
+            id, doc_type, status, doc_number, period_id, party_id,
+            originating_document_id, linked_document_id, memo, offset_amount,
+            posted_at, posted_by_user_id, created_by_user_id
+         ) VALUES ($1,$2,'posted',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)",
+    )
+    .bind(&post.document_id)
+    .bind(post.doc_type)
+    .bind(&doc_number)
+    .bind(&post.period_id)
+    .bind(&post.party_id)
+    .bind(&post.originating_document_id)
+    .bind(&post.linked_document_id)
+    .bind(&post.memo)
+    .bind(post.offset_amount)
+    .bind(posted_at)
+    .bind(actor_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO journals (
+            id, document_id, period_id, source, memo, reversal_of_journal_id,
+            posted_at, posted_by_user_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+    )
+    .bind(&journal_id)
+    .bind(&post.document_id)
+    .bind(&post.period_id)
+    .bind(post.source)
+    .bind(&post.memo)
+    .bind(&post.reversal_of_journal_id)
+    .bind(posted_at)
+    .bind(actor_id)
+    .execute(&mut **tx)
+    .await?;
+
+    for (index, line) in lines.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO journal_lines (
+                id, journal_id, line_no, account_id, party_id, debit_amount, credit_amount, memo
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        )
+        .bind(new_id())
+        .bind(&journal_id)
+        .bind((index + 1) as i32)
+        .bind(&line.account_id)
+        .bind(&line.party_id)
+        .bind(line.debit)
+        .bind(line.credit)
+        .bind(&line.memo)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+         VALUES ($1,$2,$3,'document',$4,jsonb_build_object('journal_id',$5,'doc_type',$6))",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .bind(format!("{}.post", post.doc_type))
+    .bind(&post.document_id)
+    .bind(&journal_id)
+    .bind(post.doc_type)
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(PostedLedger {
+        document_id: post.document_id,
+        journal_id,
+        posted_at,
+    })
+}
+
+/// Sales-work may post an exact zero-cent partial entitlement. It retains an
+/// immutable document, journal shell, period check, and audit trail, but emits
+/// no financial journal lines. Ordinary `post_ledger` remains strict.
+pub async fn post_zero_effect_ledger(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    post: LedgerPost,
+) -> Result<PostedLedger, AppError> {
+    lock_open_period(tx, &post.period_id).await?;
+    let posted_at = Utc::now();
+    let journal_id = new_id();
+    let doc_number = format!("{}-{}", post.number_prefix, &post.document_id[..8]);
+    sqlx::query(
+        "INSERT INTO documents (id,doc_type,status,doc_number,period_id,party_id,originating_document_id,linked_document_id,memo,offset_amount,posted_at,posted_by_user_id,created_by_user_id)
+         VALUES ($1,$2,'posted',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)",
+    )
+    .bind(&post.document_id).bind(post.doc_type).bind(&doc_number).bind(&post.period_id)
+    .bind(&post.party_id).bind(&post.originating_document_id).bind(&post.linked_document_id)
+    .bind(&post.memo).bind(post.offset_amount).bind(posted_at).bind(actor_id)
+    .execute(&mut **tx).await?;
+    sqlx::query(
+        "INSERT INTO journals (id,document_id,period_id,source,memo,reversal_of_journal_id,posted_at,posted_by_user_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+    )
+    .bind(&journal_id).bind(&post.document_id).bind(&post.period_id).bind(post.source)
+    .bind(&post.memo).bind(&post.reversal_of_journal_id).bind(posted_at).bind(actor_id)
+    .execute(&mut **tx).await?;
+    sqlx::query(
+        "INSERT INTO audit_events (id,actor_user_id,action,entity_type,entity_id,payload)
+         VALUES ($1,$2,$3,'document',$4,jsonb_build_object('journal_id',$5,'doc_type',$6,'zero_financial_effect',true))",
+    )
+    .bind(new_id()).bind(actor_id).bind(format!("{}.post", post.doc_type))
+    .bind(&post.document_id).bind(&journal_id).bind(post.doc_type)
+    .execute(&mut **tx).await?;
+    Ok(PostedLedger {
+        document_id: post.document_id,
+        journal_id,
+        posted_at,
+    })
+}
+
+pub async fn insert_document_line(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: &str,
+    line_no: i32,
+    line_kind: &str,
+    variant_id: Option<&str>,
+    device_id: Option<&str>,
+    service_id: Option<&str>,
+    quantity: Decimal,
+    unit_price: Decimal,
+    unit_cost: Option<Decimal>,
+    line_amount: Decimal,
+    memo: &str,
+) -> Result<(), AppError> {
+    let identity_snapshot = capture_line_identity(tx, variant_id, device_id, service_id).await?;
+    insert_document_line_full(
+        tx,
+        document_id,
+        line_no,
+        line_kind,
+        variant_id,
+        device_id,
+        service_id,
+        quantity,
+        unit_price,
+        unit_cost,
+        line_amount,
+        memo,
+        Some(identity_snapshot),
+        None,
+    )
+    .await
+}
+
+pub async fn insert_document_line_with_pricing(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: &str,
+    line_no: i32,
+    line_kind: &str,
+    variant_id: Option<&str>,
+    device_id: Option<&str>,
+    service_id: Option<&str>,
+    quantity: Decimal,
+    unit_price: Decimal,
+    unit_cost: Option<Decimal>,
+    line_amount: Decimal,
+    memo: &str,
+    pricing_snapshot: PricingSnapshot,
+) -> Result<(), AppError> {
+    let identity_snapshot = capture_line_identity(tx, variant_id, device_id, service_id).await?;
+    insert_document_line_full(
+        tx,
+        document_id,
+        line_no,
+        line_kind,
+        variant_id,
+        device_id,
+        service_id,
+        quantity,
+        unit_price,
+        unit_cost,
+        line_amount,
+        memo,
+        Some(identity_snapshot),
+        Some(pricing_snapshot),
+    )
+    .await
+}
+
+/// Insert a document line using a copied `identity_snapshot`, including SQL NULL.
+pub async fn insert_document_line_snapshot(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: &str,
+    line_no: i32,
+    line_kind: &str,
+    variant_id: Option<&str>,
+    device_id: Option<&str>,
+    service_id: Option<&str>,
+    quantity: Decimal,
+    unit_price: Decimal,
+    unit_cost: Option<Decimal>,
+    line_amount: Decimal,
+    memo: &str,
+    identity_snapshot: Option<serde_json::Value>,
+) -> Result<(), AppError> {
+    insert_document_line_full(
+        tx,
+        document_id,
+        line_no,
+        line_kind,
+        variant_id,
+        device_id,
+        service_id,
+        quantity,
+        unit_price,
+        unit_cost,
+        line_amount,
+        memo,
+        identity_snapshot,
+        None,
+    )
+    .await
+}
+
+async fn insert_document_line_full(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: &str,
+    line_no: i32,
+    line_kind: &str,
+    variant_id: Option<&str>,
+    device_id: Option<&str>,
+    service_id: Option<&str>,
+    quantity: Decimal,
+    unit_price: Decimal,
+    unit_cost: Option<Decimal>,
+    line_amount: Decimal,
+    memo: &str,
+    identity_snapshot: Option<serde_json::Value>,
+    pricing_snapshot: Option<PricingSnapshot>,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO document_lines (
+            id, document_id, line_no, line_kind, variant_id, device_id, service_id,
+            quantity, unit_price, unit_cost, line_amount, memo, identity_snapshot, pricing_snapshot
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+    )
+    .bind(new_id())
+    .bind(document_id)
+    .bind(line_no)
+    .bind(line_kind)
+    .bind(variant_id)
+    .bind(device_id)
+    .bind(service_id)
+    .bind(quantity)
+    .bind(unit_price)
+    .bind(unit_cost)
+    .bind(line_amount)
+    .bind(memo)
+    .bind(identity_snapshot)
+    .bind(pricing_snapshot.map(|snapshot| serde_json::json!(snapshot)))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub async fn load_document(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: &str,
+) -> Result<DocumentView, AppError> {
+    let header = sqlx::query(
+        "SELECT d.id, d.doc_type, d.status, d.doc_number, d.period_id, d.party_id,
+                d.originating_document_id, d.linked_document_id, d.currency, d.memo,
+                d.offset_amount, d.posted_at, j.id AS journal_id,
+                (SELECT swf.work_item_id FROM sales_work_fulfillments swf
+                 WHERE swf.sale_document_id = d.id LIMIT 1) AS sales_work_item_id,
+                s.tax_treatment, s.tax_configured, s.tax_applied
+         FROM documents d
+         LEFT JOIN journals j ON j.document_id = d.id
+         CROSS JOIN shop_settings s
+         WHERE d.id = $1 AND s.id = 1",
+    )
+    .bind(document_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("document not found"))?;
+
+    let lines = sqlx::query(
+        "SELECT line_no, line_kind, variant_id, device_id, service_id, quantity,
+                unit_price, unit_cost, line_amount, memo, identity_snapshot, pricing_snapshot
+         FROM document_lines WHERE document_id = $1 ORDER BY line_no",
+    )
+    .bind(document_id)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    let journal_id: Option<String> = header.try_get("journal_id")?;
+    let doc_type: String = header.try_get("doc_type")?;
+    let originating_document_id: Option<String> = header.try_get("originating_document_id")?;
+    let journal_lines = if let Some(journal_id) = journal_id.as_ref() {
+        load_journal_lines(tx, journal_id).await?
+    } else {
+        Vec::new()
+    };
+
+    let settlements = sqlx::query(
+        "SELECT id, method, amount, terminal_reference, cash_session_id
+         FROM recorded_settlements WHERE document_id = $1 ORDER BY created_at",
+    )
+    .bind(document_id)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    let original_on_account = match journal_id.as_deref() {
+        Some(journal_id) => {
+            load_original_on_account(
+                tx,
+                document_id,
+                journal_id,
+                &doc_type,
+                originating_document_id.as_deref(),
+            )
+            .await?
+        }
+        None => Decimal::ZERO,
+    };
+
+    let tax_configured: bool = header.try_get("tax_configured")?;
+    let tax_applied: bool = header.try_get("tax_applied")?;
+    let tax_status = if tax_configured {
+        "configured"
+    } else {
+        "not_configured"
+    };
+
+    Ok(DocumentView {
+        id: header.try_get("id")?,
+        doc_type,
+        status: header.try_get("status")?,
+        doc_number: header.try_get("doc_number")?,
+        period_id: header.try_get("period_id")?,
+        party_id: header.try_get("party_id")?,
+        originating_document_id,
+        linked_document_id: header.try_get("linked_document_id")?,
+        sales_work_item_id: header.try_get("sales_work_item_id")?,
+        currency: header.try_get("currency")?,
+        memo: header.try_get("memo")?,
+        offset_amount: header
+            .try_get::<Option<Decimal>, _>("offset_amount")?
+            .map(money_string),
+        posted_at: header
+            .try_get::<Option<DateTime<Utc>>, _>("posted_at")?
+            .map(|value| value.to_rfc3339()),
+        journal_id,
+        tax_status: tax_status.to_string(),
+        tax_applied,
+        lines: lines
+            .into_iter()
+            .map(|row| {
+                Ok(DocumentLineView {
+                    line_no: row.try_get("line_no")?,
+                    line_kind: row.try_get("line_kind")?,
+                    variant_id: row.try_get("variant_id")?,
+                    device_id: row.try_get("device_id")?,
+                    service_id: row.try_get("service_id")?,
+                    quantity: crate::money::quantity_string(row.try_get("quantity")?),
+                    unit_price: money_string(row.try_get("unit_price")?),
+                    unit_cost: row
+                        .try_get::<Option<Decimal>, _>("unit_cost")?
+                        .map(money_string),
+                    line_amount: money_string(row.try_get("line_amount")?),
+                    memo: row.try_get("memo")?,
+                    identity: line_identity_from_snapshot(
+                        row.try_get::<Option<serde_json::Value>, _>("identity_snapshot")?,
+                    ),
+                    pricing: row
+                        .try_get::<Option<serde_json::Value>, _>("pricing_snapshot")?
+                        .map(serde_json::from_value)
+                        .transpose()
+                        .map_err(|_| AppError::validation("stored pricing snapshot is invalid"))?,
+                })
+            })
+            .collect::<Result<Vec<_>, AppError>>()?,
+        journal_lines,
+        settlements: settlements
+            .into_iter()
+            .map(|row| {
+                Ok(SettlementView {
+                    id: row.try_get("id")?,
+                    method: row.try_get("method")?,
+                    amount: money_string(row.try_get("amount")?),
+                    terminal_reference: row.try_get("terminal_reference")?,
+                    cash_session_id: row.try_get("cash_session_id")?,
+                })
+            })
+            .collect::<Result<Vec<_>, AppError>>()?,
+        original_on_account: money_string(original_on_account),
+    })
+}
+
+/// Stored sale/purchase/return types that may carry original on-account credit.
+/// Individual buy-ins persist as `customer_purchase`, not `individual_purchase`.
+/// `trade_in_offset` is a link document; credit lives on linked sale/purchase.
+pub fn original_on_account_source_eligible(doc_type: &str) -> bool {
+    matches!(
+        doc_type,
+        "sale" | "supplier_purchase" | "customer_purchase" | "sale_return" | "purchase_return"
+    )
+}
+
+/// Reversal is eligible only when originating document is sale/purchase/return.
+/// Memo `on_account` alone never qualifies opening, receipts, or other types.
+pub fn original_on_account_doc_eligible(
+    doc_type: &str,
+    originating_doc_type: Option<&str>,
+) -> bool {
+    if doc_type == "reversal" {
+        originating_doc_type.is_some_and(original_on_account_source_eligible)
+    } else {
+        original_on_account_source_eligible(doc_type)
+    }
+}
+
+/// Original on-account credit from eligible doc type plus journal memo plus immutable subledger `amount`.
+/// Sign follows posted `amount`. Receipts, openings, and ineligible reversals → zero.
+pub fn original_on_account_from_evidence(
+    doc_eligible: bool,
+    has_on_account_journal: bool,
+    ar_ap_subledger_amount: Decimal,
+) -> Decimal {
+    if doc_eligible && has_on_account_journal {
+        ar_ap_subledger_amount
+    } else {
+        Decimal::ZERO
+    }
+}
+
+async fn load_original_on_account(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: &str,
+    journal_id: &str,
+    doc_type: &str,
+    originating_document_id: Option<&str>,
+) -> Result<Decimal, AppError> {
+    let originating_doc_type: Option<String> = if doc_type == "reversal" {
+        match originating_document_id {
+            Some(origin_id) => {
+                sqlx::query_scalar("SELECT doc_type FROM documents WHERE id = $1")
+                    .bind(origin_id)
+                    .fetch_optional(&mut **tx)
+                    .await?
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
+    let doc_eligible = original_on_account_doc_eligible(doc_type, originating_doc_type.as_deref());
+    if !doc_eligible {
+        return Ok(Decimal::ZERO);
+    }
+    let has_on_account: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM journal_lines WHERE journal_id = $1 AND memo = 'on_account'
+         )",
+    )
+    .bind(journal_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !has_on_account {
+        return Ok(Decimal::ZERO);
+    }
+    let amount: Option<Decimal> = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount), 0) FROM subledger_entries
+         WHERE document_id = $1 AND entry_kind IN ('receivable', 'payable')",
+    )
+    .bind(document_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(original_on_account_from_evidence(
+        true,
+        true,
+        amount.unwrap_or(Decimal::ZERO),
+    ))
+}
+
+pub async fn load_document_pool(
+    pool: &sqlx::PgPool,
+    document_id: &str,
+) -> Result<DocumentView, AppError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let view = load_document(&mut tx, document_id).await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+pub async fn list_origin_returns(
+    pool: &sqlx::PgPool,
+    origin_id: &str,
+) -> Result<Vec<DocumentView>, AppError> {
+    let origin = load_document_pool(pool, origin_id).await?;
+    let return_type = match origin.doc_type.as_str() {
+        "sale" => "sale_return",
+        "supplier_purchase" | "customer_purchase" => "purchase_return",
+        _ => return Err(AppError::validation("document is not a returnable origin")),
+    };
+    let return_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM documents
+         WHERE originating_document_id = $1 AND doc_type = $2 AND status = 'posted'
+         ORDER BY posted_at DESC, created_at DESC, id DESC",
+    )
+    .bind(origin_id)
+    .bind(return_type)
+    .fetch_all(pool)
+    .await?;
+    let mut returns = Vec::with_capacity(return_ids.len());
+    for return_id in return_ids {
+        returns.push(load_document_pool(pool, &return_id).await?);
+    }
+    Ok(returns)
+}
+
+pub async fn list_documents(
+    pool: &sqlx::PgPool,
+    doc_type: Option<&str>,
+) -> Result<Vec<DocumentSummary>, AppError> {
+    list_documents_page(pool, doc_type, None, false, 200, 0, None, None, None, false).await
+}
+
+pub async fn list_document_register_page(
+    pool: &sqlx::PgPool,
+    scope: &str,
+    cashier_only: bool,
+    search: Option<&str>,
+    date_from: Option<chrono::NaiveDate>,
+    date_to: Option<chrono::NaiveDate>,
+    oldest_first: bool,
+    offset: i64,
+    limit: i64,
+) -> Result<DocumentPage, AppError> {
+    if !matches!(
+        scope,
+        "sale"
+            | "sale_return"
+            | "purchases"
+            | "supplier_purchase"
+            | "customer_purchase"
+            | "purchase_return"
+    ) {
+        return Err(AppError::validation("invalid document scope"));
+    }
+    if cashier_only
+        && matches!(
+            scope,
+            "purchases" | "supplier_purchase" | "customer_purchase" | "purchase_return"
+        )
+    {
+        return Err(AppError::forbidden());
+    }
+    if !(1..=100).contains(&limit) || offset < 0 {
+        return Err(AppError::validation("invalid document page size or offset"));
+    }
+    let search = search.map(str::trim).filter(|value| !value.is_empty());
+    if search.is_some_and(|value| value.chars().count() > 120) {
+        return Err(AppError::validation("search is too long"));
+    }
+    if date_from.zip(date_to).is_some_and(|(from, to)| from > to) {
+        return Err(AppError::validation("date_from must not exceed date_to"));
+    }
+    let mut rows = list_documents_page(
+        pool,
+        Some(scope),
+        None,
+        cashier_only,
+        limit + 1,
+        offset,
+        search,
+        date_from,
+        date_to,
+        oldest_first,
+    )
+    .await?;
+    let has_more = rows.len() > limit as usize;
+    rows.truncate(limit as usize);
+    Ok(DocumentPage { rows, has_more })
+}
+
+pub async fn list_party_documents(
+    pool: &sqlx::PgPool,
+    party_id: &str,
+    cashier_only: bool,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<DocumentSummary>, AppError> {
+    list_documents_page(
+        pool,
+        None,
+        Some(party_id),
+        cashier_only,
+        limit,
+        offset,
+        None,
+        None,
+        None,
+        false,
+    )
+    .await
+}
+
+async fn list_documents_page(
+    pool: &sqlx::PgPool,
+    doc_type: Option<&str>,
+    party_id: Option<&str>,
+    cashier_only: bool,
+    limit: i64,
+    offset: i64,
+    search: Option<&str>,
+    date_from: Option<chrono::NaiveDate>,
+    date_to: Option<chrono::NaiveDate>,
+    oldest_first: bool,
+) -> Result<Vec<DocumentSummary>, AppError> {
+    let rows = sqlx::query(
+        "SELECT d.id, d.doc_type, d.status, d.doc_number, d.party_id,
+                p.display_name AS party_name, d.originating_document_id, d.posted_at,
+                COUNT(dl.id) FILTER (WHERE dl.line_kind <> 'account') AS item_count,
+                COALESCE(SUM(dl.line_amount) FILTER (WHERE dl.line_kind <> 'account'), 0) AS gross,
+                COALESCE(SUM(dl.line_amount) FILTER (WHERE dl.line_kind = 'account'), 0) AS discount,
+                COALESCE((
+                    SELECT SUM(rs.amount) FROM recorded_settlements rs WHERE rs.document_id = d.id
+                ), 0) AS settlement_total,
+                CASE
+                    WHEN d.doc_type IN (
+                        'sale', 'supplier_purchase', 'customer_purchase',
+                        'sale_return', 'purchase_return'
+                    ) AND EXISTS (
+                        SELECT 1 FROM journals j
+                        JOIN journal_lines jl ON jl.journal_id = j.id AND jl.memo = 'on_account'
+                        WHERE j.document_id = d.id
+                    )
+                    THEN COALESCE((
+                        SELECT SUM(se.amount) FROM subledger_entries se
+                        WHERE se.document_id = d.id
+                          AND se.entry_kind IN ('receivable', 'payable')
+                    ), 0)
+                    ELSE 0
+                END AS on_account,
+                COALESCE((
+                    SELECT string_agg(token, ' ' ORDER BY token)
+                    FROM (
+                        SELECT DISTINCT token FROM (
+                            SELECT jsonb_array_elements_text(
+                                COALESCE(line.identity_snapshot->'imeis', '[]'::jsonb)
+                            ) AS token
+                            FROM document_lines line
+                            WHERE line.document_id = d.id
+                            UNION ALL
+                            SELECT line.identity_snapshot->>'serial'
+                            FROM document_lines line
+                            WHERE line.document_id = d.id
+                              AND COALESCE(line.identity_snapshot->>'serial', '') <> ''
+                            UNION ALL
+                            SELECT line.identity_snapshot->>'sku'
+                            FROM document_lines line
+                            WHERE line.document_id = d.id
+                              AND COALESCE(line.identity_snapshot->>'sku', '') <> ''
+                            UNION ALL
+                            SELECT line.identity_snapshot->>'product_name'
+                            FROM document_lines line
+                            WHERE line.document_id = d.id
+                              AND COALESCE(line.identity_snapshot->>'product_name', '') <> ''
+                            UNION ALL
+                            SELECT line.identity_snapshot->>'variant_name'
+                            FROM document_lines line
+                            WHERE line.document_id = d.id
+                              AND COALESCE(line.identity_snapshot->>'variant_name', '') <> ''
+                            UNION ALL
+                            SELECT line.identity_snapshot->>'service_name'
+                            FROM document_lines line
+                            WHERE line.document_id = d.id
+                              AND COALESCE(line.identity_snapshot->>'service_name', '') <> ''
+                        ) tokens
+                        WHERE token IS NOT NULL AND token <> ''
+                    ) deduped
+                ), '') AS search_text
+         FROM (
+            SELECT id FROM documents
+            WHERE ($1::text IS NULL OR doc_type = $1 OR
+                   ($1 = 'purchases' AND doc_type IN ('supplier_purchase', 'customer_purchase')))
+              AND ($2::text IS NULL OR (party_id = $2 AND status IN ('posted', 'reversed')))
+              AND (NOT $3::boolean OR doc_type IN (
+                  'sale', 'sale_return', 'customer_receipt', 'customer_deposit',
+                  'customer_deposit_refund', 'cash_movement', 'warranty_claim'
+              ))
+              AND ($6::text IS NULL OR strpos(lower(doc_number), lower($6)) > 0
+                   OR (party_id IS NULL AND strpos('walk-in customer', lower($6)) > 0)
+                   OR EXISTS (SELECT 1 FROM parties search_party
+                              WHERE search_party.id = documents.party_id
+                                AND strpos(lower(search_party.display_name), lower($6)) > 0)
+                   OR EXISTS (SELECT 1 FROM document_lines search_line
+                              WHERE search_line.document_id = documents.id
+                                AND strpos(lower(search_line.identity_snapshot::text), lower($6)) > 0))
+              AND ($7::date IS NULL OR (posted_at AT TIME ZONE 'Asia/Qatar')::date >= $7)
+              AND ($8::date IS NULL OR (posted_at AT TIME ZONE 'Asia/Qatar')::date <= $8)
+            ORDER BY CASE WHEN $9::boolean THEN posted_at END ASC NULLS LAST,
+                     CASE WHEN NOT $9 THEN posted_at END DESC NULLS LAST,
+                     CASE WHEN $9 THEN created_at END ASC,
+                     CASE WHEN NOT $9 THEN created_at END DESC,
+                     CASE WHEN $9 THEN id END ASC,
+                     CASE WHEN NOT $9 THEN id END DESC
+            LIMIT $4 OFFSET $5
+         ) page
+         JOIN documents d ON d.id = page.id
+         LEFT JOIN parties p ON p.id = d.party_id
+         LEFT JOIN document_lines dl ON dl.document_id = d.id
+         GROUP BY d.id, p.display_name
+         ORDER BY CASE WHEN $9 THEN d.posted_at END ASC NULLS LAST,
+                  CASE WHEN NOT $9 THEN d.posted_at END DESC NULLS LAST,
+                  CASE WHEN $9 THEN d.created_at END ASC,
+                  CASE WHEN NOT $9 THEN d.created_at END DESC,
+                  CASE WHEN $9 THEN d.id END ASC,
+                  CASE WHEN NOT $9 THEN d.id END DESC",
+    )
+    .bind(doc_type)
+    .bind(party_id)
+    .bind(cashier_only)
+    .bind(limit)
+    .bind(offset)
+    .bind(search)
+    .bind(date_from)
+    .bind(date_to)
+    .bind(oldest_first)
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            let doc_type: String = row.try_get("doc_type")?;
+            let gross: Decimal = row.try_get("gross")?;
+            let discount: Decimal = row.try_get("discount")?;
+            let settlement_total: Decimal = row.try_get("settlement_total")?;
+            let on_account: Decimal = row.try_get("on_account")?;
+            let total = if doc_type == "sale_return" {
+                settlement_total + on_account.abs()
+            } else {
+                gross - discount
+            };
+            Ok(DocumentSummary {
+                id: row.try_get("id")?,
+                doc_type,
+                status: row.try_get("status")?,
+                doc_number: row.try_get("doc_number")?,
+                party_id: row.try_get("party_id")?,
+                party_name: row.try_get("party_name")?,
+                originating_document_id: row.try_get("originating_document_id")?,
+                total: money_string(total),
+                item_count: row.try_get("item_count")?,
+                posted_at: row
+                    .try_get::<Option<DateTime<Utc>>, _>("posted_at")?
+                    .map(|value| value.to_rfc3339()),
+                search_text: row.try_get("search_text")?,
+            })
+        })
+        .collect()
+}
+
+async fn load_journal_lines(
+    tx: &mut Transaction<'_, Postgres>,
+    journal_id: &str,
+) -> Result<Vec<super::posting::JournalLineView>, AppError> {
+    let lines = sqlx::query(
+        "SELECT line_no, account_id, debit_amount, credit_amount, party_id, memo
+         FROM journal_lines WHERE journal_id = $1 ORDER BY line_no",
+    )
+    .bind(journal_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    lines
+        .into_iter()
+        .map(|row| {
+            Ok(super::posting::JournalLineView {
+                line_no: row.try_get("line_no")?,
+                account_id: row.try_get("account_id")?,
+                debit: money_string(row.try_get("debit_amount")?),
+                credit: money_string(row.try_get("credit_amount")?),
+                party_id: row.try_get("party_id")?,
+                memo: row.try_get("memo")?,
+            })
+        })
+        .collect()
+}
+
+pub fn parse_money_field(value: &str, field: &str) -> Result<Decimal, AppError> {
+    parse_money(value).map_err(|_| AppError::validation(format!("invalid {field}")))
+}
+
+pub fn parse_qty_field(value: &str, field: &str) -> Result<Decimal, AppError> {
+    parse_quantity(value).map_err(|_| AppError::validation(format!("invalid {field}")))
+}
+
+pub fn parse_opening_lines(lines: &[JournalLineInput]) -> Result<Vec<BalancedLine>, AppError> {
+    super::posting::parse_journal_lines_allow_unbalanced(lines, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(account: &str, debit: Decimal, credit: Decimal) -> BalancedLine {
+        BalancedLine {
+            account_id: account.into(),
+            debit,
+            credit,
+            party_id: None,
+            memo: String::new(),
+        }
+    }
+
+    #[test]
+    fn chart_account_uses_the_loaded_id() {
+        let chart = HashMap::from([("cash".to_string(), "acct-cash".to_string())]);
+        assert_eq!(chart_account(&chart, "cash").unwrap(), "acct-cash");
+        assert!(chart_account(&chart, "missing").is_err());
+    }
+
+    #[test]
+    fn merges_same_account() {
+        let merged = merge_balanced_lines(vec![
+            line("cash", Decimal::new(10, 0), Decimal::ZERO),
+            line("cash", Decimal::new(5, 0), Decimal::ZERO),
+            line("rev", Decimal::ZERO, Decimal::new(15, 0)),
+        ])
+        .unwrap();
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].debit, Decimal::new(15, 0));
+    }
+
+    #[test]
+    fn missing_snapshot_is_unrecorded_not_invented() {
+        let view = line_identity_from_snapshot(None);
+        assert!(!view.recorded_at_posting);
+        assert_eq!(view, LineIdentityView::unrecorded());
+        assert!(view.product_name.is_none());
+        assert!(view.sku.is_none());
+        assert!(view.imeis.is_empty());
+        assert!(view.service_name.is_none());
+    }
+
+    #[test]
+    fn snapshot_keeps_posted_names_after_catalog_rename() {
+        let posted = serde_json::json!({
+            "product_name": "QA Phone",
+            "brand": "Acme",
+            "trim_name": "Pro",
+            "attributes": [{"name":"Color", "value":"Black"}],
+            "variant_name": "128GB",
+            "sku": "QA-PHONE",
+            "imeis": ["111111111111111", "222222222222222"],
+            "serial": "SN-1",
+            "serial_manufacturer_scope": "Acme",
+            "service_name": "QA Setup"
+        });
+        let view = line_identity_from_snapshot(Some(posted));
+        assert!(view.recorded_at_posting);
+        assert_eq!(view.brand.as_deref(), Some("Acme"));
+        assert_eq!(view.trim_name.as_deref(), Some("Pro"));
+        assert_eq!(view.attributes[0].value, "Black");
+        assert_eq!(view.product_name.as_deref(), Some("QA Phone"));
+        assert_eq!(view.variant_name.as_deref(), Some("128GB"));
+        assert_eq!(view.sku.as_deref(), Some("QA-PHONE"));
+        assert_eq!(
+            view.imeis,
+            vec!["111111111111111".to_string(), "222222222222222".to_string()]
+        );
+        assert_eq!(view.serial.as_deref(), Some("SN-1"));
+        assert_eq!(view.serial_manufacturer_scope.as_deref(), Some("Acme"));
+        assert_eq!(view.service_name.as_deref(), Some("QA Setup"));
+        assert_ne!(view.product_name.as_deref(), Some("RENAMED PHONE"));
+        assert_ne!(view.service_name.as_deref(), Some("RENAMED SETUP"));
+    }
+
+    #[test]
+    fn snapshot_mapping_drops_cost_keys() {
+        let posted = serde_json::json!({
+            "product_name": "QA Phone",
+            "unit_cost": "999.00",
+            "imeis": ["111111111111111"]
+        });
+        let view = line_identity_from_snapshot(Some(posted));
+        let encoded = serde_json::to_value(&view).unwrap();
+        assert!(encoded.get("unit_cost").is_none());
+        assert_eq!(encoded["product_name"], "QA Phone");
+        assert!(view.recorded_at_posting);
+    }
+
+    #[test]
+    fn original_on_account_uses_posted_subledger_not_receipt_amount() {
+        let credit = Decimal::new(550, 0);
+        assert_eq!(
+            original_on_account_from_evidence(true, true, credit),
+            credit,
+            "sale/purchase posted on-account keeps original amount"
+        );
+        assert_eq!(
+            original_on_account_from_evidence(true, true, -credit),
+            -credit,
+            "return/reversal keep signed original credit"
+        );
+        assert_eq!(
+            original_on_account_from_evidence(false, true, -Decimal::new(800, 0)),
+            Decimal::ZERO,
+            "opening/receipt AR/AP plus on_account memo is not original on-account"
+        );
+        assert_eq!(
+            original_on_account_from_evidence(true, false, credit),
+            Decimal::ZERO,
+            "eligible type without on_account journal is zero"
+        );
+        assert_eq!(
+            original_on_account_from_evidence(false, false, Decimal::ZERO),
+            Decimal::ZERO
+        );
+    }
+
+    #[test]
+    fn original_on_account_eligibility_is_sale_purchase_return_not_memo() {
+        for doc_type in [
+            "sale",
+            "supplier_purchase",
+            "customer_purchase",
+            "sale_return",
+            "purchase_return",
+        ] {
+            assert!(original_on_account_source_eligible(doc_type), "{doc_type}");
+            assert!(original_on_account_doc_eligible(doc_type, None));
+            assert!(original_on_account_doc_eligible("reversal", Some(doc_type)));
+        }
+        assert!(!original_on_account_source_eligible("individual_purchase"));
+        assert!(!original_on_account_source_eligible("trade_in_offset"));
+        assert!(!original_on_account_source_eligible("opening_balance"));
+        assert!(!original_on_account_source_eligible("customer_receipt"));
+        assert!(!original_on_account_source_eligible("reversal"));
+        assert!(!original_on_account_doc_eligible("opening_balance", None));
+        assert!(!original_on_account_doc_eligible(
+            "reversal",
+            Some("opening_balance")
+        ));
+        assert!(!original_on_account_doc_eligible(
+            "reversal",
+            Some("trade_in_offset")
+        ));
+        assert!(!original_on_account_doc_eligible("reversal", None));
+        assert!(original_on_account_doc_eligible(
+            "reversal",
+            Some("customer_purchase")
+        ));
+    }
+}

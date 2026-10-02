@@ -1,0 +1,746 @@
+import { RecordPanel } from "@/components/ui/record-panel"
+import { useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
+import { PeriodField } from "@/components/period-field"
+import { AppSelect } from "@/components/app-select"
+import { ErrorAlert, QueryGate } from "@/components/query-state"
+import { RecordsTable } from "@/components/records-table"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { useAuth } from "@/lib/auth"
+import {
+  cancelTransfer,
+  createTransfer,
+  dispatchTransfer,
+  fetchInventoryLocations,
+  fetchTransfer,
+  fetchTransfers,
+  fetchVariants,
+  fetchDevices,
+  lossTransfer,
+  receiveTransfer,
+  returnTransfer,
+} from "@/lib/api"
+import { ApiRequestError } from "@/lib/http"
+import { newIdempotencyKey } from "@/lib/idempotency"
+import { keys } from "@/lib/query-keys"
+import type { InventoryTransfer } from "@/lib/types"
+
+function requestErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiRequestError) return error.message
+  if (error instanceof Error) return error.message
+  return fallback
+}
+
+const LOSS_REASONS = [
+  { value: "loss", label: "Loss" },
+  { value: "damage", label: "Damage" },
+  { value: "other", label: "Other (note required)" },
+]
+
+function remaining(line: {
+  dispatched_quantity: string
+  received_quantity: string
+  returned_quantity: string
+  lost_quantity: string
+}) {
+  const value =
+    Number(line.dispatched_quantity) -
+    Number(line.received_quantity) -
+    Number(line.returned_quantity) -
+    Number(line.lost_quantity)
+  return value.toFixed(4)
+}
+
+export function TransfersWorkspace() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [sourceId, setSourceId] = useState("")
+  const [destId, setDestId] = useState("")
+  const [note, setNote] = useState("")
+  const [draftLines, setDraftLines] = useState([
+    { variant_id: "", device_id: "", quantity: "" },
+  ])
+  const [legQty, setLegQty] = useState<Record<string, string>>({})
+  // Idempotency keys persist per transfer + action until that action
+  // succeeds. If a movement commits but its response is lost, retrying
+  // unchanged inputs reuses the key and replays instead of double-posting.
+  // Success clears the key, so the next attempt is a new operation.
+  const [opKeys, setOpKeys] = useState<Record<string, string>>({})
+  const opKey = (transferId: string, action: string, prefix: string) => {
+    const slot = `${transferId}:${action}`
+    const existing = opKeys[slot]
+    if (existing) return existing
+    const fresh = newIdempotencyKey(prefix)
+    setOpKeys((current) =>
+      current[slot] ? current : { ...current, [slot]: fresh }
+    )
+    return fresh
+  }
+  const clearOpKey = (transferId: string, action: string) =>
+    setOpKeys((current) => {
+      const slot = `${transferId}:${action}`
+      if (!(slot in current)) return current
+      const next = { ...current }
+      delete next[slot]
+      return next
+    })
+  const [lossPeriod, setLossPeriod] = useState("")
+  const [lossReason, setLossReason] = useState("loss")
+  const [lossNote, setLossNote] = useState("")
+  const [formError, setFormError] = useState<string | null>(null)
+
+  const canUse = user?.role === "owner" || user?.role === "accountant"
+  const list = useQuery({
+    queryKey: keys.transfers,
+    queryFn: fetchTransfers,
+    enabled: canUse,
+  })
+  const locations = useQuery({
+    queryKey: keys.inventoryLocations,
+    queryFn: fetchInventoryLocations,
+    enabled: canUse,
+  })
+  const variants = useQuery({
+    queryKey: keys.variants,
+    queryFn: () => fetchVariants(),
+    enabled: canUse,
+  })
+  const devices = useQuery({
+    queryKey: ["devices", "transfer-choices"],
+    queryFn: () => fetchDevices(),
+    enabled: canUse,
+  })
+  const detail = useQuery({
+    queryKey: keys.transfer(selectedId ?? "none"),
+    queryFn: () => fetchTransfer(selectedId ?? ""),
+    enabled: canUse && selectedId !== null,
+  })
+
+  const invalidate = async (id?: string) => {
+    await queryClient.invalidateQueries({ queryKey: keys.transfers })
+    if (id) await queryClient.invalidateQueries({ queryKey: keys.transfer(id) })
+  }
+
+  const fail = (error: unknown, fallback: string) =>
+    setFormError(requestErrorMessage(error, fallback))
+
+  const create = useMutation({
+    mutationFn: () => {
+      if (!sourceId || !destId)
+        throw new Error("Choose source and destination.")
+      const lines: {
+        variant_id: string
+        device_id?: string
+        quantity: string
+      }[] = []
+      draftLines.forEach((line, index) => {
+        const touched =
+          line.variant_id.trim() !== "" ||
+          line.device_id.trim() !== "" ||
+          line.quantity.trim() !== ""
+        if (!touched) return
+        if (!line.variant_id.trim() || !line.quantity.trim()) {
+          throw new Error(
+            `Row ${index + 1} is incomplete: enter both variant and quantity.`
+          )
+        }
+        lines.push({
+          variant_id: line.variant_id.trim(),
+          device_id: line.device_id.trim() || undefined,
+          quantity: line.quantity.trim(),
+        })
+      })
+      if (lines.length === 0)
+        throw new Error("Enter at least one transfer line.")
+      return createTransfer({
+        source_location_id: sourceId,
+        dest_location_id: destId,
+        note: note.trim() || undefined,
+        idempotency_key: newIdempotencyKey("tr"),
+        lines,
+      })
+    },
+    onSuccess: async (transfer) => {
+      setFormError(null)
+      setNote("")
+      setDraftLines([{ variant_id: "", device_id: "", quantity: "" }])
+      setSelectedId(transfer.id)
+      await invalidate(transfer.id)
+    },
+    onError: (error) => fail(error, "Could not create transfer."),
+  })
+
+  const legLines = (transfer: InventoryTransfer) =>
+    transfer.lines.flatMap((line) => {
+      const entered = (legQty[line.id] ?? "").trim()
+      if (!entered) return []
+      return [
+        {
+          variant_id: line.variant_id,
+          device_id: line.device_id,
+          quantity: entered,
+        },
+      ]
+    })
+
+  const dispatch = useMutation({
+    mutationFn: (transfer: InventoryTransfer) =>
+      dispatchTransfer(transfer.id, {
+        idempotency_key: opKey(transfer.id, "dispatch", "tr-d"),
+      }),
+    onSuccess: async (transfer) => {
+      setFormError(null)
+      clearOpKey(transfer.id, "dispatch")
+      await invalidate(transfer.id)
+    },
+    onError: (error) => fail(error, "Could not dispatch transfer."),
+  })
+  const receive = useMutation({
+    mutationFn: (transfer: InventoryTransfer) => {
+      const lines = legLines(transfer)
+      if (lines.length === 0)
+        throw new Error("Enter a receipt quantity per line.")
+      return receiveTransfer(transfer.id, {
+        idempotency_key: opKey(transfer.id, "receive", "tr-r"),
+        lines,
+      })
+    },
+    onSuccess: async (transfer) => {
+      setFormError(null)
+      setLegQty({})
+      clearOpKey(transfer.id, "receive")
+      await invalidate(transfer.id)
+    },
+    onError: (error) => fail(error, "Could not receive transfer."),
+  })
+  const returnLeg = useMutation({
+    mutationFn: (transfer: InventoryTransfer) => {
+      const lines = legLines(transfer)
+      if (lines.length === 0)
+        throw new Error("Enter a return quantity per line.")
+      return returnTransfer(transfer.id, {
+        idempotency_key: opKey(transfer.id, "return", "tr-t"),
+        lines,
+      })
+    },
+    onSuccess: async (transfer) => {
+      setFormError(null)
+      setLegQty({})
+      clearOpKey(transfer.id, "return")
+      await invalidate(transfer.id)
+    },
+    onError: (error) => fail(error, "Could not return transfer remainder."),
+  })
+  const cancel = useMutation({
+    mutationFn: (transfer: InventoryTransfer) => cancelTransfer(transfer.id),
+    onSuccess: async (transfer) => {
+      setFormError(null)
+      await invalidate(transfer.id)
+    },
+    onError: (error) => fail(error, "Could not cancel transfer."),
+  })
+  const loss = useMutation({
+    mutationFn: (transfer: InventoryTransfer) => {
+      if (!lossPeriod) throw new Error("Choose an open period for the loss.")
+      const lines = legLines(transfer)
+      if (lines.length === 0) throw new Error("Enter a loss quantity per line.")
+      return lossTransfer(transfer.id, {
+        idempotency_key: opKey(transfer.id, "loss", "tr-l"),
+        period_id: lossPeriod,
+        reason_code: lossReason,
+        note: lossNote.trim() || undefined,
+        lines,
+      })
+    },
+    onSuccess: async (transfer) => {
+      setFormError(null)
+      setLegQty({})
+      clearOpKey(transfer.id, "loss")
+      await invalidate(transfer.id)
+    },
+    onError: (error) => fail(error, "Could not post transit loss."),
+  })
+
+  if (!canUse) {
+    return (
+      <Alert>
+        <AlertTitle>Transfers are restricted</AlertTitle>
+        <AlertDescription>
+          Owner or accountant access is required. Cashiers have no transfer
+          access.
+        </AlertDescription>
+      </Alert>
+    )
+  }
+
+  const locationName = (id: string) => {
+    const found = (locations.data ?? []).find((location) => location.id === id)
+    return found ? `${found.code} · ${found.name}` : id.slice(0, 8)
+  }
+  const selectable = (locations.data ?? []).filter(
+    (location) => location.id !== "loc_transit"
+  )
+  const transfer = detail.data
+  const settled =
+    transfer?.status === "received" || transfer?.status === "closed"
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <SimpleWorkspaceHeader title="Transfers" />
+
+      {formError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Transfer action failed</AlertTitle>
+          <AlertDescription>{formError}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <section
+        aria-labelledby="transfer-draft-title"
+        className="@container flex min-w-0 flex-col gap-5"
+      >
+        <h2
+          id="transfer-draft-title"
+          className="font-heading text-lg font-semibold"
+        >
+          New draft transfer
+        </h2>
+        <FieldGroup density="form" className="grid lg:grid-cols-3">
+          <Field>
+            <FieldLabel htmlFor="transfer-source">Source</FieldLabel>
+            <AppSelect
+              id="transfer-source"
+              value={sourceId}
+              onChange={(value) => {
+                setSourceId(value)
+                setDraftLines((current) =>
+                  current.map((line) => ({ ...line, device_id: "" }))
+                )
+              }}
+              placeholder="Source location"
+              options={selectable.map((location) => ({
+                value: location.id,
+                label: `${location.code} · ${location.name}`,
+              }))}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="transfer-dest">Destination</FieldLabel>
+            <AppSelect
+              id="transfer-dest"
+              value={destId}
+              onChange={setDestId}
+              placeholder="Destination location"
+              options={selectable.map((location) => ({
+                value: location.id,
+                label: `${location.code} · ${location.name}`,
+              }))}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="transfer-note">Note (optional)</FieldLabel>
+            <Input
+              id="transfer-note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              maxLength={500}
+            />
+          </Field>
+        </FieldGroup>
+        {variants.isError || devices.isError ? (
+          <ErrorAlert
+            title="Transfer items unavailable"
+            error={variants.error ?? devices.error}
+            onRetry={() => {
+              void variants.refetch()
+              void devices.refetch()
+            }}
+          />
+        ) : null}
+        {draftLines.map((line, index) => (
+          <div
+            key={index}
+            className="grid min-w-0 items-end gap-4 @xl:grid-cols-2 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_auto]"
+          >
+            <Field>
+              <FieldLabel htmlFor={`transfer-variant-${index}`}>
+                Item {index + 1}
+              </FieldLabel>
+              <AppSelect
+                id={`transfer-variant-${index}`}
+                value={line.variant_id}
+                placeholder={
+                  variants.isPending ? "Loading items…" : "Choose item"
+                }
+                disabled={variants.isPending || variants.isError}
+                options={(variants.data ?? [])
+                  .filter((variant) => variant.is_active)
+                  .map((variant) => ({
+                    value: variant.id,
+                    label: `${variant.name} · ${variant.sku}`,
+                  }))}
+                onChange={(value) =>
+                  setDraftLines((current) =>
+                    current.map((row, rowIndex) =>
+                      rowIndex === index
+                        ? { ...row, variant_id: value, device_id: "" }
+                        : row
+                    )
+                  )
+                }
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`transfer-device-${index}`}>
+                Device {index + 1}
+              </FieldLabel>
+              <AppSelect
+                id={`transfer-device-${index}`}
+                value={line.device_id}
+                placeholder="Select serialized device"
+                disabled={
+                  !sourceId ||
+                  !line.variant_id ||
+                  devices.isPending ||
+                  devices.isError ||
+                  variants.data?.find(
+                    (variant) => variant.id === line.variant_id
+                  )?.tracking_mode !== "serialized"
+                }
+                options={(devices.data ?? [])
+                  .filter(
+                    (device) =>
+                      device.variant_id === line.variant_id &&
+                      device.location_id === sourceId
+                  )
+                  .map((device) => ({
+                    value: device.id,
+                    label: `${device.identifiers.map((identifier) => identifier.value).join(" · ") || "Device without identifier"} · ${device.status}`,
+                  }))}
+                onChange={(value) =>
+                  setDraftLines((current) =>
+                    current.map((row, rowIndex) =>
+                      rowIndex === index ? { ...row, device_id: value } : row
+                    )
+                  )
+                }
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`transfer-quantity-${index}`}>
+                Quantity {index + 1}
+              </FieldLabel>
+              <Input
+                id={`transfer-quantity-${index}`}
+                aria-label={`Quantity row ${index + 1}`}
+                placeholder="Quantity"
+                inputMode="decimal"
+                value={line.quantity}
+                onChange={(event) =>
+                  setDraftLines((current) =>
+                    current.map((row, rowIndex) =>
+                      rowIndex === index
+                        ? { ...row, quantity: event.target.value }
+                        : row
+                    )
+                  )
+                }
+              />
+            </Field>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                setDraftLines((current) =>
+                  current.filter((_, rowIndex) => rowIndex !== index)
+                )
+              }
+              disabled={draftLines.length === 1}
+            >
+              Remove
+            </Button>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              setDraftLines((current) => [
+                ...current,
+                { variant_id: "", device_id: "", quantity: "" },
+              ])
+            }
+          >
+            Add line
+          </Button>
+          <Button
+            type="button"
+            onClick={() => create.mutate()}
+            disabled={create.isPending}
+          >
+            {create.isPending ? "Creating" : "Create draft"}
+          </Button>
+        </div>
+      </section>
+
+      <QueryGate
+        isPending={list.isPending}
+        error={list.error}
+        onRetry={() => list.refetch()}
+        isRetrying={list.isFetching}
+        errorTitle="Could not load transfers"
+      >
+        <div className="min-w-0 overflow-x-auto">
+          <RecordsTable
+            rows={list.data ?? []}
+            caption="Transfers"
+            emptyTitle="No transfers yet"
+            emptyDescription="Draft a transfer between two active locations."
+            columns={[
+              {
+                id: "route",
+                header: "Route",
+                wrap: true,
+                cell: (row) => (
+                  <div>
+                    <p className="font-medium">
+                      {locationName(row.source_location_id)} →{" "}
+                      {locationName(row.dest_location_id)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {row.note || "No note"}
+                    </p>
+                  </div>
+                ),
+              },
+              {
+                id: "status",
+                header: "Status",
+                cell: (row) => <Badge variant="outline">{row.status}</Badge>,
+              },
+              {
+                id: "open",
+                header: "Open",
+                width: "compact",
+                cell: (row) => (
+                  <Button
+                    type="button"
+                    variant={selectedId === row.id ? "default" : "outline"}
+                    onClick={() => {
+                      setSelectedId(row.id)
+                      setLegQty({})
+                      setFormError(null)
+                    }}
+                  >
+                    {selectedId === row.id ? "Selected" : "Open"}
+                  </Button>
+                ),
+              },
+            ]}
+          />
+        </div>
+      </QueryGate>
+
+      {selectedId ? (
+        <QueryGate
+          isPending={detail.isPending}
+          error={detail.error}
+          onRetry={() => detail.refetch()}
+          isRetrying={detail.isFetching}
+          errorTitle="Could not load transfer"
+        >
+          {transfer ? (
+            <section className="grid min-w-0 gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold">
+                  {locationName(transfer.source_location_id)} →{" "}
+                  {locationName(transfer.dest_location_id)}
+                </h2>
+                <Badge variant="outline">{transfer.status}</Badge>
+              </div>
+              <div className="min-w-0 overflow-x-auto">
+                <RecordsTable
+                  rows={transfer.lines}
+                  caption="Transfer lines"
+                  emptyTitle="No lines"
+                  emptyDescription="This transfer has no lines."
+                  columns={[
+                    {
+                      id: "line",
+                      header: "Line",
+                      wrap: true,
+                      cell: (row) => (
+                        <div>
+                          <p className="text-xs text-muted-foreground">
+                            {variants.data?.find(
+                              (variant) => variant.id === row.variant_id
+                            )?.name ?? row.variant_id}
+                            {row.device_id
+                              ? ` · ${
+                                  devices.data
+                                    ?.find(
+                                      (device) => device.id === row.device_id
+                                    )
+                                    ?.identifiers.map(
+                                      (identifier) => identifier.value
+                                    )
+                                    .join(" · ") || "Serialized device"
+                                }`
+                              : ""}
+                          </p>
+                          <p>
+                            requested {row.requested_quantity} · dispatched{" "}
+                            {row.dispatched_quantity} · received{" "}
+                            {row.received_quantity} · returned{" "}
+                            {row.returned_quantity} · lost {row.lost_quantity}
+                          </p>
+                        </div>
+                      ),
+                    },
+                    {
+                      id: "action",
+                      header: "Move qty",
+                      width: "compact",
+                      cell: (row) =>
+                        settled ? (
+                          <span className="text-xs text-muted-foreground">
+                            final
+                          </span>
+                        ) : (
+                          <Input
+                            aria-label={`Move quantity for ${row.variant_id}`}
+                            placeholder={remaining(row)}
+                            inputMode="decimal"
+                            value={legQty[row.id] ?? ""}
+                            onChange={(event) =>
+                              setLegQty((current) => ({
+                                ...current,
+                                [row.id]: event.target.value,
+                              }))
+                            }
+                          />
+                        ),
+                    },
+                  ]}
+                />
+              </div>
+              {!settled ? (
+                <div className="grid gap-3">
+                  <div className="flex flex-wrap gap-2">
+                    {transfer.status === "draft" ? (
+                      <>
+                        <Button
+                          type="button"
+                          onClick={() => dispatch.mutate(transfer)}
+                          disabled={dispatch.isPending}
+                        >
+                          {dispatch.isPending
+                            ? "Dispatching"
+                            : "Dispatch full draft"}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => cancel.mutate(transfer)}
+                          disabled={cancel.isPending}
+                        >
+                          Cancel draft
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button
+                          type="button"
+                          onClick={() => receive.mutate(transfer)}
+                          disabled={receive.isPending}
+                        >
+                          Receive
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => returnLeg.mutate(transfer)}
+                          disabled={returnLeg.isPending}
+                        >
+                          Return remainder to source
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                  {user?.role === "owner" && transfer.status !== "draft" ? (
+                    <RecordPanel
+                      aria-label="Transit loss"
+                      render={<section />}
+                      padding="sm"
+                      spacing="compact"
+                      className="grid"
+                    >
+                      <h3 className="text-sm font-semibold">
+                        Approve transit loss (owner only)
+                      </h3>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <PeriodField
+                          id="transfer-loss-period"
+                          value={lossPeriod}
+                          onChange={setLossPeriod}
+                        />
+                        <Field>
+                          <FieldLabel htmlFor="transfer-loss-reason">
+                            Reason
+                          </FieldLabel>
+                          <AppSelect
+                            id="transfer-loss-reason"
+                            value={lossReason}
+                            onChange={setLossReason}
+                            placeholder="Select reason"
+                            options={LOSS_REASONS}
+                          />
+                        </Field>
+                        <Field>
+                          <FieldLabel htmlFor="transfer-loss-note">
+                            Note{lossReason === "other" ? " (required)" : ""}
+                          </FieldLabel>
+                          <Input
+                            id="transfer-loss-note"
+                            value={lossNote}
+                            onChange={(event) =>
+                              setLossNote(event.target.value)
+                            }
+                            maxLength={500}
+                          />
+                        </Field>
+                      </div>
+                      <div>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          onClick={() => loss.mutate(transfer)}
+                          disabled={loss.isPending}
+                        >
+                          {loss.isPending ? "Posting" : "Post transit loss"}
+                        </Button>
+                      </div>
+                    </RecordPanel>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Received legs are final. Move stock back with a new
+                  reverse-direction transfer.
+                </p>
+              )}
+            </section>
+          ) : null}
+        </QueryGate>
+      ) : null}
+    </div>
+  )
+}

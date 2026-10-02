@@ -1,0 +1,758 @@
+.sales-invoice {
+  container-type: inline-size;
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+.invoice-screen-header,
+.invoice-heading-row,
+.invoice-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.invoice-screen-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+.invoice-heading-row {
+  flex-wrap: wrap;
+}
+.invoice-heading-row h1 {
+  font-family: var(--font-heading);
+  font-size: clamp(1.4rem, 2.2vw, 2rem);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.invoice-screen-header p,
+.invoice-muted,
+.invoice-timeline p,
+.invoice-next-step p {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.invoice-screen-header p {
+  margin-top: 0.4rem;
+}
+.sales-invoice h2 {
+  font-size: 1rem;
+  font-weight: 650;
+}
+.sales-invoice h3 {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.invoice-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.5fr);
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.5rem;
+  gap: 2rem;
+}
+.invoice-overview-total p {
+  font-size: clamp(1.8rem, 3.3vw, 2.75rem);
+  line-height: 1.25;
+  margin-top: 0.5rem;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.invoice-overview-total .font-medium {
+  font-weight: 650;
+}
+.invoice-composition {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 1.75rem;
+}
+.invoice-composition dl {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.invoice-composition dl > div:last-child {
+  text-align: end;
+}
+.invoice-composition dt {
+  font-size: 0.8rem;
+}
+.invoice-composition dd {
+  margin-top: 0.15rem;
+  font-size: 1.1rem;
+}
+.invoice-composition > p {
+  margin-top: 0.65rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.invoice-payment-bar {
+  height: 0.7rem;
+  display: flex;
+  overflow: hidden;
+  background: var(--muted);
+  border-radius: 3px;
+  margin-top: 0.75rem;
+}
+.invoice-payment-bar span {
+  background: var(--primary);
+  width: var(--cash-width);
+}
+.invoice-story-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+.invoice-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.5rem;
+  min-width: 0;
+}
+.invoice-panel > .invoice-muted {
+  margin-top: 0.3rem;
+}
+.invoice-timeline {
+  list-style: none;
+  margin: 1.75rem 0;
+  padding: 0;
+}
+.invoice-timeline li {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 1rem;
+  position: relative;
+  padding-inline-start: 1.75rem;
+  padding-bottom: 2rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.invoice-timeline li:last-child {
+  padding-bottom: 0;
+}
+.invoice-timeline li::before {
+  content: "";
+  position: absolute;
+  top: 0.3rem;
+  inset-inline-start: 0;
+  width: 0.6rem;
+  height: 0.6rem;
+  background: var(--primary);
+  border-radius: 50%;
+}
+.invoice-timeline li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 0.9rem;
+  bottom: -0.3rem;
+  inset-inline-start: 0.27rem;
+  width: 1px;
+  background: var(--border);
+}
+.invoice-timeline li > span {
+  flex-shrink: 0;
+}
+.invoice-timeline p {
+  font-size: 0.8rem;
+  margin-top: 0.35rem;
+}
+.invoice-next-step {
+  border-top: 1px solid var(--border);
+  padding-block: 1.25rem;
+}
+.invoice-next-step p {
+  margin-block: 0.3rem 0.8rem;
+}
+.invoice-offset,
+.invoice-memo {
+  font-size: 0.875rem;
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+.invoice-accounting {
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+.invoice-accounting summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+  min-height: 2.75rem;
+  list-style: none;
+}
+.invoice-accounting summary::-webkit-details-marker {
+  display: none;
+}
+.invoice-accounting summary svg {
+  transition: transform 160ms ease-out;
+}
+.invoice-accounting[open] summary svg {
+  transform: rotate(180deg);
+}
+.invoice-staff-table {
+  overflow-x: auto;
+  margin-top: 1rem;
+}
+.invoice-staff-table table {
+  width: 100%;
+  font-size: 0.75rem;
+  text-align: start;
+}
+.invoice-staff-table caption {
+  text-align: start;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+.invoice-staff-table th,
+.invoice-staff-table td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: end;
+}
+.invoice-staff-table th:first-child,
+.invoice-staff-table td:first-child {
+  text-align: start;
+}
+.invoice-staff-table small {
+  display: block;
+  color: var(--muted-foreground);
+}
+.invoice-customer {
+  display: flex;
+  gap: 0.75rem;
+  align-items: start;
+}
+.invoice-customer p {
+  margin-top: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.invoice-customer p span {
+  display: inline-block;
+  color: var(--muted-foreground);
+  margin-inline-start: 0.75rem;
+  font-size: 0.7rem;
+}
+.invoice-customer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 1.1rem 2rem;
+}
+.invoice-items table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: start;
+  font-size: 0.875rem;
+}
+.invoice-repeat-reference {
+  display: none;
+}
+.customer-invoice .invoice-repeat-reference {
+  display: table-row;
+}
+.customer-invoice .invoice-repeat-reference th {
+  text-align: start;
+  border: 0;
+  padding-block: 0 2mm;
+  color: #555;
+}
+.invoice-paper-thermal .invoice-repeat-reference {
+  display: none;
+}
+.invoice-items th {
+  text-align: start;
+  padding-block: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.invoice-items th:last-child,
+.invoice-items td:last-child {
+  width: 34%;
+  text-align: end;
+  padding-inline-start: 1rem;
+}
+.invoice-items td {
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.invoice-items strong {
+  font-weight: 550;
+}
+.invoice-item-identity,
+.invoice-item-price {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  margin-top: 0.3rem;
+  overflow-wrap: anywhere;
+}
+.invoice-item-price {
+  margin-top: 0.6rem;
+}
+.invoice-item-totals {
+  margin-top: 0.8rem;
+}
+.invoice-item-totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.875rem;
+  padding-block: 0.35rem;
+}
+.invoice-item-total {
+  font-weight: 650;
+}
+.invoice-record-footer {
+  border-top: 1px solid var(--border);
+  margin-top: 2rem;
+  padding-top: 1rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.invoice-record-payment {
+  margin-top: 1.75rem;
+}
+.invoice-record-payment dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.875rem;
+  margin-top: 0.75rem;
+}
+.invoice-record-payment > p {
+  font-size: 0.75rem;
+  margin-top: 0.5rem;
+}
+.sales-invoice [data-slot="button"],
+.invoice-print-dialog [data-slot="button"] {
+  border-radius: var(--radius);
+}
+.sales-invoice :is(a, button, summary):focus-visible,
+.invoice-print-dialog :is(select, button, [tabindex]):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+@container (max-width: 48rem) {
+  .invoice-story-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .invoice-overview {
+    gap: 1rem;
+  }
+  .invoice-composition {
+    padding-inline-start: 1rem;
+  }
+}
+@container (max-width: 32rem) {
+  .invoice-overview {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1.1rem;
+  }
+  .invoice-composition {
+    border-inline-start: 0;
+    border-top: 1px solid var(--border);
+    padding-inline-start: 0;
+    padding-top: 1rem;
+  }
+  .invoice-panel {
+    padding: 1.1rem;
+  }
+  .invoice-timeline li {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .invoice-timeline li > span {
+    flex-basis: 100%;
+  }
+}
+
+/* The same semantic customer template is used by preview and browser printing. */
+.invoice-print-dialog[data-slot="dialog-content"] {
+  width: min(62rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  border-radius: var(--radius);
+}
+.invoice-print-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.invoice-print-toolbar label {
+  font-weight: 600;
+}
+.invoice-print-toolbar p {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.invoice-print-preview {
+  min-height: 0;
+  overflow: auto;
+  background: var(--muted);
+  padding: 1rem;
+  border: 1px solid var(--border);
+  overscroll-behavior: contain;
+}
+.invoice-paper {
+  color-scheme: light;
+  background: white;
+  color: #171717;
+  --border: #bbb;
+  --muted-foreground: #555;
+  width: 210mm;
+  padding: 14mm;
+  margin-inline: auto;
+  box-sizing: border-box;
+}
+.invoice-paper-a5 {
+  width: 148mm;
+  padding: 11mm;
+}
+.invoice-paper-thermal {
+  width: 80mm;
+  padding: 4mm;
+}
+.customer-invoice {
+  font-family: "DM Sans Variable", sans-serif;
+  font-size: 10pt;
+  line-height: 1.45;
+}
+.customer-invoice p {
+  margin: 0;
+}
+.customer-invoice h1,
+.customer-invoice h2 {
+  font-family: "Montserrat Variable", sans-serif;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.customer-invoice h1 {
+  font-size: 21pt;
+  overflow-wrap: anywhere;
+}
+.customer-invoice h2 {
+  font-size: 11pt;
+}
+.invoice-paper-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8mm;
+  padding-bottom: 10mm;
+  border-bottom: 0.6pt solid #aaa;
+}
+.invoice-paper-header > div {
+  text-align: end;
+  min-width: 30%;
+  overflow-wrap: anywhere;
+}
+.invoice-paper-header p {
+  margin-top: 2mm;
+}
+.invoice-paper-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8mm;
+  padding-block: 8mm;
+  border-bottom: 0.5pt solid #bbb;
+}
+.invoice-paper-meta > div {
+  min-width: 0;
+  flex: 1;
+}
+.invoice-paper-meta > div:last-child {
+  text-align: end;
+}
+.invoice-paper-meta span,
+.invoice-paper-meta strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.invoice-paper-meta span {
+  font-size: 8pt;
+  color: #555;
+  margin-bottom: 2mm;
+}
+.invoice-paper-meta strong {
+  font-weight: 500;
+}
+.invoice-paper-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.7fr);
+  gap: 10mm;
+  margin-top: 10mm;
+}
+.invoice-paper-payments {
+  border-inline-end: 0.5pt solid #bbb;
+  padding-inline-end: 7mm;
+}
+.invoice-paper-columns h2 {
+  border-bottom: 0.5pt solid #bbb;
+  padding-bottom: 5mm;
+  margin-bottom: 5mm;
+}
+.invoice-paper-total-label {
+  color: #555;
+  font-size: 8pt;
+}
+.customer-invoice .invoice-paper-total {
+  font-size: 19pt;
+  margin-block: 2mm 8mm;
+  overflow-wrap: anywhere;
+}
+.invoice-paper-payments dl > div {
+  padding-block: 4mm;
+  border-bottom: 0.5pt solid #ccc;
+  break-inside: avoid;
+}
+.invoice-paper-payments dt {
+  font-size: 9pt;
+}
+.invoice-paper-payments dd {
+  margin-top: 2mm;
+}
+.customer-invoice .invoice-paper-note {
+  color: #555;
+  font-size: 8pt;
+  margin-top: 5mm;
+  overflow-wrap: anywhere;
+}
+.invoice-paper-reference {
+  font-size: 8pt;
+  color: #555;
+  overflow-wrap: anywhere;
+}
+.customer-invoice .invoice-items table {
+  font-size: 10pt;
+}
+.customer-invoice .invoice-items th {
+  font-size: 8pt;
+}
+.customer-invoice .invoice-items td {
+  padding-block: 5mm;
+}
+.customer-invoice .invoice-item-identity,
+.customer-invoice .invoice-item-price {
+  font-size: 8pt;
+}
+.customer-invoice .invoice-item-totals > div {
+  font-size: 10pt;
+}
+.invoice-paper-footer {
+  border-top: 0.5pt solid #bbb;
+  margin-top: 16mm;
+  padding-top: 5mm;
+  display: flex;
+  gap: 5mm;
+  align-items: center;
+  break-inside: avoid;
+  font-size: 8pt;
+}
+.invoice-paper-footer svg {
+  width: 18mm;
+  height: 18mm;
+  flex: none;
+}
+.invoice-paper-footer strong {
+  font-weight: 600;
+}
+.invoice-paper-footer p {
+  margin-top: 2mm;
+  color: #555;
+  overflow-wrap: anywhere;
+}
+.invoice-paper-status {
+  border-bottom: 0.5pt solid #bbb;
+  padding-block: 3mm;
+}
+.invoice-paper-a5 .customer-invoice {
+  font-size: 9pt;
+}
+.invoice-paper-a5 .customer-invoice h1 {
+  font-size: 16pt;
+}
+.invoice-paper-a5 .invoice-paper-header {
+  padding-bottom: 6mm;
+}
+.invoice-paper-a5 .invoice-paper-meta {
+  padding-block: 5mm;
+}
+.invoice-paper-a5 .invoice-paper-columns {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 6mm;
+  margin-top: 6mm;
+}
+.invoice-paper-a5 .invoice-paper-columns h2 {
+  padding-bottom: 3mm;
+  margin-bottom: 3mm;
+}
+.invoice-paper-a5 .invoice-items td {
+  padding-block: 3mm;
+}
+.invoice-paper-a5 .invoice-paper-payments dl > div {
+  padding-block: 3mm;
+}
+.invoice-paper-a5 .invoice-paper-payments {
+  padding-inline-end: 5mm;
+}
+.invoice-paper-a5 .invoice-paper-total {
+  font-size: 15pt;
+}
+.invoice-paper-a5 .invoice-items table {
+  font-size: 9pt;
+}
+.invoice-paper-a5 .invoice-items td:last-child {
+  width: 38%;
+  padding-inline-start: 2mm;
+}
+.invoice-paper-a5 .invoice-paper-footer {
+  margin-top: 9mm;
+}
+.invoice-paper-thermal .customer-invoice {
+  font-size: 9pt;
+}
+.invoice-paper-thermal .customer-invoice h1 {
+  font-size: 14pt;
+}
+.invoice-paper-thermal .customer-invoice h2 {
+  font-size: 10pt;
+}
+.invoice-paper-thermal .invoice-paper-header {
+  display: block;
+  padding-bottom: 5mm;
+}
+.invoice-paper-thermal .invoice-paper-header > div {
+  text-align: start;
+  margin-top: 4mm;
+}
+.invoice-paper-thermal .invoice-paper-meta {
+  display: block;
+  padding-block: 5mm;
+}
+.invoice-paper-thermal .invoice-paper-meta > div + div {
+  text-align: start;
+  margin-top: 3mm;
+}
+.invoice-paper-thermal .invoice-paper-columns {
+  display: flex;
+  flex-direction: column;
+  gap: 6mm;
+  margin-top: 6mm;
+}
+.invoice-paper-thermal .invoice-paper-items {
+  order: 0;
+}
+.invoice-paper-thermal .invoice-paper-payments {
+  order: 1;
+  border: 0;
+  padding: 0;
+}
+.invoice-paper-thermal .invoice-paper-payments > h2,
+.invoice-paper-thermal .invoice-paper-total-label,
+.invoice-paper-thermal .invoice-paper-total {
+  display: none;
+}
+.invoice-paper-thermal .invoice-paper-payments dl > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2mm;
+}
+.invoice-paper-thermal .invoice-paper-payments dd {
+  margin: 0;
+}
+.invoice-paper-thermal .invoice-paper-reference {
+  flex-basis: 100%;
+}
+.invoice-paper-thermal .invoice-items table {
+  font-size: 9pt;
+}
+.invoice-paper-thermal .invoice-items td:last-child {
+  width: 35%;
+  padding-inline-start: 2mm;
+}
+.invoice-paper-thermal .invoice-paper-footer {
+  margin-top: 7mm;
+  flex-direction: column;
+  text-align: center;
+}
+.invoice-print-root {
+  position: fixed;
+  inset-inline-start: -10000px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+@media print {
+  html:has(.invoice-print-root) {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  body:has(> .invoice-print-root) {
+    background: white !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-width: 0 !important;
+  }
+  body:has(> .invoice-print-root) > :not(.invoice-print-root) {
+    display: none !important;
+  }
+  body:has(> .invoice-print-root) {
+    min-height: 0 !important;
+  }
+  .invoice-print-root {
+    display: block !important;
+    visibility: visible;
+    position: static;
+    pointer-events: auto;
+    width: auto;
+    padding: 0;
+    margin: 0;
+  }
+  .invoice-print-root.invoice-paper-thermal {
+    width: 72mm;
+  }
+  .customer-invoice
+    :is(tr, .invoice-paper-header, .invoice-paper-meta, .invoice-item-totals) {
+    break-inside: avoid;
+  }
+  .customer-invoice thead {
+    display: table-header-group;
+  }
+  .customer-invoice h2 {
+    break-after: avoid;
+  }
+  .invoice-paper-footer {
+    break-inside: avoid;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .invoice-accounting summary svg {
+    transition: none;
+  }
+}

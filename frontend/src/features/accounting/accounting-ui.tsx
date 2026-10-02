@@ -1,0 +1,89 @@
+import { MoneyText } from "@/components/money-text"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import type { AccountBalance } from "@/lib/types"
+
+export function InvalidReport({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>Report data is unavailable</AlertTitle>
+      <AlertDescription layout="inline-action">
+        <span>
+          The response is missing required balances, so it was not treated as
+          zero.
+        </span>
+        <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+          Retry
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+export function StatementTable({
+  title,
+  rows,
+  onOpenLedger,
+}: {
+  title: string
+  rows: AccountBalance[]
+  onOpenLedger: (accountId: string) => void
+}) {
+  return (
+    <section className="border-t pt-4 first:border-t-0 first:pt-0">
+      <h3 className="mb-2 font-heading text-sm font-semibold text-muted-foreground">
+        {title}
+      </h3>
+      {rows.length === 0 ? (
+        <p className="py-3 text-sm text-muted-foreground">
+          No posted balances.
+        </p>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Account</TableHead>
+              <TableHead className="w-28 text-end">Debit</TableHead>
+              <TableHead className="w-28 text-end">Credit</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow key={row.account_id}>
+                <TableCell>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="text-link"
+                    className="max-w-72 justify-start text-start whitespace-normal"
+                    onClick={() => onOpenLedger(row.account_id)}
+                    aria-label={`Open ${row.name} in general ledger`}
+                  >
+                    {row.name}
+                  </Button>
+                  <span className="block text-xs text-muted-foreground">
+                    {row.code}
+                  </span>
+                </TableCell>
+                <TableCell variant="numeric">
+                  <MoneyText value={row.debit} />
+                </TableCell>
+                <TableCell variant="numeric">
+                  <MoneyText value={row.credit} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </section>
+  )
+}

@@ -1,0 +1,467 @@
+import { AppSelect } from "@/components/app-select"
+import { Checkbox } from "@/components/ui/checkbox"
+import { useEffect, useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
+import { ErrorAlert, QueryGate } from "@/components/query-state"
+import { RecordsTable } from "@/components/records-table"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { useAuth } from "@/lib/auth"
+import {
+  attributeLot,
+  fetchLotAlerts,
+  fetchLotBalances,
+  fetchLotSettings,
+  putLotSettings,
+  fetchVariants,
+  fetchInventoryLocations,
+  fetchParties,
+} from "@/lib/api"
+import { ApiRequestError } from "@/lib/http"
+import { useIdempotencyKey } from "@/lib/idempotency"
+import { keys } from "@/lib/query-keys"
+
+function requestErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiRequestError) return error.message
+  if (error instanceof Error) return error.message
+  return fallback
+}
+
+export function LotsWorkspace() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const [variantId, setVariantId] = useState("")
+  const [activeVariant, setActiveVariant] = useState<string | null>(null)
+  const [lotTracking, setLotTracking] = useState(true)
+  const [expiryTracking, setExpiryTracking] = useState(false)
+  const [alertWindow, setAlertWindow] = useState("30")
+  const [attr, setAttr] = useState({
+    location_id: "",
+    supplier_id: "",
+    supplier_lot_code: "",
+    expiry_date: "",
+    quantity: "",
+    reason: "",
+  })
+  const [notice, setNotice] = useState<string | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const attrKey = useIdempotencyKey("lot-attr")
+
+  const variants = useQuery({
+    queryKey: keys.variants,
+    queryFn: () => fetchVariants(),
+  })
+  const locations = useQuery({
+    queryKey: keys.inventoryLocations,
+    queryFn: fetchInventoryLocations,
+    enabled: activeVariant !== null,
+  })
+  const suppliers = useQuery({
+    queryKey: keys.parties,
+    queryFn: fetchParties,
+    enabled: activeVariant !== null,
+  })
+  const settings = useQuery({
+    queryKey: [...keys.lots, "settings", activeVariant],
+    queryFn: () => fetchLotSettings(activeVariant as string),
+    enabled: activeVariant !== null,
+  })
+
+  // Hydrate variant-scoped form state from loaded settings so editing one
+  // field (e.g. only the alert window) never submits stale flags that would
+  // silently drop expiry capture. Reset when switching variants.
+  useEffect(() => {
+    if (settings.data) {
+      setLotTracking(settings.data.lot_tracking)
+      setExpiryTracking(settings.data.expiry_tracking)
+      setAlertWindow(String(settings.data.alert_window_days))
+    } else {
+      setLotTracking(true)
+      setExpiryTracking(false)
+      setAlertWindow("30")
+    }
+    setAttr({
+      location_id: "",
+      supplier_id: "",
+      supplier_lot_code: "",
+      expiry_date: "",
+      quantity: "",
+      reason: "",
+    })
+    setNotice(null)
+    setProblem(null)
+    attrKey.rotate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeVariant, settings.data])
+  const balances = useQuery({
+    queryKey: [...keys.lots, "balances", activeVariant],
+    queryFn: () => fetchLotBalances(activeVariant as string),
+    enabled: activeVariant !== null,
+  })
+  const alerts = useQuery({
+    queryKey: [...keys.lots, "alerts"],
+    queryFn: () => fetchLotAlerts(),
+  })
+
+  const saveSettings = useMutation({
+    mutationFn: () =>
+      putLotSettings(activeVariant as string, {
+        lot_tracking: lotTracking,
+        expiry_tracking: expiryTracking,
+        alert_window_days: Number(alertWindow),
+      }),
+    onSuccess: () => {
+      setNotice("Lot settings saved.")
+      setProblem(null)
+      void queryClient.invalidateQueries({ queryKey: keys.lots })
+    },
+    onError: (error) =>
+      setProblem(requestErrorMessage(error, "Saving failed.")),
+  })
+
+  const attribute = useMutation({
+    mutationFn: () =>
+      attributeLot(activeVariant as string, {
+        idempotency_key: attrKey.key,
+        location_id: attr.location_id.trim(),
+        supplier_id: attr.supplier_id.trim(),
+        supplier_lot_code: attr.supplier_lot_code.trim(),
+        expiry_date: attr.expiry_date.trim() || null,
+        quantity: attr.quantity.trim(),
+        reason: attr.reason.trim(),
+      }),
+    onSuccess: () => {
+      setNotice(
+        "Legacy stock attributed to the real lot. Aggregate stock unchanged."
+      )
+      setProblem(null)
+      attrKey.rotate()
+      void queryClient.invalidateQueries({ queryKey: keys.lots })
+    },
+    onError: (error) =>
+      setProblem(requestErrorMessage(error, "Attribution failed.")),
+  })
+
+  const canEdit = user?.role === "owner" || user?.role === "accountant"
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <SimpleWorkspaceHeader title="Lots & expiry" />
+      {notice ? (
+        <Alert>
+          <AlertTitle>Done</AlertTitle>
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
+      ) : null}
+      {problem ? (
+        <Alert variant="destructive">
+          <AlertTitle>Action needed</AlertTitle>
+          <AlertDescription>{problem}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <form
+        className="flex min-w-0 flex-wrap items-end gap-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          setNotice(null)
+          setProblem(null)
+          setActiveVariant(variantId.trim() || null)
+        }}
+      >
+        <Field className="min-w-0 flex-1">
+          <FieldLabel htmlFor="lot-variant">Item</FieldLabel>
+          <AppSelect
+            id="lot-variant"
+            value={variantId}
+            onChange={setVariantId}
+            placeholder={
+              variants.isPending ? "Loading items…" : "Choose quantity item"
+            }
+            disabled={variants.isPending || variants.isError}
+            options={(variants.data ?? [])
+              .filter((variant) => variant.tracking_mode === "quantity")
+              .map((variant) => ({
+                value: variant.id,
+                label: `${variant.name} · ${variant.sku}`,
+              }))}
+          />
+        </Field>
+        <Button className="shrink-0" type="submit" disabled={!variantId}>
+          Load
+        </Button>
+      </form>
+
+      {variants.isError ? (
+        <ErrorAlert
+          title="Catalog unavailable"
+          error={variants.error}
+          onRetry={() => void variants.refetch()}
+        />
+      ) : null}
+      {activeVariant ? (
+        <QueryGate
+          isPending={settings.isPending}
+          error={settings.error}
+          onRetry={() => settings.refetch()}
+          errorTitle="Could not load lot settings"
+        >
+          <div className="flex min-w-0 flex-col gap-4">
+            <h2 className="font-heading text-lg font-semibold">
+              Item tracking
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Current:{" "}
+              {settings.data?.lot_tracking ? "lot-tracked" : "untracked"}
+              {settings.data?.expiry_tracking ? ", expiry-tracked" : ""} (alert
+              window {settings.data?.alert_window_days} days).
+            </p>
+            {canEdit ? (
+              <form
+                className="flex min-w-0 flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  saveSettings.mutate()
+                }}
+              >
+                <Field orientation="horizontal" className="w-auto">
+                  <Checkbox
+                    id="lot-tracking"
+                    checked={lotTracking}
+                    onCheckedChange={setLotTracking}
+                  />
+                  <FieldLabel htmlFor="lot-tracking">Lot tracking</FieldLabel>
+                </Field>
+                <Field orientation="horizontal" className="w-auto">
+                  <Checkbox
+                    id="expiry-tracking"
+                    checked={expiryTracking}
+                    onCheckedChange={setExpiryTracking}
+                  />
+                  <FieldLabel htmlFor="expiry-tracking">
+                    Expiry tracking
+                  </FieldLabel>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="lot-window">
+                    Alert window (days)
+                  </FieldLabel>
+                  <Input
+                    id="lot-window"
+                    value={alertWindow}
+                    onChange={(event) => setAlertWindow(event.target.value)}
+                    inputMode="numeric"
+                  />
+                </Field>
+                <Button type="submit" disabled={saveSettings.isPending}>
+                  Save settings
+                </Button>
+              </form>
+            ) : null}
+          </div>
+        </QueryGate>
+      ) : null}
+
+      {activeVariant ? (
+        <QueryGate
+          isPending={balances.isPending}
+          error={balances.error}
+          onRetry={() => balances.refetch()}
+          errorTitle="Could not load lot balances"
+        >
+          <div className="min-w-0 overflow-x-auto">
+            <RecordsTable
+              rows={(balances.data ?? []).map((row, index) => ({
+                ...row,
+                id: row.lot_id ?? `legacy-${index}`,
+              }))}
+              caption="Lot balances"
+              emptyTitle="No lot balances"
+              emptyDescription="Identified lots and quarantined stock appear here."
+              columns={[
+                {
+                  id: "lot",
+                  header: "Supplier lot",
+                  cell: (row) => row.supplier_lot_code ?? "Unattributed legacy",
+                },
+                {
+                  id: "expiry",
+                  header: "Expiry",
+                  cell: (row) => row.expiry_date ?? "—",
+                },
+                { id: "qty", header: "Qty", cell: (row) => row.quantity },
+                {
+                  id: "location",
+                  header: "Location",
+                  cell: (row) =>
+                    row.location_id === "loc_transit"
+                      ? "In transit"
+                      : (locations.data?.find(
+                          (location) => location.id === row.location_id
+                        )?.name ??
+                        row.location_id ??
+                        "All locations"),
+                },
+                {
+                  id: "sellable",
+                  header: "Sellable",
+                  cell: (row) => (row.sellable ? "Yes" : "No"),
+                },
+                {
+                  id: "quarantine",
+                  header: "Quarantine",
+                  cell: (row) =>
+                    row.in_transit
+                      ? "In transit (not sellable)"
+                      : row.quarantined
+                        ? row.lot_id
+                          ? "Expired"
+                          : "Unattributed"
+                        : "No",
+                },
+              ]}
+            />
+          </div>
+        </QueryGate>
+      ) : null}
+
+      {activeVariant && canEdit ? (
+        <form
+          className="grid min-w-0 gap-4 sm:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            attribute.mutate()
+          }}
+        >
+          <h2 className="font-heading text-lg font-semibold sm:col-span-2">
+            Assign existing stock to a lot
+          </h2>
+          <Field>
+            <FieldLabel htmlFor="lot-attr-location_id">Location</FieldLabel>
+            <AppSelect
+              id="lot-attr-location_id"
+              value={attr.location_id}
+              onChange={(value) => setAttr({ ...attr, location_id: value })}
+              placeholder="Choose location"
+              options={(locations.data ?? [])
+                .filter((location) => location.id !== "loc_transit")
+                .map((location) => ({
+                  value: location.id,
+                  label: `${location.code} · ${location.name}`,
+                }))}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="lot-attr-supplier_id">Supplier</FieldLabel>
+            <AppSelect
+              id="lot-attr-supplier_id"
+              value={attr.supplier_id}
+              onChange={(value) => setAttr({ ...attr, supplier_id: value })}
+              placeholder="Choose supplier"
+              options={(suppliers.data ?? [])
+                .filter((party) => party.is_supplier)
+                .map((party) => ({
+                  value: party.id,
+                  label: party.display_name,
+                }))}
+            />
+          </Field>
+          {locations.isError || suppliers.isError ? (
+            <ErrorAlert
+              title="Lot choices unavailable"
+              error={locations.error ?? suppliers.error}
+              onRetry={() => {
+                void locations.refetch()
+                void suppliers.refetch()
+              }}
+            />
+          ) : null}
+          {(
+            [
+              {
+                key: "supplier_lot_code",
+                label: "Supplier lot code",
+                type: "text",
+              },
+              { key: "expiry_date", label: "Expiry date", type: "date" },
+              { key: "quantity", label: "Quantity", type: "text" },
+            ] as const
+          ).map(({ key, label, type }) => (
+            <Field key={key}>
+              <FieldLabel htmlFor={`lot-attr-${key}`}>{label}</FieldLabel>
+              <Input
+                id={`lot-attr-${key}`}
+                type={type}
+                value={attr[key]}
+                onChange={(event) =>
+                  setAttr({ ...attr, [key]: event.target.value })
+                }
+              />
+            </Field>
+          ))}
+          <Field className="sm:col-span-2">
+            <FieldLabel htmlFor="lot-attr-reason">Reason</FieldLabel>
+            <Input
+              id="lot-attr-reason"
+              value={attr.reason}
+              onChange={(event) =>
+                setAttr({ ...attr, reason: event.target.value })
+              }
+              placeholder="Counted supplier cartons against invoice…"
+            />
+          </Field>
+          <Button
+            type="submit"
+            disabled={attribute.isPending}
+            className="sm:col-span-2"
+          >
+            Attribute legacy stock
+          </Button>
+        </form>
+      ) : null}
+
+      <QueryGate
+        isPending={alerts.isPending}
+        error={alerts.error}
+        onRetry={() => alerts.refetch()}
+        errorTitle="Could not load expiry alerts"
+      >
+        <section className="flex min-w-0 flex-col gap-3">
+          <h2 className="font-heading text-lg font-semibold">Expiry alerts</h2>
+          <RecordsTable
+            rows={(alerts.data ?? []).map((row) => ({
+              ...row,
+              id: row.lot_id,
+            }))}
+            caption="Expiry alerts"
+            emptyTitle="No expiring or expired lots"
+            emptyDescription="Lots nearing expiry appear here."
+            columns={[
+              {
+                id: "lot",
+                header: "Supplier lot",
+                cell: (row) => row.supplier_lot_code,
+              },
+              {
+                id: "sku",
+                header: "SKU",
+                cell: (row) => row.variant_sku ?? "—",
+              },
+              {
+                id: "expiry",
+                header: "Expiry",
+                cell: (row) => row.expiry_date ?? "—",
+              },
+              { id: "qty", header: "Qty", cell: (row) => row.quantity },
+              { id: "status", header: "Status", cell: (row) => row.status },
+            ]}
+          />
+        </section>
+      </QueryGate>
+    </div>
+  )
+}

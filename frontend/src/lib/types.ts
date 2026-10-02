@@ -1,0 +1,1489 @@
+export type Role = "owner" | "accountant" | "cashier"
+
+export type AuthUser = {
+  id: string
+  username: string
+  role: Role
+}
+
+export type ApiErrorBody = {
+  error: {
+    code: string
+    message: string
+  }
+}
+
+export type ShopSettings = {
+  shop_name: string
+  base_currency: string
+  money_scale: number
+  rounding_mode: string
+  tax_treatment: string
+  tax_configured: boolean
+  tax_applied: boolean
+  tax_status: string
+  compliance_certified: boolean
+  not_legal_guidance: boolean
+  device_cost_method: string
+  accessory_cost_method: string
+  accessory_cost_policy_status: string
+  allow_retrospective_recosting: boolean
+  allow_backdated_posting: boolean
+  business_profile: "electronics" | "general_retail"
+  capabilities: RetailCapabilities
+  warranty_terms_text: string
+  warranty_duration_days: number | null
+  updated_at: string
+}
+
+export type RetailCapabilities = {
+  device_identity: boolean
+  trade_ins: boolean
+  warranties: boolean
+  immediate_services: boolean
+  delivery: boolean
+}
+
+export type InventoryLocation = {
+  id: string
+  code: string
+  name: string
+  is_active: boolean
+  is_current: boolean
+  can_be_current: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type StockMovement = {
+  id: string
+  occurred_at: string
+  event_kind: string
+  quantity: string
+  base_unit_symbol: string | null
+  pack_name: string | null
+  pack_symbol: string | null
+  transaction_quantity: string | null
+  unit_cost: string
+  value_amount: string
+  location_id: string
+  location_code: string
+  location_name: string
+  location_provenance: string
+  variant_id: string
+  sku: string
+  variant_name: string
+  product_name: string
+  device_id: string | null
+  document_id: string | null
+  document_number: string | null
+  document_type: string | null
+  journal_id: string | null
+  actor_username: string | null
+  reason: string | null
+}
+
+export type StockMovementPage = {
+  rows: StockMovement[]
+  next_cursor: string | null
+  limit: number
+}
+
+export type StockMovementFilters = {
+  from_date?: string
+  to_date?: string
+  location_id?: string
+  variant_id?: string
+  device_id?: string
+  event_kind?: string
+  cursor?: string
+  limit?: number
+}
+
+export type StocktakeLine = {
+  id: string
+  variant_id: string
+  sku: string
+  variant_name: string
+  product_name: string
+  tracking_mode: string
+  device_id: string | null
+  device_status: string | null
+  expected_quantity: string
+  expected_unit_cost: string
+  expected_value: string
+  counted_quantity: string | null
+  variance_quantity: string | null
+  variance_value: string | null
+  recount_confirmed: boolean
+}
+
+export type StocktakeSession = {
+  id: string
+  location_id: string
+  location_code: string
+  location_name: string
+  status: string
+  version: number
+  snapshot_at: string
+  note: string
+  stale: boolean
+  recount_required: boolean
+  approval_reason: string
+  posted_document_id: string | null
+  posted_at: string | null
+  lines: StocktakeLine[]
+  created_at: string
+  updated_at: string
+}
+
+export type StocktakeSummary = {
+  id: string
+  location_id: string
+  location_code: string
+  location_name: string
+  status: string
+  version: number
+  snapshot_at: string
+  note: string
+  stale: boolean
+  approval_reason: string
+  posted_document_id: string | null
+  counted_lines: number
+  created_at: string
+  updated_at: string
+}
+
+export type AdjustmentLine = {
+  variant_id: string
+  device_id: string | null
+  quantity_change: string
+  unit_cost: string | null
+  value_amount: string
+}
+
+export type AdjustmentSummary = {
+  id: string
+  location_id: string
+  reason_code: string
+  note: string
+  document_id: string
+  line_count: number
+  value_total: string
+}
+
+export type InventoryAdjustment = {
+  id: string
+  location_id: string
+  reason_code: string
+  note: string
+  document_id: string
+  journal_id: string
+  lines: AdjustmentLine[]
+}
+
+export type TransferLine = {
+  id: string
+  variant_id: string
+  device_id: string | null
+  requested_quantity: string
+  dispatched_quantity: string
+  received_quantity: string
+  returned_quantity: string
+  lost_quantity: string
+  carried_unit_cost: string
+  carried_value: string
+}
+
+export type TransferSummary = {
+  id: string
+  source_location_id: string
+  dest_location_id: string
+  status: string
+  note: string
+  created_at: string
+  updated_at: string
+  dispatched_at: string | null
+  completed_at: string | null
+}
+
+export type InventoryTransfer = {
+  id: string
+  source_location_id: string
+  dest_location_id: string
+  status: string
+  note: string
+  lines: TransferLine[]
+  created_at: string
+  updated_at: string
+  dispatched_at: string | null
+  completed_at: string | null
+}
+
+export type PurchaseOrderLine = {
+  id: string
+  line_no: number
+  variant_id: string
+  product_name: string
+  variant_name: string
+  sku: string
+  tracking_mode: "serialized" | "quantity"
+  required_identifier_kind: "imei" | "serial" | null
+  base_unit_symbol: string | null
+  quantity: string
+  unit_cost: string
+  line_amount: string
+  pack_version_id?: string | null
+  pack_name?: string | null
+  pack_symbol?: string | null
+  transaction_quantity?: string | null
+  transaction_unit_cost?: string | null
+  received_quantity: string
+  received_line_amount?: string
+  remaining_quantity: string
+}
+
+export type PurchaseOrderReceiptSummary = {
+  id: string
+  document_id: string
+  document_number: string
+  total: string
+  posted_at: string
+}
+
+export type PurchaseOrderSummary = {
+  id: string
+  order_number: string
+  supplier_id: string
+  supplier_name: string
+  supplier_reference: string
+  status: PurchaseOrder["status"]
+  version: number
+  total: string
+  line_count: number
+  receipt_status: PurchaseOrder["receipt_status"]
+  updated_at: string
+}
+
+export type PurchaseOrder = {
+  id: string
+  order_number: string
+  supplier_id: string
+  supplier_name: string
+  supplier_reference: string
+  status: "draft" | "confirmed" | "cancelled"
+  version: number
+  memo: string
+  total: string
+  created_at: string
+  updated_at: string
+  confirmed_at: string | null
+  cancelled_at: string | null
+  receipt_status: "not_received" | "partially_received" | "fully_received"
+  receipts: PurchaseOrderReceiptSummary[]
+  lines: PurchaseOrderLine[]
+}
+
+export type PurchaseOrderLineWrite = {
+  id?: string
+  variant_id: string
+  quantity: string
+  unit_cost: string
+  pack_version_id?: string
+}
+
+export type PurchaseOrderReceiptDeviceInput = {
+  condition: "new" | "used" | "refurbished"
+  identifiers: IdentifierInput[]
+}
+
+export type PurchaseOrderReceiptLineInput = {
+  order_line_id: string
+  quantity: string
+  devices?: PurchaseOrderReceiptDeviceInput[]
+  supplier_lot_code?: string | null
+  expiry_date?: string | null
+}
+
+export type PurchaseOrderReceiptResult = {
+  receipt_id: string
+  document: DocumentView
+  order: PurchaseOrder
+}
+
+export type SalesWorkKind = "held_cart" | "quotation" | "sales_order"
+export type SalesWorkStatus =
+  | "draft"
+  | "issued"
+  | "accepted"
+  | "partially_fulfilled"
+  | "fulfilled"
+  | "cancelled"
+
+export type SalesWorkLineWrite = {
+  id?: string
+  kind: "device" | "accessory" | "service"
+  device_id?: string | null
+  variant_id?: string | null
+  service_id?: string | null
+  quantity?: string | null
+  unit_price: string
+  pack_version_id?: string | null
+}
+
+export type SalesWorkLine = SalesWorkLineWrite & {
+  id: string
+  line_no: number
+  product_name: string | null
+  item_name: string
+  sku: string | null
+  base_unit_symbol: string | null
+  pack_name?: string | null
+  pack_symbol?: string | null
+  transaction_quantity?: string | null
+  quantity: string
+  line_amount: string
+  fulfilled_quantity: string
+  remaining_quantity: string
+  fulfilled_amount?: string
+  remaining_amount?: string
+  net_entitlement?: string | null
+  fulfilled_net_entitlement?: string | null
+  remaining_net_entitlement?: string | null
+  fulfillment_value_mode?: "allocated_entitlement" | "legacy_per_movement"
+  current_unit_price: string | null
+  price_changed: boolean
+  available: boolean
+  availability_reason: string | null
+}
+
+export type SalesWorkCommercialPreview = {
+  gross: string
+  discount: string
+  net: string
+}
+
+export type SalesWorkSummary = {
+  id: string
+  work_number: string
+  kind: SalesWorkKind
+  status: SalesWorkStatus
+  version: number
+  party_id: string | null
+  party_name: string | null
+  total: string
+  line_count: number
+  updated_at: string
+}
+
+export type SalesWorkPage = {
+  items: SalesWorkSummary[]
+  next_cursor: string | null
+}
+
+export type SalesWorkItem = {
+  id: string
+  work_number: string
+  kind: SalesWorkKind
+  status: SalesWorkStatus
+  version: number
+  party_id: string | null
+  party_name: string | null
+  memo: string
+  warranty_policy_id: string | null
+  total: string
+  keep_preview?: SalesWorkCommercialPreview | null
+  refresh_preview?: SalesWorkCommercialPreview | null
+  non_reserving: boolean
+  has_price_changes: boolean
+  has_availability_changes: boolean
+  revalidation_token: string
+  refresh_revalidation_token: string
+  lines: SalesWorkLine[]
+  fulfillments: {
+    id: string
+    document_id: string
+    document_number: string
+    total: string
+    posted_at: string
+  }[]
+  created_at: string
+  updated_at: string
+  issued_at: string | null
+  accepted_at: string | null
+  cancelled_at: string | null
+}
+
+export type OrderReservation = {
+  id: string
+  work_item_id: string
+  work_line_id: string
+  variant_id: string | null
+  device_id: string | null
+  location_id: string
+  location_code: string | null
+  quantity: string
+  status: "active" | "consumed" | "released" | "expired"
+  expires_at: string | null
+  release_reason: string
+  created_at: string
+  updated_at: string
+}
+
+export type SalesWorkFulfillmentResult = {
+  fulfillment_id: string
+  document: DocumentView
+  work_item: SalesWorkItem
+}
+
+export type ReorderSuggestion = {
+  variant_id: string
+  product_name: string
+  variant_name: string
+  sku: string
+  base_unit_symbol: string
+  active_pack_version_id: string | null
+  active_pack_name: string | null
+  active_pack_symbol: string | null
+  active_pack_stock_numerator: string | null
+  active_pack_stock_denominator: string | null
+  suggested_transaction_quantity: string | null
+  reorder_point: string
+  target_quantity: string
+  on_hand: string
+  outstanding_quantity: string
+  inventory_position: string
+  suggested_quantity: string
+  needs_reorder: boolean
+  item_eligible: boolean
+  item_unavailable_reason: string | null
+  preferred_supplier_id: string | null
+  preferred_supplier_name: string | null
+  preferred_supplier_active: boolean | null
+  preferred_supplier_eligible: boolean
+}
+
+export type UserRecord = {
+  id: string
+  username: string
+  role: Role
+  is_active: boolean
+}
+
+export type Account = {
+  id: string
+  code: string
+  name: string
+  nature: string
+  report_group: string
+  account_purpose: string
+  is_control: boolean
+  manual_posting_allowed: boolean
+  is_system: boolean
+  is_active: boolean
+}
+
+export type Period = {
+  id: string
+  name: string
+  starts_on: string
+  ends_on: string
+  status: string
+}
+
+export type OpenPeriod = Pick<Period, "id" | "name" | "starts_on" | "ends_on">
+
+export type Party = {
+  id: string
+  display_name: string
+  is_customer: boolean
+  is_supplier: boolean
+  notes: string
+  phone?: string
+  email?: string
+  source_context?: "directory" | "sale" | "purchase" | "trade_in" | "import"
+  created_at?: string
+  customer_group_id: string | null
+  customer_group_name: string | null
+  customer_payment_terms_days: number | null
+  customer_credit_limit?: string | null
+  customer_group_credit_limit?: string | null
+  effective_customer_credit_limit?: string | null
+  has_overdue_receivables?: boolean
+  supplier_payment_terms_days: number | null
+  effective_customer_payment_terms_days: number
+  effective_supplier_payment_terms_days: number
+  is_active: boolean
+}
+
+export type PriceGroup = {
+  id: string
+  name: string
+  is_default: boolean
+  is_active: boolean
+}
+
+export type CustomerGroup = {
+  id: string
+  name: string
+  price_group_id: string | null
+  price_group_name: string | null
+  payment_terms_days: number
+  credit_limit?: string | null
+  is_active: boolean
+}
+
+export type GroupPrice = {
+  price_group_id: string
+  price_group_name: string
+  selling_price: string
+}
+
+export type ItemPricing = {
+  item_kind: "variant" | "service"
+  item_id: string
+  base_selling_price: string | null
+  group_prices: GroupPrice[]
+}
+
+export type ResolvedPrice = {
+  price: string | null
+  source_type: "price_group" | "base" | "manual" | "transaction_unit_manual"
+  source_label: string
+  price_group_id: string | null
+}
+
+export type PromotionSnapshot = {
+  id: string
+  name: string
+  discount_kind: "percentage" | "fixed_qar"
+  discount_value: string
+  priority: number
+  starts_at: string
+  ends_at: string
+}
+
+export type PromotionSummary = {
+  id: string
+  name: string
+  discount_kind: string
+  discount_value: string
+  priority: number
+  starts_at: string
+  ends_at: string
+  is_active: boolean
+}
+
+export type Promotion = PromotionSnapshot & {
+  is_active: boolean
+  item_eligibilities: { item_kind: "variant" | "service"; item_id: string }[]
+  category_ids: string[]
+  customer_group_ids: string[]
+}
+
+export type PricingSnapshot = {
+  source_type: "price_group" | "base" | "manual" | "transaction_unit_manual"
+  source_label: string
+  price_group_id: string | null
+  configured_price: string | null
+  final_unit_price: string
+  overridden: boolean
+  promotion?: PromotionSnapshot | null
+  discount_entitlement?: string | null
+  net_entitlement?: string | null
+  manual_discount_replacement_reason?: string | null
+}
+
+export type Product = {
+  id: string
+  name: string
+  brand: string
+  brand_id?: string | null
+  brand_name?: string | null
+  brand_has_logo?: boolean
+  category_id: string | null
+  category_name: string | null
+  attributes: CatalogAttribute[]
+  notes: string
+  is_active: boolean
+}
+
+export type Brand = {
+  id: string
+  name: string
+  has_logo: boolean
+  is_active: boolean
+}
+
+export type VariantImage = {
+  id: string
+  variant_id: string
+  mime: string
+  position: number
+  is_primary: boolean
+  is_active: boolean
+}
+
+export type CatalogAttribute = { name: string; value: string }
+
+export type CatalogCategory = {
+  id: string
+  name: string
+  is_active: boolean
+}
+
+export type CatalogBaseUnit = {
+  id: string
+  name: string
+  symbol: string
+  is_active: boolean
+}
+
+export type CatalogPackVersion = {
+  id: string
+  pack_key: string
+  version: number
+  variant_id: string
+  name: string
+  symbol: string
+  stock_numerator: string
+  stock_denominator: string
+  is_active: boolean
+  superseded_by_id: string | null
+}
+
+export type VariantUnitProfile = {
+  variant_id: string
+  tracking_mode: string
+  base_unit_id: string | null
+  base_unit_name: string | null
+  base_unit_symbol: string | null
+  stock_precision_class: "whole" | "measured" | null
+  configuration_version: number
+  status: "configured" | "legacy_unconfigured"
+  packs: CatalogPackVersion[]
+}
+
+export type CatalogImportRow = {
+  row_number: number
+  product_name: string
+  brand: string
+  category: string
+  sku: string
+  barcode: string
+  variant_name: string
+  tracking_mode: string
+  condition_default: string
+  required_identifier_kind: string
+  base_unit_symbol?: string
+  stock_precision_class?: "" | "whole" | "measured"
+  pack_name?: string
+  pack_symbol?: string
+  stock_numerator?: string
+  stock_denominator?: string
+  trim?: string
+  base_selling_price?: string
+  attributes: CatalogAttribute[]
+}
+
+export type ServiceImportRow = {
+  row_number: number
+  name: string
+  notes?: string
+  base_selling_price?: string
+}
+
+export type CatalogImportIssue = {
+  row_number: number
+  field: string
+  message: string
+}
+
+export type CatalogImportPreview = {
+  preview_token: string
+  row_count: number
+  product_create_count: number
+  variant_create_count: number
+  service_create_count: number
+  error_count: number
+  rows: {
+    row_number: number
+    product_action: "create" | "use_existing"
+    variant_action: "create"
+  }[]
+  issues: CatalogImportIssue[]
+}
+
+export type CatalogImportCommitResult = {
+  imported_rows: number
+  products_created: number
+  variants_created: number
+  trims_created: number
+  services_created: number
+  replayed: boolean
+}
+
+export type Variant = {
+  id: string
+  product_id: string
+  trim_id: string | null
+  trim_name: string | null
+  sku: string
+  barcode: string | null
+  name: string
+  tracking_mode: string
+  condition_default: string
+  required_identifier_kind: string | null
+  base_unit_id?: string | null
+  base_unit_name?: string | null
+  base_unit_symbol?: string | null
+  base_selling_price: string | null
+  is_active: boolean
+}
+
+export type ProductTrim = {
+  id: string
+  product_id: string
+  name: string
+  position: number
+  is_active: boolean
+}
+
+export type VariantSupplier = {
+  supplier_id: string
+  supplier_name: string
+  receipt_count: number
+  last_received_at: string
+}
+
+export type Service = {
+  id: string
+  name: string
+  notes: string
+  base_selling_price: string | null
+  is_active: boolean
+}
+
+export type IdentifierView = {
+  id: string
+  identifier_type: string
+  value: string
+  manufacturer_scope: string | null
+}
+
+export type DeviceWarrantyView = {
+  id: string
+  device_id: string
+  policy_id: string | null
+  sale_document_id: string | null
+  starts_on: string | null
+  ends_on: string | null
+  coverage_text: string
+  status: string
+  not_legal_guidance: boolean
+}
+
+export type DeviceView = {
+  id: string
+  variant_id: string
+  condition_at_acquisition: string
+  status: string
+  acquisition_cost: string | null
+  current_cost: string | null
+  notes: string
+  location_id?: string | null
+  location_code?: string | null
+  location_name?: string | null
+  identifiers: IdentifierView[]
+  warranties: DeviceWarrantyView[]
+}
+
+export type DevicePage = {
+  items: DeviceView[]
+  next_cursor: string | null
+}
+
+export type JournalLineView = {
+  line_no: number
+  account_id: string
+  debit: string
+  credit: string
+  party_id: string | null
+  memo: string
+}
+
+export type LineIdentityView = {
+  recorded_at_posting: boolean
+  brand?: string | null
+  trim_name?: string | null
+  attributes?: CatalogAttribute[]
+  product_name: string | null
+  variant_name: string | null
+  sku: string | null
+  base_unit_name?: string | null
+  base_unit_symbol?: string | null
+  stock_precision_class?: "whole" | "measured" | null
+  imeis: string[]
+  serial: string | null
+  serial_manufacturer_scope: string | null
+  service_name: string | null
+  pack_version_id?: string | null
+  pack_name?: string | null
+  pack_symbol?: string | null
+  stock_numerator?: string | null
+  stock_denominator?: string | null
+  transaction_quantity?: string | null
+  transaction_unit_cost?: string | null
+  transaction_unit_price?: string | null
+  partial_pack_fulfillment?: boolean | null
+  allocated_entitlement?: boolean
+}
+
+export const unrecordedLineIdentity: LineIdentityView = {
+  recorded_at_posting: false,
+  product_name: null,
+  variant_name: null,
+  sku: null,
+  base_unit_name: null,
+  base_unit_symbol: null,
+  imeis: [],
+  serial: null,
+  serial_manufacturer_scope: null,
+  service_name: null,
+}
+
+export type DocumentLineView = {
+  line_no: number
+  line_kind: string
+  variant_id: string | null
+  device_id: string | null
+  service_id: string | null
+  quantity: string
+  unit_price: string
+  unit_cost: string | null
+  line_amount: string
+  memo: string
+  identity: LineIdentityView
+  pricing?: PricingSnapshot | null
+}
+
+export type SettlementView = {
+  id: string
+  method: string
+  amount: string
+  terminal_reference: string | null
+  cash_session_id: string | null
+}
+
+export type DocumentSummary = {
+  id: string
+  doc_type: string
+  status: string
+  doc_number: string
+  party_id: string | null
+  party_name: string | null
+  originating_document_id: string | null
+  total: string
+  item_count: number
+  posted_at: string | null
+  search_text: string
+}
+
+export type DocumentPage = {
+  rows: DocumentSummary[]
+  has_more: boolean
+}
+
+export type DocumentListRow = {
+  id: string
+  doc_type: string
+  status: string
+  doc_number: string
+  party_id: string | null
+  originating_document_id: string | null
+  posted_at: string | null
+  party_name?: string | null
+  total?: string
+  item_count?: number
+  search_text?: string
+  lines?: DocumentLineView[]
+}
+
+export type DocumentView = {
+  id: string
+  doc_type: string
+  status: string
+  doc_number: string
+  period_id: string | null
+  party_id: string | null
+  originating_document_id: string | null
+  linked_document_id: string | null
+  sales_work_item_id?: string | null
+  currency: string
+  memo: string
+  offset_amount: string | null
+  posted_at: string | null
+  journal_id: string | null
+  tax_status: string
+  tax_applied: boolean
+  lines: DocumentLineView[]
+  journal_lines: JournalLineView[]
+  settlements: SettlementView[]
+  /** Posted on-account AR/AP amount. Not open balance. Not line total minus tender. */
+  original_on_account: string
+}
+
+export type SettlementInput = {
+  method: string
+  amount: string
+  terminal_reference?: string | null
+  cash_session_id?: string | null
+}
+
+export type IdentifierInput = {
+  identifier_type: string
+  value: string
+  manufacturer_scope?: string | null
+}
+
+export type DeviceIntake = {
+  variant_id: string
+  condition: string
+  unit_cost: string
+  identifiers: IdentifierInput[]
+  notes?: string | null
+}
+
+export type AccessoryIntake = {
+  variant_id: string
+  quantity: string
+  unit_cost: string
+  pack_version_id?: string | null
+  supplier_lot_code?: string | null
+  expiry_date?: string | null
+  supplier_id?: string | null
+}
+
+export type AllocationInput = {
+  document_id: string
+  amount: string
+}
+
+export type SaleLineInput = {
+  kind: string
+  device_id?: string | null
+  variant_id?: string | null
+  service_id?: string | null
+  quantity?: string | null
+  unit_price: string
+  pack_version_id?: string | null
+}
+
+export type CashSessionView = {
+  id: string
+  status: string
+  opened_by_user_id: string
+  opened_at: string
+  closed_at: string | null
+  opening_cash: string
+  counted_cash: string | null
+  expected_cash: string | null
+  variance_amount: string | null
+  notes: string
+}
+
+export type AvailabilityAmount = {
+  status: "available" | "pending" | "unavailable"
+  amount: string | null
+}
+
+export type ReconciliationSource = {
+  document_id: string
+  doc_number: string
+  doc_type: string
+  method: string
+  direction: "in" | "out"
+  amount: string
+}
+
+export type DailyReconciliation = {
+  session_id: string
+  session_status: string
+  opened_by_user_id: string
+  opening_cash: string
+  cash_movements_in: string
+  cash_movements_out: string
+  cash_settlements_in: string
+  cash_settlements_out: string
+  expected_cash: string
+  counted_cash: AvailabilityAmount
+  variance: AvailabilityAmount
+  card_collected: AvailabilityAmount
+  card_settled: AvailabilityAmount
+  card_outstanding: AvailabilityAmount
+  card_scope: "shop_all_posted_history" | "unavailable_for_role"
+  sources: ReconciliationSource[]
+  card_sources: ReconciliationSource[]
+  correction_policy: string
+}
+
+export type ExpenseCategory = {
+  id: string
+  name: string
+  account_id: string
+  account_code: string
+  account_name: string
+  is_active: boolean
+}
+
+export type DueQueueRow = {
+  document_id: string
+  doc_number: string
+  doc_type: string
+  party_id: string
+  party_name: string
+  entry_kind: "receivable" | "payable"
+  posted_at: string
+  due_on: string | null
+  due_status: "overdue" | "due_today" | "upcoming" | "unavailable"
+  payment_terms_days_snapshot: number | null
+  payment_terms_snapshot_source: "captured_at_posting" | "legacy_unknown"
+  original_amount: string
+  open_amount: string
+}
+
+export type WarrantyPolicy = {
+  id: string
+  name: string
+  duration_days: number | null
+  coverage_text: string
+  not_legal_guidance: boolean
+  is_active: boolean
+}
+
+export type WarrantyClaimSummary = {
+  id: string
+  warranty_id: string
+  document_id: string | null
+  status: string
+  notes: string
+  version: number
+  device_id: string
+  created_at: string
+  updated_at: string
+}
+
+export type WarrantyClaimPageRecord = {
+  claim: WarrantyClaimSummary
+  snapshot: DeviceWarrantyView
+  device: Pick<DeviceView, "id" | "identifiers">
+}
+
+export type WarrantyClaimPage = {
+  items: WarrantyClaimPageRecord[]
+  next_cursor: string | null
+}
+
+export type WarrantyClaim = {
+  id: string
+  warranty_id: string
+  document_id: string | null
+  status: string
+  notes: string
+  version?: number
+  device_id?: string
+  sale_document_id?: string | null
+  coverage_text?: string
+  starts_on?: string | null
+  ends_on?: string | null
+  created_at?: string
+  updated_at?: string
+  events?: WarrantyClaimEvent[]
+}
+
+export type WarrantyClaimEvent = {
+  from_status: string | null
+  to_status: string
+  notes_snapshot: string
+  actor_user_id: string
+  created_at: string
+}
+
+export type FulfillmentMode = "pickup" | "delivery" | "immediate_service"
+
+export type FulfillmentEvent = {
+  from_status: string | null
+  to_status: string
+  note: string
+  actor_user_id: string
+  created_at: string
+}
+
+export type FulfillmentLine = {
+  document_line_id: string
+  line_no: number
+  line_kind: "device" | "accessory" | "service"
+  quantity: string
+  device_id: string | null
+  variant_id: string | null
+  service_id: string | null
+  identity: LineIdentityView
+}
+
+export type FulfillmentRecord = {
+  id: string
+  sale_document_id: string
+  mode: FulfillmentMode
+  status: string
+  version: number
+  address_snapshot: string
+  notes: string
+  created_at: string
+  updated_at: string
+  lines: FulfillmentLine[]
+  events: FulfillmentEvent[]
+}
+
+export type FulfillmentEligibleLine = {
+  document_line_id: string
+  line_no: number
+  line_kind: "device" | "accessory" | "service"
+  sold_quantity: string
+  returned_quantity: string
+  assigned_quantity: string
+  remaining_quantity: string
+  device_id: string | null
+  variant_id: string | null
+  service_id: string | null
+  identity: LineIdentityView
+}
+
+export type FulfillmentWorkspace = {
+  sale_document_id: string
+  sale_status: "posted" | "reversed"
+  delivery_enabled: boolean
+  immediate_services_enabled: boolean
+  records: FulfillmentRecord[]
+  eligible_lines: FulfillmentEligibleLine[]
+}
+
+export type FulfillmentPreview = {
+  document_title: string
+  notification_subject: string
+  notification_body: string
+  address: string
+  external_sending: false
+}
+
+export type JournalView = {
+  id: string
+  document_id: string
+  period_id: string
+  memo: string
+  posted_at: string
+  lines: JournalLineView[]
+}
+
+export type AccountBalance = {
+  account_id: string
+  code: string
+  name: string
+  nature: string
+  report_group: string
+  account_purpose: string
+  debit: string
+  credit: string
+  balance: string
+}
+
+export type TrialBalance = {
+  as_of: string | null
+  accounts: AccountBalance[]
+  total_debit: string
+  total_credit: string
+}
+
+export type ProfitAndLoss = {
+  from_date: string | null
+  to_date: string | null
+  income: AccountBalance[]
+  cogs: AccountBalance[]
+  expenses: AccountBalance[]
+  gross_profit: string
+  net_result: string
+}
+
+export type BalanceSheet = {
+  as_of: string | null
+  assets: AccountBalance[]
+  liabilities: AccountBalance[]
+  equity: AccountBalance[]
+  current_result: string
+  total_assets: string
+  total_liabilities_and_equity: string
+}
+
+export type StockValuation = {
+  location_context: {
+    id: string
+    code: string
+    name: string
+    allocation_status: "persisted_location_routing"
+  }
+  locations: {
+    id: string
+    code: string
+    name: string
+    device_count: number
+    accessory_count: number
+    device_total: string
+    accessory_total: string
+    total: string
+  }[]
+  devices: {
+    device_id: string
+    variant_id: string
+    status: string
+    current_cost: string
+    location_id: string
+    location_code: string
+    location_name: string
+  }[]
+  accessories: {
+    variant_id: string
+    sku: string
+    base_unit_symbol?: string | null
+    quantity: string
+    active_pack_name: string | null
+    active_pack_symbol: string | null
+    active_pack_stock_numerator: string | null
+    active_pack_stock_denominator: string | null
+    transaction_quantity_equivalent: string | null
+    value: string
+    average_unit_cost: string
+    location_id: string
+    location_code: string
+    location_name: string
+  }[]
+  device_total: string
+  accessory_total: string
+  total: string
+}
+
+export type PartyBalance = {
+  party_id: string
+  display_name: string
+  entry_kind: string
+  open_amount: string
+}
+
+export type LedgerLine = {
+  posted_at: string
+  journal_id: string
+  document_id: string
+  account_id: string
+  debit: string
+  credit: string
+  memo: string
+}
+
+export type OperationalReportKind =
+  | "sales"
+  | "purchases"
+  | "returns"
+  | "dues"
+  | "shifts"
+  | "audit"
+  | "stock_age"
+
+export type OperationalReportRow = {
+  id: string
+  document_id?: string
+  device_id?: string
+  doc_number?: string
+  doc_type?: string
+  posted_at?: string
+  item_name?: string
+  supplier_name?: string
+  category_name?: string | null
+  category_snapshot_source?: string
+  location_code?: string | null
+  quantity?: string
+  base_unit_symbol?: string | null
+  pack_version_id?: string | null
+  pack_name?: string | null
+  pack_symbol?: string | null
+  stock_numerator?: string | null
+  stock_denominator?: string | null
+  transaction_quantity?: string | null
+  gross_sales?: string
+  net_sales?: string
+  cost?: string | null
+  margin?: string | null
+  purchase_value?: string
+  gross_return?: string
+  net_return?: string
+  cost_effect?: string | null
+  party_name?: string
+  entry_kind?: string
+  due_on?: string | null
+  due_status?: string
+  open_amount?: string
+  status?: string
+  opened_at?: string
+  opened_by?: string
+  opening_cash?: string
+  expected_cash?: string | null
+  counted_cash?: string | null
+  variance?: string | null
+  occurred_at?: string
+  actor?: string
+  action?: string
+  entity_type?: string
+  entity_id?: string
+  product_name?: string
+  variant_name?: string
+  age_days?: number | null
+  expiry_status?: "unavailable"
+  current_cost?: string | null
+}
+
+export type OperationalReport = {
+  kind: OperationalReportKind
+  definition: string
+  availability: "available" | "empty" | "unavailable"
+  unavailable_fields: string[]
+  filters: {
+    from_date: string | null
+    to_date: string | null
+    location_id: string | null
+    entry_kind: string | null
+    limit: number
+  }
+  rows: OperationalReportRow[]
+  next_cursor: string | null
+}
+
+export type OperationalAlert = {
+  id: string
+  severity: string
+  title: string
+  description: string
+  count: number
+  action_label: string
+  action_href: string
+}
+
+export type HomeSummary = {
+  sales_total: string
+  transactions: number
+  available_devices: number
+}
+
+export type ReadinessStep = {
+  id: string
+  label: string
+  status:
+    | "observed"
+    | "missing"
+    | "review_required"
+    | "optional_observed"
+    | "optional_not_recorded"
+  description: string
+  action_label: string
+  action_href: string
+}
+
+export type LocalReadiness = {
+  business_profile: "electronics" | "general_retail"
+  overall_status: "setup_required" | "recorded_facts_require_review"
+  observed_required_steps: number
+  required_steps: number
+  manual_review_steps: number
+  total_steps: number
+  steps: ReadinessStep[]
+  deferred_scope: string[]
+}
+
+export type PartyStatementLine = {
+  document_id: string
+  doc_type: string
+  doc_number: string
+  posted_at: string | null
+  entry_kind: string
+  amount: string
+  open_amount: string
+}
+
+export type PartyActivityPage = {
+  rows: DocumentSummary[]
+  has_more: boolean
+}
+
+export type OpenPartyDocument = {
+  document_id: string
+  doc_number: string
+  doc_type: string
+  entry_kind: string
+  open_amount: string
+}
+
+export type TradeInView = {
+  purchase: DocumentView
+  sale: DocumentView
+  offset_amount: string
+}
+
+export type CardSettlementView = {
+  id: string
+  document: DocumentView
+  clearing_amount: string
+  fee_amount: string
+  bank_amount: string
+  terminal_reference: string | null
+  status: string
+}
+
+export type PosBootstrap = {
+  settings: ShopSettings
+  open_periods: OpenPeriod[]
+  parties: Party[]
+  variants: Variant[]
+  services: Service[]
+  cash_sessions: CashSessionView[]
+  warranty_policies: WarrantyPolicy[]
+  products: Product[]
+}
+
+export type SellCustomer = {
+  id: string
+  display_name: string
+  is_customer: boolean
+  is_active: boolean
+  has_overdue_receivables: boolean
+}
+
+export type SellVariant = {
+  id: string
+  sku: string
+  barcode: string | null
+  name: string
+  tracking_mode: string
+  base_selling_price: string | null
+  base_unit_symbol: string | null
+  is_active: boolean
+}
+
+export type SellService = {
+  id: string
+  name: string
+  is_active: boolean
+}
+
+export type SellBootstrap = {
+  open_periods: OpenPeriod[]
+  customers: SellCustomer[]
+  variants: SellVariant[]
+  services: SellService[]
+  cash_sessions: CashSessionView[]
+}

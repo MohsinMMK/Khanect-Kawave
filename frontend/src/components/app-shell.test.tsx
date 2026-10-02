@@ -1,0 +1,1609 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Link,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+
+import { ThemeProvider } from "@/components/theme-provider"
+import { APPEARANCE_STORAGE_KEY } from "@/lib/appearance"
+import { AppDirectionProvider } from "@/lib/direction-context"
+import type { AuthUser, RetailCapabilities, Role } from "@/lib/types"
+
+import { AppShell } from "./app-shell"
+
+const authMock = vi.hoisted(() => ({
+  user: {
+    id: "1",
+    username: "till",
+    role: "cashier",
+  } as AuthUser | null,
+  logout: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({
+    user: authMock.user,
+    isLoading: false,
+    isError: false,
+    login: vi.fn(),
+    logout: authMock.logout,
+  }),
+}))
+
+const capabilitiesMock = vi.hoisted(() => ({
+  value: {
+    device_identity: true,
+    trade_ins: true,
+    warranties: true,
+    immediate_services: true,
+    delivery: false,
+  } as RetailCapabilities,
+}))
+
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  fetchOpenPeriods: async () => [],
+  fetchParties: async () => [],
+  fetchVariants: async () => [],
+  fetchServices: async () => [],
+  fetchCashSessions: async () => [],
+  fetchSellBootstrap: async () => ({
+    customers: [],
+    variants: [],
+    services: [],
+    open_periods: [],
+    cash_sessions: [],
+  }),
+  fetchSettings: () =>
+    Promise.resolve({ capabilities: capabilitiesMock.value }),
+}))
+
+vi.mock("@/features/settings/settings-workspace", () => ({
+  SettingsWorkspace: ({
+    initialSection,
+    onOpenChange,
+  }: {
+    initialSection: string
+    onOpenChange: (open: boolean) => void
+  }) => (
+    <div role="dialog" aria-label="Settings">
+      <p>{initialSection} settings</p>
+      <Link to="/catalog">Open catalog from Settings</Link>
+      <button type="button" onClick={() => onOpenChange(false)}>
+        Close Settings
+      </button>
+    </div>
+  ),
+}))
+
+const cashier: AuthUser = {
+  id: "1",
+  username: "till",
+  role: "cashier",
+}
+
+function setViewport(width: number) {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: width,
+  })
+  window.matchMedia = ((query: string) => {
+    const maxWidth = query.match(/max-width:\s*(\d+)px/)
+    const matches = maxWidth
+      ? width <= Number(maxWidth[1])
+      : query.includes("prefers-color-scheme: dark")
+        ? false
+        : false
+    return {
+      matches,
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    } as MediaQueryList
+  }) as typeof window.matchMedia
+}
+
+function renderShell({
+  role = "cashier",
+  path = "/",
+  user = true,
+  username,
+}: {
+  role?: Role
+  path?: string
+  user?: boolean
+  username?: string
+} = {}) {
+  authMock.user = user
+    ? {
+        ...cashier,
+        role,
+        username: username ?? (role === "cashier" ? "till" : role),
+      }
+    : null
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <AppDirectionProvider>
+            <AppShell>
+              <Outlet />
+            </AppShell>
+          </AppDirectionProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    ),
+  })
+  const page = (label: string) => () => <p>{label}</p>
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/",
+    component: () => (
+      <>
+        <p>Home body</p>
+        <Link to="/sales" search={{ original: undefined }}>
+          Start sale from home
+        </Link>
+      </>
+    ),
+  })
+  const sellRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/sell",
+    component: () => (
+      <>
+        <p>Sell body</p>
+        <Link to="/documents/$documentId" params={{ documentId: "sale-1" }}>
+          Open invoice
+        </Link>
+      </>
+    ),
+  })
+  const salesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/sales",
+    component: () => (
+      <>
+        <p>Sales and returns body</p>
+        <Link to="/documents/$documentId" params={{ documentId: "sale-1" }}>
+          Open invoice
+        </Link>
+      </>
+    ),
+  })
+  const salesPlanningRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/sales-planning",
+    component: page("Sales planning body"),
+  })
+  const warrantiesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/warranties",
+    component: page("Warranties body"),
+  })
+  const moneyRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/money",
+    component: page("Money body"),
+  })
+  const accountingRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/accounting",
+    component: page("Accounting body"),
+  })
+  const reportsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/reports",
+    component: () => (
+      <>
+        <p>Reports body</p>
+        <Link to="/documents/$documentId" params={{ documentId: "report-1" }}>
+          Open document from reports
+        </Link>
+      </>
+    ),
+  })
+  const devicesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices",
+    component: page("Devices list"),
+  })
+  const catalogRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/catalog",
+    validateSearch: (
+      search: Record<string, unknown>
+    ): { create?: boolean } => ({
+      create: search.create === true ? true : undefined,
+    }),
+    component: page("Catalog body"),
+  })
+  const stockMovementsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/stock-movements",
+    component: page("Stock movements body"),
+  })
+  const stocktakesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/stocktakes",
+    validateSearch: (
+      search: Record<string, unknown>
+    ): { create?: boolean } => ({
+      create: search.create === true ? true : undefined,
+    }),
+    component: page("Stocktakes body"),
+  })
+  const adjustmentsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/adjustments",
+    validateSearch: (
+      search: Record<string, unknown>
+    ): { create?: boolean } => ({
+      create: search.create === true ? true : undefined,
+    }),
+    component: page("Adjustments body"),
+  })
+  const transfersRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/transfers",
+    component: page("Transfers body"),
+  })
+  const lotsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/lots",
+    component: page("Lots body"),
+  })
+  const purchasesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/purchases",
+    validateSearch: (
+      search: Record<string, unknown>
+    ): { create?: boolean } => ({
+      create: search.create === true ? true : undefined,
+    }),
+    component: page("Purchases body"),
+  })
+  const purchaseOrdersRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/purchase-orders",
+    validateSearch: (
+      search: Record<string, unknown>
+    ): { create?: boolean } => ({
+      create: search.create === true ? true : undefined,
+    }),
+    component: page("Purchase orders body"),
+  })
+  const tradeInsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/trade-ins",
+    component: page("Trade-in body"),
+  })
+  const deviceRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices/$deviceId",
+    component: page("Device detail"),
+  })
+  const documentRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/documents/$documentId",
+    component: page("Document body"),
+  })
+  const loginRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/login",
+    component: page("Login body"),
+  })
+  const settingsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings",
+    component: page("Settings body"),
+  })
+  const history = createMemoryHistory({ initialEntries: [path] })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      indexRoute,
+      sellRoute,
+      salesRoute,
+      salesPlanningRoute,
+      warrantiesRoute,
+      moneyRoute,
+      accountingRoute,
+      reportsRoute,
+      devicesRoute,
+      catalogRoute,
+      stockMovementsRoute,
+      stocktakesRoute,
+      adjustmentsRoute,
+      transfersRoute,
+      lotsRoute,
+      purchasesRoute,
+      purchaseOrdersRoute,
+      tradeInsRoute,
+      deviceRoute,
+      documentRoute,
+      loginRoute,
+      settingsRoute,
+    ]),
+    history,
+  })
+  return { ...render(<RouterProvider router={router} />), history }
+}
+
+afterEach(() => {
+  authMock.user = cashier
+  authMock.logout.mockClear()
+  capabilitiesMock.value = {
+    device_identity: true,
+    trade_ins: true,
+    warranties: true,
+    immediate_services: true,
+    delivery: false,
+  }
+  setViewport(1024)
+  window.localStorage.clear()
+  document.documentElement.dir = "ltr"
+})
+
+describe("AppShell role nav", () => {
+  it("hides disabled device-only workflows for general retail", async () => {
+    capabilitiesMock.value = {
+      device_identity: false,
+      trade_ins: false,
+      warranties: false,
+      immediate_services: true,
+      delivery: false,
+    }
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ role: "owner" })
+
+    await user.click(await screen.findByRole("button", { name: "Inventory" }))
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("link", { name: "Devices" })
+      ).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole("link", { name: "Catalog" })).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Purchasing" }))
+    expect(
+      screen.queryByRole("link", { name: "Trade-in" })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Sales" }))
+    expect(
+      screen.queryByRole("link", { name: "Warranties" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows cashier workspaces and hides books-only options", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ role: "cashier" })
+    const sales = await screen.findByRole("button", { name: "Sales" })
+    expect(screen.getByRole("link", { name: "Home" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Customers & suppliers" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Reports" })).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Account menu for till" })
+    )
+    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Account menu for till" })
+    )
+    expect(
+      screen.queryByRole("button", { name: "Purchasing" })
+    ).not.toBeInTheDocument()
+
+    await user.click(sales)
+    expect(
+      screen.getByRole("link", { name: "Sales & returns" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Sales & returns" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Sales planning" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: "Checks" })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Inventory" }))
+    expect(screen.getByRole("link", { name: "Catalog" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: "Stock movements" })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Finance" }))
+    expect(screen.getByRole("link", { name: "Money" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: "Accounting" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("groups every owner workspace under its domain", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ role: "owner" })
+    const navigation = await screen.findByRole("navigation", { name: "Main" })
+    const directLinks = [
+      ["Home", "/"],
+      ["Customers & suppliers", "/parties"],
+      ["Reports", "/reports"],
+    ] as const
+    for (const [name, href] of directLinks) {
+      expect(within(navigation).getByRole("link", { name })).toHaveAttribute(
+        "href",
+        href
+      )
+    }
+
+    const topLevelItems = [
+      within(navigation).getByRole("link", { name: "Home" }),
+      ...["Sales", "Purchasing", "Inventory", "Finance"].map((name) =>
+        within(navigation).getByRole("button", { name })
+      ),
+      within(navigation).getByRole("link", {
+        name: "Customers & suppliers",
+      }),
+      within(navigation).getByRole("link", { name: "Reports" }),
+    ]
+    for (let index = 0; index < topLevelItems.length - 1; index += 1) {
+      expect(
+        topLevelItems[index].compareDocumentPosition(topLevelItems[index + 1]) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    }
+
+    const sections = [
+      {
+        name: "Sales",
+        links: [
+          ["Sales & returns", "/sales"],
+          ["Sales planning", "/sales-planning"],
+          ["Warranties", "/warranties"],
+        ],
+      },
+      {
+        name: "Purchasing",
+        links: [
+          ["Purchases", "/purchases"],
+          ["Purchase orders", "/purchase-orders"],
+          ["Trade-in", "/trade-ins"],
+        ],
+      },
+      {
+        name: "Inventory",
+        links: [
+          ["Catalog", "/catalog"],
+          ["Devices", "/devices"],
+          ["Stock movements", "/stock-movements"],
+          ["Stocktakes", "/stocktakes"],
+          ["Adjustments", "/adjustments"],
+          ["Transfers", "/transfers"],
+          ["Lots & expiry", "/lots"],
+        ],
+      },
+      {
+        name: "Finance",
+        links: [
+          ["Money", "/money"],
+          ["Accounting", "/accounting"],
+        ],
+      },
+    ] as const
+
+    const openedSections = new Set<string>()
+    for (const section of sections) {
+      const toggle = within(navigation).getByRole("button", {
+        name: section.name,
+      })
+      expect(toggle).toHaveAttribute("aria-expanded", "false")
+      await user.click(toggle)
+      openedSections.add(section.name)
+      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      for (const [name, href] of section.links) {
+        expect(within(navigation).getByRole("link", { name })).toHaveAttribute(
+          "href",
+          href
+        )
+      }
+      for (const otherSection of sections.filter(
+        (candidate) => candidate.name !== section.name
+      )) {
+        const remainsOpen = openedSections.has(otherSection.name)
+        expect(
+          within(navigation).getByRole("button", { name: otherSection.name })
+        ).toHaveAttribute("aria-expanded", String(remainsOpen))
+        for (const [name] of otherSection.links) {
+          const link = within(navigation).queryByRole("link", { name })
+          if (remainsOpen) {
+            expect(link).toBeInTheDocument()
+          } else {
+            expect(link).not.toBeInTheDocument()
+          }
+        }
+      }
+    }
+  })
+
+  it("shows accountant purchases and accounting", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ role: "accountant" })
+    await user.click(await screen.findByRole("button", { name: "Purchasing" }))
+    expect(screen.getByRole("link", { name: "Purchases" })).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Finance" }))
+    expect(screen.getByRole("link", { name: "Accounting" })).toBeInTheDocument()
+  })
+})
+
+describe("AppShell active nested routes", () => {
+  it("opens Inventory and marks Devices current on nested device path", async () => {
+    setViewport(1024)
+    renderShell({ path: "/devices/dev-1" })
+    expect(
+      await screen.findByRole("button", { name: "Inventory" })
+    ).toHaveAttribute("aria-expanded", "true")
+    const devices = await screen.findByRole("link", { name: "Devices" })
+    expect(devices).toHaveAttribute("aria-current", "page")
+    expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute(
+      "aria-current"
+    )
+    expect(screen.getByRole("button", { name: "Sales" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+    expect(
+      screen.queryByRole("link", { name: "Sales & returns" })
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe("AppShell grouped navigation", () => {
+  it("marks only the open section containing the current page", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ path: "/sales" })
+    const sales = await screen.findByRole("button", { name: "Sales" })
+    const inventory = screen.getByRole("button", { name: "Inventory" })
+    const salesSection = sales.closest('[data-sidebar="menu-item"]')
+    const inventorySection = inventory.closest('[data-sidebar="menu-item"]')
+
+    expect(salesSection).toHaveAttribute("data-current")
+    await user.click(inventory)
+    expect(inventory).toHaveAttribute("aria-expanded", "true")
+    expect(inventorySection).not.toHaveAttribute("data-current")
+    expect(salesSection).toHaveAttribute("data-current")
+
+    await user.click(screen.getByRole("link", { name: "Devices" }))
+    expect(await screen.findByText("Devices list")).toBeInTheDocument()
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+    expect(salesSection).not.toHaveAttribute("data-current")
+    expect(inventorySection).toHaveAttribute("data-current")
+  })
+
+  it("keeps sections open independently and navigates to the selected page", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell()
+    const sales = await screen.findByRole("button", { name: "Sales" })
+    const inventory = screen.getByRole("button", { name: "Inventory" })
+    const sidebarMenu = sales.closest('[data-sidebar="menu"]')
+
+    expect(sales).toHaveAttribute("aria-expanded", "false")
+    expect(sidebarMenu).not.toHaveAttribute("data-has-open-section")
+    expect(
+      screen.queryByRole("link", { name: "Sales & returns" })
+    ).not.toBeInTheDocument()
+    await user.click(inventory)
+    expect(inventory).toHaveAttribute("aria-expanded", "true")
+    expect(sidebarMenu).toHaveAttribute("data-has-open-section")
+    expect(screen.getByRole("link", { name: "Catalog" })).toBeInTheDocument()
+
+    await user.click(sales)
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+    expect(inventory).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("link", { name: "Catalog" })).toBeInTheDocument()
+
+    await user.click(sales)
+    expect(sales).toHaveAttribute("aria-expanded", "false")
+    expect(inventory).toHaveAttribute("aria-expanded", "true")
+    expect(sidebarMenu).toHaveAttribute("data-has-open-section")
+    await user.click(inventory)
+    expect(sidebarMenu).not.toHaveAttribute("data-has-open-section")
+    await user.click(sales)
+
+    await user.click(screen.getByRole("link", { name: "Sales & returns" }))
+    expect(
+      await screen.findByText("Sales and returns body")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Sales & returns" })
+    ).toHaveAttribute("aria-current", "page")
+  })
+
+  it("reopens the active Sales section after browser Back", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    const { history } = renderShell({ path: "/sales" })
+    const sales = await screen.findByRole("button", { name: "Sales" })
+    const inventory = screen.getByRole("button", { name: "Inventory" })
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+
+    await user.click(inventory)
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+    await user.click(screen.getByRole("link", { name: "Reports" }))
+    expect(await screen.findByText("Reports body")).toBeInTheDocument()
+
+    await act(async () => history.back())
+    expect(
+      await screen.findByText("Sales and returns body")
+    ).toBeInTheDocument()
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+    expect(inventory).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.getByRole("link", { name: "Sales & returns" })
+    ).toHaveAttribute("aria-current", "page")
+  })
+
+  it("reopens the active Sales section after browser Forward", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    const { history } = renderShell({ path: "/reports" })
+    const sales = await screen.findByRole("button", { name: "Sales" })
+    await user.click(sales)
+    await user.click(screen.getByRole("link", { name: "Sales & returns" }))
+    expect(
+      await screen.findByText("Sales and returns body")
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Inventory" }))
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+    await act(async () => history.back())
+    expect(await screen.findByText("Reports body")).toBeInTheDocument()
+    await act(async () => history.forward())
+    expect(
+      await screen.findByText("Sales and returns body")
+    ).toBeInTheDocument()
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.getByRole("link", { name: "Sales & returns" })
+    ).toHaveAttribute("aria-current", "page")
+  })
+
+  it("keeps Sales open on an invoice reached without using the sidebar", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell()
+    await user.click(
+      await screen.findByRole("link", { name: "Start sale from home" })
+    )
+    expect(
+      await screen.findByText("Sales and returns body")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Sales" })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    )
+
+    await user.click(screen.getByRole("link", { name: "Open invoice" }))
+    expect(await screen.findByText("Document body")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Sales" })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    )
+  })
+
+  it("preserves an open Sales section while visiting Reports and a document", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ path: "/sales" })
+    const sales = await screen.findByRole("button", { name: "Sales" })
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+
+    await user.click(screen.getByRole("link", { name: "Reports" }))
+    expect(await screen.findByText("Reports body")).toBeInTheDocument()
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+    await user.click(
+      screen.getByRole("link", { name: "Open document from reports" })
+    )
+    expect(await screen.findByText("Document body")).toBeInTheDocument()
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.getByRole("link", { name: "Sales & returns" })
+    ).toBeInTheDocument()
+  })
+
+  it("marks the current section when its child page is closed", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ path: "/sales" })
+    const sales = await screen.findByRole("button", { name: "Sales" })
+    await user.click(sales)
+
+    expect(sales).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.queryByRole("link", { name: "Sales & returns" })
+    ).not.toBeInTheDocument()
+    expect(sales).toHaveAttribute("aria-current", "location")
+    expect(sales.closest('[data-sidebar="menu-item"]')).not.toHaveAttribute(
+      "data-current"
+    )
+  })
+})
+
+describe("AppShell desktop collapse", () => {
+  it("shows the signed-in user and working help actions in the sidebar footer", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ role: "owner", username: "testowner" })
+
+    expect(await screen.findByText("testowner")).toBeVisible()
+    await user.click(
+      screen.getByRole("button", { name: "Account menu for testowner" })
+    )
+    const appearance = screen.getByRole("button", { name: /Appearance/ })
+    expect(appearance).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "Dark" })).toBeNull()
+    await user.click(appearance)
+    expect(appearance).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByRole("button", { name: "Dark" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+    await user.click(screen.getByRole("button", { name: "Dark" }))
+    expect(document.documentElement).toHaveClass("dark")
+    expect(screen.getByRole("button", { name: "Dark" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    await user.click(screen.getByRole("button", { name: "Help & shortcuts" }))
+    expect(screen.getByRole("button", { name: /Toggle sidebar/ })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Appearance settings" })
+    ).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Help and shortcuts" }))
+    await user.click(screen.getByRole("button", { name: "Help and shortcuts" }))
+
+    expect(screen.getByText("Help & shortcuts")).toBeVisible()
+    expect(screen.getByRole("button", { name: /Toggle sidebar/ })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Appearance settings" })
+    ).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Getting started" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Getting started" })
+    ).toBeVisible()
+  })
+
+  it("opens settings and signs out through the account menu", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    const { history } = renderShell({ role: "owner", username: "testowner" })
+    const account = await screen.findByRole("button", {
+      name: "Account menu for testowner",
+    })
+
+    await user.click(account)
+    await user.click(screen.getByRole("button", { name: /Appearance/ }))
+    await user.click(screen.getByRole("button", { name: "Settings" }))
+    const settingsDialog = await screen.findByRole("dialog", {
+      name: "Settings",
+    })
+    expect(within(settingsDialog).getByText("shop settings")).toBeVisible()
+    expect(history.location.pathname).toBe("/")
+    await user.click(
+      within(settingsDialog).getByRole("button", { name: "Close Settings" })
+    )
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull()
+
+    await user.click(account)
+    expect(screen.getByRole("button", { name: /Appearance/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+    await user.click(screen.getByRole("button", { name: "Sign out" }))
+    await waitFor(() => {
+      expect(authMock.logout).toHaveBeenCalledOnce()
+      expect(history.location.pathname).toBe("/login")
+    })
+  })
+
+  it("closes Settings when a dialog link opens another page", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    const { history } = renderShell({ role: "owner", path: "/sales" })
+    await user.click(
+      await screen.findByRole("button", { name: "Account menu for owner" })
+    )
+    await user.click(screen.getByRole("button", { name: "Settings" }))
+    const settingsDialog = await screen.findByRole("dialog", {
+      name: "Settings",
+    })
+    await user.click(
+      within(settingsDialog).getByRole("link", {
+        name: "Open catalog from Settings",
+      })
+    )
+    await waitFor(() => {
+      expect(history.location.pathname).toBe("/catalog")
+      expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull()
+    })
+  })
+
+  it("opens the Appearance section from the help menu", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ role: "owner" })
+    await user.click(
+      await screen.findByRole("button", { name: "Help and shortcuts" })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Appearance settings" })
+    )
+    const settingsDialog = await screen.findByRole("dialog", {
+      name: "Settings",
+    })
+    expect(
+      within(settingsDialog).getByText("appearance settings")
+    ).toBeVisible()
+  })
+
+  it("uses the device preference as the desktop starting state", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({
+        theme: "system",
+        direction: "ltr",
+        density: "comfortable",
+        textSize: "default",
+        motion: "system",
+        sidebar: "collapsed",
+      })
+    )
+    renderShell()
+    await screen.findByRole("button", { name: "Sales" })
+    expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+      "data-state",
+      "collapsed"
+    )
+  })
+
+  it("marks the current section in icon-only mode", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({
+        theme: "system",
+        direction: "ltr",
+        density: "comfortable",
+        textSize: "default",
+        motion: "system",
+        sidebar: "collapsed",
+      })
+    )
+    renderShell({ path: "/sales" })
+    const sales = await screen.findByRole("button", { name: "Sales" })
+
+    expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+      "data-state",
+      "collapsed"
+    )
+    expect(sales).toHaveAttribute("aria-expanded", "false")
+    expect(sales).toHaveAttribute("aria-current", "location")
+  })
+
+  it("expands the icon rail when opening a section", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({
+        theme: "system",
+        direction: "ltr",
+        density: "comfortable",
+        textSize: "default",
+        motion: "system",
+        sidebar: "collapsed",
+      })
+    )
+    const user = userEvent.setup()
+    renderShell()
+    const sales = await screen.findByRole("button", { name: "Sales" })
+    expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+      "data-state",
+      "collapsed"
+    )
+
+    await user.click(sales)
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+        "data-state",
+        "expanded"
+      )
+    })
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("link", { name: "Sales & returns" })).toBeVisible()
+  })
+
+  it("keeps the toggle before the brand in expanded and icon-only mode", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell()
+    await screen.findByRole("button", { name: "Sales" })
+    const sidebar = document.querySelector('[data-slot="sidebar"]')
+    const sidebarHeader = document.querySelector(
+      '[data-slot="sidebar-header"]'
+    ) as HTMLElement
+    const trigger = within(sidebarHeader).getByRole("button", {
+      name: "Toggle Sidebar",
+    })
+    const brand = trigger.nextElementSibling
+
+    expect(brand).toHaveTextContent("Khanect Kawave")
+    expect(brand).toHaveClass("group-data-[collapsible=icon]:sr-only")
+    expect(
+      within(screen.getByRole("main")).getByRole("button", {
+        name: "Toggle Sidebar",
+      })
+    ).toHaveClass("md:hidden")
+    expect(sidebar).toHaveAttribute("data-state", "expanded")
+    await user.click(trigger)
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+        "data-state",
+        "collapsed"
+      )
+    })
+    expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+      "data-collapsible",
+      "icon"
+    )
+    expect(
+      screen.getByRole("button", { name: "Help and shortcuts" })
+    ).toBeVisible()
+    expect(trigger).toBeVisible()
+    await user.click(trigger)
+    expect(sidebar).toHaveAttribute("data-state", "expanded")
+  })
+
+  it("keeps the sidebar toggle before the brand in RTL", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell()
+    await user.click(
+      await screen.findByRole("button", { name: "Account menu for till" })
+    )
+    await user.click(screen.getByRole("button", { name: /Appearance/ }))
+    await user.click(
+      await screen.findByRole("switch", { name: "Right-to-left (RTL)" })
+    )
+
+    const sidebar = document.querySelector('[data-slot="sidebar"]')
+    const sidebarHeader = document.querySelector(
+      '[data-slot="sidebar-header"]'
+    ) as HTMLElement
+    const trigger = within(sidebarHeader).getByRole("button", {
+      name: "Toggle Sidebar",
+    })
+    expect(document.documentElement.dir).toBe("rtl")
+    expect(sidebar).toHaveAttribute("data-side", "right")
+    expect(trigger.nextElementSibling).toHaveTextContent("Khanect Kawave")
+    await user.click(trigger)
+    expect(sidebar).toHaveAttribute("data-state", "collapsed")
+  })
+
+  it("toggles from official keyboard shortcut", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell()
+    await screen.findByRole("button", { name: "Sales" })
+    await user.keyboard("{Control>}b{/Control}")
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+        "data-state",
+        "collapsed"
+      )
+    })
+  })
+})
+
+describe("AppShell mobile drawer", () => {
+  it("opens from the page toggle and closes from the sidebar brand row", async () => {
+    setViewport(375)
+    const user = userEvent.setup()
+    renderShell()
+    const pageTrigger = await screen.findByRole("button", {
+      name: "Toggle Sidebar",
+    })
+    expect(screen.getByRole("main")).toContainElement(pageTrigger)
+
+    await user.click(pageTrigger)
+    const dialog = await screen.findByRole("dialog")
+    const sidebarHeader = dialog.querySelector(
+      '[data-slot="sidebar-header"]'
+    ) as HTMLElement
+    const sidebarTrigger = within(sidebarHeader).getByRole("button", {
+      name: "Toggle Sidebar",
+    })
+    expect(sidebarTrigger.nextElementSibling).toHaveTextContent(
+      "Khanect Kawave"
+    )
+    await user.click(sidebarTrigger)
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    })
+
+    await user.click(pageTrigger)
+    expect(await screen.findByRole("dialog")).toBeVisible()
+  })
+
+  it("closes after navigating through a nested child", async () => {
+    setViewport(375)
+    const user = userEvent.setup()
+    renderShell()
+    const trigger = await screen.findByRole("button", {
+      name: "Toggle Sidebar",
+    })
+    await user.click(trigger)
+    const dialog = await screen.findByRole("dialog")
+    const sales = within(dialog).getByRole("button", { name: "Sales" })
+    expect(sales).toHaveAttribute("aria-expanded", "false")
+    await user.click(sales)
+    expect(sales).toHaveAttribute("aria-expanded", "true")
+    const newSale = within(dialog).getByRole("link", {
+      name: "Sales & returns",
+    })
+    expect(newSale).toBeVisible()
+    await user.click(newSale)
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    })
+    expect(screen.getByText("Sales and returns body")).toBeInTheDocument()
+  })
+
+  it("closes on Escape", async () => {
+    setViewport(375)
+    const user = userEvent.setup()
+    renderShell()
+    await user.click(
+      await screen.findByRole("button", { name: "Toggle Sidebar" })
+    )
+    const dialog = await screen.findByRole("dialog")
+    dialog.focus()
+    await user.keyboard("{Escape}")
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    })
+  })
+})
+
+describe("AppShell permission pages mobile sidebar", () => {
+  it.each([
+    ["cashier", "/purchases"],
+    ["cashier", "/purchase-orders"],
+    ["cashier", "/stock-movements"],
+    ["cashier", "/stocktakes"],
+    ["cashier", "/transfers"],
+    ["cashier", "/adjustments"],
+    ["accountant", "/adjustments"],
+  ] as const)(
+    "keeps phone sidebar access for %s on the restricted %s page",
+    async (role, path) => {
+      setViewport(390)
+      const user = userEvent.setup()
+      renderShell({ role, path })
+
+      const sidebarTrigger = within(await screen.findByRole("main")).getByRole(
+        "button",
+        { name: "Toggle Sidebar" }
+      )
+      expect(sidebarTrigger).not.toHaveClass("max-md:hidden")
+
+      await user.click(sidebarTrigger)
+      expect(await screen.findByRole("dialog")).toBeVisible()
+    }
+  )
+
+  it.each([
+    ["owner", "/purchases"],
+    ["accountant", "/stocktakes"],
+    ["owner", "/adjustments"],
+  ] as const)(
+    "leaves the fallback hidden when %s has the page header at %s",
+    async (role, path) => {
+      setViewport(390)
+      renderShell({ role, path })
+
+      const sidebarTrigger = within(await screen.findByRole("main")).getByRole(
+        "button",
+        { name: "Toggle Sidebar" }
+      )
+      expect(sidebarTrigger).toHaveClass("max-md:hidden")
+    }
+  )
+})
+
+describe("AppShell Purchasing mobile dock", () => {
+  it("shows only on an accessible Purchasing page and navigates between its pages", async () => {
+    setViewport(390)
+    const user = userEvent.setup()
+    const { history } = renderShell({ role: "owner", path: "/purchases" })
+    const dock = await screen.findByRole("navigation", {
+      name: "Purchasing pages",
+    })
+    expect(
+      within(dock).getByRole("link", { name: "Purchases" })
+    ).toHaveAttribute("aria-current", "page")
+    expect(
+      within(dock).getByRole("link", { name: "Purchase orders" })
+    ).toHaveAttribute("href", "/purchase-orders")
+    expect(
+      within(dock).getByRole("link", { name: "Trade-in" })
+    ).toHaveAttribute("href", "/trade-ins")
+
+    await user.click(
+      within(dock).getByRole("link", { name: "Purchase orders" })
+    )
+    expect(await screen.findByText("Purchase orders body")).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/purchase-orders")
+    expect(
+      within(dock).getByRole("link", { name: "Purchase orders" })
+    ).toHaveAttribute("aria-current", "page")
+
+    await user.click(
+      screen.getByRole("button", { name: "Create in Purchasing" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "New purchase" })
+    )
+    expect(history.location.pathname).toBe("/purchases")
+    expect(history.location.search).toBe("?create=true")
+  })
+
+  it("obeys role and capability visibility and stays off desktop", async () => {
+    setViewport(390)
+    const cashierView = renderShell({ role: "cashier", path: "/purchases" })
+    await screen.findByRole("button", { name: "Toggle Sidebar" })
+    expect(
+      screen.queryByRole("navigation", { name: "Purchasing pages" })
+    ).toBeNull()
+    cashierView.unmount()
+
+    capabilitiesMock.value = { ...capabilitiesMock.value, trade_ins: false }
+    renderShell({ role: "owner", path: "/purchases" })
+    const dock = await screen.findByRole("navigation", {
+      name: "Purchasing pages",
+    })
+    await waitFor(() => {
+      expect(within(dock).queryByRole("link", { name: "Trade-in" })).toBeNull()
+    })
+  })
+})
+
+describe("AppShell Sales mobile dock", () => {
+  it("keeps three Sales destinations and opens New sale over the current page", async () => {
+    setViewport(320)
+    const user = userEvent.setup()
+    const { history } = renderShell({ path: "/sales" })
+    const dock = await screen.findByRole("navigation", { name: "Sales pages" })
+    expect(within(dock).getAllByRole("link")).toHaveLength(3)
+    expect(
+      within(dock).getByRole("link", { name: "Sales & returns" })
+    ).toHaveAttribute("aria-current", "page")
+    expect(
+      within(dock).getByRole("link", { name: "Sales planning" })
+    ).toHaveTextContent("Planning")
+
+    await user.click(within(dock).getByRole("link", { name: "Warranties" }))
+    expect(await screen.findByText("Warranties body")).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/warranties")
+    expect(
+      within(dock).getByRole("link", { name: "Warranties" })
+    ).toHaveAttribute("aria-current", "page")
+
+    await user.click(screen.getByRole("button", { name: "Create new sale" }))
+    expect(
+      await screen.findByRole("dialog", { name: "New sale" })
+    ).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/warranties")
+    await user.type(
+      await screen.findByRole("textbox", { name: "IMEI or serial" }),
+      "Saved draft"
+    )
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    expect(history.location.pathname).toBe("/warranties")
+    await user.click(within(dock).getByRole("link", { name: "Sales planning" }))
+    await user.click(screen.getByRole("button", { name: "Create new sale" }))
+    expect(
+      await screen.findByRole("textbox", { name: "IMEI or serial" })
+    ).toHaveValue("Saved draft")
+    expect(history.location.pathname).toBe("/sales-planning")
+  })
+
+  it("respects warranty capability and stays off non-Sales pages and desktop", async () => {
+    setViewport(390)
+    capabilitiesMock.value = { ...capabilitiesMock.value, warranties: false }
+    const mobileView = renderShell({ path: "/sales-planning" })
+    const dock = await screen.findByRole("navigation", { name: "Sales pages" })
+    await waitFor(() => {
+      expect(
+        within(dock).queryByRole("link", { name: "Warranties" })
+      ).toBeNull()
+    })
+    expect(
+      within(dock).getByRole("link", { name: "Sales planning" })
+    ).toHaveAttribute("aria-current", "page")
+    mobileView.unmount()
+
+    const purchasingView = renderShell({ path: "/purchases", role: "owner" })
+    await screen.findByRole("navigation", { name: "Purchasing pages" })
+    expect(screen.queryByRole("navigation", { name: "Sales pages" })).toBeNull()
+    purchasingView.unmount()
+
+    setViewport(1024)
+    renderShell({ path: "/sales" })
+    await screen.findByRole("button", { name: "Sales" })
+    expect(screen.queryByRole("navigation", { name: "Sales pages" })).toBeNull()
+  })
+})
+
+describe("AppShell Finance mobile dock", () => {
+  it("navigates between Finance pages and opens supported quick actions", async () => {
+    setViewport(390)
+    const user = userEvent.setup()
+    const { history } = renderShell({ role: "owner", path: "/money" })
+    const dock = await screen.findByRole("navigation", {
+      name: "Finance pages",
+    })
+    expect(within(dock).getAllByRole("link")).toHaveLength(2)
+    expect(within(dock).getByRole("link", { name: "Money" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
+
+    await user.click(within(dock).getByRole("link", { name: "Accounting" }))
+    expect(await screen.findByText("Accounting body")).toBeInTheDocument()
+    expect(
+      within(dock).getByRole("link", { name: "Accounting" })
+    ).toHaveAttribute("aria-current", "page")
+
+    await user.click(screen.getByRole("button", { name: "Create in Finance" }))
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: "Receive customer payment",
+      })
+    )
+    expect(history.location.pathname).toBe("/money")
+    expect(history.location.search).toBe("?task=customer-payment")
+
+    await user.click(screen.getByRole("button", { name: "Create in Finance" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "New accounting period" })
+    )
+    expect(history.location.pathname).toBe("/accounting")
+    expect(history.location.search).toBe("?task=new-period")
+  })
+
+  it("limits cashier options to Money and hides the dock on desktop", async () => {
+    setViewport(320)
+    const user = userEvent.setup()
+    const mobileView = renderShell({ role: "cashier", path: "/money" })
+    const dock = await screen.findByRole("navigation", {
+      name: "Finance pages",
+    })
+    expect(within(dock).getAllByRole("link")).toHaveLength(1)
+    expect(within(dock).queryByRole("link", { name: "Accounting" })).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Create in Finance" }))
+    expect(
+      await screen.findByRole("menuitem", { name: "Take customer deposit" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Pay supplier" })).toBeNull()
+    expect(
+      screen.queryByRole("menuitem", { name: "New accounting period" })
+    ).toBeNull()
+    mobileView.unmount()
+
+    setViewport(1024)
+    renderShell({ role: "owner", path: "/money" })
+    await screen.findByRole("button", { name: "Finance" })
+    expect(
+      screen.queryByRole("navigation", { name: "Finance pages" })
+    ).toBeNull()
+  })
+})
+
+describe("AppShell Inventory mobile dock", () => {
+  it("keeps key pages visible and selects More for the current overflow page", async () => {
+    setViewport(320)
+    const user = userEvent.setup()
+    const { history } = renderShell({
+      role: "owner",
+      path: "/stock-movements",
+    })
+    const dock = await screen.findByRole("navigation", {
+      name: "Inventory pages",
+    })
+    expect(within(dock).getAllByRole("link")).toHaveLength(3)
+    expect(within(dock).getByRole("link", { name: "Catalog" })).toHaveAttribute(
+      "href",
+      "/catalog"
+    )
+    expect(within(dock).getByRole("link", { name: "Devices" })).toHaveAttribute(
+      "href",
+      "/devices"
+    )
+    expect(
+      within(dock).getByRole("link", { name: "Stocktakes" })
+    ).toHaveAttribute("href", "/stocktakes")
+    expect(
+      within(dock).getByRole("button", { name: "More Inventory pages" })
+    ).toHaveAttribute("data-active")
+
+    await user.click(
+      within(dock).getByRole("button", { name: "More Inventory pages" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "Stock movements" })
+    ).toHaveAttribute("aria-current", "page")
+    expect(screen.getAllByRole("menuitem")).toHaveLength(4)
+    await user.click(screen.getByRole("menuitem", { name: "Adjustments" }))
+    expect(await screen.findByText("Adjustments body")).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/adjustments")
+    expect(
+      within(dock).getByRole("button", { name: "More Inventory pages" })
+    ).toHaveAttribute("data-active")
+
+    await user.click(within(dock).getByRole("link", { name: "Stocktakes" }))
+    expect(await screen.findByText("Stocktakes body")).toBeInTheDocument()
+    expect(
+      within(dock).getByRole("link", { name: "Stocktakes" })
+    ).toHaveAttribute("aria-current", "page")
+    expect(
+      within(dock).getByRole("button", { name: "More Inventory pages" })
+    ).not.toHaveAttribute("data-active")
+  })
+
+  it("opens supported Inventory creation flows from the separate plus menu", async () => {
+    setViewport(390)
+    const user = userEvent.setup()
+    const { history } = renderShell({ role: "owner", path: "/catalog" })
+    await screen.findByRole("navigation", { name: "Inventory pages" })
+
+    await user.click(
+      screen.getByRole("button", { name: "Create in Inventory" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Start stocktake" })
+    )
+    expect(history.location.pathname).toBe("/stocktakes")
+    expect(history.location.search).toBe("?create=true")
+
+    await user.click(
+      screen.getByRole("button", { name: "Create in Inventory" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "New adjustment" })
+    )
+    expect(history.location.pathname).toBe("/adjustments")
+    expect(history.location.search).toBe("?create=true")
+
+    await user.click(
+      screen.getByRole("button", { name: "Create in Inventory" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Add catalog item" })
+    )
+    expect(history.location.pathname).toBe("/catalog")
+    expect(history.location.search).toBe("?create=true")
+
+    await user.click(
+      screen.getByRole("button", { name: "Create in Inventory" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "New draft transfer" })
+    )
+    expect(history.location.pathname).toBe("/transfers")
+  })
+
+  it("respects role and capability limits and hides the dock on desktop", async () => {
+    setViewport(390)
+    const cashierView = renderShell({ role: "cashier", path: "/catalog" })
+    const cashierDock = await screen.findByRole("navigation", {
+      name: "Inventory pages",
+    })
+    expect(within(cashierDock).getAllByRole("link")).toHaveLength(2)
+    expect(
+      within(cashierDock).queryByRole("button", {
+        name: "More Inventory pages",
+      })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Create in Inventory" })
+    ).toBeNull()
+    cashierView.unmount()
+
+    capabilitiesMock.value = {
+      ...capabilitiesMock.value,
+      device_identity: false,
+    }
+    const limitedView = renderShell({ role: "accountant", path: "/catalog" })
+    const limitedDock = await screen.findByRole("navigation", {
+      name: "Inventory pages",
+    })
+    await waitFor(() => {
+      expect(
+        within(limitedDock).queryByRole("link", { name: "Devices" })
+      ).toBeNull()
+    })
+    expect(
+      screen.getByRole("button", { name: "Create in Inventory" })
+    ).toBeInTheDocument()
+    limitedView.unmount()
+
+    setViewport(1024)
+    renderShell({ role: "owner", path: "/catalog" })
+    await screen.findByRole("button", { name: "Inventory" })
+    expect(
+      screen.queryByRole("navigation", { name: "Inventory pages" })
+    ).toBeNull()
+  })
+})
+
+describe("AppShell unauth layout", () => {
+  it("does not reserve sidebar space on login", async () => {
+    setViewport(1024)
+    renderShell({ user: false, path: "/login" })
+    expect(await screen.findByText("Login body")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Sales" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("navigation", { name: "Main" })
+    ).not.toBeInTheDocument()
+    expect(document.querySelector('[data-slot="sidebar"]')).toBeNull()
+    expect(document.querySelector('[data-slot="sidebar-gap"]')).toBeNull()
+    expect(document.querySelector('[data-slot="sidebar-wrapper"]')).toBeNull()
+    expect(document.querySelector("header")).toBeNull()
+    expect(screen.getAllByRole("main")).toHaveLength(1)
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main")
+    expect(
+      screen.getByRole("link", { name: "Skip to main content" })
+    ).toHaveAttribute("href", "#main")
+  })
+})
+
+describe("AppShell landmarks", () => {
+  it("exposes exactly one main landmark for authenticated shell", async () => {
+    setViewport(1024)
+    renderShell()
+    await screen.findByRole("button", { name: "Sales" })
+    expect(screen.getAllByRole("main")).toHaveLength(1)
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main")
+  })
+})
+
+describe("AppShell print regression", () => {
+  it("marks the sidebar and mobile toggle as no-print", async () => {
+    setViewport(1024)
+    renderShell()
+    await screen.findByRole("button", { name: "Sales" })
+    const sidebar = document.querySelector('[data-slot="sidebar-container"]')
+    expect(sidebar).toHaveClass("no-print")
+    expect(document.querySelector("header")).toBeNull()
+    expect(
+      within(screen.getByRole("main")).getByRole("button", {
+        name: "Toggle Sidebar",
+      })
+    ).toHaveClass("no-print")
+  })
+})
+
+const LONGEST_USERNAME = "u".repeat(32)
+
+describe("AppShell authenticated chrome", () => {
+  it("omits the redundant header and leaves a compact mobile sidebar toggle", async () => {
+    setViewport(320)
+    renderShell({ role: "accountant", username: LONGEST_USERNAME })
+    const toggle = await screen.findByRole("button", { name: "Toggle Sidebar" })
+    expect(document.querySelector("header")).toBeNull()
+    expect(screen.getByRole("main")).toContainElement(toggle)
+    expect(toggle).toHaveClass("md:hidden")
+  })
+
+  it("keeps the full username accessible in the narrow account menu", async () => {
+    setViewport(320)
+    const user = userEvent.setup()
+    renderShell({ role: "accountant", username: LONGEST_USERNAME })
+    await user.click(
+      await screen.findByRole("button", { name: "Toggle Sidebar" })
+    )
+    const trigger = screen.getByRole("button", {
+      name: `Account menu for ${LONGEST_USERNAME}`,
+    })
+    const label = trigger.querySelector("span.min-w-0")
+    expect(label).toHaveClass("min-w-0", "truncate")
+    expect(label).toHaveTextContent(LONGEST_USERNAME)
+    await user.click(trigger)
+    expect(
+      screen.getByRole("heading", { name: LONGEST_USERNAME })
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible()
+  })
+
+  it.each([320, 375] as const)(
+    "keeps accountant chrome discoverable at %ipx LTR and RTL",
+    async (width) => {
+      setViewport(width)
+      const user = userEvent.setup()
+      renderShell({ role: "accountant", username: LONGEST_USERNAME })
+      await user.click(
+        await screen.findByRole("button", { name: "Toggle Sidebar" })
+      )
+      await user.click(
+        screen.getByRole("button", {
+          name: `Account menu for ${LONGEST_USERNAME}`,
+        })
+      )
+      const appearance = screen.getByRole("button", { name: /Appearance/ })
+      expect(appearance).toHaveAttribute("aria-expanded", "false")
+      await user.click(appearance)
+      const rtl = screen.getByRole("switch", { name: "Right-to-left (RTL)" })
+      const theme = screen.getByRole("button", { name: "Dark" })
+      const signOut = screen.getByRole("button", { name: "Sign out" })
+      expect(rtl).toBeVisible()
+      expect(theme).toBeVisible()
+      expect(signOut).toBeVisible()
+      expect(screen.getByText("Accountant")).toBeInTheDocument()
+      await user.click(rtl)
+      expect(rtl).toBeChecked()
+      expect(document.documentElement.dir).toBe("rtl")
+      expect(
+        screen.getByRole("switch", { name: "Right-to-left (RTL)" })
+      ).toBeVisible()
+      expect(screen.getByRole("button", { name: "Dark" })).toBeVisible()
+      expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible()
+    }
+  )
+
+  it("lets account entry own its chrome on phones", async () => {
+    setViewport(320)
+    renderShell({ user: false, path: "/login" })
+    expect(await screen.findByText("Login body")).toBeInTheDocument()
+    expect(document.querySelector("header")).toBeNull()
+    expect(screen.getAllByRole("main")).toHaveLength(1)
+    expect(
+      screen.queryByRole("button", { name: /Sign out/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("switch", { name: "RTL" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Dark" })
+    ).not.toBeInTheDocument()
+  })
+})

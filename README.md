@@ -1,0 +1,69 @@
+# Khanect Kawave
+
+Official product name: **Khanect Kawave**. Local repository slug: `khanect-kawave`.
+
+Browser-based staff POS and accounting for a Qatar shop. React/TypeScript frontend, Rust/Axum API, PostgreSQL. Internet required; no payment-provider charging.
+
+**Current state: implemented and locally tested; VPS infrastructure is live at https://kawave.khanect.com. First production owner setup and operational/business acceptance remain pending. Not production-certified.**
+
+## Start here
+
+| Document | Purpose |
+| --- | --- |
+| [Current status](docs/status.md) | What exists, what passed, and what still needs acceptance |
+| [Development](docs/development.md) | Safe setup, isolated runtime, tests and builds |
+| [Architecture](docs/architecture.md) | Source map, data flow and posting boundaries |
+| [API](docs/api.md) | Endpoints, payloads, permissions and errors |
+| [Business policies](docs/policies.md) | Binding financial/stock rules and explicit exclusions |
+| [Operations](docs/operations.md) | Readiness, recovery rehearsal and hardware checks |
+| [Product](docs/product.md) | Users, scope and product constraints |
+| [Design](DESIGN.md) | Current visual system and interaction rules |
+
+## What is present
+
+- Catalog, serialized devices/IMEIs, quantity stock, exact pack conversion, pricing and barcodes.
+- Purchases, purchase orders, partial receiving, supplier returns and reorder planning.
+- Sales, returns, quotations, accepted orders, partial fulfillment, credit controls, promotions and optional reservations.
+- Stocktakes, adjustments, internal transfers, lots, expiry and quarantine.
+- Customer/supplier balances, deposits/advances, receipts/payments, tills, card reconciliation, journals and reports.
+- Staff roles, audit, warranty records, import preview, printing/CSV and local-readiness checks.
+
+See [status](docs/status.md) for verification limits. A feature existing in code does not imply full browser, hardware or production acceptance.
+
+## Repository map
+
+```text
+backend/          Rust API, domain logic, 46 ordered migrations, unit/DB tests
+frontend/         React staff UI, feature tests, Vite+ configuration
+scripts/          Restricted backup/restore rehearsal tools and tests
+docs/             Seven current product, architecture, API, policy, setup, operation and status guides
+verification/     Latest local verification only; not application runtime
+local-backups/    Ignored safety copies and existing database backup; never seed data
+```
+
+Dependency lockfiles are authoritative: `frontend/pnpm-lock.yaml`, `backend/Cargo.lock`. Generated dependencies and builds are ignored, not business data.
+
+## Quick checks
+
+From the repository root, run `./scripts/verify-local.sh` for the normal local checks or `./scripts/verify-local.sh full` for audits and disposable-database integration tests. See [Development](docs/development.md#automated-checks) for prerequisites and the individual commands.
+
+```sh
+# From backend/
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo test -- --ignored --test-threads=1  # Docker required; owned disposable DBs
+
+# From frontend/
+pnpm exec tsc -b
+pnpm run lint
+pnpm exec vp fmt --check
+pnpm exec vp test --run --maxWorkers=1 --no-file-parallelism
+pnpm run build
+```
+
+## Safety
+
+**Do not run the newer API/bootstrap against the protected database on port 5433.** Startup automatically applies migrations. Do not overwrite or load `backend/.env` for acceptance testing, disturb existing services on 5173/8080, prune unrelated containers, or restore backups into existing business databases. Use the isolated procedure in [Development](docs/development.md).
+
+Tax calculation, statutory Qatar receipt approval, hardware certification and payment-provider charging are not delivered. Terminal payments record references only; never enter card PANs.

@@ -1,0 +1,605 @@
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use sqlx::{PgPool, Postgres, Row, Transaction};
+
+use crate::error::AppError;
+use crate::ids::new_id;
+use crate::money::money_string;
+
+use super::commerce::{
+    AllocationInput, SettlementInput, load_party_flags, money_positive, parse_settlements,
+    record_settlements, settlement_gl_lines,
+};
+use super::ledger::{
+    DocumentView, LedgerPost, account_by_purpose, credit, debit, hash_payload, load_document,
+    lock_idempotency, parse_money_field, post_ledger, record_idempotency, require_idempotency_key,
+};
+use super::subledger::{allocate, entry_for_document, insert_entry};
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct MoneyRequest {
+    pub idempotency_key: String,
+    pub period_id: String,
+    pub party_id: String,
+    pub memo: Option<String>,
+    pub settlements: Vec<SettlementInput>,
+    pub allocations: Option<Vec<AllocationInput>>,
+}
+
+pub async fn post_customer_receipt(
+    pool: &PgPool,
+    actor_id: &str,
+    request: MoneyRequest,
+) -> Result<DocumentView, AppError> {
+    post_money(
+        pool,
+        actor_id,
+        request,
+        MoneyKind {
+            doc_type: "customer_receipt",
+            prefix: "CR",
+            require_customer: true,
+            require_supplier: false,
+            inbound: true,
+            control_purpose: "ar",
+            entry_kind: "receivable",
+            entry_positive: false,
+            allocate_target_kind: "receivable",
+        },
+    )
+    .await
+}
+
+pub async fn post_supplier_payment(
+    pool: &PgPool,
+    actor_id: &str,
+    request: MoneyRequest,
+) -> Result<DocumentView, AppError> {
+    post_money(
+        pool,
+        actor_id,
+        request,
+        MoneyKind {
+            doc_type: "supplier_payment",
+            prefix: "SP",
+            require_customer: false,
+            require_supplier: true,
+            inbound: false,
+            control_purpose: "ap",
+            entry_kind: "payable",
+            entry_positive: false,
+            allocate_target_kind: "payable",
+        },
+    )
+    .await
+}
+
+pub async fn post_customer_deposit(
+    pool: &PgPool,
+    actor_id: &str,
+    request: MoneyRequest,
+) -> Result<DocumentView, AppError> {
+    post_money(
+        pool,
+        actor_id,
+        request,
+        MoneyKind {
+            doc_type: "customer_deposit",
+            prefix: "CD",
+            require_customer: true,
+            require_supplier: false,
+            inbound: true,
+            control_purpose: "customer_deposit",
+            entry_kind: "customer_deposit",
+            entry_positive: true,
+            allocate_target_kind: "receivable",
+        },
+    )
+    .await
+}
+
+pub async fn post_supplier_advance(
+    pool: &PgPool,
+    actor_id: &str,
+    request: MoneyRequest,
+) -> Result<DocumentView, AppError> {
+    post_money(
+        pool,
+        actor_id,
+        request,
+        MoneyKind {
+            doc_type: "supplier_advance",
+            prefix: "SA",
+            require_customer: false,
+            require_supplier: true,
+            inbound: false,
+            control_purpose: "supplier_advance",
+            entry_kind: "supplier_advance",
+            entry_positive: true,
+            allocate_target_kind: "payable",
+        },
+    )
+    .await
+}
+
+pub async fn post_deposit_refund(
+    pool: &PgPool,
+    actor_id: &str,
+    request: MoneyRequest,
+) -> Result<DocumentView, AppError> {
+    post_money(
+        pool,
+        actor_id,
+        request,
+        MoneyKind {
+            doc_type: "customer_deposit_refund",
+            prefix: "CDR",
+            require_customer: true,
+            require_supplier: false,
+            inbound: false,
+            control_purpose: "customer_deposit",
+            entry_kind: "customer_deposit",
+            entry_positive: false,
+            allocate_target_kind: "customer_deposit",
+        },
+    )
+    .await
+}
+
+pub async fn post_advance_refund(
+    pool: &PgPool,
+    actor_id: &str,
+    request: MoneyRequest,
+) -> Result<DocumentView, AppError> {
+    post_money(
+        pool,
+        actor_id,
+        request,
+        MoneyKind {
+            doc_type: "supplier_advance_refund",
+            prefix: "SAR",
+            require_customer: false,
+            require_supplier: true,
+            inbound: true,
+            control_purpose: "supplier_advance",
+            entry_kind: "supplier_advance",
+            entry_positive: false,
+            allocate_target_kind: "supplier_advance",
+        },
+    )
+    .await
+}
+
+struct MoneyKind {
+    doc_type: &'static str,
+    prefix: &'static str,
+    require_customer: bool,
+    require_supplier: bool,
+    inbound: bool,
+    control_purpose: &'static str,
+    entry_kind: &'static str,
+    entry_positive: bool,
+    allocate_target_kind: &'static str,
+}
+
+async fn post_money(
+    pool: &PgPool,
+    actor_id: &str,
+    request: MoneyRequest,
+    kind: MoneyKind,
+) -> Result<DocumentView, AppError> {
+    require_idempotency_key(&request.idempotency_key)?;
+    let hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
+    let mut tx = pool.begin().await?;
+    if let Some((document_id, _)) =
+        lock_idempotency(&mut tx, actor_id, &request.idempotency_key, &hash).await?
+    {
+        let view = load_document(&mut tx, &document_id).await?;
+        tx.commit().await?;
+        return Ok(view);
+    }
+    let (is_customer, is_supplier, _) = load_party_flags(&mut tx, &request.party_id).await?;
+    if kind.require_customer && !is_customer {
+        return Err(AppError::validation("party must be a customer"));
+    }
+    if kind.require_supplier && !is_supplier {
+        return Err(AppError::validation("party must be a supplier"));
+    }
+    let settlements = parse_settlements(&request.settlements)?;
+    if settlements.iter().any(|item| item.method == "on_account") {
+        return Err(AppError::validation(
+            "money documents cannot use on_account; allocate to bills instead",
+        ));
+    }
+    let total: Decimal = settlements.iter().map(|item| item.amount).sum();
+    let mut allocations = request.allocations.clone().unwrap_or_default();
+    let is_refund =
+        !kind.entry_positive && matches!(kind.entry_kind, "customer_deposit" | "supplier_advance");
+    if is_refund {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(format!(
+                "party-sub:{}:{}",
+                request.party_id, kind.entry_kind
+            ))
+            .execute(&mut *tx)
+            .await?;
+        let open_rows = sqlx::query(
+            "SELECT id, document_id, open_amount FROM subledger_entries
+             WHERE party_id = $1 AND entry_kind = $2 AND open_amount > 0
+             ORDER BY created_at
+             FOR UPDATE",
+        )
+        .bind(&request.party_id)
+        .bind(kind.entry_kind)
+        .fetch_all(&mut *tx)
+        .await?;
+        let available: Decimal = open_rows
+            .iter()
+            .map(|row| {
+                row.try_get::<Decimal, _>("open_amount")
+                    .unwrap_or(Decimal::ZERO)
+            })
+            .sum();
+        if total > available {
+            return Err(AppError::conflict(
+                "refund exceeds unallocated deposit/advance",
+            ));
+        }
+        if allocations.is_empty() {
+            let mut remain = total;
+            for row in &open_rows {
+                if remain <= Decimal::ZERO {
+                    break;
+                }
+                let open: Decimal = row.try_get("open_amount")?;
+                let take = remain.min(open);
+                let document_id: String = row.try_get("document_id")?;
+                allocations.push(AllocationInput {
+                    document_id,
+                    amount: money_string(take),
+                });
+                remain -= take;
+            }
+        }
+        let alloc_total: Decimal = allocations.iter().try_fold(Decimal::ZERO, |sum, item| {
+            Ok::<_, AppError>(sum + parse_money_field(&item.amount, "allocation amount")?)
+        })?;
+        if alloc_total != total {
+            return Err(AppError::validation(
+                "refund allocations must equal the refund amount",
+            ));
+        }
+    }
+    let (pay_lines, _) = settlement_gl_lines(
+        &mut tx,
+        &settlements,
+        None,
+        kind.inbound,
+        kind.control_purpose,
+    )
+    .await?;
+    let control = account_by_purpose(&mut tx, kind.control_purpose).await?;
+    let mut gl = pay_lines;
+    if kind.inbound {
+        gl.push(credit(
+            control,
+            total,
+            Some(request.party_id.clone()),
+            kind.doc_type,
+        ));
+    } else {
+        gl.push(debit(
+            control,
+            total,
+            Some(request.party_id.clone()),
+            kind.doc_type,
+        ));
+    }
+
+    let document_id = new_id();
+    let posted = post_ledger(
+        &mut tx,
+        actor_id,
+        LedgerPost {
+            document_id: document_id.clone(),
+            doc_type: kind.doc_type,
+            number_prefix: kind.prefix,
+            period_id: request.period_id.clone(),
+            party_id: Some(request.party_id.clone()),
+            originating_document_id: None,
+            linked_document_id: None,
+            offset_amount: None,
+            memo: request.memo.clone().unwrap_or_default(),
+            lines: gl,
+            reversal_of_journal_id: None,
+            source: kind.doc_type,
+        },
+    )
+    .await?;
+    record_settlements(&mut tx, &posted.document_id, actor_id, &settlements).await?;
+    let entry_amount = if kind.entry_positive { total } else { -total };
+    let source_entry = insert_entry(
+        &mut tx,
+        &request.party_id,
+        kind.entry_kind,
+        &posted.document_id,
+        &posted.journal_id,
+        entry_amount,
+    )
+    .await?;
+
+    let mut allocated = Decimal::ZERO;
+    for item in allocations {
+        let amount = parse_money_field(&item.amount, "allocation amount")?;
+        if amount <= Decimal::ZERO {
+            return Err(AppError::validation("allocation amount must be positive"));
+        }
+        let (target_id, _) = entry_for_document(
+            &mut tx,
+            &item.document_id,
+            kind.allocate_target_kind,
+            &request.party_id,
+        )
+        .await?;
+        if kind.doc_type == "customer_deposit" {
+            apply_deposit_to_invoice(
+                &mut tx,
+                actor_id,
+                &request.period_id,
+                &request.party_id,
+                amount,
+                &posted.document_id,
+            )
+            .await?;
+        }
+        if kind.doc_type == "supplier_advance" {
+            apply_advance_to_bill(
+                &mut tx,
+                actor_id,
+                &request.period_id,
+                &request.party_id,
+                amount,
+                &posted.document_id,
+            )
+            .await?;
+        }
+        allocate(
+            &mut tx,
+            &source_entry,
+            &target_id,
+            amount,
+            &posted.document_id,
+            actor_id,
+            kind.entry_kind,
+            kind.allocate_target_kind,
+        )
+        .await?;
+        allocated += amount;
+    }
+    if allocated > total {
+        return Err(AppError::conflict("allocations exceed document amount"));
+    }
+
+    record_idempotency(
+        &mut tx,
+        actor_id,
+        &request.idempotency_key,
+        &hash,
+        &posted.document_id,
+        Some(&posted.journal_id),
+    )
+    .await?;
+    let view = load_document(&mut tx, &posted.document_id).await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+/// Deposit cash already credited liability. Allocating to an invoice: Dr deposit Cr AR.
+async fn apply_deposit_to_invoice(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    period_id: &str,
+    party_id: &str,
+    amount: Decimal,
+    source_document_id: &str,
+) -> Result<(), AppError> {
+    let deposit = account_by_purpose(tx, "customer_deposit").await?;
+    let ar = account_by_purpose(tx, "ar").await?;
+    post_ledger(
+        tx,
+        actor_id,
+        LedgerPost {
+            document_id: new_id(),
+            doc_type: "customer_receipt",
+            number_prefix: "CDA",
+            period_id: period_id.to_string(),
+            party_id: Some(party_id.to_string()),
+            originating_document_id: Some(source_document_id.to_string()),
+            linked_document_id: None,
+            offset_amount: Some(amount),
+            memo: "allocate deposit to invoice".into(),
+            lines: vec![
+                debit(deposit, amount, Some(party_id.to_string()), "deposit apply"),
+                credit(ar, amount, Some(party_id.to_string()), "deposit apply"),
+            ],
+            reversal_of_journal_id: None,
+            source: "deposit_apply",
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+async fn apply_advance_to_bill(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    period_id: &str,
+    party_id: &str,
+    amount: Decimal,
+    source_document_id: &str,
+) -> Result<(), AppError> {
+    let advance = account_by_purpose(tx, "supplier_advance").await?;
+    let ap = account_by_purpose(tx, "ap").await?;
+    post_ledger(
+        tx,
+        actor_id,
+        LedgerPost {
+            document_id: new_id(),
+            doc_type: "supplier_payment",
+            number_prefix: "SAA",
+            period_id: period_id.to_string(),
+            party_id: Some(party_id.to_string()),
+            originating_document_id: Some(source_document_id.to_string()),
+            linked_document_id: None,
+            offset_amount: Some(amount),
+            memo: "allocate advance to bill".into(),
+            lines: vec![
+                debit(ap, amount, Some(party_id.to_string()), "advance apply"),
+                credit(advance, amount, Some(party_id.to_string()), "advance apply"),
+            ],
+            reversal_of_journal_id: None,
+            source: "advance_apply",
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn post_expense(
+    pool: &PgPool,
+    actor_id: &str,
+    request: ExpenseRequest,
+) -> Result<DocumentView, AppError> {
+    require_idempotency_key(&request.idempotency_key)?;
+    let hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
+    let mut tx = pool.begin().await?;
+    if let Some((document_id, _)) =
+        lock_idempotency(&mut tx, actor_id, &request.idempotency_key, &hash).await?
+    {
+        let view = load_document(&mut tx, &document_id).await?;
+        tx.commit().await?;
+        return Ok(view);
+    }
+    let amount = money_positive(&request.amount, "amount")?;
+    if amount <= Decimal::ZERO {
+        return Err(AppError::validation("amount must be positive"));
+    }
+    let settlements = parse_settlements(&request.settlements)?;
+    if settlements.iter().map(|item| item.amount).sum::<Decimal>() != amount {
+        return Err(AppError::validation(
+            "settlements must equal expense amount",
+        ));
+    }
+    if settlements.iter().any(|item| item.method == "on_account") {
+        return Err(AppError::validation("cash expense cannot be on_account"));
+    }
+    let category = if let Some(category_id) = request.category_id.as_deref() {
+        Some(
+            sqlx::query(
+                "SELECT name, account_id FROM expense_categories
+                 WHERE id = $1 AND is_active = TRUE FOR SHARE",
+            )
+            .bind(category_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| AppError::validation("expense category not found or inactive"))?,
+        )
+    } else {
+        None
+    };
+    let category_account: Option<String> = category
+        .as_ref()
+        .map(|row| row.try_get("account_id"))
+        .transpose()?;
+    if let (Some(requested), Some(categorized)) =
+        (request.account_id.as_deref(), category_account.as_deref())
+        && requested != categorized
+    {
+        return Err(AppError::validation(
+            "account_id must match the expense category account",
+        ));
+    }
+    let selected_account = category_account
+        .as_deref()
+        .or(request.account_id.as_deref());
+    let opex = if let Some(account_id) = selected_account {
+        let allowed: Option<bool> = sqlx::query_scalar(
+            "SELECT manual_posting_allowed FROM accounts WHERE id = $1 AND is_active = TRUE",
+        )
+        .bind(account_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        match allowed {
+            Some(true) => account_id.to_string(),
+            Some(false) => return Err(AppError::forbidden()),
+            None => return Err(AppError::validation("account not found")),
+        }
+    } else {
+        account_by_purpose(&mut tx, "opex").await?
+    };
+    let (pay_lines, _) = settlement_gl_lines(&mut tx, &settlements, None, false, "cash").await?;
+    let mut gl = vec![debit(opex.clone(), amount, None, "expense")];
+    gl.extend(pay_lines);
+    let posted = post_ledger(
+        &mut tx,
+        actor_id,
+        LedgerPost {
+            document_id: new_id(),
+            doc_type: "cash_expense",
+            number_prefix: "EX",
+            period_id: request.period_id.clone(),
+            party_id: None,
+            originating_document_id: None,
+            linked_document_id: None,
+            offset_amount: None,
+            memo: request.memo.clone().unwrap_or_default(),
+            lines: gl,
+            reversal_of_journal_id: None,
+            source: "cash_expense",
+        },
+    )
+    .await?;
+    record_settlements(&mut tx, &posted.document_id, actor_id, &settlements).await?;
+    if let Some(category) = category {
+        sqlx::query(
+            "INSERT INTO expense_document_categories (
+                document_id, category_id, category_name_snapshot, account_id_snapshot
+             ) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(&posted.document_id)
+        .bind(request.category_id.as_deref())
+        .bind(category.try_get::<String, _>("name")?)
+        .bind(&opex)
+        .execute(&mut *tx)
+        .await?;
+    }
+    record_idempotency(
+        &mut tx,
+        actor_id,
+        &request.idempotency_key,
+        &hash,
+        &posted.document_id,
+        Some(&posted.journal_id),
+    )
+    .await?;
+    let view = load_document(&mut tx, &posted.document_id).await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ExpenseRequest {
+    pub idempotency_key: String,
+    pub period_id: String,
+    pub amount: String,
+    pub category_id: Option<String>,
+    pub account_id: Option<String>,
+    pub memo: Option<String>,
+    pub settlements: Vec<SettlementInput>,
+}
+
+/// Deposit apply currently posts extra GL plus allocation. Skip extra GL when allocating
+/// receipts (AR already credited by the receipt). The extra apply is only for deposit/advance.
+pub fn _keep_money_positive(value: &str) -> Result<Decimal, AppError> {
+    money_positive(value, "amount")
+}

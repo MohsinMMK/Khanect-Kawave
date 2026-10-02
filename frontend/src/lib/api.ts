@@ -1,0 +1,1801 @@
+import { apiRequest, apiText, ApiRequestError } from "@/lib/http"
+import type {
+  Account,
+  AuthUser,
+  BalanceSheet,
+  Brand,
+  CardSettlementView,
+  CatalogAttribute,
+  CatalogBaseUnit,
+  CatalogCategory,
+  CatalogImportCommitResult,
+  CatalogImportPreview,
+  CatalogImportRow,
+  CatalogPackVersion,
+  CustomerGroup,
+  CashSessionView,
+  DailyReconciliation,
+  DeviceView,
+  DevicePage,
+  DueQueueRow,
+  DeviceWarrantyView,
+  AdjustmentSummary,
+  DocumentSummary,
+  DocumentPage,
+  DocumentView,
+  ExpenseCategory,
+  FulfillmentPreview,
+  FulfillmentRecord,
+  FulfillmentWorkspace,
+  HomeSummary,
+  InventoryAdjustment,
+  InventoryTransfer,
+  PromotionSummary,
+  PurchaseOrderSummary,
+  SalesWorkSummary,
+  SalesWorkPage,
+  TransferSummary,
+  JournalView,
+  LocalReadiness,
+  ItemPricing,
+  InventoryLocation,
+  LedgerLine,
+  Party,
+  PartyActivityPage,
+  PosBootstrap,
+  SellBootstrap,
+  PartyBalance,
+  OpenPartyDocument,
+  OpenPeriod,
+  OperationalAlert,
+  OperationalReport,
+  OperationalReportKind,
+  PartyStatementLine,
+  Period,
+  PriceGroup,
+  Promotion,
+  Product,
+  ProductTrim,
+  VariantSupplier,
+  ProfitAndLoss,
+  PurchaseOrder,
+  PurchaseOrderLineWrite,
+  PurchaseOrderReceiptLineInput,
+  PurchaseOrderReceiptResult,
+  ReorderSuggestion,
+  RetailCapabilities,
+  OrderReservation,
+  SalesWorkFulfillmentResult,
+  SalesWorkItem,
+  SalesWorkLineWrite,
+  ResolvedPrice,
+  Service,
+  ServiceImportRow,
+  SettlementInput,
+  ShopSettings,
+  StockMovementFilters,
+  StockMovementPage,
+  StocktakeSession,
+  StocktakeSummary,
+  StockValuation,
+  TradeInView,
+  TrialBalance,
+  UserRecord,
+  Variant,
+  VariantImage,
+  VariantUnitProfile,
+  WarrantyClaim,
+  WarrantyClaimSummary,
+  WarrantyClaimPage,
+  WarrantyPolicy,
+} from "@/lib/types"
+
+export type { HealthResponse, ReadyResponse } from "./api-probes"
+export { fetchHealth, fetchReady } from "./api-probes"
+export { ApiRequestError }
+
+export function login(username: string, password: string) {
+  return apiRequest<AuthUser>("POST", "/api/auth/login", {
+    skipCsrf: true,
+    body: { username, password },
+  })
+}
+
+export function logout() {
+  return apiRequest<void>("POST", "/api/auth/logout")
+}
+
+export function fetchMe() {
+  return apiRequest<AuthUser>("GET", "/api/auth/me")
+}
+
+export async function fetchMeOrNull() {
+  try {
+    return await fetchMe()
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.status === 401) {
+      return null
+    }
+    throw error
+  }
+}
+
+export function fetchPosBootstrap() {
+  return apiRequest<PosBootstrap>("GET", "/api/pos/bootstrap")
+}
+
+export function fetchSellBootstrap() {
+  return apiRequest<SellBootstrap>("GET", "/api/pos/sell-bootstrap")
+}
+
+export function fetchUsers() {
+  return apiRequest<UserRecord[]>("GET", "/api/users")
+}
+
+export function createUser(body: {
+  username: string
+  password: string
+  role: string
+}) {
+  return apiRequest<UserRecord>("POST", "/api/users", { body })
+}
+
+export function patchUser(
+  id: string,
+  body: { is_active?: boolean; password?: string }
+) {
+  return apiRequest<UserRecord>("PATCH", `/api/users/${id}`, { body })
+}
+
+export function fetchSettings() {
+  return apiRequest<ShopSettings>("GET", "/api/settings")
+}
+
+export function fetchHomeSummary() {
+  return apiRequest<HomeSummary>("GET", "/api/home-summary")
+}
+
+export function fetchLocalReadiness() {
+  return apiRequest<LocalReadiness>("GET", "/api/readiness")
+}
+
+export function patchSettings(body: {
+  shop_name?: string
+  tax_treatment?: string
+  tax_configured?: boolean
+  warranty_terms_text?: string
+  warranty_duration_days?: number | null
+  business_profile?: "electronics" | "general_retail"
+  capabilities?: RetailCapabilities
+}) {
+  return apiRequest<ShopSettings>("PATCH", "/api/settings", { body })
+}
+
+export function fetchInventoryLocations() {
+  return apiRequest<InventoryLocation[]>("GET", "/api/inventory/locations")
+}
+
+export function fetchPurchaseOrders() {
+  return apiRequest<PurchaseOrderSummary[]>("GET", "/api/purchase-orders")
+}
+
+export function fetchPurchaseOrder(id: string) {
+  return apiRequest<PurchaseOrder>("GET", `/api/purchase-orders/${id}`)
+}
+
+export function createPurchaseOrder(body: {
+  idempotency_key: string
+  supplier_id: string
+  supplier_reference?: string
+  memo?: string
+  lines: PurchaseOrderLineWrite[]
+}) {
+  return apiRequest<PurchaseOrder>("POST", "/api/purchase-orders", { body })
+}
+
+export function updatePurchaseOrder(
+  id: string,
+  body: {
+    expected_version: number
+    supplier_id: string
+    supplier_reference?: string
+    memo?: string
+    lines: PurchaseOrderLineWrite[]
+  }
+) {
+  return apiRequest<PurchaseOrder>("PUT", `/api/purchase-orders/${id}`, {
+    body,
+  })
+}
+
+export function confirmPurchaseOrder(id: string, expectedVersion: number) {
+  return apiRequest<PurchaseOrder>(
+    "POST",
+    `/api/purchase-orders/${id}/confirm`,
+    {
+      body: { expected_version: expectedVersion },
+    }
+  )
+}
+
+export function cancelPurchaseOrder(id: string, expectedVersion: number) {
+  return apiRequest<PurchaseOrder>(
+    "POST",
+    `/api/purchase-orders/${id}/cancel`,
+    {
+      body: { expected_version: expectedVersion },
+    }
+  )
+}
+
+export function receivePurchaseOrder(
+  id: string,
+  body: {
+    idempotency_key: string
+    expected_version: number
+    period_id: string
+    memo?: string
+    lines: PurchaseOrderReceiptLineInput[]
+    settlements: SettlementInput[]
+  }
+) {
+  return apiRequest<PurchaseOrderReceiptResult>(
+    "POST",
+    `/api/purchase-orders/${id}/receipts`,
+    { body }
+  )
+}
+
+export function fetchReorderPlanning() {
+  return apiRequest<ReorderSuggestion[]>("GET", "/api/reorder-planning")
+}
+
+export function fetchSalesWork() {
+  return apiRequest<SalesWorkSummary[]>("GET", "/api/sales-work")
+}
+
+export function fetchSalesWorkPage(params: {
+  search?: string
+  kind?: string
+  stage?: string
+  cursor?: string | null
+  limit?: number
+}) {
+  const search = new URLSearchParams()
+  if (params.search) search.set("search", params.search)
+  if (params.kind) search.set("kind", params.kind)
+  if (params.stage) search.set("stage", params.stage)
+  if (params.cursor) search.set("cursor", params.cursor)
+  if (params.limit) search.set("limit", String(params.limit))
+  const query = search.toString()
+  return apiRequest<SalesWorkPage>(
+    "GET",
+    `/api/sales-work/page${query ? `?${query}` : ""}`
+  )
+}
+
+export function fetchSalesWorkItem(id: string) {
+  return apiRequest<SalesWorkItem>("GET", `/api/sales-work/${id}`)
+}
+
+export function createSalesWork(body: {
+  idempotency_key: string
+  kind: SalesWorkItem["kind"]
+  party_id: string | null
+  memo?: string
+  warranty_policy_id?: string | null
+  lines: SalesWorkLineWrite[]
+}) {
+  return apiRequest<SalesWorkItem>("POST", "/api/sales-work", { body })
+}
+
+export function updateSalesWork(
+  id: string,
+  body: {
+    expected_version: number
+    kind: SalesWorkItem["kind"]
+    party_id: string | null
+    memo?: string
+    warranty_policy_id?: string | null
+    lines: SalesWorkLineWrite[]
+  }
+) {
+  return apiRequest<SalesWorkItem>("PUT", `/api/sales-work/${id}`, { body })
+}
+
+export function issueSalesQuotation(id: string, expectedVersion: number) {
+  return apiRequest<SalesWorkItem>("POST", `/api/sales-work/${id}/issue`, {
+    body: { expected_version: expectedVersion },
+  })
+}
+
+export function acceptSalesWork(
+  id: string,
+  body: {
+    expected_version: number
+    revalidation_token: string
+    price_action: "refresh" | "keep"
+  }
+) {
+  return apiRequest<SalesWorkItem>("POST", `/api/sales-work/${id}/accept`, {
+    body,
+  })
+}
+
+export function cancelSalesWork(id: string, expectedVersion: number) {
+  return apiRequest<SalesWorkItem>("POST", `/api/sales-work/${id}/cancel`, {
+    body: { expected_version: expectedVersion },
+  })
+}
+
+export function fetchOrderReservations(id: string) {
+  return apiRequest<OrderReservation[]>(
+    "GET",
+    `/api/sales-work/${id}/reservations`
+  )
+}
+
+export function reserveOrderLines(
+  id: string,
+  body: {
+    idempotency_key: string
+    location_id?: string | null
+    expires_at?: string | null
+    lines: { work_line_id: string; quantity?: string; device_id?: string }[]
+  }
+) {
+  return apiRequest<OrderReservation[]>(
+    "POST",
+    `/api/sales-work/${id}/reservations`,
+    { body }
+  )
+}
+
+export function releaseOrderReservation(id: string, reason: string) {
+  return apiRequest<OrderReservation>(
+    "POST",
+    `/api/sales-work/reservations/${id}/release`,
+    { body: { reason } }
+  )
+}
+
+export function extendOrderReservation(
+  id: string,
+  body: { reason: string; expires_at?: string | null }
+) {
+  return apiRequest<OrderReservation>(
+    "POST",
+    `/api/sales-work/reservations/${id}/extend`,
+    { body }
+  )
+}
+
+export function fulfillSalesWork(
+  id: string,
+  body: {
+    idempotency_key: string
+    expected_version: number
+    period_id: string
+    memo?: string
+    lines: { work_line_id: string; quantity: string }[]
+    settlements: SettlementInput[]
+  }
+) {
+  return apiRequest<SalesWorkFulfillmentResult>(
+    "POST",
+    `/api/sales-work/${id}/fulfillments`,
+    { body }
+  )
+}
+
+export function upsertReorderPolicy(
+  variantId: string,
+  body: {
+    reorder_point: string
+    target_quantity: string
+    preferred_supplier_id: string | null
+  }
+) {
+  return apiRequest<ReorderSuggestion>(
+    "PUT",
+    `/api/reorder-policies/${variantId}`,
+    { body }
+  )
+}
+
+export function deleteReorderPolicy(variantId: string) {
+  return apiRequest<void>("DELETE", `/api/reorder-policies/${variantId}`)
+}
+
+function stockMovementSearch(filters: StockMovementFilters, csv = false) {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== "") search.set(key, String(value))
+  }
+  if (csv) search.set("format", "csv")
+  const query = search.toString()
+  return `/api/inventory/stock-movements${query ? `?${query}` : ""}`
+}
+
+export function fetchStockMovements(filters: StockMovementFilters = {}) {
+  return apiRequest<StockMovementPage>("GET", stockMovementSearch(filters))
+}
+
+export function fetchStockMovementsCsv(filters: StockMovementFilters = {}) {
+  return apiText("GET", stockMovementSearch(filters, true))
+}
+
+export function fetchStocktakes() {
+  return apiRequest<StocktakeSummary[]>("GET", "/api/stocktakes")
+}
+
+export function createStocktake(body: {
+  note?: string
+  idempotency_key?: string
+}) {
+  return apiRequest<StocktakeSession>("POST", "/api/stocktakes", { body })
+}
+
+export function fetchStocktake(id: string) {
+  return apiRequest<StocktakeSession>("GET", `/api/stocktakes/${id}`)
+}
+
+export function recordStocktakeCounts(
+  id: string,
+  body: {
+    expected_version: number
+    recount_confirmed?: boolean
+    lines: {
+      variant_id: string
+      device_id?: string | null
+      counted_quantity: string
+    }[]
+  }
+) {
+  return apiRequest<StocktakeSession>("PUT", `/api/stocktakes/${id}/counts`, {
+    body,
+  })
+}
+
+export function rebaseStocktake(
+  id: string,
+  body: { expected_version: number }
+) {
+  return apiRequest<StocktakeSession>("POST", `/api/stocktakes/${id}/rebase`, {
+    body,
+  })
+}
+
+export function approveStocktake(
+  id: string,
+  body: {
+    expected_version: number
+    period_id: string
+    reason_code: string
+    note?: string
+    idempotency_key: string
+    surplus_costs?: {
+      variant_id: string
+      unit_cost: string
+      supplier_lot_code?: string | null
+      expiry_date?: string | null
+      supplier_id?: string | null
+    }[]
+    shortage_lots?: {
+      variant_id: string
+      lot_id?: string | null
+      quantity: string
+    }[]
+  }
+) {
+  return apiRequest<StocktakeSession>("POST", `/api/stocktakes/${id}/approve`, {
+    body,
+  })
+}
+
+export function fetchAdjustments() {
+  return apiRequest<AdjustmentSummary[]>("GET", "/api/inventory/adjustments")
+}
+
+export function createAdjustment(body: {
+  idempotency_key: string
+  period_id: string
+  location_id?: string
+  reason_code: string
+  note?: string
+  lines: {
+    variant_id: string
+    device_id?: string | null
+    quantity_change: string
+    unit_cost?: string
+    supplier_lot_code?: string
+    expiry_date?: string
+    supplier_id?: string
+    shortage_lots?: { lot_id?: string | null; quantity: string }[]
+  }[]
+}) {
+  return apiRequest<InventoryAdjustment>("POST", "/api/inventory/adjustments", {
+    body,
+  })
+}
+
+export function fetchLotSettings(variantId: string) {
+  return apiRequest<{
+    variant_id: string
+    lot_tracking: boolean
+    expiry_tracking: boolean
+    alert_window_days: number
+  }>("GET", `/api/variants/${variantId}/lot-settings`)
+}
+
+export function putLotSettings(
+  variantId: string,
+  body: {
+    lot_tracking: boolean
+    expiry_tracking: boolean
+    alert_window_days?: number
+  }
+) {
+  return apiRequest<{
+    variant_id: string
+    lot_tracking: boolean
+    expiry_tracking: boolean
+    alert_window_days: number
+  }>("PUT", `/api/variants/${variantId}/lot-settings`, { body })
+}
+
+export function fetchLotBalances(variantId: string, locationId?: string) {
+  const query = locationId
+    ? `?location_id=${encodeURIComponent(locationId)}`
+    : ""
+  return apiRequest<
+    {
+      lot_id: string | null
+      supplier_id: string | null
+      supplier_lot_code: string | null
+      expiry_date: string | null
+      location_id: string | null
+      in_transit: boolean
+      quantity: string
+      sellable: boolean
+      quarantined: boolean
+      expired: boolean
+    }[]
+  >("GET", `/api/variants/${variantId}/lot-balances${query}`)
+}
+
+export function attributeLot(
+  variantId: string,
+  body: {
+    idempotency_key: string
+    location_id: string
+    supplier_id: string
+    supplier_lot_code: string
+    expiry_date?: string | null
+    quantity: string
+    reason: string
+  }
+) {
+  return apiRequest<{ lot_id: string }>(
+    "POST",
+    `/api/variants/${variantId}/lot-attribution`,
+    { body }
+  )
+}
+
+export function fetchLotAlerts(locationId?: string) {
+  const query = locationId
+    ? `?location_id=${encodeURIComponent(locationId)}`
+    : ""
+  return apiRequest<
+    {
+      lot_id: string
+      variant_id: string
+      variant_sku: string | null
+      location_id: string
+      supplier_lot_code: string
+      expiry_date: string | null
+      quantity: string
+      status: string
+    }[]
+  >("GET", `/api/inventory/lot-alerts${query}`)
+}
+
+export function fetchTransfers() {
+  return apiRequest<TransferSummary[]>("GET", "/api/inventory/transfers")
+}
+
+export function fetchTransfer(id: string) {
+  return apiRequest<InventoryTransfer>("GET", `/api/inventory/transfers/${id}`)
+}
+
+export function createTransfer(body: {
+  source_location_id: string
+  dest_location_id: string
+  note?: string
+  idempotency_key?: string
+  lines: { variant_id: string; device_id?: string | null; quantity: string }[]
+}) {
+  return apiRequest<InventoryTransfer>("POST", "/api/inventory/transfers", {
+    body,
+  })
+}
+
+export function cancelTransfer(id: string) {
+  return apiRequest<InventoryTransfer>(
+    "POST",
+    `/api/inventory/transfers/${id}/cancel`,
+    { body: {} }
+  )
+}
+
+export function dispatchTransfer(
+  id: string,
+  body: { idempotency_key: string }
+) {
+  return apiRequest<InventoryTransfer>(
+    "POST",
+    `/api/inventory/transfers/${id}/dispatch`,
+    { body }
+  )
+}
+
+export function receiveTransfer(
+  id: string,
+  body: {
+    idempotency_key: string
+    lines: { variant_id: string; device_id?: string | null; quantity: string }[]
+  }
+) {
+  return apiRequest<InventoryTransfer>(
+    "POST",
+    `/api/inventory/transfers/${id}/receive`,
+    { body }
+  )
+}
+
+export function returnTransfer(
+  id: string,
+  body: {
+    idempotency_key: string
+    lines: { variant_id: string; device_id?: string | null; quantity: string }[]
+  }
+) {
+  return apiRequest<InventoryTransfer>(
+    "POST",
+    `/api/inventory/transfers/${id}/return`,
+    { body }
+  )
+}
+
+export function lossTransfer(
+  id: string,
+  body: {
+    idempotency_key: string
+    period_id: string
+    reason_code: string
+    note?: string
+    lines: { variant_id: string; device_id?: string | null; quantity: string }[]
+  }
+) {
+  return apiRequest<InventoryTransfer>(
+    "POST",
+    `/api/inventory/transfers/${id}/loss`,
+    { body }
+  )
+}
+
+export function createInventoryLocation(body: {
+  code: string
+  name: string
+  is_current?: boolean
+}) {
+  return apiRequest<InventoryLocation>("POST", "/api/inventory/locations", {
+    body,
+  })
+}
+
+export function patchInventoryLocation(
+  id: string,
+  body: {
+    code?: string
+    name?: string
+    is_active?: boolean
+    is_current?: boolean
+  }
+) {
+  return apiRequest<InventoryLocation>(
+    "PATCH",
+    `/api/inventory/locations/${id}`,
+    { body }
+  )
+}
+
+export function fetchAccounts() {
+  return apiRequest<Account[]>("GET", "/api/accounts")
+}
+
+export function createAccount(body: {
+  code: string
+  name: string
+  nature: string
+  report_group: string
+  account_purpose: string
+  is_control?: boolean
+  manual_posting_allowed?: boolean
+}) {
+  return apiRequest<Account>("POST", "/api/accounts", { body })
+}
+
+export function fetchPeriods() {
+  return apiRequest<Period[]>("GET", "/api/periods")
+}
+
+export function fetchOpenPeriods() {
+  return apiRequest<OpenPeriod[]>("GET", "/api/periods/open")
+}
+
+export function createPeriod(body: {
+  name: string
+  starts_on: string
+  ends_on: string
+}) {
+  return apiRequest<Period>("POST", "/api/periods", { body })
+}
+
+export function closePeriod(id: string) {
+  return apiRequest<Period>("POST", `/api/periods/${id}/close`)
+}
+
+export function reopenPeriod(id: string) {
+  return apiRequest<Period>("POST", `/api/periods/${id}/reopen`)
+}
+
+export function fetchParties() {
+  return apiRequest<Party[]>("GET", "/api/parties")
+}
+
+export function fetchParty(id: string) {
+  return apiRequest<Party>("GET", `/api/parties/${id}`)
+}
+
+export function createParty(body: {
+  display_name: string
+  is_customer: boolean
+  is_supplier: boolean
+  notes?: string
+  phone?: string
+  email?: string
+  source_context?: "directory" | "sale" | "purchase" | "trade_in"
+  customer_group_id?: string | null
+  customer_payment_terms_days?: number | null
+  customer_credit_limit?: string | null
+  supplier_payment_terms_days?: number | null
+}) {
+  return apiRequest<Party>("POST", "/api/parties", { body })
+}
+
+export function updateParty(
+  id: string,
+  body: {
+    display_name: string
+    is_customer: boolean
+    is_supplier: boolean
+    notes?: string
+    phone?: string
+    email?: string
+    customer_group_id?: string | null
+    customer_payment_terms_days?: number | null
+    customer_credit_limit?: string | null
+    supplier_payment_terms_days?: number | null
+  }
+) {
+  return apiRequest<Party>("PATCH", `/api/parties/${id}`, { body })
+}
+
+export function fetchPartyStatement(id: string) {
+  return apiRequest<PartyStatementLine[]>("GET", `/api/parties/${id}/statement`)
+}
+
+export function fetchPartyActivity(id: string, offset: number) {
+  return apiRequest<PartyActivityPage>(
+    "GET",
+    `/api/parties/${id}/activity?offset=${offset}`
+  )
+}
+
+export function archiveParty(id: string, expectedName: string, reason: string) {
+  return apiRequest<Party>("POST", `/api/parties/${id}/archive`, {
+    body: { expected_name: expectedName, reason },
+  })
+}
+
+export function restoreParty(id: string) {
+  return apiRequest<Party>("POST", `/api/parties/${id}/restore`)
+}
+
+export function fetchPartyOpenDocuments(
+  id: string,
+  entryKind: "receivable" | "payable" | "customer_deposit" | "supplier_advance"
+) {
+  return apiRequest<OpenPartyDocument[]>(
+    "GET",
+    `/api/parties/${id}/open-documents?entry_kind=${encodeURIComponent(entryKind)}`
+  )
+}
+
+export function fetchProducts() {
+  return apiRequest<Product[]>("GET", "/api/products")
+}
+
+export function fetchCatalogCategories() {
+  return apiRequest<CatalogCategory[]>("GET", "/api/catalog/categories")
+}
+
+export function createCatalogCategory(body: { name: string }) {
+  return apiRequest<CatalogCategory>("POST", "/api/catalog/categories", {
+    body,
+  })
+}
+
+export function fetchCatalogBaseUnits() {
+  return apiRequest<CatalogBaseUnit[]>("GET", "/api/catalog/base-units")
+}
+
+export function createCatalogBaseUnit(body: { name: string; symbol: string }) {
+  return apiRequest<CatalogBaseUnit>("POST", "/api/catalog/base-units", {
+    body,
+  })
+}
+
+export function updateCatalogBaseUnit(id: string, isActive: boolean) {
+  return apiRequest<CatalogBaseUnit>("PATCH", `/api/catalog/base-units/${id}`, {
+    body: { is_active: isActive },
+  })
+}
+
+export function previewCatalogImport(
+  rows: CatalogImportRow[],
+  services: ServiceImportRow[] = []
+) {
+  return apiRequest<CatalogImportPreview>(
+    "POST",
+    "/api/catalog/imports/preview",
+    {
+      body: { rows, services },
+    }
+  )
+}
+
+export function commitCatalogImport(body: {
+  idempotency_key: string
+  preview_token: string
+  rows: CatalogImportRow[]
+  services?: ServiceImportRow[]
+}) {
+  return apiRequest<CatalogImportCommitResult>(
+    "POST",
+    "/api/catalog/imports/commit",
+    { body }
+  )
+}
+
+export function fetchBrands() {
+  return apiRequest<Brand[]>("GET", "/api/brands")
+}
+
+export function createBrand(body: {
+  name: string
+  logo_base64?: string
+  logo_mime?: string
+}) {
+  return apiRequest<Brand>("POST", "/api/brands", { body })
+}
+
+export function fetchBrand(id: string) {
+  return apiRequest<Brand>("GET", `/api/brands/${encodeURIComponent(id)}`)
+}
+
+export function updateBrand(
+  id: string,
+  body: {
+    name?: string
+    is_active?: boolean
+    logo_base64?: string | null
+    logo_mime?: string
+  }
+) {
+  return apiRequest<Brand>("PATCH", `/api/brands/${encodeURIComponent(id)}`, {
+    body,
+  })
+}
+
+export function brandLogoUrl(id: string) {
+  return `/api/brands/${encodeURIComponent(id)}/logo`
+}
+
+export function createProduct(body: {
+  name: string
+  brand_id?: string | null
+  brand?: string
+  category_id?: string | null
+  attributes?: CatalogAttribute[]
+  notes?: string
+  is_active?: boolean
+}) {
+  return apiRequest<Product>("POST", "/api/products", { body })
+}
+
+export function updateProduct(
+  id: string,
+  body: {
+    name: string
+    brand_id?: string | null
+    brand?: string
+    category_id?: string | null
+    attributes?: CatalogAttribute[]
+    notes?: string
+    is_active?: boolean
+  }
+) {
+  return apiRequest<Product>("PATCH", `/api/products/${id}`, { body })
+}
+
+export function fetchVariantImages(variantId: string) {
+  return apiRequest<VariantImage[]>(
+    "GET",
+    `/api/variants/${encodeURIComponent(variantId)}/images`
+  )
+}
+
+export function createVariantImage(
+  variantId: string,
+  body: {
+    bytes_base64: string
+    mime: string
+    position?: number
+    is_primary?: boolean
+  }
+) {
+  return apiRequest<VariantImage>(
+    "POST",
+    `/api/variants/${encodeURIComponent(variantId)}/images`,
+    { body }
+  )
+}
+
+export function variantImageUrl(variantId: string, imageId: string) {
+  return `/api/variants/${encodeURIComponent(variantId)}/images/${encodeURIComponent(imageId)}`
+}
+
+export function updateVariantImage(
+  variantId: string,
+  imageId: string,
+  body: {
+    bytes_base64?: string
+    mime?: string
+    position?: number
+    is_primary?: boolean
+    is_active?: boolean
+  }
+) {
+  return apiRequest<VariantImage>(
+    "PATCH",
+    variantImageUrl(variantId, imageId),
+    { body }
+  )
+}
+
+export function deleteVariantImage(variantId: string, imageId: string) {
+  return apiRequest<void>("DELETE", variantImageUrl(variantId, imageId))
+}
+
+export function fetchVariants(productId?: string) {
+  const query = productId ? `?product_id=${encodeURIComponent(productId)}` : ""
+  return apiRequest<Variant[]>("GET", `/api/variants${query}`)
+}
+
+export function fetchVariantSuppliers(variantId: string) {
+  return apiRequest<VariantSupplier[]>(
+    "GET",
+    `/api/variants/${variantId}/suppliers`
+  )
+}
+
+export function fetchVariantByBarcode(barcode: string) {
+  return apiRequest<Variant>(
+    "GET",
+    `/api/catalog/barcodes/${encodeURIComponent(barcode)}`
+  )
+}
+
+export function createVariant(
+  productId: string,
+  body: {
+    sku: string
+    barcode?: string | null
+    name: string
+    tracking_mode: string
+    condition_default: string
+    required_identifier_kind?: string | null
+    base_unit_id?: string | null
+    trim_id?: string | null
+    is_active?: boolean
+  }
+) {
+  return apiRequest<Variant>("POST", `/api/products/${productId}/variants`, {
+    body,
+  })
+}
+
+export function updateVariant(
+  id: string,
+  body: {
+    sku: string
+    barcode?: string | null
+    name: string
+    tracking_mode: string
+    condition_default: string
+    required_identifier_kind?: string | null
+    base_unit_id?: string | null
+    trim_id?: string | null
+    is_active?: boolean
+  }
+) {
+  return apiRequest<Variant>("PATCH", `/api/variants/${id}`, { body })
+}
+
+export function assignVariantBaseUnit(id: string, baseUnitId: string | null) {
+  return apiRequest<Variant>("PATCH", `/api/variants/${id}/base-unit`, {
+    body: { base_unit_id: baseUnitId },
+  })
+}
+
+export function fetchProductTrims(productId: string) {
+  return apiRequest<ProductTrim[]>("GET", `/api/products/${productId}/trims`)
+}
+
+export function createProductTrim(productId: string, body: { name: string }) {
+  return apiRequest<ProductTrim>("POST", `/api/products/${productId}/trims`, {
+    body,
+  })
+}
+
+export function updateProductTrim(
+  productId: string,
+  trimId: string,
+  body: { name?: string; is_active?: boolean }
+) {
+  return apiRequest<ProductTrim>(
+    "PATCH",
+    `/api/products/${productId}/trims/${trimId}`,
+    { body }
+  )
+}
+
+export function deleteProductTrim(productId: string, trimId: string) {
+  return apiRequest<null>(
+    "DELETE",
+    `/api/products/${productId}/trims/${trimId}`
+  )
+}
+
+export function fetchVariantUnitProfiles() {
+  return apiRequest<VariantUnitProfile[]>("GET", "/api/catalog/unit-profiles")
+}
+
+export function validateCatalogConversion(body: {
+  pack_version_id: string
+  quantity: string
+}) {
+  return apiRequest<{
+    pack_version_id: string
+    transaction_quantity: string
+    stock_quantity: string
+    stock_precision_class: string
+  }>("POST", "/api/catalog/conversions/validate", { body })
+}
+
+export function configureVariantUnit(
+  id: string,
+  body: {
+    idempotency_key: string
+    expected_version: number
+    base_unit_id: string
+    stock_precision_class: "whole" | "measured"
+  }
+) {
+  return apiRequest<VariantUnitProfile>(
+    "PUT",
+    `/api/variants/${id}/unit-profile`,
+    { body }
+  )
+}
+
+export function createCatalogPack(
+  variantId: string,
+  body: {
+    idempotency_key: string
+    expected_variant_version: number
+    name: string
+    symbol: string
+    stock_numerator: string
+    stock_denominator: string
+  }
+) {
+  return apiRequest<CatalogPackVersion>(
+    "POST",
+    `/api/variants/${variantId}/packs`,
+    { body }
+  )
+}
+
+export function reviseCatalogPack(
+  packVersionId: string,
+  body: {
+    idempotency_key: string
+    expected_variant_version: number
+    name: string
+    symbol: string
+    stock_numerator: string
+    stock_denominator: string
+  }
+) {
+  return apiRequest<CatalogPackVersion>(
+    "POST",
+    `/api/catalog/packs/${packVersionId}/versions`,
+    { body }
+  )
+}
+
+export function fetchServices() {
+  return apiRequest<Service[]>("GET", "/api/services")
+}
+
+export function createService(body: {
+  name: string
+  notes?: string
+  is_active?: boolean
+}) {
+  return apiRequest<Service>("POST", "/api/services", { body })
+}
+
+export function updateService(
+  id: string,
+  body: {
+    name: string
+    notes?: string
+    is_active?: boolean
+  }
+) {
+  return apiRequest<Service>("PATCH", `/api/services/${id}`, { body })
+}
+
+export function fetchPriceGroups() {
+  return apiRequest<PriceGroup[]>("GET", "/api/pricing/groups")
+}
+
+export function createPriceGroup(body: {
+  name: string
+  is_default?: boolean
+  is_active?: boolean
+}) {
+  return apiRequest<PriceGroup>("POST", "/api/pricing/groups", { body })
+}
+
+export function updatePriceGroup(
+  id: string,
+  body: { name: string; is_default?: boolean; is_active?: boolean }
+) {
+  return apiRequest<PriceGroup>("PATCH", `/api/pricing/groups/${id}`, {
+    body,
+  })
+}
+
+export function fetchCustomerGroups() {
+  return apiRequest<CustomerGroup[]>("GET", "/api/customer-groups")
+}
+
+export function createCustomerGroup(body: {
+  name: string
+  price_group_id?: string | null
+  payment_terms_days: number
+  credit_limit?: string | null
+  is_active?: boolean
+}) {
+  return apiRequest<CustomerGroup>("POST", "/api/customer-groups", { body })
+}
+
+export function updateCustomerGroup(
+  id: string,
+  body: {
+    name: string
+    price_group_id?: string | null
+    payment_terms_days: number
+    credit_limit?: string | null
+    is_active?: boolean
+  }
+) {
+  return apiRequest<CustomerGroup>("PATCH", `/api/customer-groups/${id}`, {
+    body,
+  })
+}
+
+export function fetchItemPricing(kind: "variant" | "service", id: string) {
+  return apiRequest<ItemPricing>("GET", `/api/pricing/items/${kind}/${id}`)
+}
+
+export function replaceItemPricing(
+  kind: "variant" | "service",
+  id: string,
+  body: {
+    base_selling_price: string | null
+    group_prices: { price_group_id: string; selling_price: string }[]
+  }
+) {
+  return apiRequest<ItemPricing>("PUT", `/api/pricing/items/${kind}/${id}`, {
+    body,
+  })
+}
+
+export function previewPromotions(body: {
+  party_id?: string | null
+  lines: { item_kind: "variant" | "service"; item_id: string; gross: string }[]
+}) {
+  return apiRequest<{ discount: string; net: string; token: string }>(
+    "POST",
+    "/api/promotions/preview",
+    { body }
+  )
+}
+
+export function fetchPromotions() {
+  return apiRequest<PromotionSummary[]>("GET", "/api/promotions")
+}
+
+export function fetchPromotion(id: string) {
+  return apiRequest<Promotion>("GET", `/api/promotions/${id}`)
+}
+
+export function createPromotion(body: {
+  name: string
+  discount_kind: "percentage" | "fixed_qar"
+  discount_value: string
+  priority: number
+  starts_at_qatar: string
+  ends_at_qatar: string
+  item_eligibilities?: { item_kind: "variant" | "service"; item_id: string }[]
+  category_ids?: string[]
+  customer_group_ids?: string[]
+  is_active?: boolean
+}) {
+  return apiRequest<Promotion>("POST", "/api/promotions", { body })
+}
+
+export function updatePromotion(
+  id: string,
+  body: Parameters<typeof createPromotion>[0]
+) {
+  return apiRequest<Promotion>("PATCH", `/api/promotions/${id}`, { body })
+}
+
+export function resolvePrice(
+  kind: "variant" | "service",
+  id: string,
+  partyId?: string
+) {
+  const params = new URLSearchParams({ item_kind: kind, item_id: id })
+  if (partyId) params.set("party_id", partyId)
+  return apiRequest<ResolvedPrice>("GET", `/api/pricing/resolve?${params}`)
+}
+
+export function fetchDocuments(docType?: string) {
+  const query = docType ? `?doc_type=${encodeURIComponent(docType)}` : ""
+  return apiRequest<DocumentSummary[]>("GET", `/api/documents${query}`)
+}
+
+export function fetchDocumentPage(filters: {
+  scope:
+    | "sale"
+    | "sale_return"
+    | "purchases"
+    | "supplier_purchase"
+    | "customer_purchase"
+    | "purchase_return"
+  search?: string
+  date_from?: string
+  date_to?: string
+  oldest_first?: boolean
+  offset?: number
+  limit?: number
+}) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== "") params.set(key, String(value))
+  }
+  return apiRequest<DocumentPage>("GET", `/api/documents/page?${params}`)
+}
+
+export function fetchDocument(id: string) {
+  return apiRequest<DocumentView>("GET", `/api/documents/${id}`)
+}
+
+export function fetchOriginReturns(id: string) {
+  return apiRequest<DocumentView[]>("GET", `/api/documents/${id}/returns`)
+}
+
+export function fetchFulfillments(id: string) {
+  return apiRequest<FulfillmentWorkspace>(
+    "GET",
+    `/api/documents/${id}/fulfillments`
+  )
+}
+
+export function createFulfillment(
+  id: string,
+  body: {
+    idempotency_key: string
+    mode: "pickup" | "delivery" | "immediate_service"
+    address?: string
+    notes?: string
+    lines: { line_no: number; quantity: string }[]
+  }
+) {
+  return apiRequest<FulfillmentRecord>(
+    "POST",
+    `/api/documents/${id}/fulfillments`,
+    { body }
+  )
+}
+
+export function transitionFulfillment(
+  id: string,
+  body: {
+    idempotency_key: string
+    expected_version: number
+    status: string
+    note?: string
+  }
+) {
+  return apiRequest<FulfillmentRecord>(
+    "POST",
+    `/api/fulfillments/${id}/transition`,
+    { body }
+  )
+}
+
+export function fetchFulfillmentPreview(id: string) {
+  return apiRequest<FulfillmentPreview>(
+    "GET",
+    `/api/fulfillments/${id}/preview`
+  )
+}
+
+export function reverseDocument(
+  id: string,
+  body: { idempotency_key: string; period_id: string; memo?: string }
+) {
+  return apiRequest<DocumentView>("POST", `/api/documents/${id}/reverse`, {
+    body,
+  })
+}
+
+export function postPurchase(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/purchases", { body })
+}
+
+export function postSale(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/sales", { body })
+}
+
+export function previewSaleReturn(body: {
+  original_sale_id: string
+  devices?: { device_id: string }[]
+  accessories?: { variant_id: string; quantity: string }[]
+  services?: { service_id: string; quantity?: string }[]
+}) {
+  return apiRequest<{ gross: string; net: string; allocation_mode: string }>(
+    "POST",
+    "/api/sales/returns/preview",
+    { body }
+  )
+}
+
+export function postSaleReturn(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/sales/returns", { body })
+}
+
+export function postPurchaseReturn(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/purchases/returns", { body })
+}
+
+export function postTradeIn(body: unknown) {
+  return apiRequest<TradeInView>("POST", "/api/trade-ins", { body })
+}
+
+export function postReceipt(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/receipts", { body })
+}
+
+export function postPayment(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/payments", { body })
+}
+
+export function postDeposit(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/deposits", { body })
+}
+
+export function postDepositRefund(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/deposits/refunds", { body })
+}
+
+export function postAdvance(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/advances", { body })
+}
+
+export function postAdvanceRefund(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/advances/refunds", { body })
+}
+
+export function postExpense(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/expenses", { body })
+}
+
+export function fetchExpenseCategories(includeInactive = false) {
+  const query = includeInactive ? "?include_inactive=true" : ""
+  return apiRequest<ExpenseCategory[]>("GET", `/api/expense-categories${query}`)
+}
+
+export function createExpenseCategory(body: {
+  name: string
+  account_id: string
+  is_active?: boolean
+}) {
+  return apiRequest<ExpenseCategory>("POST", "/api/expense-categories", {
+    body,
+  })
+}
+
+export function updateExpenseCategory(
+  id: string,
+  body: { name: string; account_id: string; is_active?: boolean }
+) {
+  return apiRequest<ExpenseCategory>("PATCH", `/api/expense-categories/${id}`, {
+    body,
+  })
+}
+
+export function fetchDueQueue(entryKind: "receivable" | "payable") {
+  return apiRequest<DueQueueRow[]>(
+    "GET",
+    `/api/due-queue?entry_kind=${entryKind}`
+  )
+}
+
+export function postOpening(body: unknown) {
+  return apiRequest<DocumentView>("POST", "/api/opening-balances", { body })
+}
+
+export function postJournal(body: unknown) {
+  return apiRequest<JournalView>("POST", "/api/journals", { body })
+}
+
+export function fetchJournal(id: string) {
+  return apiRequest<JournalView>("GET", `/api/journals/${id}`)
+}
+
+export function fetchDevices(params?: {
+  imei?: string
+  serial?: string
+  status?: string
+}) {
+  const search = new URLSearchParams()
+  if (params?.imei) search.set("imei", params.imei)
+  if (params?.serial) search.set("serial", params.serial)
+  if (params?.status) search.set("status", params.status)
+  const query = search.toString()
+  return apiRequest<DeviceView[]>(
+    "GET",
+    `/api/devices${query ? `?${query}` : ""}`
+  )
+}
+
+export function fetchDevicePage(params: {
+  imei?: string
+  serial?: string
+  status?: string
+  cursor?: string | null
+  limit?: number
+}) {
+  const search = new URLSearchParams()
+  if (params.imei) search.set("imei", params.imei)
+  if (params.serial) search.set("serial", params.serial)
+  if (params.status) search.set("status", params.status)
+  if (params.cursor) search.set("cursor", params.cursor)
+  if (params.limit) search.set("limit", String(params.limit))
+  const query = search.toString()
+  return apiRequest<DevicePage>(
+    "GET",
+    `/api/devices/page${query ? `?${query}` : ""}`
+  )
+}
+
+export function fetchDevice(id: string) {
+  return apiRequest<DeviceView>("GET", `/api/devices/${id}`)
+}
+
+export function correctIdentifier(
+  deviceId: string,
+  body: {
+    identifier_id: string
+    new_value: string
+    manufacturer_scope?: string | null
+    reason: string
+  }
+) {
+  return apiRequest<DeviceView>(
+    "POST",
+    `/api/devices/${deviceId}/identifier-corrections`,
+    { body }
+  )
+}
+
+export function releaseDeviceHold(deviceId: string) {
+  return apiRequest<DeviceView>("POST", `/api/devices/${deviceId}/release-hold`)
+}
+
+export function writeOffDevice(
+  deviceId: string,
+  body: { idempotency_key: string; period_id: string; memo?: string }
+) {
+  return apiRequest<DocumentView>(
+    "POST",
+    `/api/devices/${deviceId}/write-off`,
+    {
+      body,
+    }
+  )
+}
+
+export function fetchCashSessions() {
+  return apiRequest<CashSessionView[]>("GET", "/api/cash-sessions")
+}
+
+export function fetchCashSession(id: string) {
+  return apiRequest<CashSessionView>("GET", `/api/cash-sessions/${id}`)
+}
+
+export function fetchCashReconciliation(id: string) {
+  return apiRequest<DailyReconciliation>(
+    "GET",
+    `/api/cash-sessions/${id}/reconciliation`
+  )
+}
+
+export function openCashSession(body: {
+  opening_cash: string
+  notes?: string
+}) {
+  return apiRequest<CashSessionView>("POST", "/api/cash-sessions", { body })
+}
+
+export function moveCash(
+  id: string,
+  body: {
+    idempotency_key: string
+    period_id: string
+    kind: string
+    amount: string
+    memo?: string
+  }
+) {
+  return apiRequest<DocumentView>(
+    "POST",
+    `/api/cash-sessions/${id}/movements`,
+    {
+      body,
+    }
+  )
+}
+
+export function closeCashSession(
+  id: string,
+  body: {
+    idempotency_key: string
+    period_id: string
+    counted_cash: string
+    notes?: string
+  }
+) {
+  return apiRequest<CashSessionView>("POST", `/api/cash-sessions/${id}/close`, {
+    body,
+  })
+}
+
+export function postCardSettlement(body: unknown) {
+  return apiRequest<CardSettlementView>("POST", "/api/card-settlements", {
+    body,
+  })
+}
+
+export function fetchTrialBalance(asOf?: string) {
+  const query = asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""
+  return apiRequest<TrialBalance>("GET", `/api/reports/trial-balance${query}`)
+}
+
+export function fetchTrialBalanceCsv(asOf?: string) {
+  const params = new URLSearchParams({ format: "csv" })
+  if (asOf) params.set("as_of", asOf)
+  return apiText("GET", `/api/reports/trial-balance?${params.toString()}`)
+}
+
+export function fetchProfitAndLossCsv(fromDate?: string, toDate?: string) {
+  const params = new URLSearchParams({ format: "csv" })
+  if (fromDate) params.set("from_date", fromDate)
+  if (toDate) params.set("to_date", toDate)
+  return apiText("GET", `/api/reports/profit-and-loss?${params.toString()}`)
+}
+
+export function fetchBalanceSheetCsv(asOf?: string) {
+  const params = new URLSearchParams({ format: "csv" })
+  if (asOf) params.set("as_of", asOf)
+  return apiText("GET", `/api/reports/balance-sheet?${params.toString()}`)
+}
+
+export function fetchProfitAndLoss(fromDate?: string, toDate?: string) {
+  const params = new URLSearchParams()
+  if (fromDate) params.set("from_date", fromDate)
+  if (toDate) params.set("to_date", toDate)
+  const query = params.toString()
+  return apiRequest<ProfitAndLoss>(
+    "GET",
+    `/api/reports/profit-and-loss${query ? `?${query}` : ""}`
+  )
+}
+
+export function fetchBalanceSheet(asOf?: string) {
+  const query = asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""
+  return apiRequest<BalanceSheet>("GET", `/api/reports/balance-sheet${query}`)
+}
+
+export function fetchGeneralLedger(params?: {
+  account_id?: string
+  from_date?: string
+  to_date?: string
+}) {
+  const search = new URLSearchParams()
+  if (params?.account_id) search.set("account_id", params.account_id)
+  if (params?.from_date) search.set("from_date", params.from_date)
+  if (params?.to_date) search.set("to_date", params.to_date)
+  const query = search.toString()
+  return apiRequest<LedgerLine[]>(
+    "GET",
+    `/api/reports/general-ledger${query ? `?${query}` : ""}`
+  )
+}
+
+export function fetchStockValuation() {
+  return apiRequest<StockValuation>("GET", "/api/reports/stock-valuation")
+}
+
+export function fetchStockValuationCsv() {
+  return apiText("GET", "/api/reports/stock-valuation?format=csv")
+}
+
+export function fetchAr() {
+  return apiRequest<PartyBalance[]>("GET", "/api/reports/ar")
+}
+
+export function fetchAp() {
+  return apiRequest<PartyBalance[]>("GET", "/api/reports/ap")
+}
+
+export function fetchArCsv() {
+  return apiText("GET", "/api/reports/ar?format=csv")
+}
+
+export function fetchApCsv() {
+  return apiText("GET", "/api/reports/ap?format=csv")
+}
+
+export type OperationalReportFilters = {
+  from_date?: string
+  to_date?: string
+  location_id?: string
+  entry_kind?: string
+  cursor?: string
+  limit?: number
+}
+
+function operationalReportSearch(
+  filters: OperationalReportFilters,
+  format?: "csv"
+) {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== "") search.set(key, String(value))
+  }
+  if (format) search.set("format", format)
+  return search.toString()
+}
+
+export function fetchOperationalReport(
+  kind: OperationalReportKind,
+  filters: OperationalReportFilters
+) {
+  const query = operationalReportSearch(filters)
+  return apiRequest<OperationalReport>(
+    "GET",
+    `/api/reports/operational/${kind}${query ? `?${query}` : ""}`
+  )
+}
+
+export function fetchOperationalReportCsv(
+  kind: OperationalReportKind,
+  filters: Omit<OperationalReportFilters, "cursor" | "limit">
+) {
+  const query = operationalReportSearch(filters, "csv")
+  return apiText("GET", `/api/reports/operational/${kind}?${query}`)
+}
+
+export function fetchOperationalAlerts() {
+  return apiRequest<OperationalAlert[]>("GET", "/api/operational-alerts")
+}
+
+export function fetchDeviceWarranties() {
+  return apiRequest<DeviceWarrantyView[]>("GET", "/api/device-warranties")
+}
+
+export function fetchWarrantyPolicies() {
+  return apiRequest<WarrantyPolicy[]>("GET", "/api/warranty-policies")
+}
+
+export function createWarrantyPolicy(body: {
+  name: string
+  duration_days?: number | null
+  coverage_text?: string
+}) {
+  return apiRequest<WarrantyPolicy>("POST", "/api/warranty-policies", { body })
+}
+
+export function fetchWarrantyClaims() {
+  return apiRequest<WarrantyClaimSummary[]>("GET", "/api/warranty-claims")
+}
+
+export function fetchWarrantyClaimPage(params: {
+  search?: string
+  status?: string
+  cursor?: string | null
+  limit?: number
+}) {
+  const search = new URLSearchParams()
+  if (params.search) search.set("search", params.search)
+  if (params.status) search.set("status", params.status)
+  if (params.cursor) search.set("cursor", params.cursor)
+  if (params.limit) search.set("limit", String(params.limit))
+  const query = search.toString()
+  return apiRequest<WarrantyClaimPage>(
+    "GET",
+    `/api/warranty-claims/page${query ? `?${query}` : ""}`
+  )
+}
+
+export function fetchWarrantyClaim(id: string) {
+  return apiRequest<WarrantyClaim>("GET", `/api/warranty-claims/${id}`)
+}
+
+export function createWarrantyClaim(body: {
+  warranty_id: string
+  notes?: string
+}) {
+  return apiRequest<WarrantyClaim>("POST", "/api/warranty-claims", { body })
+}
+
+export function patchWarrantyClaim(
+  id: string,
+  body: { expected_version: number; status?: string; notes?: string }
+) {
+  return apiRequest<WarrantyClaim>("PATCH", `/api/warranty-claims/${id}`, {
+    body,
+  })
+}

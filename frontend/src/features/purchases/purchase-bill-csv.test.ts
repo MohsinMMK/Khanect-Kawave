@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vite-plus/test"
+
+import type { DocumentView, Party } from "@/lib/types"
+import { buildPurchaseBillsCsv } from "./purchase-bill-csv"
+
+describe("buildPurchaseBillsCsv", () => {
+  it("exports filtered posted facts while neutralizing formulas and preserving long identifiers", () => {
+    const documents = [
+      {
+        id: "ret-1",
+        doc_type: "purchase_return",
+        status: "posted",
+        doc_number: "PR-000001",
+        period_id: "period-1",
+        party_id: "party-1",
+        originating_document_id: "purchase-1",
+        linked_document_id: null,
+        currency: "QAR",
+        memo: "",
+        offset_amount: null,
+        posted_at: "2026-09-12T08:42:00Z",
+        journal_id: "journal-1",
+        tax_status: "not_configured",
+        tax_applied: false,
+        lines: [
+          {
+            line_no: 1,
+            line_kind: "device",
+            variant_id: "variant-1",
+            device_id: "device-1",
+            service_id: null,
+            quantity: "-1.0000",
+            unit_price: "-900.00",
+            unit_cost: "-900.00",
+            line_amount: "-900.00",
+            memo: "",
+            identity: {
+              recorded_at_posting: true,
+              product_name: "Phone",
+              variant_name: "128GB",
+              sku: "SKU-1",
+              imeis: ["111111111111111", "222222222222222"],
+              serial: "=unsafe",
+              serial_manufacturer_scope: null,
+              service_name: null,
+            },
+          },
+        ],
+        journal_lines: [],
+        settlements: [],
+        original_on_account: "0.00",
+      },
+    ] satisfies DocumentView[]
+    const parties = [
+      {
+        id: "party-1",
+        display_name: "=SUM(1,2)",
+        is_customer: false,
+        is_supplier: true,
+        notes: "",
+        customer_group_id: null,
+        customer_group_name: null,
+        customer_payment_terms_days: null,
+        supplier_payment_terms_days: null,
+        effective_customer_payment_terms_days: 0,
+        effective_supplier_payment_terms_days: 0,
+        is_active: true,
+      },
+    ] satisfies Party[]
+
+    const csv = buildPurchaseBillsCsv(
+      documents,
+      parties,
+      () => "12 Sept 2026, 11:42"
+    )
+
+    expect(csv).toContain('"\'=SUM(1,2)"')
+    expect(csv).toContain("'111111111111111")
+    expect(csv).toContain("'222222222222222")
+    expect(csv).toContain("'=unsafe")
+    expect(csv).toContain('"\'-900.00"')
+  })
+})

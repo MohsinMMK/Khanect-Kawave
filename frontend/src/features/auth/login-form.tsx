@@ -1,0 +1,169 @@
+import { useState } from "react"
+import { useForm } from "@tanstack/react-form"
+import { useNavigate } from "@tanstack/react-router"
+
+import { AccountHelp, AccountPasswordInput } from "@/components/account-fields"
+import { toFieldErrors, requiredTrimmed } from "@/components/form-utils"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { useAuth } from "@/lib/auth"
+import { ApiRequestError } from "@/lib/http"
+
+export function LoginForm() {
+  const { login } = useAuth()
+  const navigate = useNavigate()
+  const [showPassword, setShowPassword] = useState(false)
+  const [serverError, setServerError] = useState<{
+    title: string
+    message: string
+    retryable: boolean
+  } | null>(null)
+
+  const form = useForm({
+    defaultValues: {
+      username: "",
+      password: "",
+    },
+    onSubmit: async ({ value }) => {
+      setServerError(null)
+      try {
+        const user = await login(value.username.trim(), value.password)
+        await navigate({ to: user.role === "owner" ? "/onboarding" : "/" })
+      } catch (error) {
+        if (error instanceof ApiRequestError && error.status === 401) {
+          setServerError({
+            title: "Sign-in failed",
+            message: "Invalid username or password.",
+            retryable: false,
+          })
+          return
+        }
+        setServerError({
+          title: "Service unavailable",
+          message:
+            "We could not reach sign-in service. Check connection and retry.",
+          retryable: true,
+        })
+      }
+    },
+  })
+
+  return (
+    <form
+      className="mx-auto flex w-full max-w-md flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        void form.handleSubmit()
+      }}
+    >
+      {serverError ? (
+        <Alert variant="destructive">
+          <AlertTitle>{serverError.title}</AlertTitle>
+          <AlertDescription layout="inline-action">
+            <span>{serverError.message}</span>
+            {serverError.retryable ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void form.handleSubmit()}
+              >
+                Retry
+              </Button>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <FieldGroup density="form-compact">
+        <form.Field
+          name="username"
+          validators={{
+            onSubmit: ({ value }) => requiredTrimmed(value, "Username"),
+          }}
+        >
+          {(field) => {
+            const invalid = field.state.meta.errors.length > 0
+            return (
+              <Field data-invalid={invalid || undefined}>
+                <div className="flex min-h-6 items-center gap-2">
+                  <FieldLabel htmlFor={field.name}>Username</FieldLabel>
+                  <AccountHelp label="About username">
+                    Use the username supplied by your business owner. For access
+                    or a password reset, contact your owner.
+                  </AccountHelp>
+                  <span id="username-hint" className="sr-only">
+                    Use the username supplied by your business owner. For access
+                    or a password reset, contact your owner.
+                  </span>
+                </div>
+                <Input
+                  id={field.name}
+                  name={field.name}
+                  autoComplete="username"
+                  value={field.state.value}
+                  aria-invalid={invalid}
+                  aria-describedby={
+                    invalid ? "username-hint username-error" : "username-hint"
+                  }
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                />
+                <FieldError
+                  id="username-error"
+                  errors={toFieldErrors(field.state.meta.errors)}
+                />
+              </Field>
+            )
+          }}
+        </form.Field>
+        <form.Field
+          name="password"
+          validators={{
+            onSubmit: ({ value }) => requiredTrimmed(value, "Password"),
+          }}
+        >
+          {(field) => {
+            const invalid = field.state.meta.errors.length > 0
+            return (
+              <Field data-invalid={invalid || undefined}>
+                <div className="flex min-h-6 items-center gap-2">
+                  <FieldLabel htmlFor={field.name}>Password</FieldLabel>
+                </div>
+                <AccountPasswordInput
+                  id={field.name}
+                  name={field.name}
+                  visible={showPassword}
+                  onVisibilityChange={setShowPassword}
+                  autoComplete="current-password"
+                  value={field.state.value}
+                  aria-invalid={invalid}
+                  aria-describedby={invalid ? "password-error" : undefined}
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                />
+                <FieldError
+                  id="password-error"
+                  errors={toFieldErrors(field.state.meta.errors)}
+                />
+              </Field>
+            )
+          }}
+        </form.Field>
+        <form.Subscribe selector={(state) => state.isSubmitting}>
+          {(pending) => (
+            <Button type="submit" size="lg" disabled={pending}>
+              {pending ? "Signing in…" : "Sign in"}
+            </Button>
+          )}
+        </form.Subscribe>
+      </FieldGroup>
+    </form>
+  )
+}

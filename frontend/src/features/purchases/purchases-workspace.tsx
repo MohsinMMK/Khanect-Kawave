@@ -1,0 +1,1927 @@
+import { RecordPanel } from "@/components/ui/record-panel"
+import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import { StepFlow, StepPanel } from "@/components/step-flow"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { HugeiconsIcon } from "@hugeicons/react"
+import {
+  Add01Icon,
+  CircleQuestionMarkIcon,
+  Download04Icon,
+  MoreVerticalIcon,
+  Package01Icon,
+} from "@hugeicons/core-free-icons"
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
+
+import { AppSelect } from "@/components/app-select"
+import { errorMessage } from "@/components/form-utils"
+import { MoneyText } from "@/components/money-text"
+import { PageHeader } from "@/components/page-header"
+import { PeriodField } from "@/components/period-field"
+import { PostingReview } from "@/components/posting-review"
+import { ErrorAlert, PermissionAlert } from "@/components/query-state"
+import { SettlementFields } from "@/components/settlement-fields"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { SidebarTrigger } from "@/components/ui/sidebar"
+import { Spinner } from "@/components/ui/spinner"
+import { Checkbox } from "@/components/ui/checkbox"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldSet,
+  FieldLegend,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import {
+  fetchDevices,
+  fetchDocument,
+  fetchDocumentPage,
+  fetchDocuments,
+  fetchParties,
+  fetchPeriods,
+  fetchVariantUnitProfiles,
+  fetchVariants,
+  postPurchase,
+  postPurchaseReturn,
+  validateCatalogConversion,
+} from "@/lib/api"
+import { useAuth } from "@/lib/auth"
+import { QuickPartySheet } from "@/features/parties/quick-party-sheet"
+import { useIdempotencyKey } from "@/lib/idempotency"
+import { useOriginReturnDocuments } from "@/lib/document-list"
+import { keys } from "@/lib/query-keys"
+import {
+  buildSettlements,
+  EMPTY_SETTLEMENT,
+  hasValidSettlements,
+  settlementsDraftTotal,
+  type SettlementDraft,
+} from "@/lib/settlement"
+import { isBooksRole } from "@/lib/roles"
+import {
+  addMoney,
+  isQuantityString,
+  isWholeQuantity,
+  moneyEqual,
+  multiplyMoneyByQuantity,
+  parseStaffMoney,
+  quantityPositive,
+} from "@/lib/money"
+import {
+  accessoryQtyExceedsRemaining,
+  remainingPurchaseAccessories,
+  remainingPurchaseDevices,
+} from "@/lib/purchase-return"
+import { selectedPurchaseReturnTotal } from "@/lib/return-preview"
+import type {
+  AccessoryIntake,
+  DeviceIntake,
+  IdentifierInput,
+} from "@/lib/types"
+import { PurchaseBillBrowser } from "./purchase-bill-browser"
+import { PurchaseWorkflowHeader } from "./purchase-workflow-header"
+
+export function PurchasesWorkspace({
+  createRequested = false,
+}: {
+  createRequested?: boolean
+}) {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const canWrite = user ? isBooksRole(user.role) : false
+  const [workspaceMode, setWorkspaceMode] = useState<
+    "reader" | "new" | "return"
+  >("reader")
+  const [readerKind, setReaderKind] = useState<"purchases" | "returns">(
+    "purchases"
+  )
+  const [readerSearch, setReaderSearch] = useState("")
+  const [debouncedReaderSearch, setDebouncedReaderSearch] = useState("")
+  const [readerPurchaseType, setReaderPurchaseType] = useState("all")
+  const [readerDateRange, setReaderDateRange] = useState("all")
+  const [readerSort, setReaderSort] = useState<"newest" | "oldest">("newest")
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedReaderSearch(readerSearch),
+      250
+    )
+    return () => window.clearTimeout(timer)
+  }, [readerSearch])
+  const todayInQatar = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Qatar",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date())
+  const daysBack =
+    readerDateRange === "last-7" ? 6 : readerDateRange === "last-30" ? 29 : 0
+  const firstDate = new Date(`${todayInQatar}T12:00:00Z`)
+  firstDate.setUTCDate(firstDate.getUTCDate() - daysBack)
+  const readerScope =
+    readerKind === "returns"
+      ? "purchase_return"
+      : readerPurchaseType === "all"
+        ? "purchases"
+        : readerPurchaseType
+  const readerFilter = JSON.stringify({
+    readerScope,
+    debouncedReaderSearch,
+    readerDateRange,
+    readerSort,
+    todayInQatar,
+  })
+  const documentPages = useInfiniteQuery({
+    queryKey: keys.documentPages(readerFilter),
+    queryFn: ({ pageParam }) =>
+      fetchDocumentPage({
+        scope: readerScope as
+          | "purchases"
+          | "purchase_return"
+          | "supplier_purchase"
+          | "customer_purchase",
+        search: debouncedReaderSearch,
+        date_from:
+          readerDateRange === "all"
+            ? undefined
+            : firstDate.toISOString().slice(0, 10),
+        date_to: readerDateRange === "all" ? undefined : todayInQatar,
+        oldest_first: readerSort === "oldest",
+        offset: pageParam,
+        limit: 50,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, pages) =>
+      lastPage.has_more
+        ? pages.reduce((count, page) => count + page.rows.length, 0)
+        : undefined,
+    enabled: canWrite && workspaceMode === "reader",
+  })
+  const readerDocuments =
+    documentPages.data?.pages.flatMap((page) => page.rows) ?? []
+  const [returnOriginId, setReturnOriginId] = useState("")
+  const [openedForms, setOpenedForms] = useState({
+    newPurchase: false,
+    supplierReturn: false,
+  })
+  const newPurchaseRef = useRef<HTMLDivElement>(null)
+  const supplierReturnRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!createRequested || !canWrite) return
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      setOpenedForms((current) => ({ ...current, newPurchase: true }))
+      setWorkspaceMode("new")
+      void navigate({
+        to: "/purchases",
+        search: { create: undefined },
+        replace: true,
+      })
+    })
+    return () => {
+      active = false
+    }
+  }, [canWrite, createRequested, navigate])
+  useEffect(() => {
+    if (workspaceMode === "reader") return
+    const activeWrapper =
+      workspaceMode === "new"
+        ? newPurchaseRef.current
+        : supplierReturnRef.current
+    const focusTimer = window.setTimeout(() => {
+      activeWrapper
+        ?.querySelector<HTMLHeadingElement>("h2[tabindex='-1']")
+        ?.focus()
+    }, 0)
+    return () => window.clearTimeout(focusTimer)
+  }, [returnOriginId, workspaceMode])
+  const parties = useQuery({
+    queryKey: keys.parties,
+    queryFn: fetchParties,
+    enabled: canWrite,
+  })
+
+  if (!canWrite) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title="Purchases" />
+        <PermissionAlert action="purchase or buy back stock" />
+      </div>
+    )
+  }
+
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-6"
+      data-workflow-enter={
+        workspaceMode !== "reader" ? workspaceMode : undefined
+      }
+    >
+      {workspaceMode !== "reader" ? (
+        <PurchaseWorkflowHeader
+          title={workspaceMode === "new" ? "New purchase" : "Supplier return"}
+          description={
+            workspaceMode === "new"
+              ? "Record stock already received, then review payment before posting."
+              : "Choose a posted purchase and record the items returned to its supplier."
+          }
+          compact={workspaceMode === "return"}
+          actions={
+            workspaceMode === "return" ? <PurchaseReturnHelp /> : undefined
+          }
+          backLabel="Back to purchases"
+          onBack={() => setWorkspaceMode("reader")}
+        />
+      ) : null}
+      <div hidden={workspaceMode !== "reader"}>
+        <PurchaseBillBrowser
+          renderHeader={({
+            visibleCount,
+            sortDirection,
+            onSortDirectionChange,
+            onExportCsv,
+          }) => (
+            <CenteredWorkspaceHeader
+              title="Purchases"
+              leading={
+                <SidebarTrigger className="relative z-10 size-11 shrink-0" />
+              }
+              trailing={
+                <div className="relative z-10 ms-auto flex shrink-0 items-center gap-2">
+                  <Button
+                    type="button"
+                    aria-label="New purchase"
+                    size="header-action"
+                    className="hidden md:inline-flex"
+                    onClick={() => {
+                      setOpenedForms((current) => ({
+                        ...current,
+                        newPurchase: true,
+                      }))
+                      setWorkspaceMode("new")
+                    }}
+                  >
+                    <HugeiconsIcon
+                      icon={Add01Icon}
+                      className="hidden md:block"
+                      aria-hidden="true"
+                    />
+                    <span className="md:hidden">New</span>
+                    <span className="hidden md:inline">New purchase</span>
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          aria-label="More purchase actions"
+                          className="size-11 md:size-9"
+                        />
+                      }
+                    >
+                      <HugeiconsIcon
+                        icon={MoreVerticalIcon}
+                        className="size-5"
+                        aria-hidden="true"
+                      />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                      <DropdownMenuGroup>
+                        <DropdownMenuLabel>
+                          {visibleCount} {visibleCount === 1 ? "bill" : "bills"}
+                        </DropdownMenuLabel>
+                      </DropdownMenuGroup>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuGroup>
+                        <DropdownMenuLabel>Sort bills</DropdownMenuLabel>
+                        <DropdownMenuRadioGroup
+                          value={sortDirection}
+                          onValueChange={(value) => {
+                            if (value === "newest" || value === "oldest") {
+                              onSortDirectionChange(value)
+                            }
+                          }}
+                        >
+                          <DropdownMenuRadioItem value="newest">
+                            Newest first
+                          </DropdownMenuRadioItem>
+                          <DropdownMenuRadioItem value="oldest">
+                            Oldest first
+                          </DropdownMenuRadioItem>
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuGroup>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuGroup>
+                        <DropdownMenuItem
+                          disabled={visibleCount === 0}
+                          onClick={onExportCsv}
+                        >
+                          <HugeiconsIcon
+                            icon={Download04Icon}
+                            aria-hidden="true"
+                          />
+                          Download CSV
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() =>
+                            void navigate({ to: "/purchase-orders" })
+                          }
+                        >
+                          Purchase orders
+                        </DropdownMenuItem>
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              }
+            />
+          )}
+          purchases={readerKind === "purchases" ? readerDocuments : []}
+          returns={readerKind === "returns" ? readerDocuments : []}
+          parties={parties.data ?? []}
+          kind={readerKind}
+          onKindChange={setReaderKind}
+          onReturn={(id) => {
+            setReturnOriginId(id)
+            setOpenedForms((current) => ({
+              ...current,
+              supplierReturn: true,
+            }))
+            setWorkspaceMode("return")
+          }}
+          pending={documentPages.isPending || parties.isPending}
+          error={
+            (documentPages.isPending ? documentPages.error : null) ??
+            parties.error
+          }
+          onRetry={() => {
+            void documentPages.refetch()
+            void parties.refetch()
+          }}
+          onFiltersChange={({
+            search,
+            purchaseType,
+            dateRange,
+            sortDirection,
+          }) => {
+            setReaderSearch(search)
+            setReaderPurchaseType(purchaseType)
+            setReaderDateRange(dateRange)
+            setReaderSort(sortDirection)
+          }}
+          hasMore={Boolean(documentPages.hasNextPage)}
+          onLoadMore={() => void documentPages.fetchNextPage()}
+          loadingMore={documentPages.isFetchingNextPage}
+          loadMoreError={documentPages.isFetchNextPageError}
+        />
+      </div>
+      {openedForms.newPurchase ? (
+        <div
+          ref={newPurchaseRef}
+          hidden={workspaceMode !== "new"}
+          className="flex flex-col gap-6"
+        >
+          <PurchasePolicy kind="purchase" />
+          <PurchaseForm />
+        </div>
+      ) : null}
+      {openedForms.supplierReturn ? (
+        <div
+          ref={supplierReturnRef}
+          hidden={workspaceMode !== "return"}
+          className="flex flex-col gap-6"
+        >
+          <PurchaseReturnForm
+            key={returnOriginId}
+            initialOriginalId={returnOriginId}
+          />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function PurchaseReturnHelp() {
+  return (
+    <Popover>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="About supplier returns"
+                />
+              }
+            />
+          }
+        >
+          <HugeiconsIcon icon={CircleQuestionMarkIcon} aria-hidden="true" />
+        </TooltipTrigger>
+        <TooltipContent>About supplier returns</TooltipContent>
+      </Tooltip>
+      <PopoverContent align="end">
+        <PopoverTitle>About supplier returns</PopoverTitle>
+        <p>
+          A supplier return is linked to a posted purchase. Posting updates
+          stock and supplier accounting.
+        </p>
+        <p>
+          Accessory quantities cannot exceed the remaining amount on that bill.
+          Devices must still be available.
+        </p>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function PurchasePolicy({ kind }: { kind: "purchase" | "return" }) {
+  return (
+    <p className="max-w-4xl rounded-lg bg-primary/5 px-4 py-2.5 text-sm text-foreground/80">
+      {kind === "purchase" ? (
+        <>
+          This purchase posts received stock and accounting together. To order
+          stock for later, use{" "}
+          <Link
+            to="/purchase-orders"
+            className="font-medium text-primary underline underline-offset-4"
+          >
+            Purchase orders
+          </Link>
+          .
+        </>
+      ) : (
+        "A supplier return is linked to an existing posted purchase. Posting it updates stock and supplier accounting."
+      )}
+    </p>
+  )
+}
+
+function PurchaseForm() {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const periods = useQuery({ queryKey: keys.periods, queryFn: fetchPeriods })
+  const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
+  const variants = useQuery({
+    queryKey: keys.variants,
+    queryFn: () => fetchVariants(),
+  })
+  const unitProfiles = useQuery({
+    queryKey: keys.catalogUnitProfiles,
+    queryFn: fetchVariantUnitProfiles,
+  })
+  const [periodId, setPeriodId] = useState("")
+  const [partyId, setPartyId] = useState("")
+  const [source, setSource] = useState("supplier")
+  const [quickPartyOpen, setQuickPartyOpen] = useState(false)
+  const [itemKind, setItemKind] = useState<"device" | "accessory">("device")
+  const [variantId, setVariantId] = useState("")
+  const [condition, setCondition] = useState("new")
+  const [unitCost, setUnitCost] = useState("")
+  const [imei1, setImei1] = useState("")
+  const [imei2, setImei2] = useState("")
+  const [serial, setSerial] = useState("")
+  const [serialScope, setSerialScope] = useState("")
+  const [intakeError, setIntakeError] = useState<string | null>(null)
+  const [devices, setDevices] = useState<DeviceIntake[]>([])
+  const [accVariant, setAccVariant] = useState("")
+  const [accPackId, setAccPackId] = useState("")
+  const [accQty, setAccQty] = useState("1")
+  const [accCost, setAccCost] = useState("")
+  const [accLot, setAccLot] = useState("")
+  const [accExpiry, setAccExpiry] = useState("")
+  const [accessories, setAccessories] = useState<AccessoryIntake[]>([])
+  const [settlement, setSettlement] =
+    useState<SettlementDraft>(EMPTY_SETTLEMENT)
+  const purchaseKey = useIdempotencyKey("po")
+
+  const serialized = useMemo(
+    () =>
+      (variants.data ?? []).filter(
+        (variant) => variant.tracking_mode === "serialized" && variant.is_active
+      ),
+    [variants.data]
+  )
+  const quantity = useMemo(
+    () =>
+      (variants.data ?? []).filter(
+        (variant) => variant.tracking_mode === "quantity" && variant.is_active
+      ),
+    [variants.data]
+  )
+  const selectedAccProfile = (unitProfiles.data ?? []).find(
+    (profile) => profile.variant_id === accVariant
+  )
+  const selectedAccPacks = (selectedAccProfile?.packs ?? []).filter(
+    (pack) => pack.is_active
+  )
+  const selectedAccPack = selectedAccPacks.find((pack) => pack.id === accPackId)
+  const selectedAccUnit =
+    quantity.find((variant) => variant.id === accVariant)?.base_unit_symbol ??
+    selectedAccProfile?.base_unit_symbol
+
+  const mutation = useMutation({
+    mutationFn: postPurchase,
+    onSuccess: async (document) => {
+      toast.success(`Posted ${document.doc_number}`)
+      purchaseKey.rotate()
+      void queryClient.invalidateQueries({ queryKey: ["documents"] })
+      void queryClient.invalidateQueries({ queryKey: ["devices"] })
+      await navigate({
+        to: "/documents/$documentId",
+        params: { documentId: document.id },
+      })
+    },
+  })
+
+  const draftTotal = useMemo(() => {
+    try {
+      const deviceAmounts = devices.map((device) => {
+        const canonical =
+          parseStaffMoney(device.unit_cost.trim()) ?? device.unit_cost.trim()
+        if (!parseStaffMoney(canonical)) {
+          throw new Error("invalid")
+        }
+        return canonical
+      })
+      const accessoryAmounts = accessories.map((line) => {
+        const unit =
+          parseStaffMoney(line.unit_cost.trim()) ?? line.unit_cost.trim()
+        return multiplyMoneyByQuantity(unit, line.quantity.trim())
+      })
+      return [...deviceAmounts, ...accessoryAmounts].reduce(
+        (sum, amount) => addMoney(sum, amount),
+        "0.00"
+      )
+    } catch {
+      return null
+    }
+  }, [devices, accessories])
+
+  const tenderTotal = settlementsDraftTotal(settlement, true)
+  const selectedParty = (parties.data ?? []).find(
+    (party) => party.id === partyId
+  )
+  const canPost = Boolean(
+    periodId &&
+    partyId &&
+    selectedParty?.is_active &&
+    (devices.length > 0 || accessories.length > 0) &&
+    draftTotal &&
+    tenderTotal &&
+    hasValidSettlements(settlement, true) &&
+    moneyEqual(draftTotal, tenderTotal) &&
+    (source !== "supplier" || selectedParty?.is_supplier) &&
+    !(
+      source === "individual" &&
+      settlement.on_account.trim() &&
+      !selectedParty?.is_supplier
+    )
+  )
+  const lineSummary =
+    devices.length === 0 && accessories.length === 0
+      ? "Empty bill"
+      : [
+          devices.length
+            ? `${devices.length} device${devices.length === 1 ? "" : "s"}`
+            : null,
+          accessories.length
+            ? `${accessories.length} accessor${accessories.length === 1 ? "y line" : "y lines"}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+
+  function submitPurchase() {
+    if (!canPost) {
+      toast.error(
+        "Complete period, party, valid line, and matching tender before posting"
+      )
+      return
+    }
+    mutation.mutate({
+      idempotency_key: purchaseKey.key,
+      period_id: periodId,
+      party_id: partyId,
+      source,
+      devices,
+      accessories,
+      settlements: buildSettlements(settlement, true),
+    })
+  }
+
+  function addDevice() {
+    setIntakeError(null)
+    const variant = serialized.find((item) => item.id === variantId)
+    if (!variant || !parseStaffMoney(unitCost)) {
+      setIntakeError("Serialized variant and positive QAR unit cost required")
+      return
+    }
+    if (
+      (variant.required_identifier_kind === "imei" && !imei1.trim()) ||
+      (variant.required_identifier_kind === "serial" && !serial.trim())
+    ) {
+      setIntakeError(
+        `${variant.required_identifier_kind === "serial" ? "Serial" : "IMEI"} required for this variant`
+      )
+      return
+    }
+    const identifiers: IdentifierInput[] = []
+    if (imei1.trim()) {
+      identifiers.push({ identifier_type: "imei", value: imei1.trim() })
+    }
+    if (imei2.trim()) {
+      identifiers.push({ identifier_type: "imei", value: imei2.trim() })
+    }
+    if (serial.trim()) {
+      identifiers.push({
+        identifier_type: "serial",
+        value: serial.trim(),
+        manufacturer_scope: serialScope.trim() || null,
+      })
+    }
+    setDevices((current) => [
+      ...current,
+      {
+        variant_id: variantId,
+        condition,
+        unit_cost: parseStaffMoney(unitCost) ?? unitCost.trim(),
+        identifiers,
+      },
+    ])
+    setImei1("")
+    setImei2("")
+    setSerial("")
+  }
+
+  return (
+    <>
+      <QuickPartySheet
+        open={quickPartyOpen}
+        onOpenChange={setQuickPartyOpen}
+        origin="purchase"
+        kind={source === "supplier" ? "supplier" : "customer"}
+        existingParties={parties.data ?? []}
+        onSelected={setPartyId}
+      />
+      <StepFlow
+        pending={mutation.isPending}
+        steps={[
+          {
+            title: "Source and items",
+            description: "Choose the source and add the stock received now.",
+            valid: Boolean(
+              periodId &&
+              selectedParty?.is_active &&
+              (source !== "supplier" || selectedParty.is_supplier) &&
+              (devices.length > 0 || accessories.length > 0) &&
+              draftTotal
+            ),
+            hint: "Choose a period and eligible party, and add at least one valid item.",
+          },
+          {
+            title: "Payment details",
+            description: "Record payment and any balance owed to the supplier.",
+            valid: Boolean(canPost),
+            hint: "Match payment to the purchase total. Credit requires a supplier.",
+          },
+          {
+            title: "Review purchase",
+            description: "Check stock intake and payment before posting.",
+          },
+        ]}
+      >
+        <StepPanel step={0}>
+          <section className="flex flex-col gap-5">
+            <header className="flex flex-col gap-1">
+              <h3 className="font-heading text-base font-semibold">
+                Purchase source
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                A direct purchase records stock already in hand.
+              </p>
+            </header>
+            <FieldGroup
+              density="compact"
+              className="grid @2xl/page-frame:grid-cols-2"
+            >
+              <Field>
+                <FieldLabel htmlFor="po-period">Period</FieldLabel>
+                <AppSelect
+                  id="po-period"
+                  value={periodId}
+                  onChange={setPeriodId}
+                  placeholder="Open period"
+                  options={(periods.data ?? [])
+                    .filter((period) => period.status === "open")
+                    .map((period) => ({
+                      value: period.id,
+                      label: period.name,
+                    }))}
+                />
+              </Field>
+              <Field>
+                <FieldLabel id="po-source-label">Source</FieldLabel>
+                <ToggleGroup
+                  variant="outline"
+                  aria-labelledby="po-source-label"
+                  value={[source]}
+                  onValueChange={(next) => {
+                    if (next.length > 0) {
+                      setSource(next[0])
+                      setPartyId("")
+                    }
+                  }}
+                >
+                  <ToggleGroupItem value="supplier">Supplier</ToggleGroupItem>
+                  <ToggleGroupItem value="individual">
+                    Individual buyback
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="po-party">
+                  {source === "supplier" ? "Supplier" : "Individual seller"}
+                </FieldLabel>
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <AppSelect
+                      id="po-party"
+                      value={partyId}
+                      onChange={setPartyId}
+                      placeholder={
+                        source === "supplier"
+                          ? "Select supplier"
+                          : "Select seller"
+                      }
+                      options={(parties.data ?? [])
+                        .filter(
+                          (party) =>
+                            party.is_active &&
+                            (source === "supplier"
+                              ? party.is_supplier
+                              : party.is_customer || party.is_supplier)
+                        )
+                        .map((party) => ({
+                          value: party.id,
+                          label: party.display_name,
+                        }))}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setQuickPartyOpen(true)}
+                  >
+                    Add {source === "supplier" ? "supplier" : "seller"}
+                  </Button>
+                </div>
+              </Field>
+            </FieldGroup>
+            <Tabs
+              value={itemKind}
+              onValueChange={(value) => {
+                if (value === "device" || value === "accessory") {
+                  setItemKind(value)
+                }
+              }}
+              className="min-w-0"
+            >
+              <TabsList
+                aria-label="Item type"
+                className="w-full self-start sm:w-auto"
+              >
+                <TabsTrigger value="device">Device</TabsTrigger>
+                <TabsTrigger value="accessory">Accessory</TabsTrigger>
+              </TabsList>
+              <p className="text-xs text-muted-foreground">
+                Missing a SKU?{" "}
+                <Link
+                  to="/catalog"
+                  search={{ create: true }}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-primary underline underline-offset-4"
+                >
+                  Add it in Catalog
+                </Link>{" "}
+                in a new tab. Your purchase draft stays open.
+              </p>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                className="self-start"
+                onClick={() => {
+                  void variants.refetch()
+                  void unitProfiles.refetch()
+                }}
+              >
+                Refresh item choices
+              </Button>
+              <TabsContent value="device">
+                <div className="flex flex-col gap-4 pt-2">
+                  <FieldGroup
+                    density="compact"
+                    className="grid @2xl/page-frame:grid-cols-2"
+                  >
+                    <Field>
+                      <FieldLabel htmlFor="po-variant">
+                        Device variant
+                      </FieldLabel>
+                      <AppSelect
+                        id="po-variant"
+                        value={variantId}
+                        onChange={setVariantId}
+                        placeholder="Serialized variant"
+                        options={serialized.map((variant) => ({
+                          value: variant.id,
+                          label: `${variant.sku} ${variant.name}`,
+                        }))}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel id="po-condition-label">Condition</FieldLabel>
+                      <ToggleGroup
+                        variant="outline"
+                        aria-labelledby="po-condition-label"
+                        value={[condition]}
+                        onValueChange={(next) => {
+                          if (next.length > 0) {
+                            setCondition(next[0])
+                          }
+                        }}
+                      >
+                        <ToggleGroupItem value="new">new</ToggleGroupItem>
+                        <ToggleGroupItem value="used">used</ToggleGroupItem>
+                        <ToggleGroupItem value="refurbished">
+                          refurbished
+                        </ToggleGroupItem>
+                      </ToggleGroup>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="po-cost">Unit cost</FieldLabel>
+                      <Input
+                        id="po-cost"
+                        aria-invalid={Boolean(intakeError)}
+                        aria-describedby={
+                          intakeError ? "po-intake-error" : undefined
+                        }
+                        value={unitCost}
+                        onChange={(event) => setUnitCost(event.target.value)}
+                        autoComplete="off"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="po-imei1">IMEI 1</FieldLabel>
+                      <Input
+                        id="po-imei1"
+                        aria-invalid={Boolean(intakeError)}
+                        aria-describedby={
+                          intakeError ? "po-intake-error" : undefined
+                        }
+                        value={imei1}
+                        onChange={(event) => setImei1(event.target.value)}
+                        autoComplete="off"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="po-imei2">IMEI 2</FieldLabel>
+                      <Input
+                        id="po-imei2"
+                        value={imei2}
+                        onChange={(event) => setImei2(event.target.value)}
+                        autoComplete="off"
+                      />
+                      <FieldDescription>
+                        Optional second IMEI on same device.
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="po-serial">Serial</FieldLabel>
+                      <Input
+                        id="po-serial"
+                        value={serial}
+                        onChange={(event) => setSerial(event.target.value)}
+                        autoComplete="off"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="po-scope">
+                        Serial manufacturer scope
+                      </FieldLabel>
+                      <Input
+                        id="po-scope"
+                        value={serialScope}
+                        onChange={(event) => setSerialScope(event.target.value)}
+                        autoComplete="off"
+                      />
+                    </Field>
+                  </FieldGroup>
+                  <Button type="button" variant="outline" onClick={addDevice}>
+                    Add device to bill
+                  </Button>
+                  {intakeError ? (
+                    <p
+                      id="po-intake-error"
+                      role="alert"
+                      className="text-sm text-destructive"
+                    >
+                      {intakeError}
+                    </p>
+                  ) : null}
+                </div>
+              </TabsContent>
+              <TabsContent value="accessory">
+                <div className="flex flex-col gap-4 pt-2">
+                  <FieldGroup
+                    density="compact"
+                    className="grid @2xl/page-frame:grid-cols-2 @4xl/page-frame:grid-cols-4"
+                  >
+                    <Field>
+                      <FieldLabel htmlFor="po-acc">Accessory</FieldLabel>
+                      <AppSelect
+                        id="po-acc"
+                        value={accVariant}
+                        onChange={(value) => {
+                          setAccVariant(value)
+                          setAccPackId("")
+                        }}
+                        placeholder="Quantity variant"
+                        options={quantity.map((variant) => ({
+                          value: variant.id,
+                          label: `${variant.sku} ${variant.name}${variant.base_unit_symbol ? ` · per ${variant.base_unit_symbol}` : ""}`,
+                        }))}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="po-aunit">
+                        Transaction unit
+                      </FieldLabel>
+                      <AppSelect
+                        id="po-aunit"
+                        value={accPackId}
+                        onChange={setAccPackId}
+                        placeholder={
+                          selectedAccUnit
+                            ? `Stock unit (${selectedAccUnit})`
+                            : "Stock unit"
+                        }
+                        disabled={!accVariant}
+                        options={[
+                          {
+                            value: "",
+                            label: selectedAccUnit
+                              ? `Stock unit (${selectedAccUnit})`
+                              : "Stock unit",
+                          },
+                          ...selectedAccPacks.map((pack) => ({
+                            value: pack.id,
+                            label: `${pack.name} (${pack.symbol}) · ${pack.stock_numerator}/${pack.stock_denominator} ${selectedAccUnit ?? "stock"}`,
+                          })),
+                        ]}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="po-aqty">
+                        Qty
+                        {selectedAccPack
+                          ? ` (${selectedAccPack.symbol})`
+                          : selectedAccUnit
+                            ? ` (${selectedAccUnit})`
+                            : ""}
+                      </FieldLabel>
+                      <Input
+                        id="po-aqty"
+                        value={accQty}
+                        onChange={(event) => setAccQty(event.target.value)}
+                        autoComplete="off"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="po-alot">
+                        Supplier lot (required if lot-tracked)
+                      </FieldLabel>
+                      <Input
+                        id="po-alot"
+                        value={accLot}
+                        onChange={(event) => setAccLot(event.target.value)}
+                        autoComplete="off"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="po-aexp">
+                        Expiry (YYYY-MM-DD)
+                      </FieldLabel>
+                      <Input
+                        id="po-aexp"
+                        value={accExpiry}
+                        onChange={(event) => setAccExpiry(event.target.value)}
+                        autoComplete="off"
+                        placeholder="Required if expiry-tracked"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="po-acost">
+                        Unit cost
+                        {selectedAccPack
+                          ? ` per ${selectedAccPack.symbol}`
+                          : ""}
+                      </FieldLabel>
+                      <Input
+                        id="po-acost"
+                        value={accCost}
+                        onChange={(event) => setAccCost(event.target.value)}
+                        autoComplete="off"
+                      />
+                    </Field>
+                  </FieldGroup>
+                  {selectedAccPack ? (
+                    <p className="text-sm text-muted-foreground">
+                      <bdi dir="ltr">
+                        1 {selectedAccPack.symbol} ={" "}
+                        {selectedAccPack.stock_numerator}/
+                        {selectedAccPack.stock_denominator}{" "}
+                        {selectedAccUnit ?? "stock"}
+                      </bdi>
+                      . Exact stock quantity is checked before the line is
+                      added.
+                    </p>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      void (async () => {
+                        const validQuantity =
+                          /^\d+(?:\.\d{1,4})?$/.test(accQty.trim()) &&
+                          Number(accQty) > 0
+                        if (
+                          !quantity.some(
+                            (variant) => variant.id === accVariant
+                          ) ||
+                          !validQuantity ||
+                          !parseStaffMoney(accCost)
+                        ) {
+                          toast.error(
+                            "Quantity variant, positive quantity up to 4 decimals, and QAR cost required"
+                          )
+                          return
+                        }
+                        if (accPackId) {
+                          try {
+                            const preview = await validateCatalogConversion({
+                              pack_version_id: accPackId,
+                              quantity: accQty.trim(),
+                            })
+                            toast.message(
+                              `${accQty.trim()} ${selectedAccPack?.symbol ?? "pack"} = ${preview.stock_quantity} ${selectedAccUnit ?? "stock"}`
+                            )
+                          } catch (cause) {
+                            toast.error(errorMessage(cause))
+                            return
+                          }
+                        }
+                        setAccessories((current) => [
+                          ...current,
+                          {
+                            variant_id: accVariant,
+                            quantity: accQty.trim(),
+                            unit_cost: parseStaffMoney(accCost)!,
+                            ...(accPackId
+                              ? { pack_version_id: accPackId }
+                              : {}),
+                            ...(accLot.trim()
+                              ? { supplier_lot_code: accLot.trim() }
+                              : {}),
+                            ...(accExpiry.trim()
+                              ? { expiry_date: accExpiry.trim() }
+                              : {}),
+                          },
+                        ])
+                        setAccQty("1")
+                        setAccCost("")
+                      })()
+                    }}
+                  >
+                    Add accessory
+                  </Button>
+                </div>
+              </TabsContent>
+            </Tabs>
+            <section
+              className="flex flex-col gap-3"
+              aria-labelledby="purchase-items-title"
+            >
+              <div className="flex items-baseline justify-between gap-3">
+                <h3
+                  id="purchase-items-title"
+                  className="font-heading text-base font-semibold"
+                >
+                  Items in this purchase
+                </h3>
+                <span className="text-sm text-muted-foreground">
+                  {lineSummary}
+                </span>
+              </div>
+              {devices.length === 0 && accessories.length === 0 ? (
+                <p className="rounded-lg bg-muted/50 px-4 py-5 text-sm text-muted-foreground">
+                  Add a device or accessory received from this party.
+                </p>
+              ) : (
+                <RecordPanel divided>
+                  {devices.map((device, index) => (
+                    <div
+                      key={`${device.variant_id}-${index}`}
+                      className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">
+                          {serialized.find(
+                            (variant) => variant.id === device.variant_id
+                          )?.name ?? "Device"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Device · <MoneyText value={device.unit_cost} />
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setDevices((current) =>
+                            current.filter(
+                              (_, itemIndex) => itemIndex !== index
+                            )
+                          )
+                        }
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                  {accessories.map((line, index) => (
+                    <div
+                      key={`${line.variant_id}-${index}`}
+                      className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">
+                          {quantity.find(
+                            (variant) => variant.id === line.variant_id
+                          )?.name ?? "Accessory"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Accessory · × {line.quantity}{" "}
+                          {line.pack_version_id
+                            ? ((unitProfiles.data ?? [])
+                                .flatMap((profile) => profile.packs)
+                                .find(
+                                  (pack) => pack.id === line.pack_version_id
+                                )?.symbol ?? "pack")
+                            : (quantity.find(
+                                (variant) => variant.id === line.variant_id
+                              )?.base_unit_symbol ?? "unit")}{" "}
+                          · <MoneyText value={line.unit_cost} />
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setAccessories((current) =>
+                            current.filter(
+                              (_, itemIndex) => itemIndex !== index
+                            )
+                          )
+                        }
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                </RecordPanel>
+              )}
+              <div className="flex items-center justify-between gap-3 text-sm font-semibold">
+                <span>Draft total</span>
+                <span>
+                  {draftTotal ? <MoneyText value={draftTotal} /> : "—"}
+                </span>
+              </div>
+            </section>
+          </section>
+        </StepPanel>
+        <StepPanel step={1}>
+          <section className="flex flex-col gap-5">
+            <header className="flex flex-col gap-1">
+              <h2 className="font-heading text-lg font-semibold">Tender</h2>
+              <p className="text-sm text-muted-foreground">
+                Settlements must equal line total. Card stores terminal
+                reference only, never PAN.
+              </p>
+            </header>
+            <div className="flex items-center justify-between gap-4 border-b pb-3 text-base font-medium">
+              <span>Purchase total</span>
+              {draftTotal ? (
+                <MoneyText value={draftTotal} />
+              ) : (
+                "Complete the previous step"
+              )}
+            </div>
+
+            <SettlementFields
+              value={settlement}
+              onChange={setSettlement}
+              allowOnAccount
+              showCashSession
+            />
+          </section>
+        </StepPanel>
+        <StepPanel step={2}>
+          <section className="flex flex-col gap-5">
+            <PostingReview
+              items={[
+                { label: "Lines", value: lineSummary },
+                {
+                  label: "Draft total",
+                  value: draftTotal ? <MoneyText value={draftTotal} /> : "—",
+                },
+                {
+                  label: "Tender",
+                  value: tenderTotal ? (
+                    <MoneyText value={tenderTotal} />
+                  ) : (
+                    "invalid"
+                  ),
+                },
+                {
+                  label: "Tender match",
+                  value:
+                    draftTotal &&
+                    tenderTotal &&
+                    moneyEqual(draftTotal, tenderTotal) ? (
+                      <Badge variant="secondary">Match</Badge>
+                    ) : (
+                      <Badge variant="outline">Must match</Badge>
+                    ),
+                },
+                {
+                  label: "Server truth",
+                  value: "Posted document total governs stock and ledger.",
+                },
+              ]}
+              warning={
+                !periodId ||
+                !partyId ||
+                (devices.length === 0 && accessories.length === 0) ? (
+                  <p className="text-sm text-muted-foreground">
+                    {!periodId ? "Open period required before post. " : null}
+                    {!partyId ? "Party required before post. " : null}
+                    {devices.length === 0 && accessories.length === 0
+                      ? "Add at least one line before post."
+                      : null}
+                  </p>
+                ) : undefined
+              }
+            />
+            {mutation.error ? <ErrorAlert error={mutation.error} /> : null}
+            <Button
+              type="button"
+              disabled={mutation.isPending || !canPost}
+              onClick={() => submitPurchase()}
+            >
+              {mutation.isPending ? (
+                <>
+                  <Spinner data-icon="inline-start" />
+                  Posting…
+                </>
+              ) : (
+                "Post purchase"
+              )}
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Idempotency {purchaseKey.key}. Retry keeps this key until success.
+            </p>
+          </section>
+        </StepPanel>
+      </StepFlow>
+    </>
+  )
+}
+
+function PurchaseReturnForm({
+  initialOriginalId = "",
+}: {
+  initialOriginalId?: string
+}) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [periodId, setPeriodId] = useState("")
+  const [originalId, setOriginalId] = useState(initialOriginalId)
+  const [selectedDevices, setSelectedDevices] = useState<string[]>([])
+  const [accQty, setAccQty] = useState<Record<string, string>>({})
+  const [capError, setCapError] = useState<string | null>(null)
+  const [settlement, setSettlement] =
+    useState<SettlementDraft>(EMPTY_SETTLEMENT)
+  const returnKey = useIdempotencyKey("pr")
+  const purchases = useQuery({
+    queryKey: keys.documents("supplier_purchase"),
+    queryFn: () => fetchDocuments("supplier_purchase"),
+  })
+  const buybacks = useQuery({
+    queryKey: keys.documents("customer_purchase"),
+    queryFn: () => fetchDocuments("customer_purchase"),
+  })
+  const priorReturnsQuery = useOriginReturnDocuments(originalId)
+  const priorReturns = useMemo(
+    () => priorReturnsQuery.data ?? [],
+    [priorReturnsQuery.data]
+  )
+  const original = useQuery({
+    queryKey: keys.document(originalId),
+    queryFn: () => fetchDocument(originalId),
+    enabled: Boolean(originalId),
+  })
+  const variants = useQuery({
+    queryKey: keys.variants,
+    queryFn: () => fetchVariants(),
+  })
+  const devices = useQuery({
+    queryKey: keys.devices("available"),
+    queryFn: () => fetchDevices({ status: "available" }),
+  })
+  const remaining = useMemo(() => {
+    if (!original.data || !priorReturnsQuery.isSuccess) {
+      return []
+    }
+    return remainingPurchaseAccessories(original.data, priorReturns)
+  }, [original.data, priorReturns, priorReturnsQuery.isSuccess])
+  const remainingDevices = useMemo(() => {
+    if (!original.data || !priorReturnsQuery.isSuccess) {
+      return []
+    }
+    return remainingPurchaseDevices(
+      original.data,
+      priorReturns,
+      (devices.data ?? []).map((row) => row.id)
+    )
+  }, [original.data, priorReturns, devices.data, priorReturnsQuery.isSuccess])
+  const originOptions = [
+    ...(purchases.data ?? []),
+    ...(buybacks.data ?? []),
+  ].map((row) => ({
+    value: row.id,
+    label: `${row.doc_number} · ${row.doc_type === "supplier_purchase" ? "Supplier purchase" : "Individual purchase"}`,
+  }))
+  if (
+    original.data &&
+    !originOptions.some((option) => option.value === original.data.id)
+  ) {
+    originOptions.unshift({
+      value: original.data.id,
+      label: `${original.data.doc_number} · ${original.data.doc_type === "supplier_purchase" ? "Supplier purchase" : "Individual purchase"}`,
+    })
+  }
+
+  const mutation = useMutation({
+    mutationFn: postPurchaseReturn,
+    onSuccess: async (document) => {
+      toast.success(`Posted ${document.doc_number}`)
+      returnKey.rotate()
+      void queryClient.invalidateQueries({ queryKey: ["documents"] })
+      await navigate({
+        to: "/documents/$documentId",
+        params: { documentId: document.id },
+      })
+    },
+  })
+
+  function submitReturn() {
+    if (!canPostReturn) {
+      setCapError(
+        "Open period, original, returned line, and positive tender required"
+      )
+      return
+    }
+    setCapError(null)
+    const accessories = remaining.flatMap((line) => {
+      const quantity = (accQty[line.variant_id] ?? "").trim()
+      if (!quantity || !quantityPositive(quantity)) {
+        return []
+      }
+      return [{ variant_id: line.variant_id, quantity }]
+    })
+    for (const line of remaining) {
+      const quantity = (accQty[line.variant_id] ?? "").trim()
+      if (!quantity) {
+        continue
+      }
+      if (!isQuantityString(quantity)) {
+        setCapError("Accessory qty must be a decimal up to 4 places")
+        return
+      }
+      if (
+        line.stock_precision_class === "whole" &&
+        !isWholeQuantity(quantity)
+      ) {
+        setCapError(
+          "Original whole-stock purchase requires an integer accessory qty"
+        )
+        return
+      }
+      if (accessoryQtyExceedsRemaining(quantity, line.remaining)) {
+        setCapError(
+          `Qty for ${line.variant_id} exceeds remaining ${line.remaining}`
+        )
+        return
+      }
+    }
+    mutation.mutate({
+      idempotency_key: returnKey.key,
+      period_id: periodId,
+      original_purchase_id: originalId,
+      devices: selectedDevices.map((device_id) => ({ device_id })),
+      accessories,
+      settlements: buildSettlements(settlement, true),
+    })
+  }
+
+  const tenderTotal = settlementsDraftTotal(settlement, true)
+  const selectedAccessoryCount = remaining.filter((line) =>
+    quantityPositive((accQty[line.variant_id] ?? "").trim())
+  ).length
+  const selectedCount = selectedDevices.length + selectedAccessoryCount
+  const returnTotal = original.data
+    ? selectedPurchaseReturnTotal(
+        original.data,
+        selectedDevices,
+        accQty,
+        priorReturns
+      )
+    : null
+  const validReturnSelection =
+    selectedDevices.every((id) =>
+      remainingDevices.some((line) => line.device_id === id)
+    ) &&
+    remaining.every((line) => {
+      const quantity = (accQty[line.variant_id] ?? "").trim()
+      return (
+        !quantity ||
+        (isQuantityString(quantity) &&
+          (line.stock_precision_class !== "whole" ||
+            isWholeQuantity(quantity)) &&
+          !accessoryQtyExceedsRemaining(quantity, line.remaining))
+      )
+    })
+  const canPostReturn = Boolean(
+    validReturnSelection &&
+    periodId &&
+    originalId &&
+    !priorReturnsQuery.isPending &&
+    !priorReturnsQuery.isError &&
+    selectedCount > 0 &&
+    hasValidSettlements(settlement, true) &&
+    returnTotal &&
+    moneyEqual(tenderTotal ?? "", returnTotal)
+  )
+  const selectedSummary =
+    selectedCount === 0
+      ? "Nothing selected"
+      : [
+          selectedDevices.length
+            ? `${selectedDevices.length} device${selectedDevices.length === 1 ? "" : "s"}`
+            : null,
+          selectedAccessoryCount
+            ? `${selectedAccessoryCount} accessor${selectedAccessoryCount === 1 ? "y" : "ies"}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+
+  return (
+    <>
+      <StepFlow
+        pending={mutation.isPending}
+        steps={[
+          {
+            title: "Return items",
+            description: "Select a purchase and the available items to return.",
+            valid: Boolean(
+              validReturnSelection &&
+              periodId &&
+              originalId &&
+              selectedCount > 0 &&
+              returnTotal
+            ),
+            hint: "Choose a period, a purchase, and valid return items.",
+          },
+          {
+            title: "Refund details",
+            description: "Record the refund from the supplier.",
+            valid: Boolean(canPostReturn),
+            hint: "Enter valid refunds matching the return amount.",
+          },
+          {
+            title: "Review supplier return",
+            description: "Check the purchase and refund before posting.",
+          },
+        ]}
+      >
+        <StepPanel step={0}>
+          <section className="flex flex-col gap-5">
+            <FieldGroup
+              density="compact"
+              className="grid @2xl/page-frame:grid-cols-2"
+            >
+              <PeriodField
+                id="pr-period"
+                value={periodId}
+                onChange={setPeriodId}
+              />
+              <Field>
+                <FieldLabel htmlFor="pr-origin">Original purchase</FieldLabel>
+                <AppSelect
+                  id="pr-origin"
+                  value={originalId}
+                  onChange={(value) => {
+                    setOriginalId(value)
+                    setSelectedDevices([])
+                    setAccQty({})
+                    setCapError(null)
+                    setSettlement(EMPTY_SETTLEMENT)
+                  }}
+                  placeholder="Posted purchase"
+                  options={originOptions}
+                />
+              </Field>
+            </FieldGroup>
+            {!original.data ? (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <HugeiconsIcon icon={Package01Icon} />
+                  </EmptyMedia>
+                  <EmptyTitle>No purchase selected</EmptyTitle>
+                  <EmptyDescription>
+                    Choose a posted purchase to see remaining accessory qty and
+                    available devices.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : null}
+            {originalId && priorReturnsQuery.isPending ? (
+              <p className="text-sm text-muted-foreground">
+                Loading prior returns…
+              </p>
+            ) : priorReturnsQuery.isError ? (
+              <ErrorAlert
+                error={priorReturnsQuery.error}
+                title="Could not load prior returns"
+                onRetry={() => void priorReturnsQuery.refetch()}
+              />
+            ) : null}
+            {original.data &&
+            priorReturnsQuery.isSuccess &&
+            remaining.length > 0 ? (
+              <FieldSet density="compact">
+                <FieldLegend>Accessories</FieldLegend>
+                <ItemGroup>
+                  {remaining.map((line) => {
+                    const variant = (variants.data ?? []).find(
+                      (row) => row.id === line.variant_id
+                    )
+                    const posted = original.data?.lines.find(
+                      (row) =>
+                        row.line_kind === "accessory" &&
+                        row.variant_id === line.variant_id
+                    )?.identity
+                    const name =
+                      [posted?.product_name, posted?.variant_name]
+                        .filter(Boolean)
+                        .join(" ") ||
+                      variant?.name ||
+                      "Accessory"
+                    const sku = posted?.sku ?? variant?.sku
+                    const unit =
+                      posted?.base_unit_symbol ?? variant?.base_unit_symbol
+                    const quantity = accQty[line.variant_id] ?? ""
+                    const invalid =
+                      Boolean(quantity.trim()) &&
+                      (!isQuantityString(quantity.trim()) ||
+                        (line.stock_precision_class === "whole" &&
+                          !isWholeQuantity(quantity.trim())) ||
+                        accessoryQtyExceedsRemaining(
+                          quantity.trim(),
+                          line.remaining
+                        ))
+                    const errorId = `pr-acc-error-${line.variant_id}`
+                    return (
+                      <Item
+                        key={line.variant_id}
+                        role="listitem"
+                        variant="muted"
+                        size="sm"
+                        className="flex-nowrap items-start"
+                      >
+                        <ItemContent className="min-w-0">
+                          <ItemTitle variant="multiline">{name}</ItemTitle>
+                          {sku ? (
+                            <ItemDescription>SKU {sku}</ItemDescription>
+                          ) : null}
+                          <ItemDescription>
+                            Remaining {line.remaining}
+                            {unit ? ` ${unit}` : ""}
+                          </ItemDescription>
+                        </ItemContent>
+                        <Field className="w-28 shrink-0" data-invalid={invalid}>
+                          <FieldLabel htmlFor={`pr-acc-${line.variant_id}`}>
+                            Return qty
+                          </FieldLabel>
+                          <Input
+                            id={`pr-acc-${line.variant_id}`}
+                            aria-label={`Return quantity for ${name}, remaining ${line.remaining}`}
+                            aria-invalid={invalid}
+                            aria-describedby={invalid ? errorId : undefined}
+                            inputMode="decimal"
+                            placeholder="0"
+                            value={quantity}
+                            onChange={(event) =>
+                              setAccQty((current) => ({
+                                ...current,
+                                [line.variant_id]: event.target.value,
+                              }))
+                            }
+                            autoComplete="off"
+                          />
+                          {invalid ? (
+                            <FieldError id={errorId}>
+                              {line.stock_precision_class === "whole" &&
+                              isQuantityString(quantity.trim()) &&
+                              !isWholeQuantity(quantity.trim())
+                                ? "Use a whole quantity."
+                                : `Enter a valid quantity up to ${line.remaining}.`}
+                            </FieldError>
+                          ) : null}
+                        </Field>
+                      </Item>
+                    )
+                  })}
+                </ItemGroup>
+              </FieldSet>
+            ) : null}
+            {original.data &&
+            priorReturnsQuery.isSuccess &&
+            remainingDevices.length > 0 ? (
+              <FieldSet density="compact">
+                <FieldLegend>Devices</FieldLegend>
+                <ItemGroup>
+                  {remainingDevices.map((line) => {
+                    const device = (devices.data ?? []).find(
+                      (row) => row.id === line.device_id
+                    )
+                    const variant = (variants.data ?? []).find(
+                      (row) => row.id === device?.variant_id
+                    )
+                    const posted = original.data?.lines.find(
+                      (row) => row.device_id === line.device_id
+                    )?.identity
+                    const name =
+                      [posted?.product_name, posted?.variant_name]
+                        .filter(Boolean)
+                        .join(" ") ||
+                      variant?.name ||
+                      "Device"
+                    const sku = posted?.sku ?? variant?.sku
+                    const ident = posted?.imeis?.length
+                      ? posted.imeis.join(" / ")
+                      : posted?.serial ||
+                        device?.identifiers
+                          .map((item) => item.value)
+                          .join(" / ") ||
+                        ""
+                    const label = [[sku, name].filter(Boolean).join(" "), ident]
+                      .filter(Boolean)
+                      .join(" · ")
+                    const fieldId = `pr-dev-${line.device_id}`
+                    return (
+                      <Item
+                        key={line.device_id}
+                        role="listitem"
+                        variant="muted"
+                        size="sm"
+                      >
+                        <Field orientation="horizontal">
+                          <Checkbox
+                            id={fieldId}
+                            aria-label={label}
+                            checked={selectedDevices.includes(line.device_id)}
+                            onCheckedChange={(next) =>
+                              setSelectedDevices((current) =>
+                                next
+                                  ? [...current, line.device_id]
+                                  : current.filter(
+                                      (id) => id !== line.device_id
+                                    )
+                              )
+                            }
+                          />
+                          <ItemContent className="min-w-0">
+                            <FieldLabel htmlFor={fieldId} className="sr-only">
+                              {label}
+                            </FieldLabel>
+                            <ItemTitle variant="multiline">{name}</ItemTitle>
+                            {sku ? (
+                              <ItemDescription>SKU {sku}</ItemDescription>
+                            ) : null}
+                            {ident ? (
+                              <ItemDescription
+                                variant="multiline"
+                                className="break-all"
+                              >
+                                {ident}
+                              </ItemDescription>
+                            ) : null}
+                          </ItemContent>
+                        </Field>
+                      </Item>
+                    )
+                  })}
+                </ItemGroup>
+              </FieldSet>
+            ) : null}
+            {original.data &&
+            priorReturnsQuery.isSuccess &&
+            devices.isSuccess &&
+            remaining.length === 0 &&
+            remainingDevices.length === 0 ? (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <HugeiconsIcon icon={Package01Icon} />
+                  </EmptyMedia>
+                  <EmptyTitle>No returnable items</EmptyTitle>
+                  <EmptyDescription>
+                    This purchase has no remaining accessory quantities or
+                    available devices.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : null}
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 text-sm"
+              aria-live="polite"
+            >
+              <span>{selectedSummary}</span>
+              {returnTotal ? (
+                <span className="font-medium">
+                  Return total <MoneyText value={returnTotal} />
+                </span>
+              ) : null}
+            </div>
+          </section>
+        </StepPanel>
+        <StepPanel step={1}>
+          <section className="flex flex-col gap-5">
+            <header className="flex flex-col gap-1">
+              <h3 className="font-heading text-base font-semibold">
+                Refund method
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                Match the refund to the return total. On-account refunds reduce
+                supplier credit; card refunds store a terminal reference only.
+              </p>
+            </header>
+            <div className="flex items-center justify-between gap-4 border-b pb-3 text-base font-medium">
+              <span>Refund due</span>
+              {returnTotal ? (
+                <MoneyText value={returnTotal} />
+              ) : (
+                "Complete the previous step"
+              )}
+            </div>
+
+            <SettlementFields
+              value={settlement}
+              onChange={setSettlement}
+              allowOnAccount
+              showCashSession
+            />
+          </section>
+        </StepPanel>
+        <StepPanel step={2}>
+          <section className="flex flex-col gap-5">
+            <PostingReview
+              items={[
+                {
+                  label: "Original",
+                  value: original.data
+                    ? original.data.doc_number
+                    : "No purchase selected",
+                },
+                { label: "Selected", value: selectedSummary },
+                {
+                  label: "Tender",
+                  value: tenderTotal ? (
+                    <MoneyText value={tenderTotal} />
+                  ) : (
+                    "invalid"
+                  ),
+                },
+              ]}
+              warning={
+                !periodId || !originalId || selectedCount === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    {!periodId ? "Open period required before post. " : null}
+                    {!originalId ? "Select an original purchase. " : null}
+                    {selectedCount === 0
+                      ? "Select at least one remaining line."
+                      : null}
+                  </p>
+                ) : undefined
+              }
+            />
+            <div
+              className="min-h-11 transition-opacity duration-200 motion-reduce:transition-none"
+              aria-live="polite"
+            >
+              {capError ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {capError}
+                </p>
+              ) : null}
+            </div>
+            <Button
+              type="button"
+              disabled={mutation.isPending || !canPostReturn}
+              onClick={submitReturn}
+            >
+              {mutation.isPending ? (
+                <>
+                  <Spinner data-icon="inline-start" />
+                  Posting…
+                </>
+              ) : (
+                "Post purchase return"
+              )}
+            </Button>
+            {mutation.error ? <ErrorAlert error={mutation.error} /> : null}
+          </section>
+        </StepPanel>
+      </StepFlow>
+    </>
+  )
+}

@@ -1,0 +1,122 @@
+import { RecordPanel } from "@/components/ui/record-panel"
+import { useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+
+import { MoneyText } from "@/components/money-text"
+import { QueryGate } from "@/components/query-state"
+import { Button } from "@/components/ui/button"
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { fetchPartyActivity } from "@/lib/api"
+import { formatPostedOn } from "@/lib/posted-on"
+import { keys } from "@/lib/query-keys"
+import { staffLabel } from "@/lib/staff-labels"
+
+const PAGE_SIZE = 20
+const GOODS_DOCUMENTS = new Set([
+  "sale",
+  "sale_return",
+  "supplier_purchase",
+  "customer_purchase",
+  "purchase_return",
+])
+
+export function PartyActivity({
+  partyId,
+  headingLevel = 3,
+}: {
+  partyId: string
+  headingLevel?: 2 | 3
+}) {
+  const Heading = headingLevel === 2 ? "h2" : "h3"
+  const [offset, setOffset] = useState(0)
+  const activity = useQuery({
+    queryKey: keys.partyActivity(partyId, offset),
+    queryFn: () => fetchPartyActivity(partyId, offset),
+  })
+
+  return (
+    <section
+      aria-label="Party transaction history"
+      className="flex min-w-0 flex-col gap-3"
+    >
+      <div>
+        <Heading className="font-heading text-lg font-semibold tracking-tight">
+          Transaction history
+        </Heading>
+      </div>
+      <QueryGate
+        isPending={activity.isPending}
+        error={activity.error}
+        onRetry={() => void activity.refetch()}
+        isRetrying={activity.isFetching}
+        recovery="Transaction history could not be loaded. Retry to see linked documents."
+      >
+        {activity.data?.rows.length ? (
+          <RecordPanel render={<ul />} divided>
+            {activity.data.rows.map((document) => (
+              <li key={document.id}>
+                <Link
+                  to="/documents/$documentId"
+                  params={{ documentId: document.id }}
+                  className="flex min-w-0 items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                >
+                  <span className="min-w-0">
+                    <span className="block font-medium">
+                      <bdi>{document.doc_number}</bdi>
+                    </span>
+                    <span className="mt-0.5 block text-xs text-foreground/65">
+                      {staffLabel(document.doc_type)} ·{" "}
+                      {formatPostedOn(document.posted_at)}
+                      {document.status === "reversed" ? " · Reversed" : ""}
+                    </span>
+                  </span>
+                  {GOODS_DOCUMENTS.has(document.doc_type) ? (
+                    <span className="shrink-0 font-medium tabular-nums">
+                      <MoneyText value={document.total} />
+                    </span>
+                  ) : null}
+                </Link>
+              </li>
+            ))}
+          </RecordPanel>
+        ) : (
+          <Empty variant="compact">
+            <EmptyHeader>
+              <EmptyDescription>
+                {offset === 0
+                  ? "No posted transactions yet."
+                  : "No older transactions on this page."}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+        {offset > 0 || activity.data?.has_more ? (
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={offset === 0 || activity.isFetching}
+              onClick={() =>
+                setOffset((current) => Math.max(0, current - PAGE_SIZE))
+              }
+            >
+              Newer
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              Page {Math.floor(offset / PAGE_SIZE) + 1}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!activity.data?.has_more || activity.isFetching}
+              onClick={() => setOffset((current) => current + PAGE_SIZE)}
+            >
+              Older
+            </Button>
+          </div>
+        ) : null}
+      </QueryGate>
+    </section>
+  )
+}

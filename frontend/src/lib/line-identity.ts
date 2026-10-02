@@ -1,0 +1,76 @@
+import type { DocumentLineView } from "@/lib/types"
+
+const CATALOG_KINDS = new Set(["device", "accessory", "service"])
+
+/** Only real catalog facts frozen on the line; no device-only placeholder fields. */
+export function lineCatalogDetailLines(line: DocumentLineView): string[] {
+  const identity = line.identity
+  if (!identity.recorded_at_posting) return []
+  return [
+    identity.brand ? `Brand: ${identity.brand}` : null,
+    identity.trim_name ? `Edition: ${identity.trim_name}` : null,
+    ...(identity.attributes ?? []).map(
+      ({ name, value }) => `${name}: ${value}`
+    ),
+  ].filter((value): value is string => Boolean(value))
+}
+
+export function lineIdentityLines(line: DocumentLineView): string[] {
+  const identity = line.identity
+  if (!identity.recorded_at_posting) {
+    if (CATALOG_KINDS.has(line.line_kind)) {
+      return ["Identity not recorded at posting"]
+    }
+    return []
+  }
+  const parts: string[] = []
+  const title = [identity.product_name, identity.variant_name]
+    .filter((value): value is string => Boolean(value))
+    .join(" ")
+  if (title) {
+    parts.push(title)
+  }
+  parts.push(...lineCatalogDetailLines(line))
+  if (identity.sku) {
+    parts.push(`SKU ${identity.sku}`)
+  }
+  for (const imei of identity.imeis) {
+    parts.push(`IMEI ${imei}`)
+  }
+  if (identity.serial) {
+    const scope = identity.serial_manufacturer_scope
+      ? ` (${identity.serial_manufacturer_scope})`
+      : ""
+    parts.push(`Serial ${identity.serial}${scope}`)
+  }
+  if (identity.service_name) {
+    parts.push(identity.service_name)
+  }
+  if (identity.pack_name && identity.pack_symbol && identity.stock_numerator) {
+    parts.push(
+      `${identity.pack_name} · 1 ${identity.pack_symbol} = ${identity.stock_numerator}/${identity.stock_denominator ?? "1"} ${identity.base_unit_symbol ?? "stock"}`
+    )
+  }
+  if (identity.partial_pack_fulfillment && identity.pack_symbol) {
+    parts.push(
+      `Partial ${identity.pack_symbol} fulfillment · exact stock quantity recorded`
+    )
+  }
+  if (identity.transaction_unit_price && identity.pack_symbol) {
+    parts.push(
+      `Posted price · QAR ${identity.transaction_unit_price} per ${identity.pack_symbol}`
+    )
+  }
+  return parts
+}
+
+export function lineQuantityLabel(line: DocumentLineView): string {
+  const symbol = line.identity?.base_unit_symbol?.trim()
+  const stock = symbol ? `${line.quantity} ${symbol}` : line.quantity
+  const transactionQty = line.identity?.transaction_quantity?.trim()
+  const packSymbol = line.identity?.pack_symbol?.trim()
+  if (transactionQty && packSymbol) {
+    return `${transactionQty} ${packSymbol} → ${stock}`
+  }
+  return stock
+}

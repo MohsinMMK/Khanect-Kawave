@@ -1,0 +1,821 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+
+import type {
+  AuthUser,
+  DocumentView,
+  PurchaseOrder,
+  ReorderSuggestion,
+} from "@/lib/types"
+import { PurchaseOrdersWorkspace } from "./purchase-orders-workspace"
+
+const authMock = vi.hoisted(() => ({
+  user: { id: "owner-1", username: "owner", role: "owner" } as AuthUser,
+}))
+
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({
+    user: authMock.user,
+    isLoading: false,
+    isError: false,
+    login: vi.fn(),
+    logout: vi.fn(),
+  }),
+}))
+
+vi.mock("@/components/ui/sidebar", () => ({
+  SidebarTrigger: () => null,
+}))
+
+afterEach(() => {
+  authMock.user = { id: "owner-1", username: "owner", role: "owner" }
+  vi.unstubAllGlobals()
+})
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  })
+}
+
+function order(
+  status: PurchaseOrder["status"],
+  version: number
+): PurchaseOrder {
+  return {
+    id: "order-1",
+    order_number: "ORD-000001",
+    supplier_id: "supplier-1",
+    supplier_name: "Gulf Supplier",
+    supplier_reference: "SUP-REF-17",
+    status,
+    version,
+    memo: "Keep this draft",
+    total: "20.00",
+    created_at: "2026-09-19T00:00:00Z",
+    updated_at: "2026-09-19T00:00:00Z",
+    confirmed_at: status === "confirmed" ? "2026-09-19T01:00:00Z" : null,
+    cancelled_at: status === "cancelled" ? "2026-09-19T02:00:00Z" : null,
+    receipt_status: "not_received",
+    receipts: [],
+    lines: [
+      {
+        id: "line-1",
+        line_no: 1,
+        variant_id: "variant-1",
+        product_name: "Phone",
+        variant_name: "Phone 128 GB",
+        sku: "PHONE-128",
+        tracking_mode: "serialized",
+        required_identifier_kind: "imei",
+        base_unit_symbol: null,
+        quantity: "2.0000",
+        unit_cost: "10.00",
+        line_amount: "20.00",
+        received_quantity: "0.0000",
+        remaining_quantity: "2.0000",
+      },
+    ],
+  }
+}
+
+function receivedOrder(received: number, version: number): PurchaseOrder {
+  const current = order("confirmed", version)
+  current.receipt_status =
+    received === 0
+      ? "not_received"
+      : received === 2
+        ? "fully_received"
+        : "partially_received"
+  current.lines[0].received_quantity = `${received}.0000`
+  current.lines[0].remaining_quantity = `${2 - received}.0000`
+  current.receipts = Array.from({ length: received }, (_, index) => ({
+    id: `receipt-${index + 1}`,
+    document_id: `document-${index + 1}`,
+    document_number: `PO-RECEIPT-${index + 1}`,
+    total: "10.00",
+    posted_at: `2026-09-${20 + index}T00:00:00Z`,
+  }))
+  return current
+}
+
+function reorderSuggestion(): ReorderSuggestion {
+  return {
+    variant_id: "quantity-1",
+    product_name: "Cable",
+    variant_name: "USB-C Cable",
+    sku: "CABLE-USBC",
+    base_unit_symbol: "pc",
+    active_pack_version_id: null,
+    active_pack_name: null,
+    active_pack_symbol: null,
+    active_pack_stock_numerator: null,
+    active_pack_stock_denominator: null,
+    suggested_transaction_quantity: null,
+    reorder_point: "4.0000",
+    target_quantity: "8.0000",
+    on_hand: "3.0000",
+    outstanding_quantity: "0.0000",
+    inventory_position: "3.0000",
+    suggested_quantity: "5.0000",
+    needs_reorder: true,
+    item_eligible: true,
+    item_unavailable_reason: null,
+    preferred_supplier_id: "supplier-1",
+    preferred_supplier_name: "Gulf Supplier",
+    preferred_supplier_active: true,
+    preferred_supplier_eligible: true,
+  }
+}
+
+function receiptDocument(index: number): DocumentView {
+  return {
+    id: `document-${index}`,
+    doc_type: "supplier_purchase",
+    status: "posted",
+    doc_number: `PO-RECEIPT-${index}`,
+    period_id: "period-1",
+    party_id: "supplier-1",
+    originating_document_id: null,
+    linked_document_id: null,
+    currency: "QAR",
+    memo: "",
+    offset_amount: null,
+    posted_at: "2026-09-20T00:00:00Z",
+    journal_id: `journal-${index}`,
+    tax_status: "not_configured",
+    tax_applied: false,
+    lines: [],
+    journal_lines: [],
+    settlements: [],
+    original_on_account: "10.00",
+  }
+}
+
+function renderWorkspace() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rootRoute = createRootRoute()
+  const route = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/purchase-orders",
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <PurchaseOrdersWorkspace />
+      </QueryClientProvider>
+    ),
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([route]),
+    history: createMemoryHistory({ initialEntries: ["/purchase-orders"] }),
+  })
+  return render(<RouterProvider router={router} />)
+}
+
+async function buildValidOrder(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole("button", { name: "New purchase order" })
+  )
+  expect(
+    screen.getByRole("heading", { level: 1, name: "New purchase order" })
+  ).toBeInTheDocument()
+  await user.click(screen.getByRole("combobox", { name: "Supplier" }))
+  await user.click(await screen.findByRole("option", { name: "Gulf Supplier" }))
+  await user.click(screen.getByRole("combobox", { name: "Item 1" }))
+  await user.click(
+    await screen.findByRole("option", { name: "PHONE-128 · Phone 128 GB" })
+  )
+  await user.type(screen.getByLabelText("Unit cost"), "10")
+  await user.click(screen.getByText("Reference and notes (optional)"))
+  await user.type(screen.getByLabelText("Memo"), "Retained receiving plan")
+  await user.click(screen.getByRole("button", { name: "Continue" }))
+}
+
+function choiceResponse(input: string, method = "GET") {
+  if (input.endsWith("/api/parties")) {
+    return json([
+      {
+        id: "supplier-1",
+        display_name: "Gulf Supplier",
+        is_customer: false,
+        is_supplier: true,
+        notes: "",
+        customer_group_id: null,
+        customer_group_name: null,
+        customer_payment_terms_days: null,
+        supplier_payment_terms_days: null,
+        effective_customer_payment_terms_days: 0,
+        effective_supplier_payment_terms_days: 0,
+        is_active: true,
+      },
+    ])
+  }
+  if (input.endsWith("/api/variants")) {
+    return json([
+      {
+        id: "variant-1",
+        product_id: "product-1",
+        sku: "PHONE-128",
+        barcode: null,
+        name: "Phone 128 GB",
+        tracking_mode: "serialized",
+        condition_default: "new",
+        required_identifier_kind: "imei",
+        base_unit_id: null,
+        base_unit_name: null,
+        base_unit_symbol: null,
+        base_selling_price: null,
+        is_active: true,
+      },
+    ])
+  }
+  if (input.endsWith("/api/purchase-orders") && method === "GET")
+    return json([])
+  return null
+}
+
+describe("PurchaseOrdersWorkspace", () => {
+  it("filters orders and opens exact receiving history in the mobile drawer", async () => {
+    const partiallyReceived = receivedOrder(1, 2)
+    const summary = {
+      id: partiallyReceived.id,
+      order_number: partiallyReceived.order_number,
+      supplier_id: partiallyReceived.supplier_id,
+      supplier_name: partiallyReceived.supplier_name,
+      supplier_reference: partiallyReceived.supplier_reference,
+      status: partiallyReceived.status,
+      version: partiallyReceived.version,
+      total: partiallyReceived.total,
+      line_count: partiallyReceived.lines.length,
+      receipt_status: partiallyReceived.receipt_status,
+      updated_at: partiallyReceived.updated_at,
+    }
+    vi.stubGlobal("innerWidth", 390)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        if (input.endsWith("/api/purchase-orders") && method === "GET")
+          return json([summary])
+        if (input.endsWith("/api/purchase-orders/order-1"))
+          return json(partiallyReceived)
+        const choice = choiceResponse(input, method)
+        return (
+          choice ?? json({ error: { code: "not_found", message: input } }, 404)
+        )
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    await screen.findByRole("button", { name: "Preview ORD-000001" })
+    await user.type(
+      screen.getByRole("textbox", { name: "Search purchase orders" }),
+      "missing"
+    )
+    expect(screen.getByText("No matching orders")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Preview ORD-000001" })
+    )
+
+    const drawer = await screen.findByRole("dialog", {
+      name: "Purchase order preview",
+    })
+    expect(
+      within(drawer).getByText("Purchase PO-RECEIPT-1 posted")
+    ).toBeInTheDocument()
+    await user.click(
+      within(drawer).getByRole("button", { name: "Order lines (1)" })
+    )
+    expect(
+      within(drawer).getAllByText("1", { selector: "strong" })
+    ).toHaveLength(2)
+    const summaryTab = within(drawer).getByRole("tab", { name: "Summary" })
+    const historyTab = within(drawer).getByRole("tab", { name: "History" })
+    await user.click(historyTab)
+    expect(historyTab).toHaveAttribute("aria-selected", "true")
+    expect(
+      within(drawer).queryByRole("region", { name: "Order lines" })
+    ).not.toBeInTheDocument()
+    expect(
+      within(drawer).getByRole("link", { name: "View posted purchase" })
+    ).toHaveAttribute("href", "/documents/document-1")
+    historyTab.focus()
+    await user.keyboard("{ArrowLeft}")
+    expect(summaryTab).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(summaryTab).toHaveAttribute("aria-selected", "true")
+    expect(
+      within(drawer).getByRole("region", { name: "Order lines" })
+    ).toBeInTheDocument()
+    await user.click(
+      within(drawer).getByRole("button", { name: "Close order preview" })
+    )
+    expect(
+      screen.queryByRole("dialog", { name: "Purchase order preview" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps unavailable policy context visible without offering a dead-end draft", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        if (input.endsWith("/api/parties"))
+          return choiceResponse(input, method)!
+        if (input.endsWith("/api/variants")) return json([])
+        if (input.endsWith("/api/purchase-orders")) return json([])
+        if (input.endsWith("/api/reorder-planning")) {
+          return json([
+            {
+              ...reorderSuggestion(),
+              needs_reorder: false,
+              item_eligible: false,
+              item_unavailable_reason: "Product is inactive",
+              preferred_supplier_eligible: false,
+            },
+          ])
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    await user.click(
+      await screen.findByRole("button", { name: "Reorder planning" })
+    )
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Reorder planning" })
+    ).toBeInTheDocument()
+    expect(await screen.findAllByText("Product is inactive")).not.toHaveLength(
+      0
+    )
+    expect(
+      screen.getByText(/parties without the supplier role remain visible/i)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Plan order" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("edits a reorder policy and creates an explicit-cost draft from its suggestion", async () => {
+    const requests: { method: string; url: string; body?: unknown }[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        const body =
+          typeof init?.body === "string" ? JSON.parse(init.body) : undefined
+        requests.push({ method, url: input, body })
+        if (input.endsWith("/api/parties"))
+          return choiceResponse(input, method)!
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "quantity-1",
+              product_id: "product-2",
+              sku: "CABLE-USBC",
+              barcode: null,
+              name: "USB-C Cable",
+              tracking_mode: "quantity",
+              condition_default: "new",
+              required_identifier_kind: null,
+              base_unit_id: "unit-1",
+              base_unit_name: "Piece",
+              base_unit_symbol: "pc",
+              base_selling_price: null,
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/reorder-planning"))
+          return json([reorderSuggestion()])
+        if (
+          input.endsWith("/api/reorder-policies/quantity-1") &&
+          method === "PUT"
+        ) {
+          return json(reorderSuggestion())
+        }
+        if (input.endsWith("/api/purchase-orders") && method === "GET")
+          return json([])
+        if (input.endsWith("/api/purchase-orders") && method === "POST") {
+          return json(order("draft", 1), 201)
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    await user.click(
+      await screen.findByRole("button", { name: "Reorder planning" })
+    )
+    expect(await screen.findAllByText("5.0000")).not.toHaveLength(0)
+    await user.click(screen.getAllByRole("button", { name: "Configure" })[0])
+    await user.clear(screen.getByLabelText("Reorder point"))
+    await user.type(screen.getByLabelText("Reorder point"), "5")
+    await user.click(screen.getByRole("button", { name: "Save policy" }))
+    expect(
+      requests.some(
+        (request) =>
+          request.method === "PUT" &&
+          request.url.endsWith("/api/reorder-policies/quantity-1") &&
+          (request.body as { reorder_point?: string }).reorder_point === "5"
+      )
+    ).toBe(true)
+
+    await user.click(screen.getAllByRole("button", { name: "Plan order" })[0])
+    expect(screen.getByLabelText("Quantity")).toHaveValue("5.0000")
+    expect(screen.getByLabelText("Unit cost")).toHaveValue("")
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.type(screen.getByLabelText("Unit cost"), "8.75")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Save draft" }))
+
+    expect(
+      requests.find(
+        (request) =>
+          request.method === "POST" &&
+          request.url.endsWith("/api/purchase-orders")
+      )?.body
+    ).toMatchObject({
+      supplier_id: "supplier-1",
+      memo: "Reorder plan · CABLE-USBC",
+      lines: [
+        { variant_id: "quantity-1", quantity: "5.0000", unit_cost: "8.75" },
+      ],
+    })
+  })
+
+  it("retains edit values across review/back, recovers save, then confirms and cancels", async () => {
+    let createAttempts = 0
+    const requests: { method: string; url: string; body?: unknown }[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        const body =
+          typeof init?.body === "string" ? JSON.parse(init.body) : undefined
+        requests.push({ method, url: input, body })
+        if (input.endsWith("/api/parties")) {
+          return json([
+            {
+              id: "supplier-1",
+              display_name: "Gulf Supplier",
+              is_customer: false,
+              is_supplier: true,
+              notes: "",
+              customer_group_id: null,
+              customer_group_name: null,
+              customer_payment_terms_days: null,
+              supplier_payment_terms_days: null,
+              effective_customer_payment_terms_days: 0,
+              effective_supplier_payment_terms_days: 0,
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "variant-1",
+              product_id: "product-1",
+              sku: "PHONE-128",
+              barcode: null,
+              name: "Phone 128 GB",
+              tracking_mode: "serialized",
+              condition_default: "new",
+              required_identifier_kind: "imei",
+              base_unit_id: null,
+              base_unit_name: null,
+              base_unit_symbol: null,
+              base_selling_price: null,
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/purchase-orders") && method === "GET")
+          return json([])
+        if (input.endsWith("/api/purchase-orders") && method === "POST") {
+          createAttempts += 1
+          return createAttempts === 1
+            ? json({ error: { code: "temporary", message: "Try again" } }, 400)
+            : json(order("draft", 1), 201)
+        }
+        if (
+          input.endsWith("/api/purchase-orders/order-1") &&
+          method === "PUT"
+        ) {
+          return json(order("draft", 2))
+        }
+        if (input.endsWith("/api/purchase-orders/order-1/confirm")) {
+          return json(order("confirmed", 3))
+        }
+        if (input.endsWith("/api/purchase-orders/order-1/cancel")) {
+          return json(order("cancelled", 4))
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    await user.click(
+      await screen.findByRole("button", { name: "New purchase order" })
+    )
+    await user.click(screen.getByRole("combobox", { name: "Supplier" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Gulf Supplier" })
+    )
+    await user.click(screen.getByRole("combobox", { name: "Item 1" }))
+    await user.click(
+      await screen.findByRole("option", { name: "PHONE-128 · Phone 128 GB" })
+    )
+    await user.clear(screen.getByLabelText("Quantity"))
+    await user.type(screen.getByLabelText("Quantity"), "2")
+    await user.type(screen.getByLabelText("Unit cost"), "10")
+    await user.click(screen.getByText("Reference and notes (optional)"))
+    await user.type(screen.getByLabelText("Supplier reference"), "SUP-REF-17")
+    await user.type(screen.getByLabelText("Memo"), "Keep this draft")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(screen.getAllByText("QAR 20.00")).toHaveLength(2)
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(screen.getByLabelText("Supplier reference")).toHaveValue(
+      "SUP-REF-17"
+    )
+    expect(screen.getByLabelText("Memo")).toHaveValue("Keep this draft")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+
+    await user.click(screen.getByRole("button", { name: "Save draft" }))
+    expect(
+      await screen.findByText("Could not save purchase order")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save draft" }))
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Order ORD-000001",
+      })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Draft")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Edit draft" }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Confirm order" }))
+    expect(await screen.findByText("Confirmed")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Cancel order" }))
+    expect(await screen.findByText("Cancelled")).toBeInTheDocument()
+
+    const createBodies = requests.filter(
+      (request) =>
+        request.method === "POST" &&
+        request.url.endsWith("/api/purchase-orders")
+    )
+    expect(createBodies).toHaveLength(2)
+    expect(createBodies[0].body).toMatchObject({
+      idempotency_key: expect.any(String),
+      supplier_reference: "SUP-REF-17",
+    })
+    expect(createBodies[1].body).toMatchObject({
+      idempotency_key: expect.any(String),
+      supplier_reference: "SUP-REF-17",
+    })
+    expect(
+      (createBodies[0].body as { idempotency_key: string }).idempotency_key
+    ).toBe(
+      (createBodies[1].body as { idempotency_key: string }).idempotency_key
+    )
+    expect(requests.some((request) => request.url.endsWith("/confirm"))).toBe(
+      true
+    )
+    expect(requests.some((request) => request.url.endsWith("/cancel"))).toBe(
+      true
+    )
+  })
+
+  it("keeps cashiers out of purchase-order data", async () => {
+    authMock.user = { id: "cashier-1", username: "till", role: "cashier" }
+    vi.stubGlobal("fetch", vi.fn())
+    renderWorkspace()
+
+    expect(await screen.findByText("Not permitted")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /Owner or accountant required for books writes and reports/
+      )
+    ).toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it("explains an inactive supplier confirmation failure and retains the draft", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const choices = choiceResponse(input, init?.method)
+        if (choices) return choices
+        if (input.endsWith("/api/purchase-orders") && init?.method === "POST") {
+          return json(order("draft", 1), 201)
+        }
+        if (input.endsWith("/api/purchase-orders/order-1/confirm")) {
+          return json(
+            {
+              error: {
+                code: "validation_failed",
+                message: "active supplier not found",
+              },
+            },
+            400
+          )
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await buildValidOrder(user)
+    await user.click(screen.getByRole("button", { name: "Confirm order" }))
+
+    expect(
+      await screen.findByText("Supplier is no longer active")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Your draft is still here.*choose an active supplier/)
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(screen.getByLabelText("Memo")).toHaveValue("Retained receiving plan")
+  })
+
+  it("refreshes a stale version without discarding entered values", async () => {
+    const requests: { url: string; body?: { expected_version?: number } }[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const choices = choiceResponse(input, init?.method)
+        if (choices) return choices
+        const body =
+          typeof init?.body === "string" ? JSON.parse(init.body) : undefined
+        requests.push({ url: input, body })
+        if (input.endsWith("/api/purchase-orders") && init?.method === "POST") {
+          return json(order("draft", 1), 201)
+        }
+        if (input.endsWith("/api/purchase-orders/order-1/confirm")) {
+          return json(
+            {
+              error: {
+                code: "conflict",
+                message: "purchase order changed; refresh and retry",
+              },
+            },
+            409
+          )
+        }
+        if (
+          input.endsWith("/api/purchase-orders/order-1") &&
+          init?.method === "GET"
+        ) {
+          return json(order("draft", 2))
+        }
+        if (
+          input.endsWith("/api/purchase-orders/order-1") &&
+          init?.method === "PUT"
+        ) {
+          return json(order("draft", 3))
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await buildValidOrder(user)
+    await user.click(screen.getByRole("button", { name: "Confirm order" }))
+
+    expect(
+      await screen.findByText("Purchase order changed")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/entered values are still here/i)
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Refresh order version" })
+    )
+    expect(await screen.findByLabelText("Memo")).toHaveValue(
+      "Retained receiving plan"
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Save draft" }))
+    expect(
+      requests.some((request) => request.body?.expected_version === 2)
+    ).toBe(true)
+  })
+
+  it("posts two serialized partial receipts and shows authoritative progress links", async () => {
+    let receiptCount = 0
+    const receiptBodies: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        if (
+          input.endsWith("/api/purchase-orders/order-1") &&
+          method === "GET"
+        ) {
+          return json(receivedOrder(0, 2))
+        }
+        if (input.endsWith("/api/purchase-orders") && method === "GET") {
+          return json([receivedOrder(0, 2)])
+        }
+        if (input.endsWith("/api/parties"))
+          return choiceResponse(input, method)!
+        if (input.endsWith("/api/variants"))
+          return choiceResponse(input, method)!
+        if (input.endsWith("/api/periods/open")) {
+          return json([
+            {
+              id: "period-1",
+              name: "September 2026",
+              starts_on: "2026-09-01",
+              ends_on: "2026-09-30",
+            },
+          ])
+        }
+        if (
+          input.endsWith("/api/purchase-orders/order-1/receipts") &&
+          method === "POST"
+        ) {
+          receiptCount += 1
+          receiptBodies.push(
+            typeof init?.body === "string" ? JSON.parse(init.body) : null
+          )
+          return json(
+            {
+              receipt_id: `receipt-${receiptCount}`,
+              document: receiptDocument(receiptCount),
+              order: receivedOrder(receiptCount, 2 + receiptCount),
+            },
+            201
+          )
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open order" }))
+
+    for (const imei of ["123456789012345", "223456789012345"]) {
+      await user.click(screen.getByRole("button", { name: "Receive items" }))
+      await user.type(screen.getByLabelText("Receive now"), "1")
+      await user.type(screen.getByLabelText("IMEI"), imei)
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.click(screen.getByRole("combobox", { name: "Period" }))
+      await user.click(
+        await screen.findByRole("option", { name: "September 2026 2026-09-01" })
+      )
+      await user.click(
+        screen.getByRole("button", { name: "Put full receipt on account" })
+      )
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.click(screen.getByRole("button", { name: "Post receipt" }))
+      expect(
+        await screen.findByText(`PO-RECEIPT-${receiptCount}`)
+      ).toBeInTheDocument()
+    }
+
+    expect(screen.getByText("Fully received")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Receive items" })
+    ).not.toBeInTheDocument()
+    expect(receiptBodies).toHaveLength(2)
+    expect(receiptBodies[0]).toMatchObject({
+      expected_version: 2,
+      lines: [
+        {
+          order_line_id: "line-1",
+          quantity: "1",
+          devices: [
+            {
+              identifiers: [
+                { identifier_type: "imei", value: "123456789012345" },
+              ],
+            },
+          ],
+        },
+      ],
+      settlements: [{ method: "on_account", amount: "10.00" }],
+    })
+    expect(receiptBodies[1]).toMatchObject({ expected_version: 3 })
+  })
+})
