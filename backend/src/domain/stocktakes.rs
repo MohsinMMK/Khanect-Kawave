@@ -433,7 +433,6 @@ pub async fn approve_and_post(
             );
         }
     }
-    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let hash = hash_payload(&serde_json::json!({
         "session_id": id,
         "expected_version": request.expected_version,
@@ -451,6 +450,7 @@ pub async fn approve_and_post(
         tx.commit().await?;
         return load_session(pool, id).await;
     }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
     // Lock order: location state, session header, variants sorted, devices,
     // open period (inside post_ledger via post_adjustment_document).
     super::locations::lock_location_state(&mut tx).await?;

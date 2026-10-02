@@ -23,3 +23,10 @@ Run required `./scripts/verify-local.sh` from root under coordinator scheduling 
 ## Pending supported-history milestone
 
 Supported HTTP envelope/tender/configuration gates, bank-only dated money/source allocations, frozen due dates, effective report/read DTOs, S2 snapshot projection and S5/S6 rendering/UI integration are still pending. Source authoring continues within assigned ownership; no 160-history records have been entered.
+
++## First scheduled foundation run and fixes
++
++Exact clean5f62df494cecd234101985fd8d33b35f650530a2 tested in coordinator-owned historical-check via grant s4-date-foundation-18. Format passed; pure-test compilation exited101 with E0433 in nested payments::credits module and E0425 for stocktake guard before transaction declaration. No tests executed; DB and Clippy were not reached. Manifest `/tmp/kawave-s4-date-foundation-5f62df4/manifest.json` confirms exact source remained stable. Runner ended and shared heavy lock was absent; no DB containers were launched.
++
++Fixed owned source: credit admission uses `crate::domain::transaction_date`; stocktake admission now follows actual idempotency replay and transaction declaration, before location/session/cost reads. Parent also assigned narrow date-only http/business.rs edits for milestone2. Format/static checks follow; compilation/DB/Clippy need a new scheduled exact-commit run. This failure is not an aggregate pass or release approval.
++
