@@ -5,7 +5,6 @@ use sqlx::Row;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::posting::{JournalView, PostJournalRequest, post_accountant_journal};
 use crate::error::AppError;
 use crate::money::money_string;
@@ -15,8 +14,9 @@ pub async fn create(
     user: AuthUser,
     Json(body): Json<PostJournalRequest>,
 ) -> Result<(StatusCode, Json<JournalView>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(post_accountant_journal(pool, &user.id, body).await?),
@@ -28,8 +28,9 @@ pub async fn get(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<JournalView>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let header = sqlx::query(
         "SELECT id, document_id, period_id, memo, posted_at FROM journals WHERE id = $1",
     )

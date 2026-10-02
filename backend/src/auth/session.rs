@@ -117,6 +117,13 @@ pub fn clear_session_cookies(secure: bool) -> [axum_extra::extract::cookie::Cook
     ]
 }
 
+/// Lane A directory plumbing: revoke one managed session by its actual
+/// directory `session_id`. Legacy `sessions` rows are untouched; the
+/// control-plane directory is the sole authority for managed tokens.
+pub async fn revoke_managed_session(pool: &PgPool, session_id: &str) -> Result<(), AppError> {
+    crate::tenancy::revoke_managed_session(pool, session_id).await
+}
+
 fn build_cookie(
     name: &'static str,
     value: &str,

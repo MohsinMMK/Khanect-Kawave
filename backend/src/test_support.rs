@@ -8,7 +8,7 @@ use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
-use crate::db::{DatabaseState, connect_database, migrate};
+use crate::db::{DatabaseState, connect_database, ensure_control_schema, migrate};
 use crate::seed::seed;
 use crate::{AppState, app};
 
@@ -674,6 +674,32 @@ impl OwnedTestPostgres {
                 panic!("test database URL must parse");
             };
             trace(format!("migrate attempt {attempt} begin {}", self.name));
+            // Control plane on a temporary pool (closed before state pools
+            // open), then the legacy business path on the returned pool.
+            let control_ready =
+                tokio::time::timeout(MIGRATE_ATTEMPT_TIMEOUT, ensure_control_schema(&self.url))
+                    .await;
+            match control_ready {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) if transient_startup_error(&error) => {
+                    trace(format!(
+                        "control migrate attempt {attempt} on {} transient: {error}",
+                        self.name
+                    ));
+                    last_error = Some(error);
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    continue;
+                }
+                Ok(Err(error)) => panic!("control migrate: {error}"),
+                Err(_elapsed) => {
+                    last_error = Some(sqlx::Error::Protocol(format!(
+                        "control migrate attempt {attempt} on {} timed out",
+                        self.name
+                    )));
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    continue;
+                }
+            }
             match tokio::time::timeout(MIGRATE_ATTEMPT_TIMEOUT, migrate(&pool)).await {
                 Ok(Ok(())) => match tokio::time::timeout(SEED_TIMEOUT, seed(&pool)).await {
                     Ok(Ok(())) => {

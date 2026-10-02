@@ -5,7 +5,6 @@ use axum::response::{IntoResponse, Response};
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::catalog_media::{
     self, BinaryImage, Brand, BrandCreate, BrandPatch, ImageCreate, ImagePatch, ProductImage,
 };
@@ -63,10 +62,9 @@ pub async fn list_brands(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<Brand>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
-    Ok(Json(
-        catalog_media::list_brands(require_pool(&state.database)?).await?,
-    ))
+    Ok(Json(catalog_media::list_brands(&__tenant_pool).await?))
 }
 
 pub async fn create_brand(
@@ -74,10 +72,11 @@ pub async fn create_brand(
     user: AuthUser,
     Json(body): Json<BrandCreate>,
 ) -> Result<(StatusCode, Json<Brand>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(catalog_media::create_brand(require_pool(&state.database)?, &user.id, body).await?),
+        Json(catalog_media::create_brand(&__tenant_pool, &user.id, body).await?),
     ))
 }
 
@@ -86,10 +85,9 @@ pub async fn get_brand(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Brand>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
-    Ok(Json(
-        catalog_media::get_brand(require_pool(&state.database)?, &id).await?,
-    ))
+    Ok(Json(catalog_media::get_brand(&__tenant_pool, &id).await?))
 }
 
 pub async fn update_brand(
@@ -98,9 +96,10 @@ pub async fn update_brand(
     Path(id): Path<String>,
     Json(body): Json<BrandPatch>,
 ) -> Result<Json<Brand>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
     Ok(Json(
-        catalog_media::update_brand(require_pool(&state.database)?, &user.id, &id, body).await?,
+        catalog_media::update_brand(&__tenant_pool, &user.id, &id, body).await?,
     ))
 }
 
@@ -110,9 +109,10 @@ pub async fn get_logo(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
     binary_response(
-        catalog_media::brand_logo(require_pool(&state.database)?, &id).await?,
+        catalog_media::brand_logo(&__tenant_pool, &id).await?,
         &headers,
     )
 }
@@ -122,10 +122,9 @@ pub async fn list_images(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Vec<ProductImage>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
-    Ok(Json(
-        catalog_media::list_images(require_pool(&state.database)?, &id).await?,
-    ))
+    Ok(Json(catalog_media::list_images(&__tenant_pool, &id).await?))
 }
 
 pub async fn create_image(
@@ -134,13 +133,11 @@ pub async fn create_image(
     Path(id): Path<String>,
     Json(body): Json<ImageCreate>,
 ) -> Result<(StatusCode, Json<ProductImage>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(
-            catalog_media::create_image(require_pool(&state.database)?, &user.id, &id, body)
-                .await?,
-        ),
+        Json(catalog_media::create_image(&__tenant_pool, &user.id, &id, body).await?),
     ))
 }
 
@@ -150,9 +147,10 @@ pub async fn get_image(
     Path((id, image_id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
     binary_response(
-        catalog_media::image_bytes(require_pool(&state.database)?, &id, &image_id).await?,
+        catalog_media::image_bytes(&__tenant_pool, &id, &image_id).await?,
         &headers,
     )
 }
@@ -163,16 +161,10 @@ pub async fn update_image(
     Path((id, image_id)): Path<(String, String)>,
     Json(body): Json<ImagePatch>,
 ) -> Result<Json<ProductImage>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
     Ok(Json(
-        catalog_media::update_image(
-            require_pool(&state.database)?,
-            &user.id,
-            &id,
-            &image_id,
-            body,
-        )
-        .await?,
+        catalog_media::update_image(&__tenant_pool, &user.id, &id, &image_id, body).await?,
     ))
 }
 
@@ -181,8 +173,9 @@ pub async fn delete_image(
     user: AuthUser,
     Path((id, image_id)): Path<(String, String)>,
 ) -> Result<StatusCode, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     write(&user)?;
-    catalog_media::delete_image(require_pool(&state.database)?, &user.id, &id, &image_id).await?;
+    catalog_media::delete_image(&__tenant_pool, &user.id, &id, &image_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
