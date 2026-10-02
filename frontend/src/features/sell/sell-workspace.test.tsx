@@ -1,3 +1,4 @@
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
@@ -143,6 +144,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/settings"))
@@ -181,6 +184,8 @@ describe("sequential sale", () => {
 
   it("routes a non-empty Tab-terminated keyboard-wedge barcode, then releases focus", async () => {
     const fetch = vi.fn(async (input: string) => {
+      if (input.endsWith("/api/transaction-date"))
+        return json(foundationDateReadiness("2026-09-15"))
       if (input.endsWith("/api/auth/me"))
         return json({ id: "owner", username: "owner", role: "owner" })
       if (input.endsWith("/api/variants"))
@@ -271,6 +276,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/periods/open"))
@@ -435,6 +442,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/periods/open"))
@@ -501,6 +510,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/services"))
@@ -553,6 +564,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/services"))
@@ -620,6 +633,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/services"))
@@ -676,6 +691,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/services"))
@@ -749,6 +766,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/variants")) {
@@ -895,6 +914,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/services")) {
@@ -1013,6 +1034,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/variants")) {
@@ -1078,6 +1101,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/variants")) {
@@ -1138,6 +1163,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/services"))
@@ -1191,6 +1218,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/variants")) {
@@ -1258,6 +1287,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/services"))
@@ -1313,6 +1344,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/variants")) {
@@ -1432,6 +1465,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "cashier", username: "cashier", role: "cashier" })
         if (input.endsWith("/api/variants")) {
@@ -1510,6 +1545,8 @@ describe("sequential sale", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/variants")) {

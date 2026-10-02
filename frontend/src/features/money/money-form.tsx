@@ -1,3 +1,8 @@
+import {
+  PostingDateFields,
+  PostingDateNotice,
+} from "@/components/posting-date-fields"
+import { useTransactionDate } from "@/lib/use-transaction-date"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { useStepSheetClose } from "@/hooks/use-step-sheet-close"
 import { StepFlow, StepPanel } from "@/components/step-flow"
@@ -19,6 +24,10 @@ import { fetchParties, fetchPartyOpenDocuments } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
 import { moneyAtLeast, parseStaffMoney } from "@/lib/money"
+import type {
+  HistoricalMoneyOperation,
+  TransactionDateInput,
+} from "@/lib/transaction-date"
 import type { DocumentView } from "@/lib/types"
 import {
   buildSettlements,
@@ -88,9 +97,11 @@ export function MoneyForm({
   initialPartyId,
   onBusyChange,
   onDirtyChange,
+  historicalOperation,
 }: {
   title: string
   description: string
+  historicalOperation?: HistoricalMoneyOperation
   partyMode: "customer" | "supplier"
   allowAllocations: boolean
   allocateKind?: "receivable" | "payable"
@@ -98,13 +109,15 @@ export function MoneyForm({
   initialPartyId?: string
   onDirtyChange?: (dirty: boolean) => void
   onBusyChange: (busy: boolean) => void
-  onSubmit: (payload: {
-    period_id: string
-    party_id: string
-    settlements: ReturnType<typeof buildSettlements>
-    allocations: { document_id: string; amount: string }[]
-    idempotency_key: string
-  }) => Promise<DocumentView>
+  onSubmit: (
+    payload: TransactionDateInput & {
+      period_id: string
+      party_id: string
+      settlements: ReturnType<typeof buildSettlements>
+      allocations: { document_id: string; amount: string }[]
+      idempotency_key: string
+    }
+  ) => Promise<DocumentView>
 }) {
   const queryClient = useQueryClient()
   const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
@@ -115,6 +128,14 @@ export function MoneyForm({
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
   const moneyKey = useIdempotencyKey("mo")
+  const transactionDate = useTransactionDate(periodId, {
+    workflow: historicalOperation,
+    unsupportedReason: buildSettlements(settlement, false).some(
+      (entry) => entry.method !== "bank_transfer"
+    )
+      ? "Historical money operations require bank transfer only."
+      : null,
+  })
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [posted, setPosted] = useState<DocumentView | null>(null)
@@ -131,6 +152,7 @@ export function MoneyForm({
     onDirtyChange?.(
       !posted &&
         Boolean(
+          transactionDate.dirty ||
           periodId ||
           partyId !== (initialPartyId ?? "") ||
           allocDoc ||
@@ -140,6 +162,7 @@ export function MoneyForm({
     )
   }, [
     periodId,
+    transactionDate.dirty,
     partyId,
     initialPartyId,
     allocDoc,
@@ -176,6 +199,7 @@ export function MoneyForm({
       moneyAtLeast(tenderTotal ?? "", parseStaffMoney(allocAmt) ?? "") &&
       moneyAtLeast(allocationOpenAmount ?? "", parseStaffMoney(allocAmt) ?? ""))
   const canPost = Boolean(
+    transactionDate.canPost &&
     periodId &&
     partyId &&
     tenderTotal &&
@@ -221,6 +245,7 @@ export function MoneyForm({
                 onBusyChange(true)
                 try {
                   const document = await onSubmit({
+                    ...(historicalOperation ? transactionDate.prepare() : {}),
                     period_id: periodId,
                     party_id: partyId,
                     settlements: buildSettlements(settlement, false),
@@ -235,6 +260,8 @@ export function MoneyForm({
                         : [],
                     idempotency_key: moneyKey.key,
                   })
+                  transactionDate.reset()
+                  void transactionDate.refresh()
                   setPeriodId("")
                   setPartyId(initialPartyId ?? "")
                   setAllocDoc("")
@@ -267,6 +294,7 @@ export function MoneyForm({
                   setPosted(document)
                   toast.success(`Posted ${document.doc_number}`)
                 } catch (err) {
+                  if (historicalOperation) void transactionDate.refresh()
                   setError(err instanceof Error ? err.message : "Failed")
                 } finally {
                   setPending(false)
@@ -318,6 +346,13 @@ export function MoneyForm({
           ]}
         >
           <StepPanel step={0}>
+            {historicalOperation ? (
+              <PostingDateFields
+                date={transactionDate}
+                idPrefix={fieldId}
+                pending={pending}
+              />
+            ) : null}
             <FieldGroup density="compact" layout="responsive-two-column">
               <PeriodField
                 id={`${fieldId}-period`}
@@ -354,6 +389,9 @@ export function MoneyForm({
             </FieldGroup>
           </StepPanel>
           <StepPanel step={1}>
+            {historicalOperation ? (
+              <PostingDateNotice date={transactionDate} />
+            ) : null}
             <SettlementFields
               value={settlement}
               onChange={setSettlement}
@@ -398,8 +436,23 @@ export function MoneyForm({
             ) : null}
           </StepPanel>
           <StepPanel step={2}>
+            {historicalOperation ? (
+              <PostingDateNotice date={transactionDate} />
+            ) : null}
             <PostingReview
               items={[
+                ...(historicalOperation
+                  ? [
+                      {
+                        label: "Transaction date",
+                        value: transactionDate.reviewDate,
+                      },
+                      {
+                        label: "Recorded time",
+                        value: "Actual server time when posted",
+                      },
+                    ]
+                  : []),
                 {
                   label: partyLabel,
                   value:

@@ -1,3 +1,4 @@
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { useEffect, useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
@@ -55,6 +56,8 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.endsWith("/api/transaction-date"))
+        return json(foundationDateReadiness("2026-09-15"))
       if (input.endsWith("/api/pos/sell-bootstrap")) return json(bootstrap)
       if (input.endsWith("/api/periods/open")) return json([period])
       if (input.endsWith("/api/services")) return json([service])

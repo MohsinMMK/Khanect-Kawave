@@ -1,3 +1,4 @@
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createMemoryHistory,
@@ -113,6 +114,8 @@ function renderPurchases() {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.endsWith("/api/transaction-date"))
+        return json(foundationDateReadiness("2026-01-15"))
       const url = String(input)
       if (url.includes("/api/documents/page?")) {
         const params = new URL(url, "http://localhost").searchParams
@@ -211,6 +214,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         if (input.includes("/api/documents?doc_type=supplier_purchase"))
           return json([purchase])
         if (input.endsWith("/api/documents/po1")) return json(purchase)
@@ -263,6 +268,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = String(input)
         if (url.includes("/api/documents?doc_type=supplier_purchase"))
           return json(bills)
@@ -288,6 +295,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = String(input)
         if (url.includes("/api/documents?doc_type=supplier_purchase")) {
           return json([purchase])
@@ -352,6 +361,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = String(input)
         if (url.includes("/api/documents?doc_type=supplier_purchase")) {
           return json([purchase])
@@ -384,6 +395,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.includes("/api/documents?doc_type=supplier_purchase")) {
           return json([purchase])
@@ -521,6 +534,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.includes("/api/documents?doc_type=supplier_purchase")) {
           return json([purchaseWithDevice, purchase2])
@@ -695,6 +710,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.includes("/api/documents?doc_type=supplier_purchase")) {
           return json([identifiedPurchase])
@@ -762,6 +779,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.endsWith("/api/auth/me")) return json({})
         return json([])
@@ -796,6 +815,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = String(input)
         if (url.endsWith("/api/catalog/unit-profiles")) {
           return json([
@@ -940,6 +961,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = String(input)
         if (url.includes("/api/documents?doc_type=supplier_purchase")) {
           return json([packedPurchase])
@@ -1024,6 +1047,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.includes("/api/documents?doc_type=supplier_purchase")) {
           return json([purchase])
@@ -1113,6 +1138,8 @@ describe("PurchasesWorkspace", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.includes("/api/documents?doc_type=supplier_purchase")) {
           return json([printable])

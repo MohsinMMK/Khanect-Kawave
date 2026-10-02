@@ -1,3 +1,8 @@
+import {
+  PostingDateFields,
+  PostingDateNotice,
+} from "@/components/posting-date-fields"
+import { useTransactionDate } from "@/lib/use-transaction-date"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { cn } from "@/lib/utils"
 import { RecordPanel } from "@/components/ui/record-panel"
@@ -297,6 +302,22 @@ export function SellWorkspace({
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
   const [idempotencyKey] = useState(() => newIdempotencyKey("si"))
   const [lookupError, setLookupError] = useState<string | null>(null)
+  const transactionDate = useTransactionDate(periodId, {
+    workflow: "sale",
+    variantIds: lines.flatMap((line) =>
+      line.kind === "accessory" ? [line.variant_id] : []
+    ),
+    unsupportedReason: initialReplacementFor
+      ? "Replacement sales support today’s transaction date only."
+      : lines.some((line) => line.kind === "device") || warrantyId
+        ? "Warranty-creating device sales support today’s transaction date only."
+        : buildSettlements(settlement, true).some(
+              (entry) =>
+                entry.method === "cash" || entry.method === "card_terminal"
+            )
+          ? "Historical sales require bank transfer or on-account settlement."
+          : null,
+  })
 
   const openPeriodOptions = useMemo(
     () =>
@@ -692,6 +713,7 @@ export function SellWorkspace({
   const saleMutation = useMutation({
     mutationFn: postSale,
     onError: (error) => {
+      void transactionDate.refresh()
       if (isStalePromotionPreview(error)) {
         setPromotionReviewRequired(true)
         setCheckoutStep(1)
@@ -703,6 +725,8 @@ export function SellWorkspace({
     onSuccess: async (document) => {
       toast.success(`Posted ${document.doc_number}`)
       queryClient.setQueryData(keys.document(document.id), document)
+      transactionDate.reset()
+      void transactionDate.refresh()
       setPostedSale(document)
       onCompleted()
       // Refresh the page beneath the panel as well as stock, till and balances.
@@ -1015,6 +1039,7 @@ export function SellWorkspace({
     }
     const settlements = buildSettlements(withSession, true)
     saleMutation.mutate({
+      ...transactionDate.prepare(),
       idempotency_key: idempotencyKey,
       period_id: periodId,
       party_id: partyId || null,
@@ -1210,6 +1235,7 @@ export function SellWorkspace({
   const zeroNet = draftNet === "0.00"
   const hasOnAccount = Boolean(settlement.on_account.trim())
   const canPost = Boolean(
+    transactionDate.canPost &&
     periodId &&
     lines.length > 0 &&
     draftNet &&
@@ -2127,6 +2153,11 @@ export function SellWorkspace({
                   )}
                 </div>
 
+                <PostingDateFields
+                  date={transactionDate}
+                  idPrefix="sell"
+                  pending={checkoutPending}
+                />
                 <FieldGroup density="form-compact">
                   <Field>
                     <FieldLabel htmlFor="sell-period">Period</FieldLabel>
@@ -2320,8 +2351,17 @@ export function SellWorkspace({
             ) : null}
             {checkoutStep === 2 ? (
               <section className="flex flex-col gap-5">
+                <PostingDateNotice date={transactionDate} />
                 <PostingReview
                   items={[
+                    {
+                      label: "Transaction date",
+                      value: transactionDate.reviewDate,
+                    },
+                    {
+                      label: "Recorded time",
+                      value: "Actual server time when posted",
+                    },
                     {
                       label: "Customer",
                       value:

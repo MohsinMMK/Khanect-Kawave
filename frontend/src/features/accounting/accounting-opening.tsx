@@ -1,3 +1,8 @@
+import {
+  PostingDateFields,
+  PostingDateNotice,
+} from "@/components/posting-date-fields"
+import { useTransactionDate } from "@/lib/use-transaction-date"
 import { useBusinessAction } from "@/lib/use-business-action"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { useEffect, useState } from "react"
@@ -56,6 +61,11 @@ export function OpeningPanel({
   const [accQty, setAccQty] = useState("")
   const [accCost, setAccCost] = useState("")
   const openingKey = useIdempotencyKey("ob")
+  const [postError, setPostError] = useState<string | null>(null)
+  const transactionDate = useTransactionDate(periodId, {
+    workflow: "opening",
+    variantIds: [deviceVariant, accVariant].filter(Boolean),
+  })
   const [pending, setPending] = useState(false)
   useEffect(() => {
     onBusyChange?.(pending)
@@ -112,8 +122,10 @@ export function OpeningPanel({
         finalAction={
           <Button
             type="button"
-            disabled={pending}
+            disabled={pending || !transactionDate.canPost}
             onClick={async () => {
+              if (!transactionDate.canPost) return
+              setPostError(null)
               setPending(true)
               try {
                 if (accVariant && accQty && accCost && accPackId) {
@@ -124,6 +136,7 @@ export function OpeningPanel({
                 }
                 const document = await businessAction(() =>
                   postOpening({
+                    ...transactionDate.prepare(),
                     idempotency_key: openingKey.key,
                     period_id: periodId,
                     devices:
@@ -169,10 +182,14 @@ export function OpeningPanel({
                     ].filter((line) => line.account_id),
                   })
                 )
+                transactionDate.reset()
+                void transactionDate.refresh()
                 openingKey.rotate()
                 setPostedOpeningNumber(document.doc_number)
                 toast.success(`Opening ${document.doc_number}`)
               } catch (error) {
+                setPostError(errorMessage(error))
+                void transactionDate.refresh()
                 toast.error(errorMessage(error))
               } finally {
                 setPending(false)
@@ -228,6 +245,11 @@ export function OpeningPanel({
       >
         <StepPanel step={0}>
           <PeriodField id="ob-period" value={periodId} onChange={setPeriodId} />
+          <PostingDateFields
+            date={transactionDate}
+            idPrefix="opening"
+            pending={pending}
+          />
           <FieldGroup density="compact" layout="responsive-two-column">
             <Field>
               <FieldLabel htmlFor="ob-device">Opening device</FieldLabel>
@@ -410,8 +432,19 @@ export function OpeningPanel({
           </FieldGroup>
         </StepPanel>
         <StepPanel step={2}>
+          {postError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {postError}
+            </p>
+          ) : null}
+          <PostingDateNotice date={transactionDate} />
           <PostingReview
             items={[
+              { label: "Transaction date", value: transactionDate.reviewDate },
+              {
+                label: "Recorded time",
+                value: "Actual server time when posted",
+              },
               { label: "Stock", value: stockSummary },
               {
                 label: "Ledger entries",
