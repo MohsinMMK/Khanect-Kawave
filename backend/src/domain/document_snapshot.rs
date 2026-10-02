@@ -15,6 +15,9 @@ pub enum IdentityProvenance {
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct DocumentIdentity {
+    /// Known customer type captured at issue, omitted for legacy/unknown identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_type: Option<super::party::PartyEntityType>,
     pub name: Option<String>,
     pub address: Option<String>,
     pub phone: Option<String>,
@@ -243,7 +246,9 @@ pub async fn capture_issue_identity_with_override(
                                      'address',NULLIF(to_jsonb(p)->>'address',''),
                                      'phone',NULLIF(p.phone,''),'email',NULLIF(p.email,''),
                                      'legal_name',NULLIF(to_jsonb(p)->>'legal_name',''),
-                                     'contact_name',NULLIF(to_jsonb(p)->>'contact_name','')) END,
+                                     'contact_name',NULLIF(to_jsonb(p)->>'contact_name',''))
+                  || jsonb_strip_nulls(jsonb_build_object(
+                       'entity_type',to_jsonb(p)->>'entity_type')) END,
                 CASE WHEN s.tax_configured THEN s.tax_treatment ELSE 'not_configured' END,
                 s.tax_applied
          FROM documents d CROSS JOIN shop_settings s LEFT JOIN parties p ON p.id=d.party_id

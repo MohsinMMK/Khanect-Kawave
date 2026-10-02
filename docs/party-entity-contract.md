@@ -4,17 +4,18 @@ Focused parent authorization: explicit buyer entity classification, independent
 of Customer/Supplier/Both roles and order quantity. S2 owns party backend/API,
 audit and future-issue snapshot contract; S6 owns every frontend change. No live
 data writes, seeding, historical reclassification or financial-engine change.
-This is the concrete contract before coordinator-confirmed source/migration setup.
+Base 4ca0251fcd3028c0ffc193e395b2906b44cef917 was confirmed by the parent and
+merged preserving S2 history. The parent reserved migration 0071 exclusively to S2.
 
 ## Additive API
 
 ```ts
-type PartyEntityType = 'person' | 'company'
+type PartyEntityType = 'person' | 'company' | 'unknown'
 type Party = {
   // Existing fields remain.
   id: string
   display_name: string
-  entity_type: PartyEntityType | null
+  entity_type: PartyEntityType
   is_customer: boolean
   is_supplier: boolean
   legal_name: string | null
@@ -36,7 +37,7 @@ type PartyWrite = {
 Same GET /api/parties, GET /api/parties/{id}, POST/PATCH party response and POS
 bootstrap shapes, with one additive entity_type. Stored type is nullable text,
 with only person/company accepted when non-null. No default person/company and
-no data UPDATE/backfill in the new migration. Null means type was not recorded,
+no data UPDATE/backfill in the new migration. The API exposes unknown when type was not recorded,
 including legacy rows and compatibility creates; it does not mean Person.
 
 For Company, display_name is the required company buyer name; for Person it is
@@ -54,9 +55,8 @@ No automatic linked Person party/staff account is created for a company contact.
 
 On POST, missing/null entity_type creates an unknown type for old clients; the
 new UI must explicitly select Person or Company. On PATCH, missing/null preserves
-the existing type. Only an explicit person/company string classifies or corrects
-it; there is no clear-to-unknown operation in this focused API. Reject unknown
-strings, wrong case and non-string values. Existing legal/address/contact PATCH
+the existing type. An explicit person/company string classifies or corrects it; explicit unknown
+clears classification to NULL. Reject unrecognized strings, wrong case and non-string values. Existing legal/address/contact PATCH
 null/blank-clears semantics do not change.
 
 Customer/Supplier/Both flags remain independently explicit for both entity types.
@@ -105,21 +105,25 @@ with unknown legacy state visible and walk-in sale still allowing no party.
 S3/S5 require the optional identity initializer/capture/display companions; no
 shared mounting/dependency edit is needed for the existing party endpoints.
 
-## Exact coordination prerequisites
+## Source and verification coordination
 
-Current S2 documents branch is clean at
-11f11c454be30e88d65b107297db53cebf1d9baa before this docs-only handoff. The
-combined-check was observed clean at 4ca0251fcd3028c0ffc193e395b2906b44cef917;
-observation alone is not coordinator approval to adopt that base.
+Coordinator-confirmed base: 4ca0251fcd3028c0ffc193e395b2906b44cef917, merged
+without reset. Reserved SQL: backend/migrations/0071_party_entity_type.sql.
+No historical SQL, profile data, issued documents or rendered snapshots are
+rewritten. The optional enum is omitted for unknown future identities too.
 
-Parent/coordinator must confirm and propagate the exact approved combined source
-base into documents (ordinary merge preserving owned changes). S1 must reserve
-one fresh S2 tenant migration ordinal/name for nullable entity_type; current
-registry assigns S2 only 0049–0052, 0069 and 0070. Proposed migration name is
-party_entity_type; no ordinal is self-assigned or old migration changed.
+S3 must apply/review docs/integration-patches/party-entity-quote.patch to its
+owned quote DTO/capture/DocumentIdentity initializer before compiling the combined
+source. This lane does not write S3-owned source or any frontend/shared mount.
+The companion captures known saved type at new quote issue and copies it into
+accepted fulfillment; old revision JSON omits the new property and hashes stay stable.
 
-After these two prerequisites, S2 implements the narrow API/audit/snapshot
-extension and authored tests, then awaits an exclusive heavy-test grant. No
-backend feature code, new SQL, data seed, live/runtime write, provider or remote
-operation was performed for this contract checkpoint. No new environment variable
-or dependency is proposed. Existing historical passes do not certify this feature.
+Scoped source authoring and formatting only until an exclusive test slot is
+granted. The required normal verify-local.sh and disposable DB checks are pending;
+no historical pass certifies this feature. No new environment variables or dependencies.
+
+S4 narrow contract request is already present in the approved merged source:
+sale_credit_note qualifies in original_on_account_source_eligible and both snapshot
+SQL evidence predicates (0049 and 0069); the signed receivable amount follows the
+posted on_account journal evidence while customer-deposit disposition yields zero.
+No second ledger, new money calculation or immutable live-balance field is added.

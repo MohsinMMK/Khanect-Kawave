@@ -89,17 +89,62 @@ fn public_profile_identity_is_optional_and_excludes_internal_facts() {
     let identity: DocumentIdentity = serde_json::from_value(old.clone()).unwrap();
     assert_eq!(serde_json::to_value(identity).unwrap(), old);
     let rich: DocumentIdentity = serde_json::from_value(json!({
-        "name":"Display","legal_name":"Declared Legal Co","contact_name":"Fatima",
+        "name":"Display","entity_type":"company","legal_name":"Declared Legal Co","contact_name":"Fatima",
         "address":"Doha","phone":null,"email":null,
         "notes":"Internal staff note","tax_id":"not in approved scope"
     }))
     .unwrap();
     let public = serde_json::to_value(rich).unwrap();
+    assert_eq!(public["entity_type"], "company");
     assert_eq!(public["name"], "Display");
     assert_eq!(public["legal_name"], "Declared Legal Co");
     assert_eq!(public["contact_name"], "Fatima");
     assert!(public.get("notes").is_none());
     assert!(public.get("tax_id").is_none());
+}
+
+#[test]
+fn entity_type_is_explicit_with_legacy_compatibility_and_independent_roles() {
+    for entity in ["person", "company", "unknown"] {
+        for (customer, supplier) in [(true, false), (false, true), (true, true)] {
+            let mut body = profile_body();
+            body["entity_type"] = json!(entity);
+            body["is_customer"] = json!(customer);
+            body["is_supplier"] = json!(supplier);
+            let write: PartyWrite = serde_json::from_value(body.clone()).unwrap();
+            assert!(validate(&write).is_ok());
+            assert!(!has_control_write(&write));
+            assert_eq!(serde_json::to_value(write.entity_type).unwrap(), entity);
+            body["display_name"] = json!(" ");
+            body["contact_name"] = json!("Contact cannot replace buyer");
+            body["legal_name"] = json!("Legal text cannot replace buyer");
+            assert!(validate(&serde_json::from_value(body).unwrap()).is_err());
+        }
+    }
+    for value in [
+        json!("Company"),
+        json!("corporation"),
+        json!(123),
+        json!(true),
+    ] {
+        let mut body = profile_body();
+        body["entity_type"] = value;
+        assert!(serde_json::from_value::<PartyWrite>(body).is_err());
+    }
+    for value in [None, Some(Value::Null)] {
+        let mut body = profile_body();
+        body["display_name"] = json!("Company-looking Incorporated");
+        body["legal_name"] = json!("Registered-looking Legal Co");
+        if let Some(value) = value {
+            body["entity_type"] = value;
+        }
+        let write: PartyWrite = serde_json::from_value(body).unwrap();
+        assert!(write.entity_type.is_none());
+        assert_eq!(
+            write.entity_type.unwrap_or_default(),
+            PartyEntityType::Unknown
+        );
+    }
 }
 
 async fn login(router: &axum::Router, username: &str, password: &str) -> SessionCookies {
@@ -287,6 +332,7 @@ async fn party_profile_http_roundtrip_clear_roles_and_legacy_migration() {
     .await;
     let cashier = login(&router, "profile_till", "party-profile-cashier-pass").await;
     let mut cashier_body = profile_body();
+    cashier_body["entity_type"] = json!("company");
     cashier_body["contact_name"] = json!("New Contact");
     let cashier_party = write_profile(
         &router,
@@ -297,6 +343,7 @@ async fn party_profile_http_roundtrip_clear_roles_and_legacy_migration() {
         StatusCode::OK,
     )
     .await;
+    assert_eq!(cashier_party["entity_type"], "company");
     assert_eq!(cashier_party["contact_name"], "New Contact");
     assert!(cashier_party["customer_credit_limit"].is_null());
     assert!(cashier_party["customer_group_credit_limit"].is_null());
@@ -364,7 +411,26 @@ async fn party_profile_http_roundtrip_clear_roles_and_legacy_migration() {
         .execute(&mut *tx)
         .await
         .unwrap();
+    sqlx::raw_sql(include_str!("../../migrations/0071_party_entity_type.sql"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let legacy_type: Option<String> =
+        sqlx::query_scalar("SELECT entity_type FROM parties WHERE id='old-party'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert!(legacy_type.is_none());
     tx.rollback().await.unwrap();
+    let error = sqlx::query("UPDATE parties SET entity_type='corporation' WHERE id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     // SQLx 0.9 accepts these static statements; only data is bound at runtime.
     for (statement, limit) in [
         ("UPDATE parties SET legal_name=$2 WHERE id=$1", 200),
@@ -429,11 +495,45 @@ async fn party_profile_new_issue_history_archive_and_audit_rollback() {
             "settlements":[{"method":"on_account","amount":"10.00"}]
         })).unwrap()
     };
+    // Issue while the buyer is legacy/unknown, then explicitly classify it.
+    let unknown_sale = post_sale(&pool, &actor, true, request("profile-unknown", Some(id)))
+        .await
+        .unwrap();
+    assert!(
+        unknown_sale
+            .render_document
+            .customer
+            .as_ref()
+            .unwrap()
+            .entity_type
+            .is_none()
+    );
+    let mut classified = profile_body();
+    classified["entity_type"] = json!("company");
+    write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        classified,
+        StatusCode::OK,
+    )
+    .await;
+    let unknown_history = load_document_pool(&pool, &unknown_sale.id).await.unwrap();
+    assert_eq!(
+        unknown_history.render_document,
+        unknown_sale.render_document
+    );
+    assert_eq!(
+        unknown_history.render_document_sha256,
+        unknown_sale.render_document_sha256
+    );
     let sale = post_sale(&pool, &actor, true, request("profile-issued", Some(id)))
         .await
         .unwrap();
     let customer = sale.render_document.customer.as_ref().unwrap();
     assert_eq!(customer.name.as_deref(), Some("Commercial party"));
+    assert_eq!(customer.entity_type, Some(PartyEntityType::Company));
     assert_eq!(
         customer.legal_name.as_deref(),
         Some("Original Legal Company")
@@ -447,6 +547,7 @@ async fn party_profile_new_issue_history_archive_and_audit_rollback() {
     );
 
     let mut changed = profile_body();
+    changed["entity_type"] = json!("person");
     changed["display_name"] = json!("Renamed profile");
     changed["legal_name"] = json!("Changed Legal Company");
     changed["address"] = json!("Changed Building");
@@ -475,11 +576,25 @@ async fn party_profile_new_issue_history_archive_and_audit_rollback() {
             .as_deref(),
         Some("Changed Legal Company")
     );
+    assert_eq!(
+        next.render_document.customer.as_ref().unwrap().entity_type,
+        Some(PartyEntityType::Person)
+    );
+    assert_eq!(
+        next.render_document
+            .customer
+            .as_ref()
+            .unwrap()
+            .name
+            .as_deref(),
+        Some("Renamed profile")
+    );
     assert_ne!(next.render_document_sha256, sale.render_document_sha256);
 
     // Failure in required audit rolls profile mutation back, not a partial save.
     sqlx::raw_sql("CREATE FUNCTION profile_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='party.update' THEN RAISE EXCEPTION 'forced profile audit failure'; END IF; RETURN NEW; END; $$; CREATE TRIGGER profile_fail_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION profile_fail_audit();").execute(&pool).await.unwrap();
     let mut failed = profile_body();
+    failed["entity_type"] = json!("unknown");
     failed["display_name"] = json!("Must roll back");
     failed["legal_name"] = json!("Must roll back legal");
     write_profile(
@@ -500,6 +615,10 @@ async fn party_profile_new_issue_history_archive_and_audit_rollback() {
         .await
         .unwrap();
     let payload: Value = sqlx::query_scalar("SELECT payload FROM audit_events WHERE entity_id=$1 AND action='party.update' ORDER BY occurred_at DESC,id DESC LIMIT 1").bind(id).fetch_one(&pool).await.unwrap();
+    assert_eq!(payload["before"]["entity_type"], "company");
+    assert_eq!(payload["after"]["entity_type"], "person");
+    assert_eq!(payload["before"]["display_name"], "Commercial party");
+    assert_eq!(payload["after"]["display_name"], "Renamed profile");
     assert_eq!(payload["before"]["legal_name"], "Original Legal Company");
     assert_eq!(payload["after"]["legal_name"], "Changed Legal Company");
     write_profile(
@@ -525,4 +644,133 @@ async fn party_profile_new_issue_history_archive_and_audit_rollback() {
     assert!(walk_in.render_document.customer.is_none());
     assert_eq!(walk_in.render_document.amounts.total, "10.00");
     assert_eq!(walk_in.render_document.original_on_account, "0.00");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; scheduled S2 owned DB slot only"]
+async fn party_entity_type_http_roles_compatibility_and_explicit_unknown() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    crate::bootstrap_owner(&pool, "owner", "entity-type-owner-pass")
+        .await
+        .unwrap();
+    let owner = login(&router, "owner", "entity-type-owner-pass").await;
+    for entity in ["person", "company"] {
+        for (customer, supplier) in [(true, false), (false, true), (true, true)] {
+            let body = json!({"display_name":"Billed Buyer", "entity_type":entity,
+                "is_customer":customer,"is_supplier":supplier,
+                "legal_name":"Separate Legal Name","contact_name":"Separate Human Contact"});
+            let created = write_profile(
+                &router,
+                &owner,
+                Method::POST,
+                "/api/parties",
+                body.clone(),
+                StatusCode::CREATED,
+            )
+            .await;
+            let id = created["id"].as_str().unwrap();
+            let path = format!("/api/parties/{id}");
+            assert_eq!(created["entity_type"], entity);
+            assert_eq!(created["display_name"], "Billed Buyer");
+            assert_eq!(created["contact_name"], "Separate Human Contact");
+            assert_eq!(created["is_customer"], customer);
+            assert_eq!(created["is_supplier"], supplier);
+            assert_eq!(
+                json_body(get_authed(router.clone(), &path, &owner).await).await,
+                created
+            );
+            for route in ["/api/parties", "/api/pos/bootstrap"] {
+                let value = json_body(get_authed(router.clone(), route, &owner).await).await;
+                let values = if route.ends_with("bootstrap") {
+                    &value["parties"]
+                } else {
+                    &value
+                };
+                assert_eq!(
+                    values
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|p| p["id"] == id)
+                        .unwrap()["entity_type"],
+                    entity
+                );
+            }
+            for explicit_null in [false, true] {
+                let mut compatible = body.clone();
+                compatible.as_object_mut().unwrap().remove("entity_type");
+                if explicit_null {
+                    compatible["entity_type"] = Value::Null;
+                }
+                let result = write_profile(
+                    &router,
+                    &owner,
+                    Method::PATCH,
+                    &path,
+                    compatible,
+                    StatusCode::OK,
+                )
+                .await;
+                assert_eq!(result["entity_type"], entity);
+            }
+            let mut corrected = body.clone();
+            corrected["entity_type"] = json!(if entity == "person" {
+                "company"
+            } else {
+                "person"
+            });
+            let result = write_profile(
+                &router,
+                &owner,
+                Method::PATCH,
+                &path,
+                corrected.clone(),
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(result["entity_type"], corrected["entity_type"]);
+            assert_eq!(result["is_customer"], customer);
+            assert_eq!(result["is_supplier"], supplier);
+            corrected["entity_type"] = json!("unknown");
+            let result = write_profile(
+                &router,
+                &owner,
+                Method::PATCH,
+                &path,
+                corrected,
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(result["entity_type"], "unknown");
+            let stored: Option<String> =
+                sqlx::query_scalar("SELECT entity_type FROM parties WHERE id=$1")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert!(stored.is_none());
+            let audit: Value = sqlx::query_scalar(
+                "SELECT payload FROM audit_events WHERE entity_id=$1 AND action='party.create'",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(audit["entity_type"], entity);
+            assert_eq!(audit["display_name"], "Billed Buyer");
+        }
+    }
+    let legacy = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        "/api/parties",
+        profile_body(),
+        StatusCode::CREATED,
+    )
+    .await;
+    assert_eq!(legacy["entity_type"], "unknown");
 }

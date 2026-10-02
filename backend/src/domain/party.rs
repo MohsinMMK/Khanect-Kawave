@@ -7,8 +7,39 @@ use crate::money::money_string;
 
 use super::credit::parse_limit;
 
+/// Explicit profile classification, independent of customer/supplier roles.
+/// NULL legacy storage maps to Unknown; it is never inferred from other facts.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PartyEntityType {
+    Person,
+    Company,
+    #[default]
+    Unknown,
+}
+
+impl PartyEntityType {
+    pub fn recorded_value(self) -> Option<&'static str> {
+        match self {
+            Self::Person => Some("person"),
+            Self::Company => Some("company"),
+            Self::Unknown => None,
+        }
+    }
+
+    pub fn from_recorded_value(value: Option<&str>) -> Result<Self, AppError> {
+        match value {
+            Some("person") => Ok(Self::Person),
+            Some("company") => Ok(Self::Company),
+            None => Ok(Self::Unknown),
+            _ => Err(AppError::internal()),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Party {
+    pub entity_type: PartyEntityType,
     pub id: String,
     pub display_name: String,
     pub legal_name: Option<String>,
@@ -36,6 +67,8 @@ pub struct Party {
 
 #[derive(Debug, Deserialize)]
 pub struct PartyWrite {
+    /// Omission/null preserves on PATCH. Explicit unknown clears classification.
+    pub entity_type: Option<PartyEntityType>,
     pub display_name: String,
     /// Omitted preserves existing profile; null/blank explicitly clears it.
     #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
@@ -289,7 +322,7 @@ pub async fn list_parties(pool: &PgPool) -> Result<Vec<Party>, AppError> {
     let rows = sqlx::query(
         "SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
                 p.phone, p.email, p.source_context, p.created_at,
-                p.legal_name, p.address, p.contact_name,
+                p.legal_name, p.address, p.contact_name, p.entity_type,
                 p.customer_group_id, cg.name AS customer_group_name,
                 p.customer_payment_terms_days, p.customer_credit_limit,
                 cg.credit_limit AS customer_group_credit_limit,
@@ -321,7 +354,7 @@ pub async fn get_party(pool: &PgPool, id: &str) -> Result<Party, AppError> {
     let row = sqlx::query(
         "SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
                 p.phone, p.email, p.source_context, p.created_at,
-                p.legal_name, p.address, p.contact_name,
+                p.legal_name, p.address, p.contact_name, p.entity_type,
                 p.customer_group_id, cg.name AS customer_group_name,
                 p.customer_payment_terms_days, p.customer_credit_limit,
                 cg.credit_limit AS customer_group_credit_limit,
@@ -381,8 +414,8 @@ pub async fn create_party(
             id, display_name, is_customer, is_supplier, notes, created_by_user_id,
             customer_group_id, customer_payment_terms_days, customer_credit_limit,
             supplier_payment_terms_days, phone, email, source_context,
-            legal_name, address, contact_name
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+            legal_name, address, contact_name, entity_type
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
     )
     .bind(&id)
     .bind(write.display_name.trim())
@@ -421,6 +454,7 @@ pub async fn create_party(
     .bind(normalized_profile_value(&write.legal_name))
     .bind(normalized_profile_value(&write.address))
     .bind(normalized_profile_value(&write.contact_name))
+    .bind(write.entity_type.unwrap_or_default().recorded_value())
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -432,7 +466,8 @@ pub async fn create_party(
                 'customer_credit_limit', $6::numeric,
                 'supplier_payment_terms_days', $7::integer,
                 'source_context', $8::text,
-                'legal_name', $9::text, 'address', $10::text, 'contact_name', $11::text
+                'legal_name', $9::text, 'address', $10::text, 'contact_name', $11::text,
+                'entity_type', COALESCE($12::text, 'unknown'), 'display_name', $13::text
             ))",
     )
     .bind(new_id())
@@ -467,6 +502,8 @@ pub async fn create_party(
     .bind(normalized_profile_value(&write.legal_name))
     .bind(normalized_profile_value(&write.address))
     .bind(normalized_profile_value(&write.contact_name))
+    .bind(write.entity_type.unwrap_or_default().recorded_value())
+    .bind(write.display_name.trim())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -502,6 +539,8 @@ pub async fn update_party(
     super::pricing::lock_pricing_truth(&mut tx).await?;
     let before = sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
+            'display_name', display_name,
+            'entity_type', COALESCE(entity_type, 'unknown'),
             'is_customer', is_customer,
             'is_supplier', is_supplier,
             'customer_group_id', customer_group_id,
@@ -536,6 +575,7 @@ pub async fn update_party(
             legal_name = CASE WHEN $16 THEN $17 ELSE legal_name END,
             address = CASE WHEN $18 THEN $19 ELSE address END,
             contact_name = CASE WHEN $20 THEN $21 ELSE contact_name END,
+            entity_type = CASE WHEN $22 THEN $23 ELSE entity_type END,
             updated_at = now()
          WHERE id = $1",
     )
@@ -578,6 +618,8 @@ pub async fn update_party(
     .bind(normalized_profile_value(&write.address))
     .bind(write.contact_name.is_some())
     .bind(normalized_profile_value(&write.contact_name))
+    .bind(write.entity_type.is_some())
+    .bind(write.entity_type.and_then(PartyEntityType::recorded_value))
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
@@ -585,6 +627,8 @@ pub async fn update_party(
     }
     let after = sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
+            'display_name', display_name,
+            'entity_type', COALESCE(entity_type, 'unknown'),
             'is_customer', is_customer,
             'is_supplier', is_supplier,
             'customer_group_id', customer_group_id,
@@ -698,6 +742,9 @@ fn map_party(row: sqlx::postgres::PgRow) -> Result<Party, AppError> {
     Ok(Party {
         id: row.try_get("id")?,
         display_name: row.try_get("display_name")?,
+        entity_type: PartyEntityType::from_recorded_value(
+            row.try_get::<Option<String>, _>("entity_type")?.as_deref(),
+        )?,
         legal_name: row.try_get("legal_name")?,
         address: row.try_get("address")?,
         contact_name: row.try_get("contact_name")?,
