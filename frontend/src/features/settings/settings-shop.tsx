@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Edit02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -35,6 +36,8 @@ export function ShopSection({
   settings: ShopSettings
   canEdit: boolean
 }) {
+  const businessAction = useBusinessAction()
+
   const [editorOpen, setEditorOpen] = useState(false)
   const [stage, setStage] = useState<EditorStage>("edit")
   const [name, setName] = useState(settings.shop_name)
@@ -159,7 +162,9 @@ export function ShopSection({
                   setPending(true)
                   setRequestError(null)
                   try {
-                    await patchSettings({ shop_name: name.trim() })
+                    await businessAction(() =>
+                      patchSettings({ shop_name: name.trim() })
+                    )
                     void queryClient.invalidateQueries({
                       queryKey: keys.settings,
                     })

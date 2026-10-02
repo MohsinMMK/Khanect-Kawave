@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { FormSheet } from "@/components/form-sheet"
@@ -36,6 +37,8 @@ export function PartyImportSheet({
   onOpenChange: (open: boolean) => void
   onCommitted: () => Promise<void>
 }) {
+  const businessAction = useBusinessAction()
+
   const [rows, setRows] = useState<PartyImportRow[]>([])
   const [preview, setPreview] = useState<PartyImportPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -71,10 +74,8 @@ export function PartyImportSheet({
         setPreview(await previewPartyImport(rows))
         return
       }
-      const result = await commitPartyImport(
-        rows,
-        preview.preview_token,
-        key.current
+      const result = await businessAction(() =>
+        commitPartyImport(rows, preview.preview_token, key.current)
       )
       toast.success(
         `Imported ${result.parties_created} ${result.parties_created === 1 ? "party" : "parties"}`

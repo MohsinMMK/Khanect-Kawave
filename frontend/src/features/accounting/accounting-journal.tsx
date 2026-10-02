@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
@@ -19,6 +20,8 @@ import { validJournalSide } from "./accounting-model"
 export function JournalPanel({
   onBusyChange,
 }: { onBusyChange?: (busy: boolean) => void } = {}) {
+  const businessAction = useBusinessAction()
+
   const [periodId, setPeriodId] = useState("")
   const [memo, setMemo] = useState("")
   const [a1, setA1] = useState("")
@@ -87,15 +90,17 @@ export function JournalPanel({
             onClick={async () => {
               setPending(true)
               try {
-                const journal = await postJournal({
-                  idempotency_key: journalKey.key,
-                  period_id: periodId,
-                  memo,
-                  lines: [
-                    { account_id: a1, debit: d1, credit: c1 },
-                    { account_id: a2, debit: d2, credit: c2 },
-                  ],
-                })
+                const journal = await businessAction(() =>
+                  postJournal({
+                    idempotency_key: journalKey.key,
+                    period_id: periodId,
+                    memo,
+                    lines: [
+                      { account_id: a1, debit: d1, credit: c1 },
+                      { account_id: a2, debit: d2, credit: c2 },
+                    ],
+                  })
+                )
                 journalKey.rotate()
                 setPostedJournalId(journal.id)
                 toast.success(`Journal ${journal.id}`)

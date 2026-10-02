@@ -1,3 +1,4 @@
+import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Add01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -55,6 +56,8 @@ export function LocationsSection({
   locations: UseQueryResult<InventoryLocation[], Error>
   canManage: boolean
 }) {
+  const businessAction = useBusinessAction()
+
   const [createOpen, setCreateOpen] = useState(false)
   const [stage, setStage] = useState<EditorStage>("edit")
   const [name, setName] = useState("")
@@ -82,7 +85,7 @@ export function LocationsSection({
     setActionId(location.id)
     setRequestError(null)
     try {
-      await patchInventoryLocation(location.id, body)
+      await businessAction(() => patchInventoryLocation(location.id, body))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.inventoryLocations }),
         queryClient.invalidateQueries({ queryKey: keys.reports.stock }),
@@ -283,10 +286,12 @@ export function LocationsSection({
                   setPending(true)
                   setRequestError(null)
                   try {
-                    await createInventoryLocation({
-                      name: name.trim(),
-                      code: code.trim().toUpperCase(),
-                    })
+                    await businessAction(() =>
+                      createInventoryLocation({
+                        name: name.trim(),
+                        code: code.trim().toUpperCase(),
+                      })
+                    )
                     await Promise.all([
                       queryClient.invalidateQueries({
                         queryKey: keys.inventoryLocations,
