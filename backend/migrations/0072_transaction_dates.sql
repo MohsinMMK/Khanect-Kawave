@@ -6,6 +6,7 @@ CREATE TABLE transaction_date_cursor (
     last_sequence BIGINT NOT NULL DEFAULT 0 CHECK (last_sequence >= 0),
     admitted_txid BIGINT,
     admitted_date DATE,
+    admitted_today DATE,
     admitted_sequence BIGINT,
     admitted_source TEXT CHECK (admitted_source IN ('explicit','server_today')),
     admitted_reason TEXT,

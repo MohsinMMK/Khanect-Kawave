@@ -390,3 +390,883 @@ fn unsupported_and_nested_financial_requests_do_not_ignore_dates() {
     let journal = serde_json::json!({"idempotency_key":"strict","period_id":"p","lines":[],"transaction_date":"2026-06-01"});
     assert!(serde_json::from_value::<crate::domain::posting::PostJournalRequest>(journal).is_err());
 }
+
+#[test]
+fn eligible_envelopes_preserve_native_hashes_and_reject_nested_dates() {
+    use crate::domain::sale::SaleRequest;
+    let native = serde_json::json!({"idempotency_key":"envelope", "period_id":"p",
+        "lines":[],"settlements":[]});
+    let envelope = DatedRequest::<SaleRequest>::from_value(native.clone()).unwrap();
+    let serialized = serde_json::to_value(&envelope.command).unwrap();
+    assert_eq!(
+        dated_payload(serialized.clone(), &envelope.date).unwrap(),
+        serialized
+    );
+    let mut dated = native.clone();
+    dated["transaction_date"] = serde_json::json!("2026-06-01");
+    dated["backdate_reason"] = serde_json::json!("  Fictional history 🧾  ");
+    let envelope = DatedRequest::<SaleRequest>::from_value(dated).unwrap();
+    assert_eq!(envelope.date.transaction_date, Some(day("2026-06-01")));
+    assert_eq!(
+        envelope.date.backdate_reason.as_deref(),
+        Some("  Fictional history 🧾  ")
+    );
+    for value in [
+        serde_json::json!({"idempotency_key":"x","period_id":"p","lines":[],"settlements":[],"transaction_date":null}),
+        serde_json::json!({"idempotency_key":"x","period_id":"p","lines":[],"settlements":[{"method":"bank_transfer","amount":"1.00","transaction_date":"2026-06-01"}]}),
+        serde_json::json!({"idempotency_key":"x","period_id":"p","lines":[{"kind":"service","unit_price":"1.00","backdate_reason":"nested"}],"settlements":[]}),
+        serde_json::json!({"idempotency_key":"x","period_id":"p","lines":[],"settlements":[],"posted_at":"2026-06-01"}),
+    ] {
+        assert!(DatedRequest::<SaleRequest>::from_value(value).is_err());
+    }
+}
+
+fn tender(method: &str, amount: &str) -> crate::domain::commerce::SettlementInput {
+    serde_json::from_value(serde_json::json!({"method":method,"amount":amount})).unwrap()
+}
+
+#[test]
+fn historical_tenders_are_bank_first_and_never_open_a_cash_session() {
+    assert!(historical_tenders(&[tender("bank_transfer", "1.00")], true).is_ok());
+    assert!(historical_tenders(&[tender("on_account", "1.00")], true).is_ok());
+    assert!(historical_tenders(&[tender("on_account", "1.00")], false).is_err());
+    for method in ["cash", "card", "customer_deposit", "supplier_advance"] {
+        assert!(historical_tenders(&[tender(method, "1.00")], true).is_err());
+    }
+    let mut bank = tender("bank_transfer", "1.00");
+    bank.cash_session_id = Some("session".into());
+    assert!(historical_tenders(&[bank], true).is_err());
+}
+
+struct HistoryFixture {
+    base: Fixture,
+    party: String,
+    service: String,
+    variant: String,
+}
+impl HistoryFixture {
+    async fn new(pool: PgPool) -> Self {
+        let base = Fixture::new(pool).await;
+        let party = crate::ids::new_id();
+        sqlx::query("INSERT INTO parties(id,display_name,is_customer,is_supplier,customer_payment_terms_days,supplier_payment_terms_days) VALUES($1,'Fictional dual-role test',TRUE,TRUE,30,30)")
+            .bind(&party).execute(&base.pool).await.unwrap();
+        let service = crate::ids::new_id();
+        sqlx::query(
+            "INSERT INTO services(id,name,created_by_user_id) VALUES($1,'Historical service',$2)",
+        )
+        .bind(&service)
+        .bind(&base.actor)
+        .execute(&base.pool)
+        .await
+        .unwrap();
+        let product = crate::ids::new_id();
+        let variant = crate::ids::new_id();
+        sqlx::query("INSERT INTO products(id,name) VALUES($1,'Historical stock')")
+            .bind(&product)
+            .execute(&base.pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO variants(id,product_id,sku,name,tracking_mode,condition_default) VALUES($1,$2,'HIST-1','Historical quantity','quantity','new')").bind(&variant).bind(&product).execute(&base.pool).await.unwrap();
+        Self {
+            base,
+            party,
+            service,
+            variant,
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn sale(
+        &self,
+        key: &str,
+        kind: &str,
+        qty: &str,
+        price: &str,
+        method: &str,
+        amount: &str,
+    ) -> crate::domain::sale::SaleRequest {
+        serde_json::from_value(serde_json::json!({"idempotency_key":key,"period_id":self.base.period,"party_id":self.party,
+            "lines":[{"kind":kind,"quantity":qty,"unit_price":price,
+                "variant_id":if kind=="accessory"{Some(&self.variant)}else{None},
+                "service_id":if kind=="service"{Some(&self.service)}else{None}}],
+            "settlements":[{"method":method,"amount":amount}]})).unwrap()
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn post_sale(
+        &self,
+        key: &str,
+        date: &str,
+        kind: &str,
+        qty: &str,
+        price: &str,
+        method: &str,
+        amount: &str,
+    ) -> Result<crate::domain::ledger::DocumentView, AppError> {
+        crate::domain::sale::post_sale_authorized_dated(
+            &self.base.pool,
+            &self.base.actor,
+            true,
+            true,
+            self.sale(key, kind, qty, price, method, amount),
+            past(date),
+        )
+        .await
+    }
+    fn money(
+        &self,
+        key: &str,
+        amount: &str,
+        target: Option<&str>,
+    ) -> crate::domain::payments::MoneyRequest {
+        serde_json::from_value(serde_json::json!({"idempotency_key":key,"period_id":self.base.period,"party_id":self.party,
+            "settlements":[{"method":"bank_transfer","amount":amount}],
+            "allocations":target.map(|id|vec![serde_json::json!({"document_id":id,"amount":amount})])})).unwrap()
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn purchase(
+        &self,
+        key: &str,
+        date: &str,
+        qty: &str,
+        cost: &str,
+        method: &str,
+        amount: &str,
+    ) -> Result<crate::domain::ledger::DocumentView, AppError> {
+        let request=serde_json::from_value(serde_json::json!({"idempotency_key":key,"period_id":self.base.period,"party_id":self.party,"source":"supplier",
+            "accessories":[{"variant_id":self.variant,"quantity":qty,"unit_cost":cost}],"settlements":[{"method":method,"amount":amount}]})).unwrap();
+        crate::domain::purchase::post_purchase_dated(
+            &self.base.pool,
+            &self.base.actor,
+            request,
+            past(date),
+        )
+        .await
+    }
+    async fn report(
+        &self,
+        kind: &str,
+        from: &str,
+        to: &str,
+        limit: i64,
+        cursor: Option<String>,
+    ) -> crate::domain::operational_reports::OperationalReport {
+        crate::domain::operational_reports::operational_report(
+            &self.base.pool,
+            kind,
+            crate::domain::operational_reports::OperationalReportFilter {
+                from_date: Some(day(from)),
+                to_date: Some(day(to)),
+                location_id: None,
+                entry_kind: None,
+                cursor,
+                limit,
+            },
+            &self.base.actor,
+            true,
+            true,
+        )
+        .await
+        .unwrap()
+    }
+}
+
+#[tokio::test]
+#[ignore = "owned disposable PostgreSQL; coordinator heavy slot"]
+async fn historical_stock_rounding_month_filters_and_replay_preserve_recorded_clocks() {
+    use rust_decimal::Decimal;
+    let _serial = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let f = HistoryFixture::new(postgres.migrated_pool().await).await;
+    // Three units of inventory have a rounded total of QAR10.00. The existing
+    // issue engine must retain its final depletion remainder (3.33 + 6.67).
+    let unit = crate::ids::new_id();
+    let pack = crate::ids::new_id();
+    sqlx::query("INSERT INTO catalog_base_units(id,name,symbol) VALUES($1,'History units','hist')")
+        .bind(&unit)
+        .execute(&f.base.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE variants SET base_unit_id=$1,stock_precision_class='whole',unit_configuration_version=1 WHERE id=$2").bind(&unit).bind(&f.variant).execute(&f.base.pool).await.unwrap();
+    sqlx::query("INSERT INTO catalog_pack_versions(id,pack_key,version,variant_id,name,symbol,stock_numerator,stock_denominator,created_by_user_id) VALUES($1,$1,1,$2,'Three units','3u',3,1,$3)").bind(&pack).bind(&f.variant).bind(&f.base.actor).execute(&f.base.pool).await.unwrap();
+    let request=serde_json::from_value(serde_json::json!({"idempotency_key":"june-intake","period_id":f.base.period,"party_id":f.party,"source":"supplier",
+        "accessories":[{"variant_id":f.variant,"quantity":"1","unit_cost":"10.00","pack_version_id":pack}],"settlements":[{"method":"bank_transfer","amount":"10.00"}]})).unwrap();
+    crate::domain::purchase::post_purchase_dated(
+        &f.base.pool,
+        &f.base.actor,
+        request,
+        past("2026-06-01"),
+    )
+    .await
+    .unwrap();
+    let first = f
+        .post_sale(
+            "june-one",
+            "2026-06-02",
+            "accessory",
+            "1",
+            "10.00",
+            "bank_transfer",
+            "10.00",
+        )
+        .await
+        .unwrap();
+    let second = f
+        .post_sale(
+            "june-two",
+            "2026-06-02",
+            "accessory",
+            "2",
+            "10.00",
+            "bank_transfer",
+            "20.00",
+        )
+        .await
+        .unwrap();
+    let values:Vec<Decimal>=sqlx::query_scalar("SELECT value_amount FROM stock_cost_events WHERE document_id IN ($1,$2) AND quantity<0 ORDER BY transaction_sequence")
+        .bind(&first.id).bind(&second.id).fetch_all(&f.base.pool).await.unwrap();
+    assert_eq!(values, vec![Decimal::new(-333, 2), Decimal::new(-667, 2)]);
+    f.purchase(
+        "july-intake",
+        "2026-07-01",
+        "1",
+        "50.00",
+        "bank_transfer",
+        "50.00",
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        f.purchase(
+            "late-june-intake",
+            "2026-06-30",
+            "1",
+            "100.00",
+            "bank_transfer",
+            "100.00"
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "transaction_date_before_activity"
+    );
+    let page = f.report("sales", "2026-06-01", "2026-06-30", 1, None).await;
+    assert_eq!(page.rows.len(), 1);
+    assert_eq!(page.rows[0]["document_id"], second.id);
+    assert_eq!(page.rows[0]["transaction_date"], "2026-06-02");
+    assert_eq!(page.rows[0]["transaction_date_source"], "explicit");
+    let next = f
+        .report("sales", "2026-06-01", "2026-06-30", 1, page.next_cursor)
+        .await;
+    assert_eq!(next.rows.len(), 1);
+    assert_eq!(next.rows[0]["document_id"], first.id);
+    assert!(next.next_cursor.is_none());
+    assert!(
+        f.report("sales", "2026-07-01", "2026-07-31", 10, None)
+            .await
+            .rows
+            .is_empty()
+    );
+    let costs:Decimal=sqlx::query_scalar("SELECT SUM(jl.debit_amount-jl.credit_amount) FROM journals j JOIN journal_lines jl ON jl.journal_id=j.id JOIN accounts a ON a.id=jl.account_id WHERE a.account_purpose='cogs_accessory' AND j.transaction_date BETWEEN '2026-06-01' AND '2026-06-30'").fetch_one(&f.base.pool).await.unwrap();
+    assert_eq!(costs, Decimal::new(1000, 2));
+    let pnl = crate::domain::reports::profit_and_loss(
+        &f.base.pool,
+        Some(day("2026-06-01")),
+        Some(day("2026-06-30")),
+    )
+    .await
+    .unwrap();
+    assert_eq!(pnl.gross_profit, "20.00");
+    assert_eq!(pnl.net_result, "20.00");
+
+    let unbalanced:i64=sqlx::query_scalar("SELECT COUNT(*) FROM (SELECT journal_id FROM journal_lines GROUP BY journal_id HAVING SUM(debit_amount-credit_amount)<>0) q").fetch_one(&f.base.pool).await.unwrap();
+    assert_eq!(unbalanced, 0);
+    let actual: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT posted_at FROM documents WHERE id=$1")
+            .bind(&first.id)
+            .fetch_one(&f.base.pool)
+            .await
+            .unwrap();
+    assert!(actual.date_naive() > day("2026-06-02"));
+    sqlx::query("UPDATE accounting_periods SET status='closed' WHERE id=$1")
+        .bind(&f.base.period)
+        .execute(&f.base.pool)
+        .await
+        .unwrap();
+    let replay = f
+        .post_sale(
+            "june-one",
+            "2026-06-02",
+            "accessory",
+            "1",
+            "10.00",
+            "bank_transfer",
+            "10.00",
+        )
+        .await
+        .unwrap();
+    assert_eq!(replay.id, first.id);
+    let mut changed = past("2026-06-02");
+    changed.backdate_reason = Some("Changed reason".into());
+    let err = crate::domain::sale::post_sale_authorized_dated(
+        &f.base.pool,
+        &f.base.actor,
+        true,
+        true,
+        f.sale(
+            "june-one",
+            "accessory",
+            "1",
+            "10.00",
+            "bank_transfer",
+            "10.00",
+        ),
+        changed,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, "idempotency_mismatch");
+    f.base.pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "owned disposable PostgreSQL; coordinator heavy slot"]
+async fn historical_terms_receipts_deposit_advance_children_and_role_boundaries() {
+    use crate::domain::payments::*;
+    use rust_decimal::Decimal;
+    let _serial = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let f = HistoryFixture::new(postgres.migrated_pool().await).await;
+    let sale = f
+        .post_sale(
+            "dated-ar",
+            "2026-06-01",
+            "service",
+            "1",
+            "100.00",
+            "on_account",
+            "100.00",
+        )
+        .await
+        .unwrap();
+    let due: NaiveDate = sqlx::query_scalar(
+        "SELECT due_on FROM subledger_entries WHERE document_id=$1 AND entry_kind='receivable'",
+    )
+    .bind(&sale.id)
+    .fetch_one(&f.base.pool)
+    .await
+    .unwrap();
+    assert_eq!(due, day("2026-07-01"));
+    // Changing current terms does not change the original contractual due date.
+    sqlx::query("UPDATE parties SET customer_payment_terms_days=5,supplier_payment_terms_days=5 WHERE id=$1")
+        .bind(&f.party)
+        .execute(&f.base.pool)
+        .await
+        .unwrap();
+    post_customer_receipt_dated(
+        &f.base.pool,
+        &f.base.actor,
+        f.money("dated-partial", "25.00", Some(&sale.id)),
+        past("2026-06-02"),
+    )
+    .await
+    .unwrap();
+    let deposit = post_customer_deposit_dated(
+        &f.base.pool,
+        &f.base.actor,
+        f.money("dated-deposit", "20.00", Some(&sale.id)),
+        past("2026-06-03"),
+    )
+    .await
+    .unwrap();
+    let purchase = f
+        .purchase(
+            "dated-ap",
+            "2026-06-04",
+            "1",
+            "80.00",
+            "on_account",
+            "80.00",
+        )
+        .await
+        .unwrap();
+    let advance = post_supplier_advance_dated(
+        &f.base.pool,
+        &f.base.actor,
+        f.money("dated-advance", "10.00", Some(&purchase.id)),
+        past("2026-06-05"),
+    )
+    .await
+    .unwrap();
+    post_supplier_payment_dated(
+        &f.base.pool,
+        &f.base.actor,
+        f.money("dated-pay", "15.00", Some(&purchase.id)),
+        past("2026-06-06"),
+    )
+    .await
+    .unwrap();
+    let balances:Vec<(String,Decimal)>=sqlx::query_as("SELECT entry_kind,SUM(open_amount) FROM subledger_entries WHERE document_id IN ($1,$2) GROUP BY entry_kind ORDER BY entry_kind").bind(&sale.id).bind(&purchase.id).fetch_all(&f.base.pool).await.unwrap();
+    assert_eq!(
+        balances,
+        vec![
+            ("payable".into(), Decimal::new(5500, 2)),
+            ("receivable".into(), Decimal::new(5500, 2))
+        ]
+    );
+    let current_due: NaiveDate = sqlx::query_scalar(
+        "SELECT due_on FROM subledger_entries WHERE document_id=$1 AND entry_kind='receivable'",
+    )
+    .bind(&sale.id)
+    .fetch_one(&f.base.pool)
+    .await
+    .unwrap();
+    assert_eq!(current_due, due);
+    for doc in [&deposit.id, &advance.id] {
+        let violations:i64=sqlx::query_scalar("SELECT COUNT(*) FROM documents child JOIN documents parent ON parent.id=$1 WHERE child.originating_document_id=parent.id AND (child.transaction_date,child.transaction_sequence) IS DISTINCT FROM (parent.transaction_date,parent.transaction_sequence)").bind(doc).fetch_one(&f.base.pool).await.unwrap();
+        assert_eq!(violations, 0);
+    }
+    let bad_allocations:i64=sqlx::query_scalar("SELECT COUNT(*) FROM allocations a JOIN documents d ON d.id=a.document_id WHERE (a.transaction_date,a.transaction_sequence) IS DISTINCT FROM (d.transaction_date,d.transaction_sequence)").fetch_one(&f.base.pool).await.unwrap();
+    assert_eq!(bad_allocations, 0);
+    let dues = f.report("dues", "2026-06-01", "2026-06-30", 10, None).await;
+    assert_eq!(dues.rows.len(), 1);
+    assert_eq!(dues.rows[0]["open_amount"], "55.00");
+    assert_eq!(dues.rows[0]["transaction_date"], "2026-06-01");
+    let before = f.base.watermark().await;
+    assert_eq!(
+        f.post_sale(
+            "dated-cash-reject",
+            "2026-06-06",
+            "service",
+            "1",
+            "1.00",
+            "cash",
+            "1.00"
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "transaction_date_unsupported"
+    );
+    assert_eq!(f.base.watermark().await, before);
+    let mut tx = f.base.pool.begin().await.unwrap();
+    let ctx = admit(&mut tx, &f.base.actor, &past("2026-06-06"), true)
+        .await
+        .unwrap();
+    assert!(ctx.is_historical);
+    validate_sources(&mut tx, std::slice::from_ref(&sale.id))
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    sqlx::query("UPDATE users SET role='cashier' WHERE id=$1")
+        .bind(&f.base.actor)
+        .execute(&f.base.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        f.post_sale(
+            "dated-role-reject",
+            "2026-06-06",
+            "service",
+            "1",
+            "1.00",
+            "bank_transfer",
+            "1.00"
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "forbidden"
+    );
+    assert_eq!(f.base.watermark().await, before);
+    f.base.pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "owned disposable PostgreSQL; coordinator heavy slot"]
+async fn historical_upgrade_preserves_legacy_hash_due_snapshot_and_qatar_fallback() {
+    let _serial = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = PgPool::connect(&postgres.url).await.unwrap();
+    let mut before = sqlx::migrate!("./migrations");
+    before.migrations = std::borrow::Cow::Owned(
+        before
+            .migrations
+            .iter()
+            .filter(|m| m.version < 72)
+            .cloned()
+            .collect(),
+    );
+    before.run(&pool).await.unwrap();
+    crate::seed::seed(&pool).await.unwrap();
+    let f = HistoryFixture::new(pool).await;
+    let request = f.sale(
+        "legacy-native-key",
+        "service",
+        "1",
+        "100.00",
+        "on_account",
+        "100.00",
+    );
+    let hash = crate::domain::ledger::hash_payload(&serde_json::to_value(&request).unwrap());
+    let doc = crate::ids::new_id();
+    let journal = crate::ids::new_id();
+    let entry = crate::ids::new_id();
+    let mut tx = f.base.pool.begin().await.unwrap();
+    sqlx::query("INSERT INTO documents(id,doc_type,status,doc_number,period_id,party_id,posted_at,posted_by_user_id) VALUES($1,'sale','posted','SI-legacy-date',$2,$3,'2026-06-01T22:30:00Z',$4)").bind(&doc).bind(&f.base.period).bind(&f.party).bind(&f.base.actor).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO document_lines(id,document_id,line_no,line_kind,service_id,quantity,unit_price,line_amount,identity_snapshot) VALUES($1,$2,1,'service',$3,1,100,100,'{\"service_name\":\"Legacy service\"}')").bind(crate::ids::new_id()).bind(&doc).bind(&f.service).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO journals(id,document_id,period_id,source,posted_at,posted_by_user_id) VALUES($1,$2,$3,'sale','2026-06-01T22:30:00Z',$4)").bind(&journal).bind(&doc).bind(&f.base.period).bind(&f.base.actor).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO journal_lines(id,journal_id,line_no,account_id,party_id,debit_amount,credit_amount) SELECT $1,$2,1,id,$3,100,0 FROM accounts WHERE account_purpose='ar'").bind(crate::ids::new_id()).bind(&journal).bind(&f.party).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO journal_lines(id,journal_id,line_no,account_id,party_id,debit_amount,credit_amount) SELECT $1,$2,2,id,$3,0,100 FROM accounts WHERE account_purpose='revenue_service'").bind(crate::ids::new_id()).bind(&journal).bind(&f.party).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO subledger_entries(id,party_id,entry_kind,document_id,journal_id,amount,open_amount,payment_terms_days_snapshot,due_on,payment_terms_snapshot_source) VALUES($1,$2,'receivable',$3,$4,100,100,17,'2026-06-18','captured_at_posting')").bind(&entry).bind(&f.party).bind(&doc).bind(&journal).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO idempotency_keys(actor_user_id,request_key,payload_hash,document_id,journal_id) VALUES($1,'legacy-native-key',$2,$3,$4)").bind(&f.base.actor).bind(&hash).bind(&doc).bind(&journal).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO document_issue_snapshots(document_id,issuer,tax_status,tax_applied) VALUES($1,'{\"name\":\"Legacy shop\",\"address\":null,\"phone\":null,\"email\":null}','non_tax_invoice',false)").bind(&doc).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let snapshot: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+    )
+    .bind(&doc)
+    .fetch_one(&f.base.pool)
+    .await
+    .unwrap();
+    crate::db::migrate_business(&f.base.pool).await.unwrap();
+    assert_eq!(f.base.watermark().await, (Some(day("2026-06-02")), 0));
+    let columns: (Option<NaiveDate>, Option<i64>) =
+        sqlx::query_as("SELECT transaction_date,transaction_sequence FROM documents WHERE id=$1")
+            .bind(&doc)
+            .fetch_one(&f.base.pool)
+            .await
+            .unwrap();
+    assert_eq!(columns, (None, None));
+    let after: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+    )
+    .bind(&doc)
+    .fetch_one(&f.base.pool)
+    .await
+    .unwrap();
+    assert_eq!(snapshot, after);
+    let view = crate::domain::sale::post_sale_authorized_dated(
+        &f.base.pool,
+        &f.base.actor,
+        true,
+        true,
+        request,
+        DateInput::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(view.id, doc);
+    assert_eq!(view.transaction_date, Some(day("2026-06-02")));
+    assert_eq!(
+        view.transaction_date_source.as_deref(),
+        Some("legacy_recorded")
+    );
+    f.post_sale(
+        "later-history",
+        "2026-07-01",
+        "service",
+        "1",
+        "1.00",
+        "bank_transfer",
+        "1.00",
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE accounting_periods SET status='closed' WHERE id=$1")
+        .bind(&f.base.period)
+        .execute(&f.base.pool)
+        .await
+        .unwrap();
+    let replay = crate::domain::sale::post_sale_authorized_dated(
+        &f.base.pool,
+        &f.base.actor,
+        true,
+        true,
+        f.sale(
+            "legacy-native-key",
+            "service",
+            "1",
+            "100.00",
+            "on_account",
+            "100.00",
+        ),
+        DateInput::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(replay.id, doc);
+    let preserved:(String,NaiveDate,i32)=sqlx::query_as("SELECT k.payload_hash,s.due_on,s.payment_terms_days_snapshot FROM idempotency_keys k JOIN subledger_entries s ON s.document_id=k.document_id WHERE k.request_key='legacy-native-key'").fetch_one(&f.base.pool).await.unwrap();
+    assert_eq!(preserved, (hash, day("2026-06-18"), 17));
+    f.base.pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "owned disposable PostgreSQL; coordinator heavy slot"]
+async fn historical_opening_and_unsupported_policy_roots_leave_no_partial_effects() {
+    use crate::domain::opening::*;
+    let _serial = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let f = HistoryFixture::new(postgres.migrated_pool().await).await;
+    let bank: String = sqlx::query_scalar("SELECT id FROM accounts WHERE account_purpose='bank'")
+        .fetch_one(&f.base.pool)
+        .await
+        .unwrap();
+    let cash: String = sqlx::query_scalar("SELECT id FROM accounts WHERE account_purpose='cash'")
+        .fetch_one(&f.base.pool)
+        .await
+        .unwrap();
+    let capital: String =
+        sqlx::query_scalar("SELECT id FROM accounts WHERE account_purpose='capital'")
+            .fetch_one(&f.base.pool)
+            .await
+            .unwrap();
+    let opening = |key: &str, account: &str| {
+        serde_json::from_value::<OpeningRequest>(serde_json::json!({"idempotency_key":key,"period_id":f.base.period,"lines":[{"account_id":account,"debit":"500.00","credit":"0.00"},{"account_id":capital,"debit":"0.00","credit":"500.00"}]})).unwrap()
+    };
+    let view = post_opening_dated(
+        &f.base.pool,
+        &f.base.actor,
+        opening("bank-opening", &bank),
+        past("2026-06-01"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(view.transaction_date, Some(day("2026-06-01")));
+    let before = f.base.watermark().await;
+    assert_eq!(
+        post_opening_dated(
+            &f.base.pool,
+            &f.base.actor,
+            opening("cash-opening-reject", &cash),
+            past("2026-06-02")
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "transaction_date_unsupported"
+    );
+    sqlx::query("INSERT INTO variant_lot_settings(variant_id,lot_tracking,expiry_tracking) VALUES($1,TRUE,TRUE)").bind(&f.variant).execute(&f.base.pool).await.unwrap();
+    assert_eq!(
+        f.purchase(
+            "lot-history-reject",
+            "2026-06-02",
+            "1",
+            "1.00",
+            "bank_transfer",
+            "1.00"
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "transaction_date_unsupported"
+    );
+    sqlx::query("UPDATE variant_lot_settings SET lot_tracking=FALSE,expiry_tracking=FALSE WHERE variant_id=$1").bind(&f.variant).execute(&f.base.pool).await.unwrap();
+    sqlx::query("INSERT INTO inventory_lots(id,variant_id,supplier_lot_code,created_by_user_id) VALUES($1,$2,'Retained history',$3)").bind(crate::ids::new_id()).bind(&f.variant).bind(&f.base.actor).execute(&f.base.pool).await.unwrap();
+    for (index, qty) in [(0, 1), (1, -1)] {
+        sqlx::query("INSERT INTO inventory_lot_events(id,variant_id,location_id,lot_id,quantity,event_kind,created_by_user_id) SELECT $1,$2,id,(SELECT id FROM inventory_lots WHERE variant_id=$2 LIMIT 1),$3,'fixture_history',$4 FROM inventory_locations LIMIT 1")
+            .bind(format!("date-lot-history-{index}")).bind(&f.variant).bind(qty).bind(&f.base.actor).execute(&f.base.pool).await.unwrap();
+    }
+    assert_eq!(
+        f.purchase(
+            "disabled-lot-history-reject",
+            "2026-06-02",
+            "1",
+            "1.00",
+            "bank_transfer",
+            "1.00"
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "transaction_date_unsupported"
+    );
+    let promotion = crate::ids::new_id();
+    sqlx::query("INSERT INTO promotions(id,name,discount_kind,discount_value,starts_at,ends_at,is_active,created_by_user_id) VALUES($1,'Ended retained promotion','fixed_qar',1,'2025-01-01','2025-01-02',FALSE,$2)").bind(&promotion).bind(&f.base.actor).execute(&f.base.pool).await.unwrap();
+    assert_eq!(
+        f.post_sale(
+            "ended-promotion-reject",
+            "2026-06-02",
+            "service",
+            "1",
+            "1.00",
+            "bank_transfer",
+            "1.00"
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "transaction_date_unsupported"
+    );
+    sqlx::query("DELETE FROM promotions WHERE id=$1")
+        .bind(&promotion)
+        .execute(&f.base.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE shop_settings SET warranty_terms_text='Current default coverage' WHERE id=1",
+    )
+    .execute(&f.base.pool)
+    .await
+    .unwrap();
+    let mut device = f.sale(
+        "default-warranty-reject",
+        "service",
+        "1",
+        "1.00",
+        "bank_transfer",
+        "1.00",
+    );
+    device.lines[0].kind = "device".into();
+    device.lines[0].device_id = Some("must-not-be-looked-up-before-policy-gate".into());
+    device.lines[0].service_id = None;
+    assert_eq!(
+        crate::domain::sale::post_sale_authorized_dated(
+            &f.base.pool,
+            &f.base.actor,
+            true,
+            true,
+            device,
+            past("2026-06-02")
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "transaction_date_unsupported"
+    );
+    let customer=serde_json::from_value(serde_json::json!({"idempotency_key":"customer-purchase-reject","period_id":f.base.period,"party_id":f.party,"source":"individual","accessories":[],"settlements":[]})).unwrap();
+    assert_eq!(
+        crate::domain::purchase::post_purchase_dated(
+            &f.base.pool,
+            &f.base.actor,
+            customer,
+            past("2026-06-02")
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "transaction_date_unsupported"
+    );
+    assert_eq!(f.base.watermark().await, before);
+    let facts:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT COUNT(*) FROM documents WHERE doc_type<>'warranty_claim'),(SELECT COUNT(*) FROM stock_cost_events),(SELECT COUNT(*) FROM idempotency_keys)").fetch_one(&f.base.pool).await.unwrap();
+    assert_eq!(facts, (1, 0, 1));
+    f.base.pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "owned disposable PostgreSQL; coordinator heavy slot"]
+async fn historical_http_readiness_typed_errors_and_staff_redaction_keep_authority() {
+    use crate::test_support::{call, cookies_from, get_authed, json_body, json_request, send};
+    use axum::http::{Method, StatusCode};
+    let _serial = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    let f = HistoryFixture::new(pool).await;
+    assert_eq!(
+        call(router.clone(), "/api/transaction-date").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let login = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            "/api/auth/login",
+            serde_json::json!({"username":"date-owner","password":"disposable-only-password"}),
+            None,
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(login.status(), StatusCode::OK);
+    let cookies = cookies_from(&login);
+    let readiness =
+        json_body(get_authed(router.clone(), "/api/transaction-date", &cookies).await).await;
+    assert_eq!(readiness["timezone"], "Asia/Qatar");
+    assert_eq!(readiness["reason_max_length"], 500);
+    assert_eq!(readiness["reason_length_unit"], "unicode_scalar_values");
+    assert_eq!(readiness["can_post_historical"], true);
+    assert!(readiness["earliest_transaction_date"].is_null());
+    let body = dated_payload(
+        serde_json::to_value(f.sale(
+            "http-date-sale",
+            "service",
+            "1",
+            "10.00",
+            "bank_transfer",
+            "10.00",
+        ))
+        .unwrap(),
+        &past("2026-06-01"),
+    )
+    .unwrap();
+    let response = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            "/api/sales",
+            body.clone(),
+            Some(&cookies),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let view = json_body(response).await;
+    assert_eq!(view["transaction_date"], "2026-06-01");
+    assert_ne!(view["posted_at"], "2026-06-01");
+    let mut invalid = body.clone();
+    invalid["idempotency_key"] = serde_json::json!("http-invalid");
+    invalid["transaction_date"] = serde_json::Value::Null;
+    let response = send(
+        router.clone(),
+        json_request(Method::POST, "/api/sales", invalid, Some(&cookies), true),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        json_body(response).await["error"]["code"],
+        "transaction_date_invalid"
+    );
+    let mut nested = body.clone();
+    nested["idempotency_key"] = serde_json::json!("http-nested-date");
+    nested["settlements"][0]["transaction_date"] = serde_json::json!("2026-06-01");
+    assert_eq!(
+        send(
+            router.clone(),
+            json_request(Method::POST, "/api/sales", nested, Some(&cookies), true)
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    // Domain revalidation must use the active persisted role, never request role.
+    sqlx::query("UPDATE users SET role='cashier' WHERE id=$1")
+        .bind(&f.base.actor)
+        .execute(&f.base.pool)
+        .await
+        .unwrap();
+    let readiness =
+        json_body(get_authed(router.clone(), "/api/transaction-date", &cookies).await).await;
+    assert_eq!(readiness["can_post_historical"], false);
+    let response = get_authed(
+        router.clone(),
+        &format!("/api/documents/{}", view["id"].as_str().unwrap()),
+        &cookies,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let staff = json_body(response).await;
+    assert!(staff["journal_lines"].as_array().unwrap().is_empty());
+    assert_eq!(staff["transaction_date"], "2026-06-01");
+    let mut denied = body;
+    denied["idempotency_key"] = serde_json::json!("http-cashier-date");
+    assert_eq!(
+        send(
+            router.clone(),
+            json_request(Method::POST, "/api/sales", denied, Some(&cookies), true)
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(f.base.watermark().await, (Some(day("2026-06-01")), 1));
+    f.base.pool.close().await;
+}

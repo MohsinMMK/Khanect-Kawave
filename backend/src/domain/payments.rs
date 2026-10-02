@@ -37,10 +37,26 @@ pub async fn post_customer_receipt(
     actor_id: &str,
     request: MoneyRequest,
 ) -> Result<DocumentView, AppError> {
+    post_customer_receipt_dated(
+        pool,
+        actor_id,
+        request,
+        super::transaction_date::DateInput::default(),
+    )
+    .await
+}
+
+pub async fn post_customer_receipt_dated(
+    pool: &PgPool,
+    actor_id: &str,
+    request: MoneyRequest,
+    date_input: super::transaction_date::DateInput,
+) -> Result<DocumentView, AppError> {
     post_money(
         pool,
         actor_id,
         request,
+        date_input,
         MoneyKind {
             doc_type: "customer_receipt",
             prefix: "CR",
@@ -61,10 +77,26 @@ pub async fn post_supplier_payment(
     actor_id: &str,
     request: MoneyRequest,
 ) -> Result<DocumentView, AppError> {
+    post_supplier_payment_dated(
+        pool,
+        actor_id,
+        request,
+        super::transaction_date::DateInput::default(),
+    )
+    .await
+}
+
+pub async fn post_supplier_payment_dated(
+    pool: &PgPool,
+    actor_id: &str,
+    request: MoneyRequest,
+    date_input: super::transaction_date::DateInput,
+) -> Result<DocumentView, AppError> {
     post_money(
         pool,
         actor_id,
         request,
+        date_input,
         MoneyKind {
             doc_type: "supplier_payment",
             prefix: "SP",
@@ -85,10 +117,26 @@ pub async fn post_customer_deposit(
     actor_id: &str,
     request: MoneyRequest,
 ) -> Result<DocumentView, AppError> {
+    post_customer_deposit_dated(
+        pool,
+        actor_id,
+        request,
+        super::transaction_date::DateInput::default(),
+    )
+    .await
+}
+
+pub async fn post_customer_deposit_dated(
+    pool: &PgPool,
+    actor_id: &str,
+    request: MoneyRequest,
+    date_input: super::transaction_date::DateInput,
+) -> Result<DocumentView, AppError> {
     post_money(
         pool,
         actor_id,
         request,
+        date_input,
         MoneyKind {
             doc_type: "customer_deposit",
             prefix: "CD",
@@ -109,10 +157,26 @@ pub async fn post_supplier_advance(
     actor_id: &str,
     request: MoneyRequest,
 ) -> Result<DocumentView, AppError> {
+    post_supplier_advance_dated(
+        pool,
+        actor_id,
+        request,
+        super::transaction_date::DateInput::default(),
+    )
+    .await
+}
+
+pub async fn post_supplier_advance_dated(
+    pool: &PgPool,
+    actor_id: &str,
+    request: MoneyRequest,
+    date_input: super::transaction_date::DateInput,
+) -> Result<DocumentView, AppError> {
     post_money(
         pool,
         actor_id,
         request,
+        date_input,
         MoneyKind {
             doc_type: "supplier_advance",
             prefix: "SA",
@@ -137,6 +201,7 @@ pub async fn post_deposit_refund(
         pool,
         actor_id,
         request,
+        super::transaction_date::DateInput::default(),
         MoneyKind {
             doc_type: "customer_deposit_refund",
             prefix: "CDR",
@@ -161,6 +226,7 @@ pub async fn post_advance_refund(
         pool,
         actor_id,
         request,
+        super::transaction_date::DateInput::default(),
         MoneyKind {
             doc_type: "supplier_advance_refund",
             prefix: "SAR",
@@ -192,10 +258,14 @@ async fn post_money(
     pool: &PgPool,
     actor_id: &str,
     request: MoneyRequest,
+    date_input: super::transaction_date::DateInput,
     kind: MoneyKind,
 ) -> Result<DocumentView, AppError> {
     require_idempotency_key(&request.idempotency_key)?;
-    let hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
+    let hash = hash_payload(&super::transaction_date::dated_payload(
+        serde_json::to_value(&request).map_err(|_| AppError::internal())?,
+        &date_input,
+    )?);
     let mut tx = pool.begin().await?;
     if let Some((document_id, _)) =
         lock_idempotency(&mut tx, actor_id, &request.idempotency_key, &hash).await?
@@ -204,7 +274,17 @@ async fn post_money(
         tx.commit().await?;
         return Ok(view);
     }
-    super::transaction_date::admit_today(&mut tx, actor_id).await?;
+    let historical_supported = matches!(
+        kind.doc_type,
+        "customer_receipt" | "supplier_payment" | "customer_deposit" | "supplier_advance"
+    );
+    let date_context =
+        super::transaction_date::admit(&mut tx, actor_id, &date_input, historical_supported)
+            .await?;
+    if date_context.is_historical {
+        super::transaction_date::historical_tenders(&request.settlements, false)?;
+    }
+
     let settlements = parse_settlements(&request.settlements)?;
     if settlements.iter().any(|item| item.method == "on_account") {
         return Err(AppError::validation(
@@ -219,6 +299,7 @@ async fn post_money(
         .iter()
         .map(|item| item.document_id.clone())
         .collect::<Vec<_>>();
+    super::transaction_date::validate_sources(&mut tx, &requested_documents).await?;
     if !is_refund {
         lock_allocation_documents(&mut tx, &requested_documents).await?;
         lock_subledger_party(&mut tx, &request.party_id).await?;

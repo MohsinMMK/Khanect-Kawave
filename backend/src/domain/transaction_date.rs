@@ -52,6 +52,72 @@ fn deserialize_present_reason<'de, D: serde::Deserializer<'de>>(
     String::deserialize(deserializer).map(Some)
 }
 
+/// Typed HTTP envelope; removes only date keys before the existing strict DTO.
+/// Existing AuthUser extraction/capability/redaction stays in each handler.
+pub struct DatedRequest<T> {
+    pub command: T,
+    pub date: DateInput,
+}
+
+impl<T: serde::de::DeserializeOwned> DatedRequest<T> {
+    pub fn from_value(mut value: serde_json::Value) -> Result<Self, AppError> {
+        let fields = value
+            .as_object_mut()
+            .ok_or_else(|| AppError::validation("request must be an object"))?;
+        let mut dates = serde_json::Map::new();
+        for key in ["transaction_date", "backdate_reason"] {
+            if let Some(value) = fields.remove(key) {
+                dates.insert(key.to_owned(), value);
+            }
+        }
+        let date = serde_json::from_value(serde_json::Value::Object(dates))
+            .map_err(|_| AppError::new(axum::http::StatusCode::BAD_REQUEST,"transaction_date_invalid","transaction_date must be YYYY-MM-DD and backdate_reason must be text; omit unused keys"))?;
+        if contains_date_fields(&value) {
+            return Err(AppError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "transaction_date_invalid",
+                "transaction dates belong only at the command root",
+            ));
+        }
+        let command = serde_json::from_value(value).map_err(|error| {
+            AppError::validation(format!("invalid transaction request: {error}"))
+        })?;
+        Ok(Self { command, date })
+    }
+}
+
+fn contains_date_fields(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(fields) => {
+            fields.contains_key("transaction_date")
+                || fields.contains_key("backdate_reason")
+                || fields.values().any(contains_date_fields)
+        }
+        serde_json::Value::Array(items) => items.iter().any(contains_date_fields),
+        _ => false,
+    }
+}
+
+impl<S, T> axum::extract::FromRequest<S> for DatedRequest<T>
+where
+    S: Send + Sync,
+    T: serde::de::DeserializeOwned + Send,
+{
+    type Rejection = AppError;
+    async fn from_request(
+        request: axum::extract::Request,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let axum::Json(value) =
+            <axum::Json<serde_json::Value> as axum::extract::FromRequest<S>>::from_request(
+                request, state,
+            )
+            .await
+            .map_err(|_| AppError::validation("invalid JSON transaction request"))?;
+        Self::from_value(value)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct DateContext {
     pub transaction_date: NaiveDate,
@@ -59,6 +125,7 @@ pub struct DateContext {
     pub transaction_date_source: String,
     pub backdate_reason: Option<String>,
     pub actor_id: String,
+    pub is_historical: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -74,7 +141,6 @@ pub struct DateReadiness {
 }
 
 /// Add only supplied fields: an absent date must preserve old payload hashes.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn dated_payload(
     mut payload: serde_json::Value,
     input: &DateInput,
@@ -141,21 +207,22 @@ pub fn validate_date(
 }
 
 pub async fn current(tx: &mut Transaction<'_, Postgres>) -> Result<Option<DateContext>, AppError> {
-    let row: Option<(NaiveDate, i64, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT admitted_date, admitted_sequence, admitted_source, admitted_reason, admitted_actor
+    let row: Option<(NaiveDate, i64, String, Option<String>, String, bool)> = sqlx::query_as(
+        "SELECT admitted_date, admitted_sequence, admitted_source, admitted_reason, admitted_actor, admitted_date < admitted_today
          FROM transaction_date_cursor WHERE singleton AND admitted_txid = txid_current()",
     )
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(
-        row.map(|(date, sequence, source, reason, actor)| DateContext {
+    Ok(row.map(
+        |(date, sequence, source, reason, actor, historical)| DateContext {
             transaction_date: date,
             transaction_sequence: sequence,
             transaction_date_source: source,
             backdate_reason: reason,
             actor_id: actor,
-        }),
-    )
+            is_historical: historical,
+        },
+    ))
 }
 
 pub async fn require(tx: &mut Transaction<'_, Postgres>) -> Result<DateContext, AppError> {
@@ -224,8 +291,8 @@ pub async fn admit(
         "server_today"
     };
     let next = sequence.checked_add(1).ok_or_else(AppError::internal)?;
-    sqlx::query("UPDATE transaction_date_cursor SET admitted_txid=txid_current(), admitted_date=$1, admitted_sequence=$2, admitted_source=$3, admitted_reason=$4, admitted_actor=$5 WHERE singleton")
-        .bind(date).bind(next).bind(source).bind(&input.backdate_reason).bind(actor)
+    sqlx::query("UPDATE transaction_date_cursor SET admitted_txid=txid_current(), admitted_date=$1, admitted_sequence=$2, admitted_source=$3, admitted_reason=$4, admitted_actor=$5, admitted_today=$6 WHERE singleton")
+        .bind(date).bind(next).bind(source).bind(&input.backdate_reason).bind(actor).bind(today)
         .execute(&mut **tx).await?;
     require(tx).await
 }
@@ -245,7 +312,7 @@ pub async fn readiness(pool: &PgPool, actor: &str) -> Result<DateReadiness, AppE
     }
     Ok(DateReadiness {
         can_post_historical: matches!(role.as_str(), "owner" | "accountant"),
-        historical_posting_enabled: false,
+        historical_posting_enabled: true,
         reason_max_length: 500,
         reason_length_unit: "unicode_scalar_values",
         timezone: "Asia/Qatar",
@@ -258,6 +325,72 @@ pub async fn readiness(pool: &PgPool, actor: &str) -> Result<DateReadiness, AppE
             "supplier_advance",
         ],
     })
+}
+
+pub fn historical_tenders(
+    settlements: &[super::commerce::SettlementInput],
+    allow_on_account: bool,
+) -> Result<(), AppError> {
+    if settlements.iter().any(|s| {
+        (s.method != "bank_transfer" && !(allow_on_account && s.method == "on_account"))
+            || s.cash_session_id.is_some()
+    }) {
+        return Err(AppError::new(
+            axum::http::StatusCode::BAD_REQUEST,
+            "transaction_date_unsupported",
+            "historical transactions support bank_transfer only (sales/purchases may also use on_account); cash/card/session history is unsupported",
+        ));
+    }
+    Ok(())
+}
+
+pub async fn reject_historical_lot(
+    tx: &mut Transaction<'_, Postgres>,
+    variant: &str,
+) -> Result<(), AppError> {
+    if !require(tx).await?.is_historical {
+        return Ok(());
+    }
+    let settings = super::lots::get_settings(tx, variant).await?;
+    if settings.lot_tracking
+        || settings.expiry_tracking
+        || super::lots::lot_history_exists(tx, variant).await?
+    {
+        return Err(AppError::new(
+            axum::http::StatusCode::BAD_REQUEST,
+            "transaction_date_unsupported",
+            "historical lot/expiry inventory is unsupported; configuration and retained lot history must be absent",
+        ));
+    }
+    Ok(())
+}
+
+pub async fn validate_sources(
+    tx: &mut Transaction<'_, Postgres>,
+    documents: &[String],
+) -> Result<(), AppError> {
+    if documents.is_empty() {
+        return Ok(());
+    }
+    let context = require(tx).await?;
+    let dates: Vec<Option<NaiveDate>> = sqlx::query_scalar("SELECT COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) FROM documents WHERE id=ANY($1)")
+        .bind(documents).fetch_all(&mut **tx).await?;
+    let unique: std::collections::BTreeSet<_> = documents.iter().collect();
+    if dates.len() != unique.len() {
+        return Err(AppError::not_found("source document not found"));
+    }
+    if dates
+        .into_iter()
+        .flatten()
+        .any(|d| d > context.transaction_date)
+    {
+        return Err(AppError::new(
+            axum::http::StatusCode::BAD_REQUEST,
+            "transaction_date_before_source",
+            "transaction_date cannot precede a consumed source or target document",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

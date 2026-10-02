@@ -128,6 +128,9 @@ pub struct OpenPartyDocument {
 
 #[derive(Debug, Serialize)]
 pub struct LedgerLine {
+    pub transaction_date: NaiveDate,
+    pub transaction_sequence: Option<i64>,
+    pub transaction_date_source: String,
     pub posted_at: String,
     pub journal_id: String,
     pub document_id: String,
@@ -148,7 +151,7 @@ pub async fn trial_balance(
          FROM accounts a
          LEFT JOIN journal_lines jl ON jl.account_id = a.id
          LEFT JOIN journals j ON j.id = jl.journal_id
-         WHERE ($1::date IS NULL OR j.posted_at::date <= $1 OR j.id IS NULL)
+         WHERE ($1::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $1 OR j.id IS NULL)
          GROUP BY a.id, a.code, a.name, a.nature, a.report_group, a.account_purpose
          ORDER BY a.code",
     )
@@ -307,8 +310,8 @@ async fn ranged_accounts(
          FROM accounts a
          LEFT JOIN journal_lines jl ON jl.account_id = a.id
          LEFT JOIN journals j ON j.id = jl.journal_id
-         WHERE ($1::date IS NULL OR j.posted_at::date >= $1)
-           AND ($2::date IS NULL OR j.posted_at::date <= $2)
+         WHERE ($1::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $1)
+           AND ($2::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $2)
          GROUP BY a.id, a.code, a.name, a.nature, a.report_group, a.account_purpose
          ORDER BY a.code",
     )
@@ -344,13 +347,15 @@ pub async fn general_ledger(
 ) -> Result<Vec<LedgerLine>, AppError> {
     let rows = sqlx::query(
         "SELECT j.posted_at, j.id AS journal_id, j.document_id, jl.account_id,
+                COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,j.transaction_sequence,
+                COALESCE(j.transaction_date_source,'legacy_recorded') AS transaction_date_source,
                 jl.debit_amount, jl.credit_amount, jl.memo
          FROM journal_lines jl
          JOIN journals j ON j.id = jl.journal_id
          WHERE ($1::text IS NULL OR jl.account_id = $1)
-           AND ($2::date IS NULL OR j.posted_at::date >= $2)
-           AND ($3::date IS NULL OR j.posted_at::date <= $3)
-         ORDER BY j.posted_at, jl.line_no
+           AND ($2::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $2)
+           AND ($3::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $3)
+         ORDER BY COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date),COALESCE(j.transaction_sequence,0),j.posted_at,j.id,jl.line_no
          LIMIT 2000",
     )
     .bind(account_id)
@@ -361,6 +366,9 @@ pub async fn general_ledger(
     rows.into_iter()
         .map(|row| {
             Ok(LedgerLine {
+                transaction_date: row.try_get("transaction_date")?,
+                transaction_sequence: row.try_get("transaction_sequence")?,
+                transaction_date_source: row.try_get("transaction_date_source")?,
                 posted_at: row
                     .try_get::<chrono::DateTime<chrono::Utc>, _>("posted_at")?
                     .to_rfc3339(),
@@ -591,32 +599,36 @@ pub async fn party_statement(
     party_id: &str,
 ) -> Result<Vec<serde_json::Value>, AppError> {
     let rows = sqlx::query(
-        "SELECT d.id, d.doc_type, d.doc_number, d.posted_at, s.entry_kind, s.amount, s.open_amount
+        "SELECT d.id, d.doc_type, d.doc_number, d.posted_at, s.entry_kind, s.amount, s.open_amount,
+                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,d.transaction_sequence,
+                CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source WHEN d.posted_at IS NOT NULL THEN 'legacy_recorded' END AS transaction_date_source
          FROM subledger_entries s
          JOIN documents d ON d.id = s.document_id
          WHERE s.party_id = $1
-         ORDER BY d.posted_at, d.doc_number",
+         ORDER BY COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date),COALESCE(d.transaction_sequence,0),d.posted_at,d.doc_number",
     )
     .bind(party_id)
     .fetch_all(pool)
     .await?;
-    Ok(rows
+    rows
         .into_iter()
         .map(|row| {
-            serde_json::json!({
-                "document_id": row.try_get::<String, _>("id").unwrap_or_default(),
-                "doc_type": row.try_get::<String, _>("doc_type").unwrap_or_default(),
-                "doc_number": row.try_get::<String, _>("doc_number").unwrap_or_default(),
+            Ok(serde_json::json!({
+                "document_id": row.try_get::<String, _>("id")?,
+                "doc_type": row.try_get::<String, _>("doc_type")?,
+                "doc_number": row.try_get::<String, _>("doc_number")?,
                 "posted_at": row.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("posted_at")
-                    .ok()
-                    .flatten()
+                    ?
                     .map(|v| v.to_rfc3339()),
-                "entry_kind": row.try_get::<String, _>("entry_kind").unwrap_or_default(),
-                "amount": money_string(row.try_get::<Decimal, _>("amount").unwrap_or(Decimal::ZERO)),
-                "open_amount": money_string(row.try_get::<Decimal, _>("open_amount").unwrap_or(Decimal::ZERO)),
-            })
+                "transaction_date": row.try_get::<Option<NaiveDate>,_>("transaction_date")?,
+                "transaction_sequence": row.try_get::<Option<i64>,_>("transaction_sequence")?,
+                "transaction_date_source": row.try_get::<Option<String>,_>("transaction_date_source")?,
+                "entry_kind": row.try_get::<String, _>("entry_kind")?,
+                "amount": money_string(row.try_get::<Decimal, _>("amount")?),
+                "open_amount": money_string(row.try_get::<Decimal, _>("open_amount")?),
+            }))
         })
-        .collect())
+        .collect::<Result<Vec<_>, AppError>>()
 }
 
 pub async fn party_open_documents(

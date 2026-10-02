@@ -241,7 +241,7 @@ async fn insert_entry_snapshot(
          )
          SELECT $1,$2,$3,$4,$5,$6,$6,$7,
                 CASE WHEN $7::integer IS NULL THEN NULL
-                     ELSE (posted_at AT TIME ZONE 'UTC')::date + $7 END,
+                     ELSE COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) + $7 END,
                 $8
          FROM documents WHERE id = $4",
     )
@@ -336,6 +336,7 @@ pub async fn allocate(
     if document_ids.len() != 2 {
         return Err(AppError::not_found("subledger entry not found"));
     }
+    super::transaction_date::validate_sources(tx, &document_ids).await?;
     lock_allocation_documents(tx, &document_ids).await?;
     // Prelock both entries in a stable order before inspecting their balances.
     sqlx::query("SELECT id FROM subledger_entries WHERE id = ANY($1) ORDER BY id FOR UPDATE")

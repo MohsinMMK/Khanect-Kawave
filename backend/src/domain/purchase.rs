@@ -49,8 +49,26 @@ pub async fn post_purchase(
     actor_id: &str,
     request: PurchaseRequest,
 ) -> Result<DocumentView, AppError> {
+    post_purchase_dated(
+        pool,
+        actor_id,
+        request,
+        super::transaction_date::DateInput::default(),
+    )
+    .await
+}
+
+pub async fn post_purchase_dated(
+    pool: &PgPool,
+    actor_id: &str,
+    request: PurchaseRequest,
+    date_input: super::transaction_date::DateInput,
+) -> Result<DocumentView, AppError> {
     require_idempotency_key(&request.idempotency_key)?;
-    let hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
+    let hash = hash_payload(&super::transaction_date::dated_payload(
+        serde_json::to_value(&request).map_err(|_| AppError::internal())?,
+        &date_input,
+    )?);
     let mut tx = pool.begin().await?;
     if let Some((document_id, _)) =
         lock_idempotency(&mut tx, actor_id, &request.idempotency_key, &hash).await?
@@ -59,7 +77,16 @@ pub async fn post_purchase(
         tx.commit().await?;
         return Ok(view);
     }
-    super::transaction_date::admit_today(&mut tx, actor_id).await?;
+    let date_context = super::transaction_date::admit(
+        &mut tx,
+        actor_id,
+        &date_input,
+        request.source == "supplier",
+    )
+    .await?;
+    if date_context.is_historical {
+        super::transaction_date::historical_tenders(&request.settlements, true)?;
+    }
     let view = post_purchase_tx(&mut tx, actor_id, request, None, None, Some(hash), true).await?;
     tx.commit().await?;
     Ok(view)
@@ -162,6 +189,7 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
 
     for device in devices {
         let (tracking, required_kind, _) = lock_variant(tx, &device.variant_id).await?;
+        super::transaction_date::reject_historical_lot(tx, &device.variant_id).await?;
         if tracking != "serialized" {
             return Err(AppError::validation(
                 "serialized variant required for device intake",
@@ -185,6 +213,19 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
 
     for accessory in accessories {
         let (tracking, _, _) = lock_variant(tx, &accessory.variant_id).await?;
+        super::transaction_date::reject_historical_lot(tx, &accessory.variant_id).await?;
+        if super::transaction_date::require(tx).await?.is_historical
+            && (accessory.supplier_lot_code.is_some()
+                || accessory.expiry_date.is_some()
+                || accessory.supplier_id.is_some())
+        {
+            return Err(AppError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "transaction_date_unsupported",
+                "historical lot intake fields are unsupported",
+            ));
+        }
+
         if tracking != "quantity" {
             return Err(AppError::validation(
                 "quantity variant required for accessory intake",
