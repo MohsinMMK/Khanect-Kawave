@@ -1,4 +1,7 @@
+pub mod credentials;
 pub mod extract;
+pub mod lifecycle;
+pub mod managed;
 pub mod origin;
 pub mod password;
 pub mod rate_limit;

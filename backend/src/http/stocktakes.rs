@@ -4,7 +4,6 @@ use axum::http::StatusCode;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::stocktakes::{
     ApproveStocktake, CreateStocktake, RebaseStocktake, RecordStocktakeCounts, StocktakeSession,
     StocktakeSessionSummary, approve_and_post as approve_stocktake_record,
@@ -22,10 +21,9 @@ pub async fn list(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<StocktakeSessionSummary>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    Ok(Json(
-        list_session_records(require_pool(&state.database)?).await?,
-    ))
+    Ok(Json(list_session_records(&__tenant_pool).await?))
 }
 
 pub async fn create(
@@ -33,10 +31,11 @@ pub async fn create(
     user: AuthUser,
     Json(body): Json<CreateStocktake>,
 ) -> Result<(StatusCode, Json<StocktakeSession>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(create_session_record(require_pool(&state.database)?, &user.id, body).await?),
+        Json(create_session_record(&__tenant_pool, &user.id, body).await?),
     ))
 }
 
@@ -45,10 +44,9 @@ pub async fn get(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<StocktakeSession>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    Ok(Json(
-        get_session_record(require_pool(&state.database)?, &id).await?,
-    ))
+    Ok(Json(get_session_record(&__tenant_pool, &id).await?))
 }
 
 pub async fn count(
@@ -57,9 +55,10 @@ pub async fn count(
     Path(id): Path<String>,
     Json(body): Json<RecordStocktakeCounts>,
 ) -> Result<Json<StocktakeSession>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok(Json(
-        record_counts_record(require_pool(&state.database)?, &user.id, &id, body).await?,
+        record_counts_record(&__tenant_pool, &user.id, &id, body).await?,
     ))
 }
 
@@ -69,9 +68,10 @@ pub async fn rebase(
     Path(id): Path<String>,
     Json(body): Json<RebaseStocktake>,
 ) -> Result<Json<StocktakeSession>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok(Json(
-        rebase_session_record(require_pool(&state.database)?, &user.id, &id, body).await?,
+        rebase_session_record(&__tenant_pool, &user.id, &id, body).await?,
     ))
 }
 
@@ -81,9 +81,10 @@ pub async fn approve(
     Path(id): Path<String>,
     Json(body): Json<ApproveStocktake>,
 ) -> Result<Json<StocktakeSession>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     // S1=A: owner alone approves with mandatory reason.
     user.require_role(&[Role::Owner])?;
     Ok(Json(
-        approve_stocktake_record(require_pool(&state.database)?, &user.id, &id, body).await?,
+        approve_stocktake_record(&__tenant_pool, &user.id, &id, body).await?,
     ))
 }

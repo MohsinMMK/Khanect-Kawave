@@ -212,6 +212,8 @@ const CHART: &[AccountSeed] = &[
     },
 ];
 
+/// Standard structural seed on a pool. SQL/values identical to
+/// `seed_on_connection`; this wrapper preserves the existing API.
 pub async fn seed(pool: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO shop_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
         .execute(pool)
@@ -241,6 +243,47 @@ pub async fn seed(pool: &PgPool) -> Result<(), sqlx::Error> {
         .bind(account.is_control)
         .bind(account.manual_posting_allowed)
         .execute(pool)
+        .await?;
+    }
+
+    Ok(())
+}
+
+/// Same structural seed on one explicitly held connection (provisioning
+/// holds a session advisory lock on this connection through migrate/seed,
+/// so no pooled checkout can interleave schema work). SQL, seeds and values
+/// are statement-identical to `seed`; only the executor differs.
+/// `&mut *conn` reborrows per statement because `&mut PgConnection` is not
+/// `Copy` and no blanket `Executor` impl covers `&mut E`.
+pub async fn seed_on_connection(conn: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO shop_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
+        .execute(&mut *conn)
+        .await?;
+
+    sqlx::query("SELECT provision_inventory_posting_accounts()")
+        .execute(&mut *conn)
+        .await?;
+    for account in CHART {
+        if matches!(account.account_purpose, "inventory_loss" | "inventory_gain") {
+            continue;
+        }
+        let id = format!("acct-{}", account.code);
+        sqlx::query(
+            "INSERT INTO accounts (
+                id, code, name, nature, report_group, account_purpose,
+                is_control, manual_posting_allowed, is_system, is_active
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE,TRUE)
+            ON CONFLICT (code) DO NOTHING",
+        )
+        .bind(&id)
+        .bind(account.code)
+        .bind(account.name)
+        .bind(account.nature)
+        .bind(account.report_group)
+        .bind(account.account_purpose)
+        .bind(account.is_control)
+        .bind(account.manual_posting_allowed)
+        .execute(&mut *conn)
         .await?;
     }
 

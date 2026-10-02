@@ -5,7 +5,6 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::lots::{
     LotSettingsWrite, attribute_legacy, ensure_lot, find_attribution_replay, get_settings,
     lot_alerts, lot_balances, normalize_lot_code, upsert_settings,
@@ -26,8 +25,9 @@ pub async fn get_settings_route(
     user: AuthUser,
     Path(variant_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let mut tx = pool.begin().await?;
     let settings = get_settings(&mut tx, &variant_id).await?;
     tx.commit().await?;
@@ -45,8 +45,9 @@ pub async fn put_settings_route(
     Path(variant_id): Path<String>,
     Json(body): Json<LotSettingsWrite>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let mut tx = pool.begin().await?;
     let settings = upsert_settings(&mut tx, &user.id, &variant_id, body).await?;
     tx.commit().await?;
@@ -64,8 +65,9 @@ pub async fn balances_route(
     Path(variant_id): Path<String>,
     Query(query): Query<LocationQuery>,
 ) -> Result<Json<Vec<serde_json::Value>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let mut tx = pool.begin().await?;
     let balances = lot_balances(&mut tx, &variant_id, query.location_id.as_deref()).await?;
     tx.commit().await?;
@@ -107,6 +109,7 @@ pub async fn attribute_route(
     Path(variant_id): Path<String>,
     Json(body): Json<AttributeRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     crate::domain::ledger::require_idempotency_key(&body.idempotency_key)?;
     // Reject >4-decimal quantities before posting: NUMERIC(20,4) columns
@@ -126,7 +129,7 @@ pub async fn attribute_route(
         "quantity": body.quantity.trim(),
         "reason": body.reason.trim(),
     }));
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let mut tx = pool.begin().await?;
     crate::domain::stock::lock_variant_any_status(&mut tx, &variant_id).await?;
     if let Some(lot_id) =
@@ -176,8 +179,9 @@ pub async fn alerts_route(
     user: AuthUser,
     Query(query): Query<LocationQuery>,
 ) -> Result<Json<Vec<serde_json::Value>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let mut tx = pool.begin().await?;
     let alerts = lot_alerts(&mut tx, query.location_id.as_deref()).await?;
     tx.commit().await?;
