@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::contract::{
     ArtifactSelection, DeliveryError, DeliveryResult, Paper, RenderSnapshot, Template,
@@ -194,7 +194,6 @@ impl PdfRenderer for ChromeRenderer {
         }
         let directory = PrivateDirectory::new()?;
         let input = directory.0.join("document.html");
-        let output = directory.0.join("document.pdf");
         private_write(&input, html.as_bytes())?;
         let mut command = Command::new(&self.executable);
         // Renderer children receive no inherited database/provider/outbox key.
@@ -216,59 +215,27 @@ impl PdfRenderer for ChromeRenderer {
                 "--no-default-browser-check",
                 "--no-pdf-header-footer",
                 "--run-all-compositor-stages-before-draw",
-                "--virtual-time-budget=1000",
                 "--host-resolver-rules=MAP * ~NOTFOUND",
             ])
             .arg(format!(
                 "--user-data-dir={}",
                 directory.0.join("profile").display()
             ))
-            .arg(format!("--print-to-pdf={}", output.display()))
-            .arg(format!("file://{}", input.display()))
+            .arg("about:blank")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         #[cfg(unix)]
         {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
+            let url = reqwest::Url::from_file_path(&input).map_err(|_| DeliveryError::Render)?;
+            let mut browser = super::chrome_protocol::OwnedChrome::spawn(command, self.timeout)?;
+            browser.print(url.as_str())
         }
-        let mut child = command.spawn().map_err(|_| DeliveryError::Render)?;
-        let start = Instant::now();
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    if !status.success() {
-                        return Err(DeliveryError::Render);
-                    }
-                    break;
-                }
-                Ok(None) if start.elapsed() < self.timeout => {
-                    std::thread::sleep(Duration::from_millis(20))
-                }
-                _ => {
-                    #[cfg(unix)]
-                    {
-                        unsafe extern "C" {
-                            fn kill(pid: i32, signal: i32) -> i32;
-                        } // Own process group only, never an incumbent browser.
-                        unsafe {
-                            kill(-(child.id() as i32), 9);
-                        }
-                    }
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(DeliveryError::Render);
-                }
-            }
+        #[cfg(not(unix))]
+        {
+            let _ = command;
+            Err(DeliveryError::Render)
         }
-        let metadata = std::fs::symlink_metadata(&output).map_err(|_| DeliveryError::Render)?;
-        if !metadata.is_file() || metadata.len() > MAX_PDF_BYTES as u64 {
-            return Err(DeliveryError::Render);
-        }
-        let bytes = std::fs::read(output).map_err(|_| DeliveryError::Render)?;
-        verify_pdf(&bytes)?;
-        Ok(bytes)
     }
 }
 pub fn verify_pdf(bytes: &[u8]) -> DeliveryResult<()> {
