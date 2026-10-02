@@ -1,0 +1,16 @@
+{
+  "baseline": "20d1fe1c284214a435875c5f7eeef5293a59d8d5",
+  "foundation_imported": false,
+  "s2_imported": false,
+  "validation": "format and diff checks only; unit/DB/normal checks pending scheduled slot",
+  "files": {
+    "backend/src/domain/payments.rs": "589f811d840f0d0d71439f909ca1f4cb3ce77fd2e6bdb06907ab7250dfed370e",
+    "backend/src/domain/returns.rs": "c1909b4bdf10f814dccae99ab2be3471f649c77eb4df5610366e753038a0d3bf",
+    "backend/src/domain/reversal.rs": "430135491b4c1b4408bbbfa6ba4df52e146cff47da7669ac2b7ca693e6eaac72",
+    "backend/src/domain/subledger.rs": "510439f447ae03c6f6f649078b4bd8c783a58c96f284225b3467e92d87fe0cd8",
+    "backend/src/domain/payment_credits.rs": "1fe84e1d5a6b8c4a463526fbe95926de459cbdc8045acec35a676ad167a729a7",
+    "backend/src/live_tests_payments_upgrade.rs": "9fe5da3240b3c48941282a7a181f4d5506a1dc3ef26f82ec2c9e7b357050f9b9",
+    "backend/migrations/0057_sale_credit_notes.sql": "bad386f4ccf64128a9aed27d7c86be0160baf449e45991c584de767ba90133b0",
+    "docs/payment-credit-contract.md": "b77c01776505589c15dad77de426b8d3a5ff963fbe7fe6bb3689592f457c29fb"
+  }
+}
