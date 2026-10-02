@@ -814,6 +814,8 @@ fn render_quote_snapshot(
         // original_on_account but the artifact makes no settlement claim.
         payment_at_posting: Vec::new(),
         customer_note: Some("Not a tax invoice. Approval does not reserve stock.".into()),
+        transaction_date: None,
+        transaction_date_source: None,
     };
     render.validate().map_err(delivery_error)?;
     Ok(render)

@@ -503,6 +503,12 @@ Current direction: centered Settings dialog with a bounded section workspace, no
 - Header controls share appearance state. System theme/motion follow preferences; manual sidebar state remains independent after initialization.
 - Keep useful live preview, malformed-response recovery, loading/retry, logical focus, dark/RTL and 390px containment. Scanner preference is local; readiness never creates business facts.
 
+### Historical posting dates
+
+Supported direct historical posting uses shared TransactionDateFields with the installed Input/Field/Textarea and existing density. Native date Input is intentional because posting needs bounds and pending/read-only states absent from the existing optional filter picker. Use server Qatar readiness, historical permission/enablement and period bounds. Preserve edited dates/reasons, omitted default payloads and same-key replay; never infer business dates from a browser clock or substitute today after rejection.
+
+Review labels effective Transaction date separately from actual Recorded time and explains that posting today closes the earlier-date window. Unsupported historical configuration/tenders show explicit errors. Historical controls belong only to direct opening/supplier purchase/sale and the four approved bank money operations; corrections, cash/card and quote/order fulfillment remain today-only. Current AR/stock balances stay labelled current. Browser and print acceptance require the exact combined backend/snapshot contract.
+
 ### Invoice detail
 
 Current direction: payment story for sales invoices at `/documents/$documentId`. Other document types keep their appropriate renderer. Preserve global design above.
@@ -514,6 +520,7 @@ Current direction: payment story for sales invoices at `/documents/$documentId`.
 - Artifact/download/send bind the immutable snapshot and selected output. Review optional recipients before queuing. Distinguish local capture, provider acceptance and receipt; uncertain outcomes require reconciliation, with no blind retry.
 - Authenticated queries, editors and private downloads belong to a server-observed business/session generation. Switching or rechecking access removes the private workspace immediately; stale responses and retired callbacks cannot populate the next business cache.
 - Do not fabricate events after posting; unknown customer/shop data has explicit fallbacks.
+- Document and customer print show frozen Transaction date separately from actual Recorded at (Qatar). Missing/null/invalid/version-0 effective dates remain explicitly unavailable; sealed null issue times never borrow live dates. Staff-entered and server-admitted date provenance have distinct labels. No internal backdate reason/sequence enters customer output.
 - Cost and journal sections use server-provided authorized fields and never enter customer print templates.
 - Customer print supports A4, A5 and 80 mm. A4/A5 put payment beside items; thermal stacks content with natural rendered height.
 - Print is monochrome selectable native text, not a raster UI. Preview paper changes and browser print use the same content.

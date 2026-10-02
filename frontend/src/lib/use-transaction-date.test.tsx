@@ -85,7 +85,9 @@ describe("business-scoped date admission controls", () => {
       earliest_transaction_date: "2026-07-01",
     })
     await act(async () => view.result.current.refresh())
-    expect(view.result.current.state.dateError).toMatch(/earlier/)
+    await waitFor(() =>
+      expect(view.result.current.state.dateError).toMatch(/earlier/)
+    )
     expect(view.result.current.canPost).toBe(true)
     expect(view.result.current.prepare()).toEqual(expected)
     act(() =>
@@ -103,8 +105,10 @@ describe("business-scoped date admission controls", () => {
     act(() =>
       view.result.current.setDraft({ date: "2026-06-15", reason: "Late" })
     )
+    await waitFor(() =>
+      expect(view.result.current.rules?.canBackdate).toBe(false)
+    )
     expect(view.result.current.canPost).toBe(false)
-    expect(view.result.current.rules?.canBackdate).toBe(false)
     expect(view.result.current.state.dateError).toMatch(/not enabled/)
   })
   it("checks enabled lot configuration instead of trusting missing payload lot fields", async () => {
@@ -144,7 +148,9 @@ describe("business-scoped date admission controls", () => {
     act(() =>
       view.result.current.setDraft({ date: "2026-06-15", reason: "Late" })
     )
-    expect(view.result.current.state.dateError).toMatch(/money operation/)
+    await waitFor(() =>
+      expect(view.result.current.state.dateError).toMatch(/money operation/)
+    )
     expect(view.result.current.canPost).toBe(false)
   })
   it("leaves unsupported correction forms undated and does not fetch admission metadata", () => {

@@ -104,10 +104,10 @@ struct Fixture {
 }
 impl Fixture {
     async fn new(pool: PgPool) -> Self {
-        crate::bootstrap_owner(&pool, "date-owner", "disposable-only-password")
+        crate::bootstrap_owner(&pool, "date_owner", "disposable-only-password")
             .await
             .unwrap();
-        let actor = sqlx::query_scalar("SELECT id FROM users WHERE username='date-owner'")
+        let actor = sqlx::query_scalar("SELECT id FROM users WHERE username='date_owner'")
             .fetch_one(&pool)
             .await
             .unwrap();
@@ -1169,7 +1169,7 @@ async fn historical_http_readiness_typed_errors_and_staff_redaction_keep_authori
         json_request(
             Method::POST,
             "/api/auth/login",
-            serde_json::json!({"username":"date-owner","password":"disposable-only-password"}),
+            serde_json::json!({"username":"date_owner","password":"disposable-only-password"}),
             None,
             true,
         ),
