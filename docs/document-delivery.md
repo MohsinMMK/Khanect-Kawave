@@ -174,3 +174,10 @@ The source-lock DB regression additionally injects provider-acceptance audit
 failure after emission, asserts the committed dispatch marker remains, expires
 only that owned fixture lease, and verifies uncertainty recovery without a
 second transport call. This is authored and unrun until scheduled validation.
+
+S3's current `render_quote_snapshot` projects `Terms`, `Payment terms (days)`,
+`Valid until` and `Customer reference`. Simple quotation layout now retains all
+those facts as well; accepted invoice facts retain their `Accepted` provenance.
+Fact values preserve frozen line breaks via pre-wrap. New pure quotation test
+is authored, not run. This change does not create the missing quote artifact
+route; that still needs the owning S3/S1 interface integration.

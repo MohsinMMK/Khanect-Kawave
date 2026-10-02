@@ -705,3 +705,39 @@ fn accepted_offer_terms_reference_and_business_binding_are_preserved() {
         Err(DeliveryError::Forbidden)
     ));
 }
+
+#[test]
+fn simple_quotation_keeps_offered_terms_validity_and_reference() {
+    let mut snapshot = fixture();
+    snapshot.document_label = "Quotation".into();
+    snapshot.terms = vec![
+        DisplayFact {
+            label: "Terms".into(),
+            value: "Exact offered line one\nExact offered line two".into(),
+        },
+        DisplayFact {
+            label: "Valid until".into(),
+            value: "2026-11-01".into(),
+        },
+    ];
+    snapshot.references = vec![DisplayFact {
+        label: "Customer reference".into(),
+        value: "PO-QUOTE-42".into(),
+    }];
+    let html = render_html(
+        &snapshot,
+        &ArtifactSelection {
+            template: Template::Simple,
+            ..selection()
+        },
+    )
+    .unwrap();
+    for value in [
+        "Exact offered line one\nExact offered line two",
+        "2026-11-01",
+        "PO-QUOTE-42",
+    ] {
+        assert!(html.contains(value));
+    }
+    assert!(html.contains("white-space:pre-wrap"));
+}
