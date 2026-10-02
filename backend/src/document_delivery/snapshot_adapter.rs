@@ -189,6 +189,8 @@ pub fn from_render_document(
             "Recorded at issue"
         }
         .into(),
+        transaction_date: document.transaction_date.clone(),
+        transaction_date_source: document.transaction_date_source.clone(),
         issued_on: document
             .issued_at
             .clone()

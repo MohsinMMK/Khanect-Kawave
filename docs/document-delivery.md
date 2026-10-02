@@ -373,3 +373,56 @@ still needs the S6-owned addition. S5 did not edit frontend files. Direct S6
 messaging was rejected because central coordination requires the parent; this
 handoff is routed through the parent. Fresh combined unit/native-PDF/browser
 checks and independent re-review must precede release.
+
+## Frozen effective transaction-date display (S2 e7c2c233)
+
+Parent pinned S2 `e7c2c233d6a9a772ca17baaea266caacefe91def` and
+`documents/docs/document-transaction-date-contract.md`, consuming S4 foundation
+`383aa08fc599e55076476c7e5d43d02bfca851b7`. S5 adds optional top-level
+`RenderSnapshot.transaction_date: Option<String>` and
+`transaction_date_source: Option<String>`, serde-defaulted and omitted when None.
+They are appended after existing fields so historical serializer order/input
+checksums remain unchanged. The adapter copies only S2's frozen fields; it never
+reads the live Qatar fallback, current clock, security/audit time or economic
+sequence/reason. Valid new pairs are strict calendar YYYY-MM-DD plus explicit or
+server_today. Partial/unrecognized pairs, legacy version-zero dates and economic
+dates on operational Quotation fail closed.
+
+Both sales-receipt Simple and Detailed (A4/A5/80 mm) show Transaction date as a
+calendar-only value separately from Issued / recorded at, which remains the actual
+frozen issue timestamp. No midnight or staff-input claim is fabricated. Absent
+financial dates explicitly say Transaction date not recorded; issue/record time
+shown. Operational quotations have no economic date, no legacy financial-date
+note and retain actual issue time and their existing identity/offer visibility.
+New fulfillment invoices capture their own economic root date, never the quote
+creation/approval date. Amounts, original AR/payment, due snapshots, buyer/contact
+meaning and the reviewed sales-only visibility policy remain unchanged.
+
+Controlled integration prerequisites: import the pinned S2 DTO and its reserved
+builder migration, S4 approved writer/read sources and the S2 quote DocumentIdentity/
+RenderDocument companion. S3/coordinator also applies
+[delivery-transaction-date-quote.patch](integration-patches/delivery-transaction-date-quote.patch)
+to its owned HTTP `RenderSnapshot` initializer, adding two None fields only.
+S5 generated this reviewable companion against observed combined source and did
+not apply it or edit a shared handler. The patch passes `git apply --check` on
+S5's checkout. S6 can consume the exact immutable wire names above; actual issue
+and live fallback dates must remain separately labelled.
+
+Authored regressions cover June effective vs October actual issue, both templates/
+all paper sizes, immutable monetary/line/terms facts, absent/null historical
+serializer/input checksum stability, canonical old S2 digest, calendar/source
+validation, privacy and no quote economic-date claim. Existing six canonical
+PDF cases remain; four dated cases add Simple/Detailed A4, Detailed A5 server-today
+and Simple 80 mm. The selected ignored native test now renders ten cases; offline
+review reads all ten through the manifest. Original document fixture bodies are
+unchanged; the manifest's prior B2B entry is aligned with that fixture's already
+published profile digest. The stored legacy render-input reference checksum is
+`b4ee9231b88fae3e4a716a49996285eb8b092b9998b1041bb773796c3d27a505`.
+
+Evidence is source-only: `cargo fmt --all --manifest-path backend/Cargo.toml --
+--check`, `git diff --check` and companion application check. Compilation, pure
+regressions, normal `./scripts/verify-local.sh`, ten real PDFs/text/bounds/font/PNG
+review and independent combined review are UNRUN until dependencies are mounted
+and coordinator grants the slot. Existing PDF evidence is bounded to its earlier
+commit and does not certify these new header/date layouts. No new dependency,
+environment variable, runtime/provider action or data write is required.

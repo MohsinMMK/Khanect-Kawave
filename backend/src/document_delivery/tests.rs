@@ -61,6 +61,8 @@ pub(super) fn fixture() -> RenderSnapshot {
             },
         ],
         customer_note: Some("Thank you".into()),
+        transaction_date: None,
+        transaction_date_source: None,
     }
 }
 pub(super) fn selection() -> ArtifactSelection {
@@ -331,6 +333,10 @@ fn chrome_renders_real_pdf() {
         include_str!("fixtures/a5-detailed-credit-long.json"),
         include_str!("fixtures/thermal-simple-walkin.json"),
         include_str!("fixtures/thermal-detailed-unicode-long.json"),
+        include_str!("fixtures/a4-simple-explicit-date.json"),
+        include_str!("fixtures/a4-detailed-explicit-date.json"),
+        include_str!("fixtures/a5-detailed-server-date.json"),
+        include_str!("fixtures/thermal-simple-explicit-date.json"),
     ] {
         let case: serde_json::Value = serde_json::from_str(source).unwrap();
         let document: crate::domain::ledger::document_snapshot::RenderDocument =
@@ -938,5 +944,194 @@ fn simple_non_sales_documents_keep_existing_identity_presentation() {
             assert!(body.contains("Recorded other-document contact"));
             assert!(body.contains("20.01"));
         }
+    }
+}
+
+#[test]
+fn frozen_transaction_date_preserves_actual_issue_time_and_financial_facts() {
+    use crate::domain::ledger::document_snapshot::{RenderDocument, render_document_sha256};
+    let old: RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    let dated: RenderDocument = serde_json::from_str(include_str!(
+        "fixtures/render_document_v1_transaction_date.json"
+    ))
+    .unwrap();
+    let old_snapshot =
+        super::snapshot_adapter::from_render_document("business_alpha", &old).unwrap();
+    let snapshot = super::snapshot_adapter::from_render_document("business_alpha", &dated).unwrap();
+    assert_eq!(snapshot.transaction_date.as_deref(), Some("2026-06-01"));
+    assert_eq!(
+        snapshot.transaction_date_source.as_deref(),
+        Some("explicit")
+    );
+    assert_eq!(snapshot.issued_on, "2026-10-02T12:00:00+00:00");
+    assert_eq!(snapshot.issued_on, old_snapshot.issued_on);
+    assert_eq!(snapshot.lines, old_snapshot.lines);
+    assert_eq!(snapshot.totals, old_snapshot.totals);
+    assert_eq!(snapshot.payment_at_posting, old_snapshot.payment_at_posting);
+    assert_eq!(snapshot.terms, old_snapshot.terms);
+    assert_eq!(dated.amounts, old.amounts);
+    assert_eq!(dated.terms, old.terms);
+    assert_eq!(
+        snapshot.snapshot_checksum,
+        render_document_sha256(&dated).unwrap()
+    );
+    assert_ne!(snapshot.snapshot_checksum, old_snapshot.snapshot_checksum);
+    let sealed = request_hash(&snapshot).unwrap();
+    for paper in [Paper::A4, Paper::A5, Paper::Thermal] {
+        for template in [Template::Simple, Template::Detailed] {
+            let html = render_html(
+                &snapshot,
+                &ArtifactSelection {
+                    paper,
+                    template,
+                    template_version: 1,
+                },
+            )
+            .unwrap();
+            let body = html.split_once("</head>").unwrap().1;
+            assert!(
+                body.contains("Transaction date: <time datetime=\"2026-06-01\">2026-06-01</time>")
+            );
+            assert!(
+                body.contains(
+                    "Issued / recorded at</p><p dir=\"auto\">2026-10-02T12:00:00+00:00</p>"
+                )
+            );
+            assert!(!body.contains("Transaction date not recorded"));
+            assert!(!body.contains("2026-06-01T00:00"));
+            assert!(body.contains("0.02"));
+        }
+    }
+    assert_eq!(request_hash(&snapshot).unwrap(), sealed);
+    let json = serde_json::to_value(&snapshot).unwrap();
+    assert!(json.get("backdate_reason").is_none());
+    assert!(json.get("transaction_sequence").is_none());
+}
+
+#[test]
+fn absent_and_null_dates_preserve_legacy_render_input_and_document_hashes() {
+    use crate::domain::ledger::document_snapshot::{RenderDocument, render_document_sha256};
+    let raw = include_str!("fixtures/render_snapshot_v1_legacy.json");
+    let snapshot: RenderSnapshot = serde_json::from_str(raw).unwrap();
+    assert_eq!(snapshot, fixture());
+    assert_eq!(
+        request_hash(&snapshot).unwrap(),
+        include_str!("fixtures/render_snapshot_v1_legacy.sha256").trim()
+    );
+    let mut null: serde_json::Value = serde_json::from_str(raw).unwrap();
+    null["transaction_date"] = serde_json::Value::Null;
+    null["transaction_date_source"] = serde_json::Value::Null;
+    let null_snapshot: RenderSnapshot = serde_json::from_value(null).unwrap();
+    assert_eq!(
+        request_hash(&snapshot).unwrap(),
+        request_hash(&null_snapshot).unwrap()
+    );
+    let json = serde_json::to_value(&snapshot).unwrap();
+    assert!(json.get("transaction_date").is_none());
+    assert!(json.get("transaction_date_source").is_none());
+    let old: RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    assert_eq!(
+        render_document_sha256(&old).unwrap(),
+        "dc3e959b2f02d7e7dbe60cbdde11641d576e61602ecfd0932c4792ebc699f801"
+    );
+    let legacy = super::snapshot_adapter::from_render_document("business_alpha", &old).unwrap();
+    assert!(legacy.transaction_date.is_none());
+    assert!(legacy.transaction_date_source.is_none());
+    for template in [Template::Simple, Template::Detailed] {
+        let html = render_html(
+            &legacy,
+            &ArtifactSelection {
+                template,
+                ..selection()
+            },
+        )
+        .unwrap();
+        let body = html.split_once("</head>").unwrap().1;
+        assert!(body.contains("Transaction date not recorded; issue/record time shown."));
+        assert!(
+            body.contains("Issued / recorded at</p><p dir=\"auto\">2026-10-02T12:00:00+00:00</p>")
+        );
+        assert!(!body.contains("<time datetime="));
+    }
+}
+
+#[test]
+fn render_dates_require_valid_calendar_provenance_and_economic_scope() {
+    let mut snapshot = fixture();
+    for (date, source) in [
+        (Some("2026-02-30"), Some("explicit")),
+        (Some("2026-6-01"), Some("explicit")),
+        (Some("2026-06-01T00:00:00"), Some("explicit")),
+        (Some("2026-06-01"), Some("legacy_recorded")),
+        (Some("2026-06-01"), None),
+        (None, Some("server_today")),
+    ] {
+        snapshot.transaction_date = date.map(str::to_owned);
+        snapshot.transaction_date_source = source.map(str::to_owned);
+        assert!(snapshot.validate().is_err());
+    }
+    snapshot.transaction_date = Some("2026-10-02".into());
+    snapshot.transaction_date_source = Some("server_today".into());
+    snapshot.validate().unwrap();
+    let html = render_html(&snapshot, &selection()).unwrap();
+    assert!(html.contains("Transaction date: <time datetime=\"2026-10-02\">2026-10-02</time>"));
+    snapshot.snapshot_version = 0;
+    assert!(snapshot.validate().is_err());
+    snapshot.snapshot_version = 1;
+    snapshot.document_label = "Quotation".into();
+    assert!(snapshot.validate().is_err());
+    snapshot.transaction_date = None;
+    snapshot.transaction_date_source = None;
+    for template in [Template::Simple, Template::Detailed] {
+        let html = render_html(
+            &snapshot,
+            &ArtifactSelection {
+                template,
+                ..selection()
+            },
+        )
+        .unwrap();
+        let body = html.split_once("</head>").unwrap().1;
+        assert!(!body.contains("Transaction date"));
+        assert!(body.contains("Issued / recorded at"));
+    }
+}
+
+#[test]
+fn dated_pdf_fixtures_preserve_canonical_inputs_and_actual_recording_time() {
+    use crate::domain::ledger::document_snapshot::{RenderDocument, render_document_sha256};
+    for source in [
+        include_str!("fixtures/a4-simple-explicit-date.json"),
+        include_str!("fixtures/a4-detailed-explicit-date.json"),
+        include_str!("fixtures/a5-detailed-server-date.json"),
+        include_str!("fixtures/thermal-simple-explicit-date.json"),
+    ] {
+        let case: serde_json::Value = serde_json::from_str(source).unwrap();
+        let document: RenderDocument = serde_json::from_value(case["document"].clone()).unwrap();
+        let selection: ArtifactSelection =
+            serde_json::from_value(case["selection"].clone()).unwrap();
+        let snapshot =
+            super::snapshot_adapter::from_render_document("business_alpha", &document).unwrap();
+        assert_eq!(
+            snapshot.snapshot_checksum,
+            case["expected"]["canonical_sha256"].as_str().unwrap()
+        );
+        assert_eq!(
+            snapshot.snapshot_checksum,
+            render_document_sha256(&document).unwrap()
+        );
+        assert_eq!(snapshot.transaction_date, document.transaction_date);
+        assert_eq!(
+            snapshot.transaction_date_source,
+            document.transaction_date_source
+        );
+        assert_eq!(snapshot.issued_on, "2026-10-02T12:00:00+00:00");
+        assert_eq!(snapshot.lines[0].amount, "0.02");
+        assert_eq!(snapshot.totals.last().unwrap().value, "0.02");
+        let html = render_html(&snapshot, &selection).unwrap();
+        assert!(html.contains("Issued / recorded at"));
+        assert!(html.contains("2026-10-02T12:00:00+00:00"));
     }
 }

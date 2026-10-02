@@ -86,6 +86,11 @@ pub struct RenderSnapshot {
     pub totals: Vec<DisplayFact>,
     pub payment_at_posting: Vec<DisplayFact>,
     pub customer_note: Option<String>,
+    /// Frozen effective date; None keeps historical JSON/input hashes unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transaction_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transaction_date_source: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DisplayFact {
@@ -132,6 +137,23 @@ impl RenderSnapshot {
             || self.lines.len() > 1000
         {
             return Err(DeliveryError::Validation("snapshot scope"));
+        }
+        match (
+            self.transaction_date.as_deref(),
+            self.transaction_date_source.as_deref(),
+        ) {
+            (None, None) => {}
+            (Some(date), Some("explicit" | "server_today")) => {
+                let parsed = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+                    .map_err(|_| DeliveryError::Validation("transaction date"))?;
+                if date.len() != 10 || parsed.format("%Y-%m-%d").to_string() != date {
+                    return Err(DeliveryError::Validation("transaction date"));
+                }
+                if self.snapshot_version == 0 || self.document_label == "Quotation" {
+                    return Err(DeliveryError::Validation("transaction date scope"));
+                }
+            }
+            _ => return Err(DeliveryError::Validation("transaction date provenance")),
         }
         let bytes =
             serde_json::to_vec(self).map_err(|_| DeliveryError::Validation("snapshot encoding"))?;
