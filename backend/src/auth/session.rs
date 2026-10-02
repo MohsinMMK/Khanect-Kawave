@@ -27,6 +27,7 @@ pub fn tokens_match(left: &str, right: &str) -> bool {
 }
 
 pub struct NewSession {
+    pub session_id: String,
     pub raw_token: String,
     pub csrf_token: String,
 }
@@ -70,6 +71,7 @@ pub async fn create_session(
     .await?;
     tx.commit().await?;
     Ok(NewSession {
+        session_id: id,
         raw_token,
         csrf_token,
     })

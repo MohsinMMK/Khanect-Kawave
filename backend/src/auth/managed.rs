@@ -278,6 +278,7 @@ pub async fn issue_managed_session(
     tx.commit().await?;
     Ok(IssuedManaged {
         session: NewSession {
+            session_id,
             raw_token,
             csrf_token: csrf_token.clone(),
         },
