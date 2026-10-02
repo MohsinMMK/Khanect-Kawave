@@ -51,3 +51,8 @@ cargo clippy --locked --all-targets -- -D warnings
 ```
 
 Aggregate DB/browser/tenant/snapshot-render compatibility, independent source review and runtime rollout remain coordinator release gates. Existing pre0072 SQL fixtures must be modeled before the migration rather than weakening runtime admission. No protected runtime/production changes or historical sample entry have occurred.
+
+
+## Aggregate source-review corrections
+
+Aggregatea253bfc stopped in normal verification at compilation/Clippy before unit/frontend/DB/PDF/build phases. Scoped S4 corrections retain six omitted-date compatibility entry points with per-function non-test dead-code annotations, remove unnecessary due-cursor as_deref, and fix independent HIST-P2-002. Stock-age anchor validation now resolves the current scoped device with the same latest qualifying lateral inbound result as the report, permits verified absent inbound/null cursors, and rejects missing/out-of-scope devices or changed actual anchors. An owned DB regression traverses a dated row followed by three null-inbound rows and tests genuinely missing, no-longer-current, forged-null and superseded-inbound anchors. Source formatting/diff checks are separate; this new regression awaits the coordinator's next pinned aggregate run and independent rereview. Runtime6e/71 unchanged.

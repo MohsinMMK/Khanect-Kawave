@@ -42,6 +42,8 @@ pub struct OpeningRequest {
     pub lines: Vec<JournalLineInput>,
 }
 
+/// Omitted-date compatibility entry point retained for existing domain tests/callers.
+#[cfg_attr(not(test), allow(dead_code))]
 pub async fn post_opening(
     pool: &PgPool,
     actor_id: &str,

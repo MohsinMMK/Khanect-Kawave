@@ -44,6 +44,8 @@ pub struct PurchaseRequest {
     pub settlements: Vec<SettlementInput>,
 }
 
+/// Omitted-date compatibility entry point retained for existing domain tests/callers.
+#[cfg_attr(not(test), allow(dead_code))]
 pub async fn post_purchase(
     pool: &PgPool,
     actor_id: &str,
