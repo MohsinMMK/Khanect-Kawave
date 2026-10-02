@@ -73,7 +73,27 @@ pub fn render_html(
             .unwrap();
         }
     }
-    write!(html, "</div><div><h2 dir=\"auto\">{}</h2><p dir=\"auto\">{}</p><p>{}</p><p dir=\"auto\">{}</p></div></header><div class=\"meta\"><section><h2>{}</h2><p dir=\"auto\">{}</p>", escape_html(&snapshot.document_label), escape_html(&snapshot.document_number), escape_html(&snapshot.issued_on), escape_html(&snapshot.document_state), escape_html(&snapshot.counterparty_label), escape_html(snapshot.customer_name.as_deref().unwrap_or("Walk-in customer"))).unwrap();
+    write!(
+        html,
+        "</div><div><h2 dir=\"auto\">{}</h2><p dir=\"auto\">{}</p>",
+        escape_html(&snapshot.document_label),
+        escape_html(&snapshot.document_number)
+    )
+    .unwrap();
+    if let Some(date) = &snapshot.transaction_date {
+        write!(
+            html,
+            "<p>Transaction date: <time datetime=\"{}\">{}</time></p>",
+            escape_html(date),
+            escape_html(date)
+        )
+        .unwrap();
+    } else if snapshot.document_label != "Quotation" {
+        html.push_str(
+            "<p class=\"muted\">Transaction date not recorded; issue/record time shown.</p>",
+        );
+    }
+    write!(html, "<p class=\"muted\">Issued / recorded at</p><p dir=\"auto\">{}</p><p dir=\"auto\">{}</p></div></header><div class=\"meta\"><section><h2>{}</h2><p dir=\"auto\">{}</p>", escape_html(&snapshot.issued_on), escape_html(&snapshot.document_state), escape_html(&snapshot.counterparty_label), escape_html(snapshot.customer_name.as_deref().unwrap_or("Walk-in customer"))).unwrap();
     if !simple_sales_receipt {
         for text in &snapshot.customer_identity {
             write!(

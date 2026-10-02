@@ -10,7 +10,7 @@
     },
     {
       "name": "a4-detailed-b2b",
-      "canonical_sha256": "57422512fd09a66ef0e71dafd749de9443c37e0afc5beebb84bf66f41d4bd02b",
+      "canonical_sha256": "0391ff38c1f2bd79bbe3a9a57dd22277cbf602e922da087bca0aa909baaca362",
       "expected_total": "0.02",
       "file": "a4-detailed-b2b.json"
     },
@@ -37,6 +37,30 @@
       "canonical_sha256": "2730f93af278cad40d3eab4e00e70e43d33560711f7f50cc83c908d5f242962a",
       "expected_total": "0.02",
       "file": "thermal-detailed-unicode-long.json"
+    },
+    {
+      "name": "a4-simple-explicit-date",
+      "canonical_sha256": "7bece31d0557f6154e67578776f6f6ce0524571fbbcd50df5abe7e044770f926",
+      "expected_total": "0.02",
+      "file": "a4-simple-explicit-date.json"
+    },
+    {
+      "name": "a4-detailed-explicit-date",
+      "canonical_sha256": "6e16f8a35de0b8fbba936a59f62e5b56ccff835e6cc815ce28c03d9e3e3296dd",
+      "expected_total": "0.02",
+      "file": "a4-detailed-explicit-date.json"
+    },
+    {
+      "name": "a5-detailed-server-date",
+      "canonical_sha256": "bb1e81a919ac9a6b4ee384d13e856e889296dad37fd7e43b003e13af5c23e61a",
+      "expected_total": "0.02",
+      "file": "a5-detailed-server-date.json"
+    },
+    {
+      "name": "thermal-simple-explicit-date",
+      "canonical_sha256": "164be6c83276b84403f5436dd2e890de2e53ef691324118cb361ea720208c896",
+      "expected_total": "0.02",
+      "file": "thermal-simple-explicit-date.json"
     }
   ]
 }

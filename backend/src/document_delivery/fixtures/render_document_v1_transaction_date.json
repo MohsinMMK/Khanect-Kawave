@@ -1,0 +1,69 @@
+{
+  "contract_version": 1,
+  "document_id": "fixture-sale-0001",
+  "document_type": "sale",
+  "document_number": "KW-SI-00000001",
+  "snapshot_version": 1,
+  "identity_provenance": "recorded_at_issue",
+  "issuer": {
+    "name": "Kawave fixture shop",
+    "address": null,
+    "phone": null,
+    "email": null
+  },
+  "party_id": "fixture-customer",
+  "customer": {
+    "name": "Fixture customer",
+    "address": null,
+    "phone": "5550000",
+    "email": null
+  },
+  "currency": "QAR",
+  "issued_at": "2026-10-02T12:00:00+00:00",
+  "tax_status": "not_configured",
+  "tax_applied": false,
+  "lines": [
+    {
+      "line_no": 1,
+      "line_kind": "service",
+      "quantity": "3.0000",
+      "unit_price": "0.01",
+      "gross_amount": "0.03",
+      "net_amount": "0.02",
+      "identity": {
+        "recorded_at_posting": true,
+        "brand": null,
+        "product_name": null,
+        "variant_name": null,
+        "sku": null,
+        "service_name": "Repair service",
+        "base_unit_name": null,
+        "base_unit_symbol": null,
+        "pack_name": null,
+        "pack_symbol": null,
+        "transaction_quantity": null,
+        "transaction_unit_price": null,
+        "imeis": [],
+        "serial": null
+      }
+    }
+  ],
+  "amounts": {
+    "subtotal": "0.03",
+    "discount": "0.01",
+    "tax": "0.00",
+    "total": "0.02"
+  },
+  "original_on_account": "0.02",
+  "terms": {
+    "payment_terms_days": 30,
+    "due_on": "2026-11-01",
+    "provenance": "captured_at_posting"
+  },
+  "references": {
+    "originating_document_id": null,
+    "linked_document_id": null
+  },
+  "transaction_date": "2026-06-01",
+  "transaction_date_source": "explicit"
+}
