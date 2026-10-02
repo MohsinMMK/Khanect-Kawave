@@ -1,3 +1,7 @@
+// Owned quote extension; S1 may promote this export into domain/mod.rs at integration.
+#[path = "quote_approval.rs"]
+pub mod quote_approval;
+
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
@@ -1041,6 +1045,165 @@ pub async fn issue_quotation(
     load_sales_work(pool, id).await
 }
 
+/// Called with the work row locked. Freeze exactly the reviewed commercial
+/// variant before publishing a customer revision; no posting or reservation.
+pub(crate) async fn freeze_quote_lines_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    id: &str,
+    version: i32,
+    price_action: &str,
+    revalidation_token: &str,
+) -> Result<
+    (
+        Vec<quote_approval::QuotePublicLine>,
+        SalesWorkCommercialPreview,
+    ),
+    AppError,
+> {
+    if !matches!(price_action, "keep" | "refresh") {
+        return Err(AppError::validation("price_action must be refresh or keep"));
+    }
+    let party_id: Option<String> =
+        sqlx::query_scalar("SELECT party_id FROM sales_work_items WHERE id=$1")
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await?;
+    let location_id = super::locations::current_stock_location(tx).await?;
+    lock_pricing_truth(tx).await?;
+    super::promotions::lock_promotion_truth(tx).await?;
+    validate_party(tx, party_id.as_deref()).await?;
+    let rows = sqlx::query("SELECT id,kind,device_id,variant_id,service_id,quantity,unit_price,identity_snapshot FROM sales_work_lines WHERE work_item_id=$1 ORDER BY line_no")
+        .bind(id).fetch_all(&mut **tx).await?;
+    let writes = persisted_acceptance_writes(&rows)?;
+    let (keep, refreshed, availability) =
+        preview_acceptance_variants(tx, party_id.as_deref(), &writes, &location_id).await?;
+    let prepared = if price_action == "refresh" {
+        refreshed
+    } else {
+        keep
+    };
+    let no_fulfillment = vec![quantity_string(Decimal::ZERO); prepared.len()];
+    if acceptance_token(
+        id,
+        version,
+        price_action,
+        &prepared,
+        &availability,
+        &no_fulfillment,
+    ) != revalidation_token
+    {
+        return Err(AppError::conflict(
+            "prices or availability changed; review the quotation again",
+        ));
+    }
+    let totals = commercial_preview(&prepared)?;
+    let public_lines = prepared
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let discount = line
+                .pricing_snapshot
+                .discount_entitlement
+                .as_deref()
+                .map(parse_money)
+                .transpose()
+                .map_err(|_| AppError::internal())?
+                .unwrap_or(Decimal::ZERO);
+            let net = line
+                .pricing_snapshot
+                .net_entitlement
+                .as_deref()
+                .map(parse_money)
+                .transpose()
+                .map_err(|_| AppError::internal())?
+                .unwrap_or(line.line_amount);
+            let packed_quantity = line
+                .identity_snapshot
+                .get("transaction_quantity")
+                .and_then(Value::as_str);
+            let packed_symbol = line
+                .identity_snapshot
+                .get("pack_symbol")
+                .and_then(Value::as_str);
+            Ok(quote_approval::QuotePublicLine {
+                line_no: (index + 1) as i32,
+                description: line
+                    .product_name
+                    .as_ref()
+                    .map(|product| format!("{product} {}", line.item_name))
+                    .unwrap_or_else(|| line.item_name.clone()),
+                sku: line.sku.clone(),
+                quantity: packed_quantity
+                    .map(str::to_string)
+                    .unwrap_or_else(|| quantity_string(line.quantity)),
+                unit_symbol: packed_symbol
+                    .map(str::to_string)
+                    .or_else(|| line.base_unit_symbol.clone()),
+                unit_price: line
+                    .identity_snapshot
+                    .get("transaction_unit_price")
+                    .and_then(Value::as_str)
+                    .map(parse_money)
+                    .transpose()
+                    .map_err(|_| AppError::internal())?
+                    .map(money_string)
+                    .unwrap_or_else(|| money_string(line.unit_price)),
+                gross: money_string(line.line_amount),
+                discount: money_string(discount),
+                net: money_string(net),
+            })
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    // Existing snapshot trigger only allows replacement in draft. The work row
+    // stays locked; no other transaction observes this intermediate status.
+    sqlx::query("UPDATE sales_work_items SET status='draft' WHERE id=$1")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    replace_lines(tx, id, &prepared).await?;
+    sqlx::query("UPDATE sales_work_items SET status='issued',issued_by_user_id=$2,issued_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE id=$1")
+        .bind(id).bind(actor_id).execute(&mut **tx).await?;
+    Ok((public_lines, totals))
+}
+
+/// Revalidate eligibility and availability while keeping the sent commercial
+/// and identity snapshots. Current price/promotion values are never persisted.
+pub(crate) async fn accept_frozen_quote_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: Option<&str>,
+    id: &str,
+    revision_id: &str,
+    expected_version: i32,
+) -> Result<i32, AppError> {
+    let party_id: Option<String> =
+        sqlx::query_scalar("SELECT party_id FROM sales_work_items WHERE id=$1")
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await?;
+    let location_id = super::locations::current_stock_location(tx).await?;
+    lock_pricing_truth(tx).await?;
+    validate_party(tx, party_id.as_deref()).await?;
+    let rows = sqlx::query("SELECT id,kind,device_id,variant_id,service_id,quantity,unit_price,identity_snapshot FROM sales_work_lines WHERE work_item_id=$1 ORDER BY line_no")
+        .bind(id).fetch_all(&mut **tx).await?;
+    let writes = persisted_acceptance_writes(&rows)?;
+    let (_, availability) =
+        prepare_acceptance_truth(tx, party_id.as_deref(), &writes, &location_id).await?;
+    if availability.iter().any(|available| !*available) {
+        return Err(AppError::conflict(
+            "one or more items are unavailable; approval does not reserve stock",
+        ));
+    }
+    let changed = sqlx::query("UPDATE sales_work_items SET kind='sales_order',status='accepted',accepted_by_user_id=$2,accepted_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE id=$1 AND version=$3 AND kind='quotation' AND status='issued' AND quote_revision_id=$4 AND EXISTS(SELECT 1 FROM quote_revisions qr WHERE qr.id=$4 AND qr.state='pending' AND qr.expires_at>clock_timestamp())")
+        .bind(id).bind(actor_id).bind(expected_version).bind(revision_id).execute(&mut **tx).await?.rows_affected();
+    if changed != 1 {
+        return Err(AppError::conflict(
+            "quotation changed or expired; approval was not recorded",
+        ));
+    }
+    Ok(expected_version + 1)
+}
+
 pub async fn accept_sales_work(
     pool: &PgPool,
     actor_id: &str,
@@ -1052,12 +1215,20 @@ pub async fn accept_sales_work(
     }
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
-        "SELECT kind,status,version,party_id FROM sales_work_items WHERE id=$1 FOR UPDATE",
+        "SELECT kind,status,version,party_id,quote_revision_id FROM sales_work_items WHERE id=$1 FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found("saved sale not found"))?;
+    if row
+        .try_get::<Option<String>, _>("quote_revision_id")?
+        .is_some()
+    {
+        return Err(AppError::conflict(
+            "a sent quotation must be accepted as displayed or revised and reissued",
+        ));
+    }
     let version: i32 = row.try_get("version")?;
     if version != request.expected_version {
         return Err(AppError::conflict("saved sale changed; refresh and retry"));
@@ -1160,6 +1331,7 @@ pub async fn cancel_sales_work(
         ));
     }
     sqlx::query("UPDATE sales_work_items SET status='cancelled',cancelled_by_user_id=$2,cancelled_at=now(),version=version+1,updated_at=now() WHERE id=$1").bind(id).bind(actor_id).execute(&mut *tx).await?;
+    quote_approval::cancel_pending_revision_tx(&mut tx, id).await?;
     // Cancelling an eligible order atomically releases only that order's
     // holds. This preserves existing cashier cancellation authority without
     // granting general reservation-release power.

@@ -1,0 +1,1569 @@
+//! Resource-scoped quotation approvals. This module never posts or reserves stock.
+//! Customer output is a typed whitelist, not a serialized staff SalesWorkView.
+
+use base64::Engine;
+use chrono::{DateTime, Utc};
+use rand::TryRng;
+use rand::rngs::SysRng;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::error::AppError;
+
+pub const APPROVAL_CONSENT_VERSION: &str = "quote-approval-v1";
+pub const APPROVAL_CONSENT_TEXT: &str =
+    "I approve this quotation and its displayed terms. Stock is not reserved by approval.";
+
+/// A raw grant is deliberately not Debug/Serialize. Only its hash belongs in
+/// quote persistence/audit; the delivery adapter must encrypt the raw value.
+pub struct NewQuoteGrant {
+    raw_token: String,
+    pub token_hash: String,
+}
+
+impl NewQuoteGrant {
+    pub fn generate() -> Result<Self, AppError> {
+        let mut bytes = [0_u8; 32];
+        SysRng
+            .try_fill_bytes(&mut bytes)
+            .map_err(|_| AppError::internal())?;
+        let raw_token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+        let token_hash = quote_token_hash(&raw_token)?;
+        Ok(Self {
+            raw_token,
+            token_hash,
+        })
+    }
+
+    pub fn delivery_secret(&self) -> &str {
+        &self.raw_token
+    }
+}
+
+pub fn quote_token_hash(token: &str) -> Result<String, AppError> {
+    // Reject noncanonical encodings before looking up resource identity.
+    if token.len() != 43 {
+        return Err(link_unavailable());
+    }
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(token)
+        .map_err(|_| link_unavailable())?;
+    if bytes.len() != 32 || base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&bytes) != token
+    {
+        return Err(link_unavailable());
+    }
+    Ok(hex::encode(Sha256::digest(token.as_bytes())))
+}
+
+pub fn link_unavailable() -> AppError {
+    AppError::new(
+        axum::http::StatusCode::NOT_FOUND,
+        "quote_link_unavailable",
+        "quotation link is unavailable",
+    )
+}
+
+fn revision_conflict() -> AppError {
+    AppError::new(
+        axum::http::StatusCode::CONFLICT,
+        "quote_revision_conflict",
+        "quotation changed; request its current revision",
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuoteGrantScope {
+    View,
+    Approve,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuoteRevisionState {
+    Pending,
+    Accepted,
+    Superseded,
+    Cancelled,
+}
+
+#[derive(Debug, Clone)]
+pub struct QuoteResourceBinding {
+    pub business_id: String,
+    pub quote_id: String,
+    pub revision_id: String,
+    pub snapshot_hash: String,
+    pub recipient_email: String,
+    pub scope: QuoteGrantScope,
+    pub expires_at: DateTime<Utc>,
+    pub revoked_at: Option<DateTime<Utc>>,
+}
+
+/// The caller supplies time observed after acquiring the work/grant lock.
+/// The final DB CAS additionally checks clock_timestamp(), not transaction now().
+pub fn validate_resource_binding(
+    binding: &QuoteResourceBinding,
+    business_id: &str,
+    quote_id: &str,
+    revision_id: &str,
+    snapshot_hash: &str,
+    approve: bool,
+    observed_at: DateTime<Utc>,
+) -> Result<(), AppError> {
+    if binding.business_id != business_id
+        || binding.quote_id != quote_id
+        || binding.revoked_at.is_some()
+        || binding.expires_at <= observed_at
+        || (approve && binding.scope != QuoteGrantScope::Approve)
+    {
+        return Err(link_unavailable());
+    }
+    if binding.revision_id != revision_id || binding.snapshot_hash != snapshot_hash {
+        return Err(revision_conflict());
+    }
+    Ok(())
+}
+
+pub fn normalize_recipient(email: &str) -> Result<String, AppError> {
+    let email = email.trim();
+    let (local, domain) = email
+        .split_once('@')
+        .ok_or_else(|| AppError::validation("recipient email must be a valid address"))?;
+    if email.len() > 254
+        || local.is_empty()
+        || local.len() > 64
+        || domain.is_empty()
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || domain.contains("..")
+        || email.chars().any(|c| {
+            c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"' | ',' | ';' | '\\')
+        })
+        || domain.contains('@')
+    {
+        return Err(AppError::validation(
+            "recipient email must be a valid address",
+        ));
+    }
+    Ok(email.to_ascii_lowercase())
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomerQuoteApprove {
+    pub idempotency_key: String,
+    pub expected_version: i32,
+    pub revision_id: String,
+    pub snapshot_hash: String,
+    pub recipient_email: String,
+    pub signer_name: String,
+    pub consent: bool,
+    pub consent_version: String,
+}
+
+impl CustomerQuoteApprove {
+    pub fn validate(&self, binding: &QuoteResourceBinding) -> Result<(), AppError> {
+        crate::domain::ledger::require_idempotency_key(&self.idempotency_key)?;
+        if self.expected_version < 1
+            || self.revision_id.is_empty()
+            || self.revision_id.len() > 128
+            || self.snapshot_hash.len() != 64
+            || !self.snapshot_hash.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err(AppError::validation("invalid quotation revision"));
+        }
+        if self.revision_id != binding.revision_id || self.snapshot_hash != binding.snapshot_hash {
+            return Err(revision_conflict());
+        }
+        if normalize_recipient(&self.recipient_email)? != binding.recipient_email {
+            return Err(link_unavailable());
+        }
+        validate_signer_name(&self.signer_name)?;
+        if !self.consent || self.consent_version != APPROVAL_CONSENT_VERSION {
+            return Err(AppError::validation(
+                "confirm the displayed quotation terms",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn payload_hash(&self) -> Result<String, AppError> {
+        // Key is transport metadata. The resource binding is also part of the
+        // mutation namespace; raw bearer secrets are never canonical payload.
+        Ok(crate::domain::ledger::hash_payload(&serde_json::json!({
+            "expected_version": self.expected_version,
+            "revision_id": self.revision_id,
+            "snapshot_hash": self.snapshot_hash,
+            "recipient_email": normalize_recipient(&self.recipient_email)?,
+            "signer_name": self.signer_name.trim(),
+            "consent": self.consent,
+            "consent_version": self.consent_version,
+        })))
+    }
+}
+
+pub fn validate_signer_name(name: &str) -> Result<(), AppError> {
+    let name = name.trim();
+    if name.is_empty() || name.len() > 200 || name.chars().any(char::is_control) {
+        return Err(AppError::validation(
+            "signer name is required and must be at most 200 bytes",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum QuoteApprovalActor {
+    Staff {
+        user_id: String,
+    },
+    #[serde(rename = "external_recipient")]
+    CustomerRecipient {
+        grant_id: String,
+        recipient_email: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuoteApprovalEvidence {
+    pub actor: QuoteApprovalActor,
+    pub signer_name: String,
+    pub consent_version: String,
+    pub consent_text: String,
+    pub user_agent: Option<String>,
+}
+
+impl QuoteApprovalEvidence {
+    pub fn customer(
+        grant_id: &str,
+        binding: &QuoteResourceBinding,
+        request: &CustomerQuoteApprove,
+        user_agent: Option<&str>,
+    ) -> Result<Self, AppError> {
+        request.validate(binding)?;
+        if user_agent.is_some_and(|value| value.len() > 500 || value.chars().any(char::is_control))
+        {
+            return Err(AppError::validation("user agent is invalid"));
+        }
+        Ok(Self {
+            actor: QuoteApprovalActor::CustomerRecipient {
+                grant_id: grant_id.to_string(),
+                recipient_email: binding.recipient_email.clone(),
+            },
+            signer_name: request.signer_name.trim().to_string(),
+            consent_version: APPROVAL_CONSENT_VERSION.to_string(),
+            consent_text: APPROVAL_CONSENT_TEXT.to_string(),
+            user_agent: user_agent.map(str::to_string),
+        })
+    }
+}
+
+/// Persist this once. Replay must not reload the now-mutable work/order view.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct QuoteApprovalReceipt {
+    pub approval_id: String,
+    pub business_id: String,
+    pub quote_id: String,
+    pub revision_id: String,
+    pub snapshot_hash: String,
+    pub accepted_version: i32,
+    pub accepted_at: String,
+    pub non_reserving: bool,
+}
+
+/// Public snapshot fields are intentionally explicit; stock/cost/pricing
+/// provenance, internal memo, other recipients and party balances cannot fit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuotePublicParty {
+    pub display_name: String,
+    pub legal_name: Option<String>,
+    pub address: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuotePublicLine {
+    pub line_no: i32,
+    pub description: String,
+    pub sku: Option<String>,
+    pub quantity: String,
+    pub unit_symbol: Option<String>,
+    pub unit_price: String,
+    pub gross: String,
+    pub discount: String,
+    pub net: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuotePublicSnapshot {
+    pub business: QuotePublicParty,
+    pub customer: Option<QuotePublicParty>,
+    pub quote_number: String,
+    pub currency: String,
+    pub tax_label: String,
+    pub terms: Option<String>,
+    pub payment_terms_days: Option<i32>,
+    pub customer_reference: Option<String>,
+    pub lines: Vec<QuotePublicLine>,
+    pub gross: String,
+    pub discount: String,
+    pub net: String,
+}
+
+impl QuotePublicSnapshot {
+    pub fn validate(&self) -> Result<(), AppError> {
+        if self.currency != "QAR"
+            || self.tax_label != "Not a tax invoice"
+            || self.lines.is_empty()
+            || self.lines.len() > 200
+            || self
+                .payment_terms_days
+                .is_some_and(|days| !(0..=3650).contains(&days))
+            || self.quote_number.is_empty()
+            || self.business.display_name.trim().is_empty()
+            || self.terms.as_ref().is_some_and(|value| value.len() > 4000)
+            || self
+                .customer_reference
+                .as_ref()
+                .is_some_and(|value| value.len() > 200)
+        {
+            return Err(AppError::validation("invalid quotation snapshot"));
+        }
+        let mut gross = Decimal::ZERO;
+        let mut discount = Decimal::ZERO;
+        let mut net = Decimal::ZERO;
+        for (index, line) in self.lines.iter().enumerate() {
+            let quantity = crate::money::parse_quantity(&line.quantity)
+                .map_err(|_| AppError::validation("invalid quotation quantity"))?;
+            if line.line_no != (index + 1) as i32
+                || line.description.trim().is_empty()
+                || quantity <= Decimal::ZERO
+                || crate::money::quantity_string(quantity) != line.quantity
+                || canonical_money(&line.unit_price)? <= Decimal::ZERO
+            {
+                return Err(AppError::validation("invalid quotation line"));
+            }
+            let line_gross = canonical_money(&line.gross)?;
+            let line_discount = canonical_money(&line.discount)?;
+            let line_net = canonical_money(&line.net)?;
+            if line_gross <= Decimal::ZERO
+                || line_discount > line_gross
+                || line_gross.checked_sub(line_discount) != Some(line_net)
+            {
+                return Err(AppError::validation(
+                    "quotation line amounts do not reconcile",
+                ));
+            }
+            gross = gross
+                .checked_add(line_gross)
+                .ok_or_else(AppError::internal)?;
+            discount = discount
+                .checked_add(line_discount)
+                .ok_or_else(AppError::internal)?;
+            net = net.checked_add(line_net).ok_or_else(AppError::internal)?;
+        }
+        if canonical_money(&self.gross)? != gross
+            || canonical_money(&self.discount)? != discount
+            || canonical_money(&self.net)? != net
+            || gross.checked_sub(discount) != Some(net)
+        {
+            return Err(AppError::validation("quotation totals do not reconcile"));
+        }
+        Ok(())
+    }
+
+    pub fn canonical_hash(
+        &self,
+        business_id: &str,
+        quote_id: &str,
+        revision_id: &str,
+    ) -> Result<String, AppError> {
+        self.validate()?;
+        Ok(crate::domain::ledger::hash_payload(&serde_json::json!({
+            "business_id": business_id,
+            "quote_id": quote_id,
+            "revision_id": revision_id,
+            "snapshot": self,
+        })))
+    }
+}
+
+fn canonical_money(value: &str) -> Result<Decimal, AppError> {
+    let amount = crate::money::parse_money(value)
+        .map_err(|_| AppError::validation("invalid quotation amount"))?;
+    if amount < Decimal::ZERO || crate::money::money_string(amount) != value {
+        return Err(AppError::validation(
+            "quotation amounts must be canonical decimal strings",
+        ));
+    }
+    Ok(amount)
+}
+
+#[derive(Debug, Serialize)]
+pub struct CustomerQuoteView {
+    pub quote_id: String,
+    pub revision_id: String,
+    pub revision_number: i32,
+    pub version: i32,
+    pub snapshot_hash: String,
+    pub state: QuoteRevisionState,
+    pub expires_at: String,
+    pub recipient_email: String,
+    pub snapshot: QuotePublicSnapshot,
+    pub consent_version: &'static str,
+    pub consent_text: &'static str,
+    pub non_reserving: bool,
+}
+
+use crate::domain::ledger::{hash_payload, require_idempotency_key};
+use crate::ids::new_id;
+use serde_json::{Value, json};
+use sqlx::{PgPool, Postgres, Row, Transaction};
+
+/// Construct from the S1 authenticated/pinned business context, never from a
+/// customer body. The HTTP adapter retains the tenant lease across this call.
+pub struct QuoteBusinessScope<'a> {
+    pub business_id: &'a str,
+    pub pool: &'a PgPool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteIssueRequest {
+    pub idempotency_key: String,
+    pub expected_version: i32,
+    pub revalidation_token: String,
+    pub price_action: String,
+    pub expires_at: DateTime<Utc>,
+    #[serde(default)]
+    pub terms: Option<String>,
+    #[serde(default)]
+    pub customer_reference: Option<String>,
+}
+
+/// Server-owned presentation captured by the S2 snapshot adapter. Do not
+/// deserialize this from the issue HTTP body or load it later from live profiles.
+#[derive(Debug, Clone, Serialize)]
+pub struct QuotePresentation {
+    pub business: QuotePublicParty,
+    pub customer: Option<QuotePublicParty>,
+    pub terms: Option<String>,
+    pub payment_terms_days: Option<i32>,
+    pub customer_reference: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuoteRevisionView {
+    pub quote_id: String,
+    pub revision_id: String,
+    pub revision_number: i32,
+    pub version: i32,
+    pub snapshot_hash: String,
+    pub expires_at: String,
+    pub issued_at: String,
+    pub state: QuoteRevisionState,
+    pub snapshot: QuotePublicSnapshot,
+    pub non_reserving: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteRevisionMutation {
+    pub idempotency_key: String,
+    pub expected_version: i32,
+    pub revision_id: String,
+    pub snapshot_hash: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuoteRevisionMutationResult {
+    pub quote_id: String,
+    pub revision_id: String,
+    pub version: i32,
+    pub status: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteGrantRequest {
+    pub expected_version: i32,
+    pub revision_id: String,
+    pub snapshot_hash: String,
+    pub recipient_email: String,
+    pub scope: QuoteGrantScope,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// Never serialize this type: its secret is consumed only by the encrypted S5
+/// delivery request in the *same* transaction, or by a controlled test fixture.
+pub struct PreparedQuoteGrant {
+    pub grant_id: String,
+    pub secret: NewQuoteGrant,
+    pub recipient_email: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+async fn lock_request_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: &QuoteBusinessScope<'_>,
+    actor_kind: &str,
+    actor_key: &str,
+    key: &str,
+    operation: &str,
+) -> Result<(), AppError> {
+    require_idempotency_key(key)?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!(
+            "quote-request:{}:{actor_kind}:{actor_key}:{operation}:{}",
+            scope.business_id,
+            key.trim()
+        ))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn replay_tx<T: serde::de::DeserializeOwned>(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_kind: &str,
+    actor_key: &str,
+    key: &str,
+    request_hash: &str,
+    operation: &str,
+) -> Result<Option<T>, AppError> {
+    let row = sqlx::query("SELECT request_hash,result FROM quote_mutation_requests WHERE actor_kind=$1 AND actor_key=$2 AND request_key=$3 AND operation=$4")
+        .bind(actor_kind).bind(actor_key).bind(key.trim()).bind(operation).fetch_optional(&mut **tx).await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    if row.try_get::<String, _>("request_hash")? != request_hash {
+        return Err(AppError::idempotency_mismatch());
+    }
+    Ok(Some(
+        serde_json::from_value(row.try_get("result")?).map_err(|_| AppError::internal())?,
+    ))
+}
+
+async fn record_request_tx<T: Serialize>(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_kind: &str,
+    actor_key: &str,
+    key: &str,
+    request_hash: &str,
+    operation: &str,
+    quote_id: &str,
+    result: &T,
+) -> Result<(), AppError> {
+    sqlx::query("INSERT INTO quote_mutation_requests(actor_kind,actor_key,request_key,request_hash,operation,work_item_id,result) VALUES($1,$2,$3,$4,$5,$6,$7)")
+        .bind(actor_kind).bind(actor_key).bind(key.trim()).bind(request_hash).bind(operation).bind(quote_id)
+        .bind(serde_json::to_value(result).map_err(|_|AppError::internal())?).execute(&mut **tx).await?;
+    Ok(())
+}
+
+async fn quote_audit_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: Option<&str>,
+    action: &str,
+    quote_id: &str,
+    payload: Value,
+) -> Result<(), AppError> {
+    sqlx::query("INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,payload) VALUES($1,$2,$3,'sales_work_item',$4,$5)")
+        .bind(new_id()).bind(actor_id).bind(action).bind(quote_id).bind(payload).execute(&mut **tx).await?;
+    Ok(())
+}
+
+async fn capture_quote_presentation_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    quote_id: &str,
+    request: &QuoteIssueRequest,
+) -> Result<QuotePresentation, AppError> {
+    let name: String = sqlx::query_scalar("SELECT shop_name FROM shop_settings WHERE id=1")
+        .fetch_one(&mut **tx)
+        .await?;
+    let party=sqlx::query("SELECT p.display_name,p.phone,p.email,COALESCE(p.customer_payment_terms_days,cg.payment_terms_days,0) AS payment_terms_days FROM sales_work_items swi JOIN parties p ON p.id=swi.party_id LEFT JOIN customer_groups cg ON cg.id=p.customer_group_id WHERE swi.id=$1")
+        .bind(quote_id).fetch_optional(&mut **tx).await?;
+    let (customer, payment_terms_days) = if let Some(row) = party {
+        let days: i32 = row.try_get("payment_terms_days")?;
+        let phone: String = row.try_get("phone")?;
+        let email: String = row.try_get("email")?;
+        (
+            Some(QuotePublicParty {
+                display_name: row.try_get("display_name")?,
+                legal_name: None,
+                address: None,
+                phone: (!phone.is_empty()).then_some(phone),
+                email: (!email.is_empty()).then_some(email),
+            }),
+            Some(days),
+        )
+    } else {
+        (None, None)
+    };
+    let terms = request
+        .terms
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            payment_terms_days.map(|days| {
+                if days == 0 {
+                    "Payment due on invoice posting.".into()
+                } else {
+                    format!("Payment due within {days} days after invoice posting.")
+                }
+            })
+        });
+    if terms.as_ref().is_some_and(|value| {
+        value.len() > 4000
+            || value
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    }) {
+        return Err(AppError::validation(
+            "quotation terms must be at most 4000 bytes",
+        ));
+    }
+    let customer_reference = request
+        .customer_reference
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    if customer_reference
+        .as_ref()
+        .is_some_and(|value| value.len() > 200 || value.chars().any(char::is_control))
+    {
+        return Err(AppError::validation(
+            "customer reference must be at most 200 bytes",
+        ));
+    }
+    Ok(QuotePresentation {
+        business: QuotePublicParty {
+            display_name: name,
+            legal_name: None,
+            address: None,
+            phone: None,
+            email: None,
+        },
+        customer,
+        terms,
+        payment_terms_days,
+        customer_reference,
+    })
+}
+
+pub async fn issue_quote_revision(
+    scope: &QuoteBusinessScope<'_>,
+    actor_id: &str,
+    quote_id: &str,
+    request: QuoteIssueRequest,
+) -> Result<QuoteRevisionView, AppError> {
+    // Hash the normalized caller command, not mutable profiles reloaded by the
+    // server. An exact retry retains the original captured presentation.
+    let request_hash = hash_payload(
+        &json!({"business_id":scope.business_id,"quote_id":quote_id,"operation":"issue","actor_id":actor_id,"expected_version":request.expected_version,"price_action":request.price_action,"revalidation_token":request.revalidation_token,"expires_at":request.expires_at,"terms":request.terms.as_deref().map(str::trim),"customer_reference":request.customer_reference.as_deref().map(str::trim)}),
+    );
+    let mut tx = scope.pool.begin().await?;
+    recheck_quote_staff_actor_tx(&mut tx, actor_id).await?;
+    lock_request_tx(
+        &mut tx,
+        scope,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        "issue",
+    )
+    .await?;
+    if let Some(result) = replay_tx(
+        &mut tx,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        &request_hash,
+        "issue",
+    )
+    .await?
+    {
+        tx.commit().await?;
+        return Ok(result);
+    }
+    let work=sqlx::query("SELECT kind,status,version,work_number,quote_revision_id FROM sales_work_items WHERE id=$1 FOR UPDATE")
+        .bind(quote_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("quotation not found"))?;
+    let version: i32 = work.try_get("version")?;
+    if version != request.expected_version
+        || work.try_get::<String, _>("kind")? != "quotation"
+        || !matches!(
+            work.try_get::<String, _>("status")?.as_str(),
+            "draft" | "issued"
+        )
+        || work
+            .try_get::<Option<String>, _>("quote_revision_id")?
+            .is_some()
+    {
+        return Err(AppError::conflict(
+            "only an unaccepted quotation without a pending revision can be issued",
+        ));
+    }
+    let (lines, totals) = crate::domain::sales_work::freeze_quote_lines_tx(
+        &mut tx,
+        actor_id,
+        quote_id,
+        version,
+        &request.price_action,
+        &request.revalidation_token,
+    )
+    .await?;
+    let presentation = capture_quote_presentation_tx(&mut tx, quote_id, &request).await?;
+    let snapshot = QuotePublicSnapshot {
+        business: presentation.business,
+        customer: presentation.customer,
+        quote_number: work.try_get("work_number")?,
+        currency: "QAR".into(),
+        tax_label: "Not a tax invoice".into(),
+        terms: presentation.terms,
+        payment_terms_days: presentation.payment_terms_days,
+        customer_reference: presentation.customer_reference,
+        lines,
+        gross: totals.gross,
+        discount: totals.discount,
+        net: totals.net,
+    };
+    let revision_id = new_id();
+    let snapshot_hash = snapshot.canonical_hash(scope.business_id, quote_id, &revision_id)?;
+    let revision_number: i32 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(revision_number),0)+1 FROM quote_revisions WHERE work_item_id=$1",
+    )
+    .bind(quote_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let issued_at: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&mut *tx)
+        .await?;
+    if request.expires_at <= issued_at {
+        return Err(AppError::validation(
+            "quotation expiry must be in the future",
+        ));
+    }
+    sqlx::query("INSERT INTO quote_revisions(id,work_item_id,business_id,revision_number,issued_work_version,snapshot_hash,public_snapshot,state,expires_at,issued_by_user_id,issued_at) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10)")
+        .bind(&revision_id).bind(quote_id).bind(scope.business_id).bind(revision_number).bind(version+1).bind(&snapshot_hash)
+        .bind(serde_json::to_value(&snapshot).map_err(|_|AppError::internal())?).bind(request.expires_at).bind(actor_id).bind(issued_at).execute(&mut *tx).await?;
+    sqlx::query("UPDATE sales_work_items SET quote_revision_id=$2 WHERE id=$1")
+        .bind(quote_id)
+        .bind(&revision_id)
+        .execute(&mut *tx)
+        .await?;
+    let result = QuoteRevisionView {
+        quote_id: quote_id.into(),
+        revision_id,
+        revision_number,
+        version: version + 1,
+        snapshot_hash,
+        expires_at: request.expires_at.to_rfc3339(),
+        issued_at: issued_at.to_rfc3339(),
+        state: QuoteRevisionState::Pending,
+        snapshot,
+        non_reserving: true,
+    };
+    quote_audit_tx(&mut tx,Some(actor_id),"quote.revision.issue",quote_id,json!({"business_id":scope.business_id,"revision_id":result.revision_id,"snapshot_hash":result.snapshot_hash,"version":result.version,"non_reserving":true})).await?;
+    record_request_tx(
+        &mut tx,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        &request_hash,
+        "issue",
+        quote_id,
+        &result,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+/// Caller must hold the work row first; delivery is not committed until S5's
+/// encrypted request and required artifact intent are in this transaction.
+pub async fn prepare_quote_grant_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: &QuoteBusinessScope<'_>,
+    actor_id: &str,
+    quote_id: &str,
+    request: &QuoteGrantRequest,
+) -> Result<PreparedQuoteGrant, AppError> {
+    let recipient_email = normalize_recipient(&request.recipient_email)?;
+    sqlx::query("SELECT id FROM sales_work_items WHERE id=$1 FOR UPDATE")
+        .bind(quote_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("quotation not found"))?;
+    let row=sqlx::query("SELECT swi.kind,swi.status,swi.version,swi.quote_revision_id,qr.snapshot_hash,qr.expires_at,qr.state,clock_timestamp() AS observed_at FROM sales_work_items swi JOIN quote_revisions qr ON qr.id=swi.quote_revision_id WHERE swi.id=$1 AND qr.business_id=$2 FOR UPDATE OF swi,qr")
+        .bind(quote_id).bind(scope.business_id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("quotation revision not found"))?;
+    let expires_at: DateTime<Utc> = row.try_get("expires_at")?;
+    let observed_at: DateTime<Utc> = row.try_get("observed_at")?;
+    if row.try_get::<i32, _>("version")? != request.expected_version
+        || row.try_get::<String, _>("kind")? != "quotation"
+        || row.try_get::<String, _>("status")? != "issued"
+        || row.try_get::<String, _>("state")? != "pending"
+        || row.try_get::<String, _>("quote_revision_id")? != request.revision_id
+        || row.try_get::<String, _>("snapshot_hash")? != request.snapshot_hash
+        || expires_at <= observed_at
+    {
+        return Err(revision_conflict());
+    }
+    if request.expires_at <= observed_at || request.expires_at > expires_at {
+        return Err(AppError::validation(
+            "link expiry must be in the future and within quotation expiry",
+        ));
+    }
+    let secret = NewQuoteGrant::generate()?;
+    let grant_id = new_id();
+    sqlx::query("INSERT INTO quote_resource_grants(id,token_hash,business_id,work_item_id,revision_id,snapshot_hash,recipient_email,scope,expires_at,created_by_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
+        .bind(&grant_id).bind(&secret.token_hash).bind(scope.business_id).bind(quote_id).bind(&request.revision_id).bind(&request.snapshot_hash)
+        .bind(&recipient_email).bind(match request.scope {QuoteGrantScope::View=>"view",QuoteGrantScope::Approve=>"approve"})
+        .bind(request.expires_at).bind(actor_id).execute(&mut **tx).await?;
+    quote_audit_tx(tx,Some(actor_id),"quote.grant.create",quote_id,json!({"business_id":scope.business_id,"revision_id":request.revision_id,"grant_id":grant_id,"scope":request.scope,"expires_at":request.expires_at})).await?;
+    Ok(PreparedQuoteGrant {
+        grant_id,
+        secret,
+        recipient_email,
+        expires_at: request.expires_at,
+    })
+}
+
+fn grant_binding(row: &sqlx::postgres::PgRow) -> Result<QuoteResourceBinding, AppError> {
+    Ok(QuoteResourceBinding {
+        business_id: row.try_get("business_id")?,
+        quote_id: row.try_get("work_item_id")?,
+        revision_id: row.try_get("revision_id")?,
+        snapshot_hash: row.try_get("snapshot_hash")?,
+        recipient_email: row.try_get("recipient_email")?,
+        scope: match row.try_get::<String, _>("scope")?.as_str() {
+            "view" => QuoteGrantScope::View,
+            "approve" => QuoteGrantScope::Approve,
+            _ => return Err(link_unavailable()),
+        },
+        expires_at: row.try_get("expires_at")?,
+        revoked_at: row.try_get("revoked_at")?,
+    })
+}
+
+pub async fn view_customer_quote(
+    scope: &QuoteBusinessScope<'_>,
+    quote_id: &str,
+    raw_token: &str,
+) -> Result<CustomerQuoteView, AppError> {
+    let token_hash = quote_token_hash(raw_token)?;
+    let row=sqlx::query("SELECT g.*,qr.revision_number,qr.public_snapshot,qr.state,qr.expires_at AS quote_expires_at,swi.version,swi.quote_revision_id,swi.status AS work_status,clock_timestamp() AS observed_at FROM quote_resource_grants g JOIN quote_revisions qr ON qr.id=g.revision_id JOIN sales_work_items swi ON swi.id=g.work_item_id WHERE g.token_hash=$1 AND g.business_id=$2 AND g.work_item_id=$3")
+        .bind(token_hash).bind(scope.business_id).bind(quote_id).fetch_optional(scope.pool).await?.ok_or_else(link_unavailable)?;
+    let binding = grant_binding(&row)?;
+    let observed_at: DateTime<Utc> = row.try_get("observed_at")?;
+    validate_resource_binding(
+        &binding,
+        scope.business_id,
+        quote_id,
+        &binding.revision_id,
+        &binding.snapshot_hash,
+        false,
+        observed_at,
+    )?;
+    let current_revision: String = row
+        .try_get::<Option<String>, _>("quote_revision_id")?
+        .ok_or_else(revision_conflict)?;
+    validate_resource_binding(
+        &binding,
+        scope.business_id,
+        quote_id,
+        &current_revision,
+        &binding.snapshot_hash,
+        false,
+        observed_at,
+    )?;
+    let quote_expires_at: DateTime<Utc> = row.try_get("quote_expires_at")?;
+    if quote_expires_at <= observed_at || row.try_get::<String, _>("work_status")? == "cancelled" {
+        return Err(link_unavailable());
+    }
+    let state = match row.try_get::<String, _>("state")?.as_str() {
+        "pending" => QuoteRevisionState::Pending,
+        "accepted" => QuoteRevisionState::Accepted,
+        _ => return Err(revision_conflict()),
+    };
+    let snapshot: QuotePublicSnapshot = serde_json::from_value(row.try_get("public_snapshot")?)
+        .map_err(|_| AppError::internal())?;
+    if snapshot.canonical_hash(scope.business_id, quote_id, &binding.revision_id)?
+        != binding.snapshot_hash
+    {
+        return Err(AppError::internal());
+    }
+    Ok(CustomerQuoteView {
+        quote_id: quote_id.into(),
+        revision_id: binding.revision_id,
+        revision_number: row.try_get("revision_number")?,
+        version: row.try_get("version")?,
+        snapshot_hash: binding.snapshot_hash,
+        state,
+        expires_at: quote_expires_at.to_rfc3339(),
+        recipient_email: binding.recipient_email,
+        snapshot,
+        consent_version: APPROVAL_CONSENT_VERSION,
+        consent_text: APPROVAL_CONSENT_TEXT,
+        non_reserving: true,
+    })
+}
+
+pub async fn approve_customer_quote(
+    scope: &QuoteBusinessScope<'_>,
+    quote_id: &str,
+    raw_token: &str,
+    request: CustomerQuoteApprove,
+    user_agent: Option<&str>,
+) -> Result<QuoteApprovalReceipt, AppError> {
+    let token_hash = quote_token_hash(raw_token)?;
+    // This lookup exposes nothing and acquires no row lock; all binding, status,
+    // revocation and expiry truth is rechecked below after the work lock.
+    let grant_id:String=sqlx::query_scalar("SELECT id FROM quote_resource_grants WHERE token_hash=$1 AND business_id=$2 AND work_item_id=$3")
+        .bind(&token_hash).bind(scope.business_id).bind(quote_id).fetch_optional(scope.pool).await?.ok_or_else(link_unavailable)?;
+    let request_hash = hash_payload(
+        &json!({"business_id":scope.business_id,"quote_id":quote_id,"operation":"customer_approve","grant_id":grant_id,"payload":request.payload_hash()?}),
+    );
+    let mut tx = scope.pool.begin().await?;
+    lock_request_tx(
+        &mut tx,
+        scope,
+        "customer_recipient",
+        &grant_id,
+        &request.idempotency_key,
+        "customer_approve",
+    )
+    .await?;
+    let work = sqlx::query(
+        "SELECT kind,status,version,quote_revision_id FROM sales_work_items WHERE id=$1 FOR UPDATE",
+    )
+    .bind(quote_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(link_unavailable)?;
+    let grant=sqlx::query("SELECT g.*,qr.state,qr.expires_at AS quote_expires_at,qr.public_snapshot,clock_timestamp() AS observed_at FROM quote_resource_grants g JOIN quote_revisions qr ON qr.id=g.revision_id WHERE g.id=$1 AND g.token_hash=$2 AND g.business_id=$3 AND g.work_item_id=$4 FOR UPDATE OF g,qr")
+        .bind(&grant_id).bind(&token_hash).bind(scope.business_id).bind(quote_id).fetch_optional(&mut *tx).await?.ok_or_else(link_unavailable)?;
+    let binding = grant_binding(&grant)?;
+    // Proof remains mandatory before replay. Revoked/expired/scope-mismatched
+    // grants cannot retrieve a receipt; a valid exact replay stays stable after
+    // fulfillment while this same frozen revision remains authorized.
+    request.validate(&binding)?;
+    let replay_observed_at: DateTime<Utc> = grant.try_get("observed_at")?;
+    // Check grant authority before resolving the current pointer: revision
+    // revocation clears that pointer, but must still return uniform unavailability.
+    validate_resource_binding(
+        &binding,
+        scope.business_id,
+        quote_id,
+        &binding.revision_id,
+        &binding.snapshot_hash,
+        true,
+        replay_observed_at,
+    )?;
+    if grant.try_get::<DateTime<Utc>, _>("quote_expires_at")? <= replay_observed_at
+        || work.try_get::<String, _>("status")? == "cancelled"
+    {
+        return Err(link_unavailable());
+    }
+    let replay_revision: String = work
+        .try_get::<Option<String>, _>("quote_revision_id")?
+        .ok_or_else(revision_conflict)?;
+    validate_resource_binding(
+        &binding,
+        scope.business_id,
+        quote_id,
+        &replay_revision,
+        &request.snapshot_hash,
+        true,
+        replay_observed_at,
+    )?;
+    if let Some(result) = replay_tx(
+        &mut tx,
+        "customer_recipient",
+        &grant_id,
+        &request.idempotency_key,
+        &request_hash,
+        "customer_approve",
+    )
+    .await?
+    {
+        tx.commit().await?;
+        return Ok(result);
+    }
+    let current_revision: String = work
+        .try_get::<Option<String>, _>("quote_revision_id")?
+        .ok_or_else(revision_conflict)?;
+    let observed_at: DateTime<Utc> = grant.try_get("observed_at")?;
+    validate_resource_binding(
+        &binding,
+        scope.business_id,
+        quote_id,
+        &current_revision,
+        &request.snapshot_hash,
+        true,
+        observed_at,
+    )?;
+    if work.try_get::<String, _>("kind")? != "quotation"
+        || work.try_get::<String, _>("status")? != "issued"
+        || grant.try_get::<String, _>("state")? != "pending"
+        || work.try_get::<i32, _>("version")? != request.expected_version
+        || grant.try_get::<DateTime<Utc>, _>("quote_expires_at")? <= observed_at
+    {
+        return Err(revision_conflict());
+    }
+    let snapshot: QuotePublicSnapshot = serde_json::from_value(grant.try_get("public_snapshot")?)
+        .map_err(|_| AppError::internal())?;
+    if snapshot.canonical_hash(scope.business_id, quote_id, &binding.revision_id)?
+        != binding.snapshot_hash
+    {
+        return Err(AppError::internal());
+    }
+    let evidence = QuoteApprovalEvidence::customer(&grant_id, &binding, &request, user_agent)?;
+    let accepted_version = crate::domain::sales_work::accept_frozen_quote_tx(
+        &mut tx,
+        None,
+        quote_id,
+        &binding.revision_id,
+        request.expected_version,
+    )
+    .await?;
+    // Recheck grant deadline after item locks/availability work too. Returning
+    // an error rolls back the work CAS if the grant expired in the meantime.
+    let valid:bool=sqlx::query_scalar("SELECT expires_at>clock_timestamp() AND revoked_at IS NULL FROM quote_resource_grants WHERE id=$1")
+        .bind(&grant_id).fetch_one(&mut *tx).await?;
+    if !valid {
+        return Err(link_unavailable());
+    }
+    let receipt = record_approval_tx(
+        &mut tx,
+        scope,
+        quote_id,
+        &binding.revision_id,
+        &binding.snapshot_hash,
+        accepted_version,
+        None,
+        Some(&grant_id),
+        &evidence,
+    )
+    .await?;
+    record_request_tx(
+        &mut tx,
+        "customer_recipient",
+        &grant_id,
+        &request.idempotency_key,
+        &request_hash,
+        "customer_approve",
+        quote_id,
+        &receipt,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(receipt)
+}
+
+async fn record_approval_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: &QuoteBusinessScope<'_>,
+    quote_id: &str,
+    revision_id: &str,
+    snapshot_hash: &str,
+    accepted_version: i32,
+    actor_id: Option<&str>,
+    grant_id: Option<&str>,
+    evidence: &QuoteApprovalEvidence,
+) -> Result<QuoteApprovalReceipt, AppError> {
+    let accepted_at: DateTime<Utc> =
+        sqlx::query_scalar("SELECT accepted_at FROM sales_work_items WHERE id=$1")
+            .bind(quote_id)
+            .fetch_one(&mut **tx)
+            .await?;
+    let receipt = QuoteApprovalReceipt {
+        approval_id: new_id(),
+        business_id: scope.business_id.into(),
+        quote_id: quote_id.into(),
+        revision_id: revision_id.into(),
+        snapshot_hash: snapshot_hash.into(),
+        accepted_version,
+        accepted_at: accepted_at.to_rfc3339(),
+        non_reserving: true,
+    };
+    let actor_kind = if actor_id.is_some() {
+        "staff"
+    } else {
+        "customer_recipient"
+    };
+    sqlx::query("INSERT INTO quote_approval_receipts(id,business_id,work_item_id,revision_id,snapshot_hash,actor_kind,actor_user_id,grant_id,evidence,receipt,accepted_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
+        .bind(&receipt.approval_id).bind(scope.business_id).bind(quote_id).bind(revision_id).bind(snapshot_hash).bind(actor_kind).bind(actor_id).bind(grant_id)
+        .bind(serde_json::to_value(evidence).map_err(|_|AppError::internal())?).bind(serde_json::to_value(&receipt).map_err(|_|AppError::internal())?).bind(accepted_at).execute(&mut **tx).await?;
+    sqlx::query("UPDATE quote_revisions SET state='accepted' WHERE id=$1")
+        .bind(revision_id)
+        .execute(&mut **tx)
+        .await?;
+    quote_audit_tx(tx,actor_id,"quote.approve",quote_id,json!({"business_id":scope.business_id,"revision_id":revision_id,"snapshot_hash":snapshot_hash,"approval_id":receipt.approval_id,"actor":evidence.actor,"version":accepted_version,"non_reserving":true})).await?;
+    Ok(receipt)
+}
+
+pub async fn revise_quote(
+    scope: &QuoteBusinessScope<'_>,
+    actor_id: &str,
+    quote_id: &str,
+    request: QuoteRevisionMutation,
+) -> Result<QuoteRevisionMutationResult, AppError> {
+    let reason = request.reason.trim();
+    if reason.is_empty() || reason.len() > 1000 || reason.chars().any(char::is_control) {
+        return Err(AppError::validation(
+            "revision reason is required and must be at most 1000 bytes",
+        ));
+    }
+    let request_hash = hash_payload(
+        &json!({"business_id":scope.business_id,"quote_id":quote_id,"operation":"revise","actor_id":actor_id,"expected_version":request.expected_version,"revision_id":request.revision_id,"snapshot_hash":request.snapshot_hash,"reason":reason}),
+    );
+    let mut tx = scope.pool.begin().await?;
+    recheck_quote_staff_actor_tx(&mut tx, actor_id).await?;
+    lock_request_tx(
+        &mut tx,
+        scope,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        "revise",
+    )
+    .await?;
+    if let Some(result) = replay_tx(
+        &mut tx,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        &request_hash,
+        "revise",
+    )
+    .await?
+    {
+        tx.commit().await?;
+        return Ok(result);
+    }
+    sqlx::query("SELECT id FROM sales_work_items WHERE id=$1 FOR UPDATE")
+        .bind(quote_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("quotation not found"))?;
+    let row=sqlx::query("SELECT swi.kind,swi.status,swi.version,swi.quote_revision_id,qr.snapshot_hash,qr.state FROM sales_work_items swi JOIN quote_revisions qr ON qr.id=swi.quote_revision_id WHERE swi.id=$1 AND qr.business_id=$2 FOR UPDATE OF swi,qr")
+        .bind(quote_id).bind(scope.business_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("quotation revision not found"))?;
+    if row.try_get::<i32, _>("version")? != request.expected_version
+        || row.try_get::<String, _>("kind")? != "quotation"
+        || row.try_get::<String, _>("status")? != "issued"
+        || row.try_get::<String, _>("state")? != "pending"
+        || row.try_get::<String, _>("quote_revision_id")? != request.revision_id
+        || row.try_get::<String, _>("snapshot_hash")? != request.snapshot_hash
+    {
+        return Err(revision_conflict());
+    }
+    sqlx::query("UPDATE quote_resource_grants SET revoked_at=clock_timestamp(),revocation_reason='quotation revised' WHERE revision_id=$1 AND revoked_at IS NULL")
+        .bind(&request.revision_id).execute(&mut *tx).await?;
+    sqlx::query("UPDATE quote_revisions SET state='superseded' WHERE id=$1")
+        .bind(&request.revision_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE sales_work_items SET status='draft',quote_revision_id=NULL,version=version+1,updated_at=clock_timestamp() WHERE id=$1").bind(quote_id).execute(&mut *tx).await?;
+    let result = QuoteRevisionMutationResult {
+        quote_id: quote_id.into(),
+        revision_id: request.revision_id.clone(),
+        version: request.expected_version + 1,
+        status: "draft".into(),
+    };
+    quote_audit_tx(&mut tx,Some(actor_id),"quote.revise",quote_id,json!({"business_id":scope.business_id,"revision_id":request.revision_id,"snapshot_hash":request.snapshot_hash,"reason":reason,"version":result.version,"acceptance_required_again":true})).await?;
+    record_request_tx(
+        &mut tx,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        &request_hash,
+        "revise",
+        quote_id,
+        &result,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+/// Existing cancellation owns the work lock. Keep external revision/grants in
+/// that same transaction, while preserving existing reservation release logic.
+pub async fn cancel_pending_revision_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    quote_id: &str,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE quote_resource_grants SET revoked_at=clock_timestamp(),revocation_reason='quotation cancelled' WHERE work_item_id=$1 AND revoked_at IS NULL")
+        .bind(quote_id).execute(&mut **tx).await?;
+    sqlx::query(
+        "UPDATE quote_revisions SET state='cancelled' WHERE work_item_id=$1 AND state='pending'",
+    )
+    .bind(quote_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaffQuoteApprove {
+    pub idempotency_key: String,
+    pub expected_version: i32,
+    pub revision_id: String,
+    pub snapshot_hash: String,
+    pub reason: String,
+}
+
+pub async fn approve_staff_quote(
+    scope: &QuoteBusinessScope<'_>,
+    actor_id: &str,
+    quote_id: &str,
+    request: StaffQuoteApprove,
+) -> Result<QuoteApprovalReceipt, AppError> {
+    let reason = request.reason.trim();
+    if reason.is_empty() || reason.len() > 1000 || reason.chars().any(char::is_control) {
+        return Err(AppError::validation(
+            "approval reason is required and must be at most 1000 bytes",
+        ));
+    }
+    let request_hash = hash_payload(
+        &json!({"business_id":scope.business_id,"actor_id":actor_id,"quote_id":quote_id,"operation":"staff_approve","expected_version":request.expected_version,"revision_id":request.revision_id,"snapshot_hash":request.snapshot_hash,"reason":reason}),
+    );
+    let mut tx = scope.pool.begin().await?;
+    recheck_quote_staff_actor_tx(&mut tx, actor_id).await?;
+    lock_request_tx(
+        &mut tx,
+        scope,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        "staff_approve",
+    )
+    .await?;
+    if let Some(result) = replay_tx(
+        &mut tx,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        &request_hash,
+        "staff_approve",
+    )
+    .await?
+    {
+        tx.commit().await?;
+        return Ok(result);
+    }
+    let work = sqlx::query(
+        "SELECT kind,status,version,quote_revision_id FROM sales_work_items WHERE id=$1 FOR UPDATE",
+    )
+    .bind(quote_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("quotation not found"))?;
+    let revision=sqlx::query("SELECT snapshot_hash,state,expires_at,clock_timestamp() AS observed_at FROM quote_revisions WHERE id=$1 AND work_item_id=$2 AND business_id=$3 FOR UPDATE")
+        .bind(&request.revision_id).bind(quote_id).bind(scope.business_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("quotation revision not found"))?;
+    if work
+        .try_get::<Option<String>, _>("quote_revision_id")?
+        .as_deref()
+        != Some(request.revision_id.as_str())
+        || work.try_get::<i32, _>("version")? != request.expected_version
+        || work.try_get::<String, _>("kind")? != "quotation"
+        || work.try_get::<String, _>("status")? != "issued"
+        || revision.try_get::<String, _>("state")? != "pending"
+        || revision.try_get::<String, _>("snapshot_hash")? != request.snapshot_hash
+        || revision.try_get::<DateTime<Utc>, _>("expires_at")?
+            <= revision.try_get::<DateTime<Utc>, _>("observed_at")?
+    {
+        return Err(revision_conflict());
+    }
+    let evidence = QuoteApprovalEvidence {
+        actor: QuoteApprovalActor::Staff {
+            user_id: actor_id.into(),
+        },
+        signer_name: String::new(),
+        consent_version: "staff-frozen-quote-approval-v1".into(),
+        consent_text: reason.into(),
+        user_agent: None,
+    };
+    let accepted_version = crate::domain::sales_work::accept_frozen_quote_tx(
+        &mut tx,
+        Some(actor_id),
+        quote_id,
+        &request.revision_id,
+        request.expected_version,
+    )
+    .await?;
+    let receipt = record_approval_tx(
+        &mut tx,
+        scope,
+        quote_id,
+        &request.revision_id,
+        &request.snapshot_hash,
+        accepted_version,
+        Some(actor_id),
+        None,
+        &evidence,
+    )
+    .await?;
+    record_request_tx(
+        &mut tx,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        &request_hash,
+        "staff_approve",
+        quote_id,
+        &receipt,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(receipt)
+}
+
+pub async fn revoke_quote_grant(
+    scope: &QuoteBusinessScope<'_>,
+    actor_id: &str,
+    quote_id: &str,
+    grant_id: &str,
+    request: QuoteRevisionMutation,
+) -> Result<QuoteRevisionMutationResult, AppError> {
+    let reason = request.reason.trim();
+    if reason.is_empty() || reason.len() > 1000 || reason.chars().any(char::is_control) {
+        return Err(AppError::validation(
+            "revocation reason is required and must be at most 1000 bytes",
+        ));
+    }
+    let request_hash = hash_payload(
+        &json!({"business_id":scope.business_id,"actor_id":actor_id,"quote_id":quote_id,"grant_id":grant_id,"operation":"revoke_grant","expected_version":request.expected_version,"revision_id":request.revision_id,"snapshot_hash":request.snapshot_hash,"reason":reason}),
+    );
+    let mut tx = scope.pool.begin().await?;
+    recheck_quote_staff_actor_tx(&mut tx, actor_id).await?;
+    lock_request_tx(
+        &mut tx,
+        scope,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        "revoke_grant",
+    )
+    .await?;
+    if let Some(result) = replay_tx(
+        &mut tx,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        &request_hash,
+        "revoke_grant",
+    )
+    .await?
+    {
+        tx.commit().await?;
+        return Ok(result);
+    }
+    let work = sqlx::query(
+        "SELECT status,version,quote_revision_id FROM sales_work_items WHERE id=$1 FOR UPDATE",
+    )
+    .bind(quote_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("quotation not found"))?;
+    let grant=sqlx::query("SELECT revision_id,snapshot_hash,revoked_at FROM quote_resource_grants WHERE id=$1 AND business_id=$2 AND work_item_id=$3 FOR UPDATE")
+        .bind(grant_id).bind(scope.business_id).bind(quote_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("quotation grant not found"))?;
+    if work.try_get::<i32, _>("version")? != request.expected_version
+        || work
+            .try_get::<Option<String>, _>("quote_revision_id")?
+            .as_deref()
+            != Some(request.revision_id.as_str())
+        || grant.try_get::<String, _>("revision_id")? != request.revision_id
+        || grant.try_get::<String, _>("snapshot_hash")? != request.snapshot_hash
+    {
+        return Err(revision_conflict());
+    }
+    if grant
+        .try_get::<Option<DateTime<Utc>>, _>("revoked_at")?
+        .is_none()
+    {
+        sqlx::query("UPDATE quote_resource_grants SET revoked_at=clock_timestamp(),revocation_reason=$2 WHERE id=$1").bind(grant_id).bind(reason).execute(&mut *tx).await?;
+        sqlx::query("UPDATE sales_work_items SET version=version+1,updated_at=clock_timestamp() WHERE id=$1").bind(quote_id).execute(&mut *tx).await?;
+        quote_audit_tx(&mut tx,Some(actor_id),"quote.grant.revoke",quote_id,json!({"business_id":scope.business_id,"grant_id":grant_id,"revision_id":request.revision_id,"reason":reason,"version":request.expected_version+1})).await?;
+    }
+    let version: i32 = sqlx::query_scalar("SELECT version FROM sales_work_items WHERE id=$1")
+        .bind(quote_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let result = QuoteRevisionMutationResult {
+        quote_id: quote_id.into(),
+        revision_id: request.revision_id.clone(),
+        version,
+        status: work.try_get("status")?,
+    };
+    record_request_tx(
+        &mut tx,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        &request_hash,
+        "revoke_grant",
+        quote_id,
+        &result,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+/// S5 DispatchGuard calls this with a pinned business and recipient snapshot,
+/// then commits its dispatch marker in the same transaction. No network I/O.
+pub async fn quote_delivery_eligible_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+    quote_id: &str,
+    revision_id: &str,
+    snapshot_hash: &str,
+    grant_id: &str,
+    recipient_email: &str,
+) -> Result<bool, AppError> {
+    let work = sqlx::query(
+        "SELECT kind,status,quote_revision_id FROM sales_work_items WHERE id=$1 FOR UPDATE",
+    )
+    .bind(quote_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(work) = work else {
+        return Ok(false);
+    };
+    if work.try_get::<String, _>("kind")? != "quotation"
+        || work.try_get::<String, _>("status")? != "issued"
+        || work
+            .try_get::<Option<String>, _>("quote_revision_id")?
+            .as_deref()
+            != Some(revision_id)
+    {
+        return Ok(false);
+    }
+    let eligible:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM quote_resource_grants g JOIN quote_revisions qr ON qr.id=g.revision_id WHERE g.id=$1 AND g.business_id=$2 AND g.work_item_id=$3 AND g.revision_id=$4 AND g.snapshot_hash=$5 AND g.recipient_email=$6 AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp() AND qr.state='pending' AND qr.expires_at>clock_timestamp())")
+        .bind(grant_id).bind(business_id).bind(quote_id).bind(revision_id).bind(snapshot_hash).bind(normalize_recipient(recipient_email)?).fetch_one(&mut **tx).await?;
+    Ok(eligible)
+}
+
+pub async fn recheck_quote_staff_actor_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+) -> Result<(), AppError> {
+    let row = sqlx::query("SELECT role,is_active FROM users WHERE id=$1 FOR SHARE")
+        .bind(actor_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(AppError::forbidden)?;
+    if !row.try_get::<bool, _>("is_active")?
+        || !matches!(
+            row.try_get::<String, _>("role")?.as_str(),
+            "owner" | "accountant" | "cashier"
+        )
+    {
+        return Err(AppError::forbidden());
+    }
+    Ok(())
+}
+
+pub async fn get_current_quote_revision(
+    scope: &QuoteBusinessScope<'_>,
+    quote_id: &str,
+) -> Result<QuoteRevisionView, AppError> {
+    let mut tx = scope.pool.begin().await?;
+    let result = get_current_quote_revision_tx(&mut tx, scope, quote_id).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub async fn get_current_quote_revision_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: &QuoteBusinessScope<'_>,
+    quote_id: &str,
+) -> Result<QuoteRevisionView, AppError> {
+    sqlx::query("SELECT id FROM sales_work_items WHERE id=$1 FOR UPDATE")
+        .bind(quote_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("quotation not found"))?;
+    let row=sqlx::query("SELECT qr.*,swi.version FROM quote_revisions qr JOIN sales_work_items swi ON swi.quote_revision_id=qr.id WHERE swi.id=$1 AND qr.business_id=$2")
+        .bind(quote_id).bind(scope.business_id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("quotation revision not found"))?;
+    let snapshot: QuotePublicSnapshot = serde_json::from_value(row.try_get("public_snapshot")?)
+        .map_err(|_| AppError::internal())?;
+    let revision_id: String = row.try_get("id")?;
+    let snapshot_hash: String = row.try_get("snapshot_hash")?;
+    if snapshot.canonical_hash(scope.business_id, quote_id, &revision_id)? != snapshot_hash {
+        return Err(AppError::internal());
+    }
+    let state = match row.try_get::<String, _>("state")?.as_str() {
+        "pending" => QuoteRevisionState::Pending,
+        "accepted" => QuoteRevisionState::Accepted,
+        "superseded" => QuoteRevisionState::Superseded,
+        "cancelled" => QuoteRevisionState::Cancelled,
+        _ => return Err(AppError::internal()),
+    };
+    Ok(QuoteRevisionView {
+        quote_id: quote_id.into(),
+        revision_id,
+        revision_number: row.try_get("revision_number")?,
+        version: row.try_get("version")?,
+        snapshot_hash,
+        expires_at: row.try_get::<DateTime<Utc>, _>("expires_at")?.to_rfc3339(),
+        issued_at: row.try_get::<DateTime<Utc>, _>("issued_at")?.to_rfc3339(),
+        state,
+        snapshot,
+        non_reserving: true,
+    })
+}
+
+pub async fn lock_staff_send_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: &QuoteBusinessScope<'_>,
+    actor_id: &str,
+    key: &str,
+) -> Result<(), AppError> {
+    recheck_quote_staff_actor_tx(tx, actor_id).await?;
+    lock_request_tx(tx, scope, "staff", actor_id, key, "send_quote").await
+}
+
+pub async fn replay_staff_send_tx<T: serde::de::DeserializeOwned>(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    key: &str,
+    hash: &str,
+) -> Result<Option<T>, AppError> {
+    replay_tx(tx, "staff", actor_id, key, hash, "send_quote").await
+}
+
+pub async fn record_staff_send_tx<T: Serialize>(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    key: &str,
+    hash: &str,
+    quote_id: &str,
+    result: &T,
+) -> Result<(), AppError> {
+    record_request_tx(
+        tx,
+        "staff",
+        actor_id,
+        key,
+        hash,
+        "send_quote",
+        quote_id,
+        result,
+    )
+    .await
+}
+#[cfg(test)]
+#[path = "../live_tests_quote_approval.rs"]
+mod tests;
