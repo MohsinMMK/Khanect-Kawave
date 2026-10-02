@@ -151,7 +151,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           },
         })
       } catch (error) {
-        if (!(error instanceof BusinessScopeChangedError)) throw error
+        if (
+          !(error instanceof BusinessScopeChangedError) ||
+          error.responseStatus === undefined ||
+          error.responseStatus < 200 ||
+          error.responseStatus >= 300
+        )
+          throw error
         // A concurrent authority read may fence off the successful POST response.
         // Discard it; only a new server read can confirm this switch's outcome.
         const currentUser = await refreshSession()

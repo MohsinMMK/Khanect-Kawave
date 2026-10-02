@@ -218,14 +218,23 @@ export async function apiRequest<T>(
       throw new ApiRequestError("Request cancelled.", 0, "request_cancelled")
     throw unavailableError(0)
   }
-  assertCurrent()
+  const assertResponseCurrent = () => {
+    try {
+      assertCurrent()
+    } catch (error) {
+      if (error instanceof BusinessScopeChangedError)
+        throw new BusinessScopeChangedError(response.status)
+      throw error
+    }
+  }
+  assertResponseCurrent()
 
   if (response.status === 204) {
     return undefined as T
   }
 
   const body = await readBody(response)
-  assertCurrent()
+  assertResponseCurrent()
   if (!response.ok) {
     throw notifyInvalidAuthority(
       errorFromBody(body, response.status),
