@@ -81,7 +81,10 @@ export function transactionDateState(
   else if (historical && !rules.canBackdate)
     dateError =
       "You do not have permission to post an earlier transaction date."
-  if (historical && !dateError) {
+  if (!historical && draft.reason !== "")
+    reasonError =
+      "Reasons are only valid for earlier transaction dates. Clear this retained reason or choose an eligible earlier date."
+  else if (historical && !dateError) {
     if (!draft.reason.trim()) reasonError = "Explain why this date is earlier."
     else if (Array.from(draft.reason).length > rules.reasonCharacterLimit)
       reasonError = `The reason must be at most ${rules.reasonCharacterLimit} characters.`

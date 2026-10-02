@@ -82,16 +82,17 @@ export function TransactionDateFields({
           {rules.historicalUnsupportedReason}
         </p>
       ) : null}
-      {state.historical &&
-      rules?.canBackdate &&
-      !rules.historicalUnsupportedReason ? (
+      {value.reason !== "" ||
+      (state.historical &&
+        rules?.canBackdate &&
+        !rules.historicalUnsupportedReason) ? (
         <Field data-invalid={Boolean(state.reasonError) || undefined}>
           <FieldLabel htmlFor={reasonId}>Reason for earlier date</FieldLabel>
           <Textarea
             id={reasonId}
             value={value.reason}
             disabled={pending || !rules}
-            required
+            required={state.historical}
             aria-invalid={Boolean(state.reasonError)}
             aria-describedby={
               state.reasonError ? `${reasonId}-error` : undefined

@@ -165,3 +165,20 @@ describe("frozen v1 date envelope", () => {
     ).toMatch(/Explain/)
   })
 })
+
+describe("HIST-P2-001 retained reason", () => {
+  it.each(["2026-10-02", ""])(
+    "requires explicit reason clearing after moving to today/default %j",
+    (date) => {
+      const draft = { date, reason: "  Retained earlier-date explanation  " }
+      const state = transactionDateState(draft, testDateRules)
+      expect(state.historical).toBe(false)
+      expect(state.valid).toBe(false)
+      expect(state.reasonError).toMatch(/Clear this retained reason/)
+      expect(draft.reason).toBe("  Retained earlier-date explanation  ")
+      expect(
+        transactionDateState({ ...draft, reason: "" }, testDateRules).valid
+      ).toBe(true)
+    }
+  )
+})
