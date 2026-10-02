@@ -1,15 +1,15 @@
 {
-  "authoring_base": "ed1f43e2886e52eca79ef7ffa58affbf9a97bcba",
+  "authoring_base": "e7c2c233d6a9a772ca17baaea266caacefe91def",
   "S4_reference": "383aa08fc599e55076476c7e5d43d02bfca851b7",
   "integration_base": "await coordinator confirmation",
-  "migration": "draft only; await fresh S1 reservation after 0072",
+  "migration": "0073 exclusively reserved by coordinator; finalized source, no DB execution",
   "sources": {
     "backend/src/domain/document_snapshot.rs": "1de39aac7a4df3cfca3ed87d509b1fc402e649f4c5e3bbf1bf76f7da3e0e187f",
-    "backend/src/domain/document_snapshot_tests.rs": "5b8262705945a85644787744d38e447183d9424f14f0915c2e52b2849f0bd810",
+    "backend/src/domain/document_snapshot_tests.rs": "5f92e757cc18d318c3ac3107692fa991b56221daee7ff6ec516da3a2876be300",
     "backend/src/domain/fixtures/render_document_v1_transaction_date.json": "abf681f86494fc2f60e68bcf5407396ef9b418f954f5e1ee0994db6e21bd1b27",
-    "docs/document-transaction-date-contract.md": "a3d8771fe98677da2f5d9d8603474cdd6ee396549dbb308fd23cfc148548bae2",
-    "docs/document-transaction-date-migration.sql": "23cb557ef2d96114dfaea6133ad9c7bf92ce7ef7fc6e009b73399f6b4f60c501",
-    "docs/integration-patches/document-transaction-date-quote.patch": "ab718cc3888a8c073514af601bb44f83e72e5147d2309ee3295c5f12c04f91ae"
+    "docs/document-transaction-date-contract.md": "3b27887565dbfb006e27cefcec030761b3326dce1a0b12dd1dc2deb8f324dc8c",
+    "docs/integration-patches/document-transaction-date-quote.patch": "ab718cc3888a8c073514af601bb44f83e72e5147d2309ee3295c5f12c04f91ae",
+    "backend/migrations/0073_document_transaction_dates.sql": "cb21078e01bdd8b776f3a932d43c2e77743891b27a0358b263077770b89d9787"
   },
   "checks_passed": [
     "rustfmt scoped --check",
@@ -22,5 +22,6 @@
     "owned migration/issue/history DB tests"
   ],
   "financial_writers_modified": false,
-  "new_environment_variables": []
+  "new_environment_variables": [],
+  "database_test": "transaction_date_migration_preserves_seals_and_new_issue_provenance (authored, unrun)"
 }
