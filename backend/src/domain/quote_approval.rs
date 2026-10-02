@@ -1255,7 +1255,7 @@ pub async fn approve_customer_quote(
             quote_id,
             revision_id: &binding.revision_id,
             snapshot_hash: &binding.snapshot_hash,
-            accepted_version: accepted_version,
+            accepted_version,
         },
         &evidence,
     )
@@ -1530,7 +1530,7 @@ pub async fn approve_staff_quote(
             quote_id,
             revision_id: &request.revision_id,
             snapshot_hash: &request.snapshot_hash,
-            accepted_version: accepted_version,
+            accepted_version,
         },
         &evidence,
     )
