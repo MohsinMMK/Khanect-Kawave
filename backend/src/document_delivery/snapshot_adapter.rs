@@ -1,0 +1,304 @@
+//! Display adapter only; shared canonical facts and hash stay S2-owned.
+use super::contract::*;
+use crate::domain::ledger::document_snapshot::{
+    IdentityProvenance, RenderDocument, render_document_sha256,
+};
+
+pub fn from_render_document(
+    business_id: &str,
+    document: &RenderDocument,
+) -> DeliveryResult<RenderSnapshot> {
+    if !supported_document_type(&document.document_type)
+        || document.contract_version != 1
+        || document.currency != "QAR"
+        || document.tax_applied
+    {
+        return Err(DeliveryError::Validation("unsupported document contract"));
+    }
+    let legacy = matches!(
+        document.identity_provenance,
+        IdentityProvenance::LegacyUnknown
+    );
+    let issuer = &document.issuer;
+    let business_identity = [
+        issuer.address.clone(),
+        issuer.phone.clone(),
+        issuer.email.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let customer_identity = document
+        .customer
+        .as_ref()
+        .map(|identity| {
+            [
+                identity.address.clone(),
+                identity.phone.clone(),
+                identity.email.clone(),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+        .unwrap_or_default();
+    let customer_name = match &document.customer {
+        Some(identity) => Some(
+            identity
+                .name
+                .clone()
+                .unwrap_or_else(|| "Historical party identity unavailable".into()),
+        ),
+        None if legacy || document.party_id.is_some() => {
+            Some("Historical party identity unavailable".into())
+        }
+        None => None,
+    };
+    let mut references = Vec::new();
+    if let Some(reference) = &document.references.originating_document_id {
+        references.push(DisplayFact {
+            label: "Originating document".into(),
+            value: reference.clone(),
+        });
+    }
+    if let Some(reference) = &document.references.linked_document_id {
+        references.push(DisplayFact {
+            label: "Linked document".into(),
+            value: reference.clone(),
+        });
+    }
+    let mut terms = Vec::new();
+    if let Some(days) = document.terms.payment_terms_days {
+        terms.push(DisplayFact {
+            label: "Payment terms (days)".into(),
+            value: days.to_string(),
+        });
+    }
+    if let Some(due) = &document.terms.due_on {
+        terms.push(DisplayFact {
+            label: "Due date".into(),
+            value: due.clone(),
+        });
+    }
+    terms.push(DisplayFact {
+        label: "Terms provenance".into(),
+        value: document.terms.provenance.clone(),
+    });
+    if let Some(offer) = &document.accepted_offer {
+        if offer.business_id != business_id {
+            return Err(DeliveryError::Forbidden);
+        }
+        if let Some(value) = &offer.offered_terms {
+            terms.push(DisplayFact {
+                label: "Accepted offer terms".into(),
+                value: value.clone(),
+            });
+        }
+        if let Some(value) = &offer.customer_reference {
+            references.push(DisplayFact {
+                label: "Accepted customer reference".into(),
+                value: value.clone(),
+            });
+        }
+        if let Some(days) = offer.payment_terms_days {
+            terms.push(DisplayFact {
+                label: "Accepted payment terms (days)".into(),
+                value: days.to_string(),
+            });
+        }
+        references.push(DisplayFact {
+            label: "Accepted quotation".into(),
+            value: offer.quote_id.clone(),
+        });
+    }
+    let lines = document
+        .lines
+        .iter()
+        .filter(|line| line.line_kind != "account")
+        .map(|line| {
+            let identity = &line.identity;
+            let mut facts = Vec::new();
+            for value in [
+                &identity.brand,
+                &identity.variant_name,
+                &identity.sku,
+                &identity.pack_name,
+                &identity.pack_symbol,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                facts.push(value.clone());
+            }
+            facts.extend(identity.imeis.iter().map(|value| format!("IMEI {value}")));
+            if let Some(serial) = &identity.serial {
+                facts.push(format!("Serial {serial}"));
+            }
+            if line.net_amount.is_none() {
+                facts.push(
+                    "Recorded gross amount; historical net line entitlement unavailable".into(),
+                );
+            }
+            RenderLine {
+                description: identity
+                    .product_name
+                    .clone()
+                    .or_else(|| identity.service_name.clone())
+                    .unwrap_or_else(|| "Historical item identity unavailable".into()),
+                identity: facts,
+                quantity: identity
+                    .transaction_quantity
+                    .clone()
+                    .unwrap_or_else(|| line.quantity.clone()),
+                unit_price: identity
+                    .transaction_unit_price
+                    .clone()
+                    .unwrap_or_else(|| line.unit_price.clone()),
+                amount: line
+                    .net_amount
+                    .clone()
+                    .unwrap_or_else(|| line.gross_amount.clone()),
+            }
+        })
+        .collect();
+    let supplier = matches!(
+        document.document_type.as_str(),
+        "supplier_purchase"
+            | "purchase_return"
+            | "supplier_payment"
+            | "supplier_advance"
+            | "supplier_advance_refund"
+    );
+    let snapshot = RenderSnapshot {
+        business_id: business_id.into(),
+        document_id: document.document_id.clone(),
+        snapshot_version: document.snapshot_version,
+        snapshot_checksum: render_document_sha256(document)
+            .map_err(|_| DeliveryError::Integrity)?,
+        identity_provenance: if legacy {
+            "legacy_unknown"
+        } else {
+            "recorded_at_issue"
+        }
+        .into(),
+        document_number: document.document_number.clone(),
+        document_label: match document.document_type.as_str() {
+            "sale" => "Invoice",
+            "supplier_purchase" => "Supplier bill",
+            "customer_purchase" => "Purchase from customer",
+            "sale_return" => "Sales return",
+            "sale_credit_note" => "Credit note",
+            "purchase_return" => "Supplier return",
+            "customer_receipt" => "Customer receipt",
+            "supplier_payment" => "Supplier payment",
+            "customer_deposit" => "Customer deposit",
+            "customer_deposit_refund" => "Deposit refund",
+            "supplier_advance" => "Supplier advance",
+            "supplier_advance_refund" => "Advance refund",
+            _ => "Business document",
+        }
+        .into(),
+        counterparty_label: if supplier { "Supplier" } else { "Customer" }.into(),
+        document_state: if legacy {
+            "Historical record; identity provenance unknown"
+        } else {
+            "Recorded at issue"
+        }
+        .into(),
+        issued_on: document
+            .issued_at
+            .clone()
+            .unwrap_or_else(|| "Historical issue date unavailable".into()),
+        currency: document.currency.clone(),
+        business_name: issuer
+            .name
+            .clone()
+            .unwrap_or_else(|| "Historical issuer identity unavailable".into()),
+        business_identity,
+        customer_name,
+        customer_identity,
+        references,
+        terms,
+        lines,
+        totals: vec![
+            DisplayFact {
+                label: "Subtotal QAR".into(),
+                value: document.amounts.subtotal.clone(),
+            },
+            DisplayFact {
+                label: "Discount QAR".into(),
+                value: document.amounts.discount.clone(),
+            },
+            DisplayFact {
+                label: "Tax QAR".into(),
+                value: document.amounts.tax.clone(),
+            },
+            DisplayFact {
+                label: "Total QAR".into(),
+                value: document.amounts.total.clone(),
+            },
+        ],
+        payment_at_posting: vec![DisplayFact {
+            label: "Original on-account QAR (at posting)".into(),
+            value: document.original_on_account.clone(),
+        }],
+        customer_note: None,
+    };
+    snapshot.validate()?;
+    Ok(snapshot)
+}
+
+pub struct LedgerSnapshotSource;
+impl super::service::SnapshotSource for LedgerSnapshotSource {
+    fn load<'a>(
+        &'a self,
+        pool: &'a sqlx::PgPool,
+        access: &'a super::repository::DeliveryAccess,
+        document_id: &'a str,
+        expected_version: i32,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = DeliveryResult<RenderSnapshot>> + Send + 'a>,
+    > {
+        Box::pin(async move {
+            access.validate()?;
+            let mut tx = pool.begin().await?;
+            let document = crate::domain::ledger::document_snapshot::load_render_document(
+                &mut tx,
+                document_id,
+            )
+            .await
+            .map_err(|error| {
+                if error.code == "not_found" {
+                    DeliveryError::NotFound
+                } else {
+                    DeliveryError::Storage
+                }
+            })?;
+            if document.snapshot_version != expected_version {
+                return Err(DeliveryError::VersionConflict);
+            }
+            let snapshot = from_render_document(&access.business_id, &document)?;
+            tx.commit().await?;
+            Ok(snapshot)
+        })
+    }
+}
+
+/// Accounting/inventory/warranty entries are not commercial invoices.
+pub fn supported_document_type(kind: &str) -> bool {
+    matches!(
+        kind,
+        "sale"
+            | "sale_credit_note"
+            | "sale_return"
+            | "supplier_purchase"
+            | "customer_purchase"
+            | "purchase_return"
+            | "customer_receipt"
+            | "customer_deposit"
+            | "customer_deposit_refund"
+            | "supplier_payment"
+            | "supplier_advance"
+            | "supplier_advance_refund"
+    )
+}
