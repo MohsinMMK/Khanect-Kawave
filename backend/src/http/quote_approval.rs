@@ -1,6 +1,6 @@
 //! S1 mounts these routes after its tenant/capability and S5 delivery commits.
 //! The public router wraps *all* responses in no-store/no-referrer headers.
-use axum::extract::{Path, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
@@ -38,6 +38,8 @@ pub fn staff_routes() -> Router<AppState> {
         )
 }
 
+const PUBLIC_QUOTE_COMMAND_MAX_BYTES: usize = 16 * 1024;
+
 pub fn public_routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -48,6 +50,7 @@ pub fn public_routes() -> Router<AppState> {
             "/api/public/businesses/{business}/quotes/{id}/approve",
             post(customer_approve),
         )
+        .layer(DefaultBodyLimit::max(PUBLIC_QUOTE_COMMAND_MAX_BYTES))
         .layer(middleware::from_fn(private_quote_headers))
 }
 
@@ -69,6 +72,9 @@ async fn private_quote_headers(request: axum::extract::Request, next: Next) -> R
 }
 
 fn bearer(headers: &HeaderMap) -> Result<&str, AppError> {
+    if headers.get_all(header::AUTHORIZATION).iter().count() != 1 {
+        return Err(quotes::link_unavailable());
+    }
     let token = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -648,5 +654,110 @@ impl crate::document_delivery::service::DispatchGuard for QuoteDispatchGuard {
                 text: content.text,
             }))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    fn router() -> Router {
+        // Exercise S1's actual shared mounting. No pool/socket/database exists;
+        // invalid bearer proof must fail before the business resolver is used.
+        crate::app(AppState::for_tests(crate::DatabaseState::Missing))
+    }
+    fn private_headers(response: &Response) {
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
+        assert_eq!(response.headers()["referrer-policy"], "no-referrer");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    }
+    #[tokio::test]
+    async fn quote_public_http_rejects_cookie_query_and_duplicate_bearer_proof() {
+        let raw = NewQuoteGrant::generate().unwrap();
+        let path = "/api/public/businesses/legacy-public/quotes/quote-a";
+        let mut cases = vec![
+            Request::builder().uri(path).body(Body::empty()).unwrap(),
+            Request::builder()
+                .uri(path)
+                .header(
+                    header::COOKIE,
+                    "khanect_session=synthetic-staff-session; khanect_csrf=synthetic-csrf",
+                )
+                .body(Body::empty())
+                .unwrap(),
+            Request::builder()
+                .uri(format!("{path}?token={}", raw.delivery_secret()))
+                .body(Body::empty())
+                .unwrap(),
+            Request::builder()
+                .uri(path)
+                .header(header::AUTHORIZATION, "Bearer malformed")
+                .body(Body::empty())
+                .unwrap(),
+        ];
+        let mut duplicate = Request::builder()
+            .uri(path)
+            .header(
+                header::AUTHORIZATION,
+                format!("Bearer {}", raw.delivery_secret()),
+            )
+            .body(Body::empty())
+            .unwrap();
+        duplicate
+            .headers_mut()
+            .append(header::AUTHORIZATION, "Bearer malformed".parse().unwrap());
+        cases.push(duplicate);
+        for request in cases {
+            let response = router().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            private_headers(&response);
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(value["error"]["code"], "quote_link_unavailable");
+            assert!(!String::from_utf8_lossy(&bytes).contains(raw.delivery_secret()));
+        }
+    }
+
+    #[tokio::test]
+    async fn quote_public_http_approval_needs_no_staff_cookie_or_csrf_and_bounds_private_errors() {
+        let path = "/api/public/businesses/legacy-public/quotes/quote-a/approve";
+        let body = serde_json::json!({
+            "idempotency_key":"synthetic-approval", "expected_version":1,
+            "revision_id":"revision-a","snapshot_hash":"a".repeat(64),
+            "recipient_email":"customer@example.com","signer_name":"Example Customer",
+            "consent":true,"consent_version":APPROVAL_CONSENT_VERSION,
+        });
+        let request = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, "Bearer malformed")
+            .body(Body::from(serde_json::to_vec(&body).unwrap()))
+            .unwrap();
+        let response = router().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        private_headers(&response);
+        // JSON extraction/body-limit failures must also remain uncacheable.
+        for text in [
+            "{".to_string(),
+            "x".repeat(PUBLIC_QUOTE_COMMAND_MAX_BYTES + 1),
+        ] {
+            let request = Request::builder()
+                .method("POST")
+                .uri(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(text))
+                .unwrap();
+            let response = router().oneshot(request).await.unwrap();
+            assert!(response.status().is_client_error());
+            private_headers(&response);
+        }
     }
 }
