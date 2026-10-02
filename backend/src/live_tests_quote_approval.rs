@@ -315,6 +315,28 @@ fn quote_public_snapshot_rejects_internal_fields_instead_of_serializing_arbitrar
         assert!(serde_json::from_value::<QuotePublicSnapshot>(altered).is_err());
         assert!(!safe.to_string().contains(forbidden));
     }
+    assert!(safe["business"].get("contact_name").is_none());
+    let old: QuotePublicSnapshot = serde_json::from_value(value.clone()).unwrap();
+    let old_hash = old
+        .canonical_hash("legacy-business", "legacy-quote", "legacy-revision")
+        .unwrap();
+    let mut explicit_absent = value.clone();
+    explicit_absent["business"]["contact_name"] = serde_json::Value::Null;
+    let absent: QuotePublicSnapshot = serde_json::from_value(explicit_absent).unwrap();
+    assert_eq!(
+        old_hash,
+        absent
+            .canonical_hash("legacy-business", "legacy-quote", "legacy-revision")
+            .unwrap()
+    );
+    let mut enriched = old.clone();
+    enriched.business.contact_name = Some("Declared contact".into());
+    assert_ne!(
+        old_hash,
+        enriched
+            .canonical_hash("legacy-business", "legacy-quote", "legacy-revision")
+            .unwrap()
+    );
     let mut altered = value;
     altered["lines"][0]["unit_cost"] = serde_json::json!("2.00");
     assert!(serde_json::from_value::<QuotePublicSnapshot>(altered).is_err());
@@ -405,7 +427,7 @@ use crate::test_support::{LIVE_DB, OwnedTestPostgres, wait_until_ready};
 const QUOTE_FIXTURE_OFFERED_TERMS: &str =
     "Supply the agreed service after approval; payment due 30 days after invoice posting.";
 
-async fn fixture(pool: &sqlx::PgPool) -> String {
+pub(crate) async fn fixture(pool: &sqlx::PgPool) -> String {
     bootstrap_owner(pool, "quote_owner", "correct-horse-battery")
         .await
         .unwrap();
@@ -415,6 +437,9 @@ async fn fixture(pool: &sqlx::PgPool) -> String {
         "ALTER TABLE shop_settings ADD COLUMN IF NOT EXISTS business_address TEXT;
          ALTER TABLE shop_settings ADD COLUMN IF NOT EXISTS business_phone TEXT;
          ALTER TABLE shop_settings ADD COLUMN IF NOT EXISTS business_email TEXT;
+         ALTER TABLE parties ADD COLUMN IF NOT EXISTS legal_name TEXT;
+         ALTER TABLE parties ADD COLUMN IF NOT EXISTS address TEXT;
+         ALTER TABLE parties ADD COLUMN IF NOT EXISTS contact_name TEXT;
          UPDATE shop_settings SET shop_name='Frozen Shop',business_address='Frozen shop address',
              business_phone='11112222',business_email='shop@example.com' WHERE id=1",
     )
@@ -427,13 +452,17 @@ async fn fixture(pool: &sqlx::PgPool) -> String {
         .unwrap();
     sqlx::query("INSERT INTO accounting_periods(id,name,starts_on,ends_on,status,created_by_user_id) VALUES('quote-period','Quote period','2026-01-01','2027-01-01','open',$1)")
         .bind(&actor).execute(pool).await.unwrap();
-    sqlx::raw_sql("INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active,email) VALUES('quote-customer','Frozen Customer',TRUE,FALSE,TRUE,'customer@example.com'); UPDATE parties SET customer_payment_terms_days=30,phone='12345678' WHERE id='quote-customer'; INSERT INTO services(id,name,is_active,base_selling_price) VALUES('quote-service','Professional service',TRUE,21.00)").execute(pool).await.unwrap();
+    sqlx::raw_sql("INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active,email) VALUES('quote-customer','Frozen Customer',TRUE,FALSE,TRUE,'customer@example.com'); UPDATE parties SET customer_payment_terms_days=30,phone='12345678',legal_name='Frozen Legal',address='Frozen customer address',contact_name='Frozen Contact' WHERE id='quote-customer'; INSERT INTO services(id,name,is_active,base_selling_price) VALUES('quote-service','Professional service',TRUE,21.00)").execute(pool).await.unwrap();
     sqlx::query("INSERT INTO promotions(id,name,discount_kind,discount_value,starts_at,ends_at,created_by_user_id) VALUES('quote-promo','Quote discount','percentage',10,clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 day',$1)")
         .bind(&actor).execute(pool).await.unwrap();
     actor
 }
 
-async fn issued(scope: &QuoteBusinessScope<'_>, actor: &str, key: &str) -> QuoteRevisionView {
+pub(crate) async fn issued(
+    scope: &QuoteBusinessScope<'_>,
+    actor: &str,
+    key: &str,
+) -> QuoteRevisionView {
     let draft = create_sales_work(
         scope.pool,
         actor,
@@ -545,9 +574,22 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
         Some(QUOTE_FIXTURE_OFFERED_TERMS)
     );
     assert!(revision.render_document.accepted_offer.is_none());
+    let recorded_customer = revision.render_document.customer.as_ref().unwrap();
+    assert_eq!(
+        recorded_customer.legal_name.as_deref(),
+        Some("Frozen Legal")
+    );
+    assert_eq!(
+        recorded_customer.address.as_deref(),
+        Some("Frozen customer address")
+    );
+    assert_eq!(
+        recorded_customer.contact_name.as_deref(),
+        Some("Frozen Contact")
+    );
 
     let link = grant(&scope, &actor, &revision, Duration::minutes(30)).await;
-    sqlx::raw_sql("UPDATE services SET base_selling_price=99.00,name='Changed service' WHERE id='quote-service';UPDATE promotions SET is_active=FALSE WHERE id='quote-promo';UPDATE parties SET display_name='Changed customer',phone='87654321',email='changed@example.com',customer_payment_terms_days=1 WHERE id='quote-customer';UPDATE shop_settings SET shop_name='Changed Shop',business_address='Changed shop address',business_phone='99998888',business_email='changed-shop@example.com' WHERE id=1").execute(&pool).await.unwrap();
+    sqlx::raw_sql("UPDATE services SET base_selling_price=99.00,name='Changed service' WHERE id='quote-service';UPDATE promotions SET is_active=FALSE WHERE id='quote-promo';UPDATE parties SET display_name='Changed customer',legal_name='Changed Legal',address='Changed customer address',contact_name='Changed Contact',phone='87654321',email='changed@example.com',customer_payment_terms_days=1 WHERE id='quote-customer';UPDATE shop_settings SET shop_name='Changed Shop',business_address='Changed shop address',business_phone='99998888',business_email='changed-shop@example.com' WHERE id=1").execute(&pool).await.unwrap();
     let public = view_customer_quote(&scope, &revision.quote_id, link.secret.delivery_secret())
         .await
         .unwrap();
@@ -564,6 +606,10 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
             .email
             .as_deref(),
         Some("customer@example.com")
+    );
+    assert_eq!(
+        public.render_document.customer,
+        revision.render_document.customer
     );
     assert_eq!(
         public.render_document.issuer.name.as_deref(),
@@ -742,6 +788,14 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
         Some(revision.quote_id.as_str())
     );
     assert_eq!(sale.document.original_on_account, "18.90");
+    assert_eq!(
+        sale.document.render_document.customer,
+        revision.render_document.customer
+    );
+    assert_eq!(
+        replay.document.render_document.customer,
+        revision.render_document.customer
+    );
     assert_eq!(
         sale.document.render_document.terms.payment_terms_days,
         Some(30)

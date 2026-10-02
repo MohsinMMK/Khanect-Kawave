@@ -291,6 +291,8 @@ pub struct QuoteApprovalReceipt {
 pub struct QuotePublicParty {
     pub display_name: String,
     pub legal_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_name: Option<String>,
     pub address: Option<String>,
     pub phone: Option<String>,
     pub email: Option<String>,
@@ -460,6 +462,8 @@ pub fn canonical_quote_document(
     }
     let identity = |party: &QuotePublicParty| DocumentIdentity {
         name: Some(party.display_name.clone()),
+        legal_name: party.legal_name.clone(),
+        contact_name: party.contact_name.clone(),
         address: party.address.clone(),
         phone: party.phone.clone(),
         email: party.email.clone(),
@@ -762,7 +766,7 @@ async fn capture_quote_presentation_tx(
     )
     .fetch_one(&mut **tx)
     .await?;
-    let party=sqlx::query("SELECT p.display_name,p.phone,p.email,COALESCE(p.customer_payment_terms_days,cg.payment_terms_days,0) AS payment_terms_days FROM sales_work_items swi JOIN parties p ON p.id=swi.party_id LEFT JOIN customer_groups cg ON cg.id=p.customer_group_id WHERE swi.id=$1")
+    let party=sqlx::query("SELECT p.display_name,p.phone,p.email,NULLIF(to_jsonb(p)->>'legal_name','') AS legal_name,NULLIF(to_jsonb(p)->>'address','') AS address,NULLIF(to_jsonb(p)->>'contact_name','') AS contact_name,COALESCE(p.customer_payment_terms_days,cg.payment_terms_days,0) AS payment_terms_days FROM sales_work_items swi JOIN parties p ON p.id=swi.party_id LEFT JOIN customer_groups cg ON cg.id=p.customer_group_id WHERE swi.id=$1")
         .bind(quote_id).fetch_optional(&mut **tx).await?;
     let (customer, payment_terms_days) = if let Some(row) = party {
         let days: i32 = row.try_get("payment_terms_days")?;
@@ -771,8 +775,9 @@ async fn capture_quote_presentation_tx(
         (
             Some(QuotePublicParty {
                 display_name: row.try_get("display_name")?,
-                legal_name: None,
-                address: None,
+                legal_name: row.try_get("legal_name")?,
+                contact_name: row.try_get("contact_name")?,
+                address: row.try_get("address")?,
                 phone: (!phone.is_empty()).then_some(phone),
                 email: (!email.is_empty()).then_some(email),
             }),
@@ -824,6 +829,7 @@ async fn capture_quote_presentation_tx(
         business: QuotePublicParty {
             display_name: issuer.try_get("shop_name")?,
             legal_name: None,
+            contact_name: None,
             address: issuer.try_get("business_address")?,
             phone: issuer.try_get("business_phone")?,
             email: issuer.try_get("business_email")?,
@@ -1722,11 +1728,34 @@ pub async fn get_current_quote_revision_tx(
         .ok_or_else(|| AppError::not_found("quotation not found"))?;
     let row=sqlx::query("SELECT qr.*,swi.version FROM quote_revisions qr JOIN sales_work_items swi ON swi.quote_revision_id=qr.id WHERE swi.id=$1 AND qr.business_id=$2")
         .bind(quote_id).bind(scope.business_id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("quotation revision not found"))?;
+    quote_revision_view(scope.business_id, quote_id, &row)
+}
+
+/// Staff history/export reads one immutable revision even after reopening,
+/// cancellation or fulfillment. A work ID is never treated as a ledger ID.
+pub async fn get_quote_revision_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: &QuoteBusinessScope<'_>,
+    quote_id: &str,
+    revision_id: &str,
+) -> Result<QuoteRevisionView, AppError> {
+    let row = sqlx::query("SELECT qr.*,swi.version FROM quote_revisions qr JOIN sales_work_items swi ON swi.id=qr.work_item_id WHERE qr.business_id=$1 AND qr.work_item_id=$2 AND qr.id=$3")
+        .bind(scope.business_id).bind(quote_id).bind(revision_id)
+        .fetch_optional(&mut **tx).await?
+        .ok_or_else(|| AppError::not_found("quotation revision not found"))?;
+    quote_revision_view(scope.business_id, quote_id, &row)
+}
+
+fn quote_revision_view(
+    business_id: &str,
+    quote_id: &str,
+    row: &sqlx::postgres::PgRow,
+) -> Result<QuoteRevisionView, AppError> {
     let snapshot: QuotePublicSnapshot = serde_json::from_value(row.try_get("public_snapshot")?)
         .map_err(|_| AppError::internal())?;
     let revision_id: String = row.try_get("id")?;
     let snapshot_hash: String = row.try_get("snapshot_hash")?;
-    if snapshot.canonical_hash(scope.business_id, quote_id, &revision_id)? != snapshot_hash {
+    if snapshot.canonical_hash(business_id, quote_id, &revision_id)? != snapshot_hash {
         return Err(AppError::internal());
     }
     let state = match row.try_get::<String, _>("state")?.as_str() {
@@ -1864,4 +1893,4 @@ pub async fn record_staff_send_tx<T: Serialize>(
 }
 #[cfg(test)]
 #[path = "../live_tests_quote_approval.rs"]
-mod tests;
+pub(crate) mod tests;
