@@ -51,6 +51,11 @@ pub fn render_html(
     if selection.paper == Paper::Thermal {
         html.push_str("<style>body{font-size:9pt;width:72mm}h1{font-size:15pt}.header,.meta{display:block}.header>div+div,.meta>section+section{margin-top:4mm}.quantity{font-size:8pt}.totals{max-width:none}</style>");
     }
+    // Trusted source adapters label sales as Invoice and operational quotes as
+    // Quotation. Receipt visibility must not remove frozen quotation evidence
+    // or silently change another document kind's existing Simple presentation.
+    let simple_sales_receipt =
+        selection.template == Template::Simple && snapshot.document_label == "Invoice";
     html.push_str("</head><body><header class=\"header\"><div>");
     write!(
         html,
@@ -58,22 +63,26 @@ pub fn render_html(
         escape_html(&snapshot.business_name)
     )
     .unwrap();
-    for text in &snapshot.business_identity {
-        write!(
-            html,
-            "<p class=\"note\" dir=\"auto\">{}</p>",
-            escape_html(text)
-        )
-        .unwrap();
+    if !simple_sales_receipt {
+        for text in &snapshot.business_identity {
+            write!(
+                html,
+                "<p class=\"note\" dir=\"auto\">{}</p>",
+                escape_html(text)
+            )
+            .unwrap();
+        }
     }
     write!(html, "</div><div><h2 dir=\"auto\">{}</h2><p dir=\"auto\">{}</p><p>{}</p><p dir=\"auto\">{}</p></div></header><div class=\"meta\"><section><h2>{}</h2><p dir=\"auto\">{}</p>", escape_html(&snapshot.document_label), escape_html(&snapshot.document_number), escape_html(&snapshot.issued_on), escape_html(&snapshot.document_state), escape_html(&snapshot.counterparty_label), escape_html(snapshot.customer_name.as_deref().unwrap_or("Walk-in customer"))).unwrap();
-    for text in &snapshot.customer_identity {
-        write!(
-            html,
-            "<p class=\"note\" dir=\"auto\">{}</p>",
-            escape_html(text)
-        )
-        .unwrap();
+    if !simple_sales_receipt {
+        for text in &snapshot.customer_identity {
+            write!(
+                html,
+                "<p class=\"note\" dir=\"auto\">{}</p>",
+                escape_html(text)
+            )
+            .unwrap();
+        }
     }
     html.push_str("</section>");
     let visible_facts: Vec<_> = snapshot
@@ -82,8 +91,8 @@ pub fn render_html(
         .chain(&snapshot.terms)
         .filter(|fact| {
             selection.template == Template::Detailed
-                || fact.label.starts_with("Accepted ")
                 || snapshot.document_label == "Quotation"
+                || (!simple_sales_receipt && fact.label.starts_with("Accepted "))
         })
         .collect();
     if !visible_facts.is_empty() {

@@ -335,3 +335,41 @@ new-revision history stays capped at 100 and invalid version/hash fail closed.
 AUTHORED, NOT RUN: parent released the renderer slot to combined validation;
 no heavy test self-admission was made. S3's separately authored history-route
 regression must also pass on the combined source after switching to this API.
+
+
+## Final-review Simple/Detailed visibility parity correction
+
+Independent review at combined4ba5843 found browser Simple omitted rich identity
+while server Simple PDF/email showed it. The observed S6 browser source and
+existing frontend tests gate the whole InvoiceSnapshotDetails block to Detailed:
+issuer/counterparty legal name, named contact, address, phone and email; invoice
+payment terms/due date and accepted offer reference/terms. Recorded display
+names remain present in both templates. The server now applies that presentation
+policy only to Simple sales receipts (trusted adapter label Invoice), leaving
+other document kinds' existing presentation unchanged. Operational Quotation
+retains rich frozen identity and its previously required offered terms, validity
+and references in both templates. The exact sales-receipt field contract is S6
+`81a6bd1c26e7a5f0cd5ada6416ed4c7a73a392a1` in `docs/frontend-upgrade.md`;
+quote browser `frontend/src/features/sales/quote-snapshot.tsx` separately shows
+recorded legal/contact/address/phone/email and frozen offered facts. Frozen source objects, checksums and money are unchanged.
+
+S5 publishes `fixtures/template-visibility-v1.json` with the existing canonical
+B2B fixture and visible-both/detailed-only values; its new Rust regression covers
+both templates on all three paper sizes, escaped rich text and unchanged exact
+financial strings/checksum. Existing profile/accepted-offer tests now assert
+Detailed-only display, and the two Simple sale actual-PDF fixtures explicitly forbid
+present optional rich issuer contact values. A separate quotation regression
+checks both templates/all three paper sizes retain rich frozen issuer/customer
+identity, offered terms, validity and reference; another regression preserves
+existing Simple supplier/credit/receipt identity presentation. All are authored, not freshly run while
+coordinator full checks hold the slot.
+
+S6-owned browser companion: import the shared JSON visibility fixture and
+`a4-detailed-b2b.json`, feed its canonical document through the existing test
+DocumentView wrapper, render CustomerInvoice with Simple/Detailed and assert the
+same visible-both/detailed-only values. Its existing frontend tests already assert
+Simple legal/contact/accepted-term suppression, but the shared-fixture comparison
+still needs the S6-owned addition. S5 did not edit frontend files. Direct S6
+messaging was rejected because central coordination requires the parent; this
+handoff is routed through the parent. Fresh combined unit/native-PDF/browser
+checks and independent re-review must precede release.
