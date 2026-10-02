@@ -144,6 +144,22 @@ pub async fn reverse_document(
     if existing {
         return Err(AppError::conflict("document already has a linked reversal"));
     }
+    // Allocation acquires this same document lock before balances. Keep the
+    // dependency and residual checks under both locks until compensation commits.
+    let original_entries = sqlx::query(
+        "SELECT id, amount, open_amount FROM subledger_entries
+         WHERE document_id=$1 ORDER BY id FOR UPDATE",
+    )
+    .bind(document_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for entry in &original_entries {
+        if entry.try_get::<Decimal, _>("amount")? != entry.try_get::<Decimal, _>("open_amount")? {
+            return Err(AppError::conflict(
+                "subledger is partially settled; cannot reverse",
+            ));
+        }
+    }
     if has_allocations(&mut tx, document_id).await? {
         return Err(AppError::conflict(
             "document has allocations; reverse settlements first or use return/credit-note",
@@ -153,7 +169,7 @@ pub async fn reverse_document(
         "SELECT EXISTS(
             SELECT 1 FROM documents
             WHERE originating_document_id = $1
-              AND doc_type IN ('sale_return', 'purchase_return', 'customer_receipt', 'supplier_payment')
+              AND doc_type IN ('sale_return', 'purchase_return', 'customer_receipt', 'supplier_payment', 'sale_credit_note')
               AND status = 'posted'
          )",
     )
