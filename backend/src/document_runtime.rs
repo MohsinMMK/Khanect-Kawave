@@ -98,6 +98,16 @@ impl DocumentRuntime {
     }
     /// One worker per API process; source/lease work is sequential and bounded.
     pub async fn run_worker(self, state: AppState) {
+        let (_shutdown, receiver) = tokio::sync::watch::channel(false);
+        self.run_worker_until_shutdown(state, receiver).await;
+    }
+    /// Stop between bounded units, retaining source locks and durable outcome
+    /// acknowledgement for an already active dispatch during graceful shutdown.
+    pub async fn run_worker_until_shutdown(
+        self,
+        state: AppState,
+        mut shutdown: tokio::sync::watch::Receiver<bool>,
+    ) {
         let Some(renderer) = self.renderer else {
             return;
         };
@@ -108,7 +118,18 @@ impl DocumentRuntime {
         let mut timer = tokio::time::interval(Duration::from_secs(2));
         let mut cursor = String::new();
         loop {
-            timer.tick().await;
+            if *shutdown.borrow() {
+                return;
+            }
+            tokio::select! {
+                _ = timer.tick() => {}
+                changed = shutdown.changed() => {
+                    if changed.is_err() || *shutdown.borrow() {
+                        return;
+                    }
+                    continue;
+                }
+            }
             let crate::DatabaseState::Configured(control) = &state.control else {
                 continue;
             };
@@ -118,6 +139,9 @@ impl DocumentRuntime {
                 continue;
             }
             for business in ids {
+                if *shutdown.borrow() {
+                    return;
+                }
                 cursor = business.clone();
                 let lease =
                     match crate::tenancy::resolve_registered_business(&state, &business).await {
@@ -136,8 +160,8 @@ impl DocumentRuntime {
                     continue;
                 }
                 // S5 provider bridge owns the existing shared quota reservation.
-                // Production remains blocked until admission is reconciled before
-                // the fresh guard and source locks survive the bounded send.
+                // Admission precedes the fresh guard; source locks and the
+                // reserved delivery connection survive bounded send and ack.
                 let guard = guard::CanonicalDispatchGuard::from_registered_lease(&lease, self.key);
                 if crate::document_delivery::service::process_one(
                     lease.pool(),
@@ -177,5 +201,30 @@ mod tests {
                 .then(|| "yes".into()))
             .is_err()
         );
+    }
+    struct UnusedRenderer;
+    impl PdfRenderer for UnusedRenderer {
+        fn render(&self, _html: &str) -> DeliveryResult<Vec<u8>> {
+            panic!("shutdown fixture must never render");
+        }
+    }
+    #[tokio::test]
+    async fn worker_shutdown_wakes_without_database_or_dispatch() {
+        let runtime = DocumentRuntime {
+            renderer: Some(Arc::new(UnusedRenderer)),
+            transport: Some(Arc::new(
+                crate::document_delivery::transport::DisabledTransport,
+            )),
+            key: None,
+        };
+        let state = AppState::for_tests(crate::DatabaseState::Missing);
+        let (sender, receiver) = tokio::sync::watch::channel(false);
+        let worker = tokio::spawn(runtime.run_worker_until_shutdown(state, receiver));
+        tokio::task::yield_now().await;
+        sender.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(1), worker)
+            .await
+            .expect("shutdown must wake the worker before its next two-second tick")
+            .unwrap();
     }
 }

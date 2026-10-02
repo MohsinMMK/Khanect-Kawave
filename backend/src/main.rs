@@ -1,10 +1,13 @@
 use std::env;
 use std::net::SocketAddr;
 
+use khanect_api::document_runtime::DocumentRuntime;
 use khanect_api::{
-    AppState, DatabaseState, app, connect_database, load_dotenv, migrate, parse_bind_addr, seed,
+    AppState, DatabaseState, app_with_document_runtime, connect_database, load_dotenv, migrate,
+    parse_bind_addr, seed,
 };
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
 fn main() {
@@ -55,6 +58,18 @@ async fn run() {
     // a global default. Legacy public pool first, then each ready managed
     // business through its own pinned tenant pool (bounded cache).
     let state = AppState::from_env(database);
+    // Validate once, before starting background jobs. Absent delivery flags
+    // leave external transport disabled; renderer-only local exports still
+    // receive the explicitly configured dependency.
+    let document_runtime = match DocumentRuntime::from_env(&state) {
+        Ok(runtime) => runtime,
+        Err(_) => {
+            tracing::error!("document runtime configuration invalid");
+            eprintln!("document runtime configuration invalid");
+            std::process::exit(1);
+        }
+    };
+    let application = app_with_document_runtime(state.clone(), &document_runtime);
     // C2: bounded lifecycle recovery worker (activation/provisioning
     // retry + sealed-mail drain). Wired here, never started by tests.
     // Log-and-continue ticks; shutdown with the server.
@@ -140,16 +155,41 @@ async fn run() {
         .await
         .unwrap_or_else(|error| panic!("failed to bind {addr}: {error}"));
 
+    // Start one worker only after the listener is bound. The same runtime
+    // supplies the HTTP renderer and worker configuration; router middleware
+    // remains owned by app_with_document_runtime.
+    let (document_shutdown, shutdown_receiver) = watch::channel(false);
+    let document_worker = document_runtime.worker_enabled().then(|| {
+        tokio::spawn(document_runtime.run_worker_until_shutdown(state, shutdown_receiver))
+    });
     tracing::info!("khanect-api listening on {addr}");
-    axum::serve(
+    let server = axum::serve(
         listener,
-        app(state).into_make_service_with_connect_info::<SocketAddr>(),
+        application.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
-    .await
-    .expect("server error");
+    .with_graceful_shutdown(shutdown_signal(document_shutdown.clone()))
+    .await;
+    // Also stop the worker when serving fails without a shutdown signal. It
+    // stops before claiming another unit, allowing an active bounded dispatch
+    // to record its result rather than interrupting a provider acceptance.
+    let _ = document_shutdown.send(true);
+    if let Some(mut worker) = document_worker {
+        match tokio::time::timeout(std::time::Duration::from_secs(90), &mut worker).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => tracing::warn!("document worker stopped unexpectedly"),
+            Err(_) => {
+                tracing::warn!("document worker shutdown deadline exceeded");
+                worker.abort();
+                let _ = worker.await;
+                // A committed dispatch marker remains for uncertain recovery;
+                // cancellation never authorizes an automatic resend.
+            }
+        }
+    }
+    server.expect("server error");
 }
 
-async fn shutdown_signal() {
+async fn shutdown_signal(document_shutdown: watch::Sender<bool>) {
     let _ = tokio::signal::ctrl_c().await;
+    let _ = document_shutdown.send(true);
 }
