@@ -1,0 +1,91 @@
+# Kawave upgrade contract v1
+
+Interface v1 follows the parent-approved capability separation, migration blocks and lock order. Baseline: `20d1fe1c284214a435875c5f7eeef5293a59d8d5`. These are integration targets; source implementation and evidence are tracked separately. Product-specific snapshot fields remain S2-owned; artifact/delivery details remain S5-owned. Existing payloads and role policies remain compatible.
+
+## Authorized business and capabilities
+
+Staff handlers accept `AuthUser` resolved from hashed session cookies and call `user.tenant_pool(&state)?`. Managed `TenantContext` carries `ManagedSessionMeta { session_id, identity_id, business_id, actor_user_id, canonical_role, credential_version: i32, membership_version: i32 }` plus lease-pinned pool/schema. Legacy business ID is `legacy-public`; canonical managed role `admin` aliases domain `owner`. Client business IDs are selection hints, never membership proof; schema identifiers are never request fields. Cached pools never authorize roles.
+
+S1 adds `AuthUser::require_capability(Capability) -> Result<(), AppError>`. Initial capability variants: `SalesDocumentRead`, `SalesDocumentWrite`, `SalesDocumentIssue`, `CustomerPaymentRecord`, `SupplierPaymentRecord`, `CorrectionIssue`, `DocumentExport`, `FinancialExport`, `DeliveryRequest`, `MemberManage`, `BusinessConfigure`, `CreditOverride`. All staff may use the three sales capabilities/customer payment. Owner/accountant may use supplier payment/correction/financial export. Owner/admin may manage members/configure business/override credit. DocumentExport/DeliveryRequest additionally enforce document-kind and projection restrictions so cashier access never exposes purchase/cost/financial data. Existing cashier sales-return permission survives and is distinct from standalone correction issuance.
+
+`MeResponse` retains existing fields and adds `capabilities: Vec<Capability>`; capability strings are snake_case. Frontend uses capabilities for presentation only; server checks remain mandatory.
+
+Public quote handlers may call S1 helper:
+
+```rust
+pub async fn resolve_registered_business(
+    state: &AppState,
+    business_id: &str,
+) -> Result<TenantLease, AppError>;
+```
+
+The helper validates UUID, resolves only a registered ready business through control-plane directory and TenantRegistry, and returns its pinned lease. It accepts no schema. Resolving a business grants no access: S3 must validate token shape, hash, purpose, recipient, resource, revision, current status/expiry/revocation inside that lease before read/mutation. Anonymous audit writes may use the already-nullable `audit_events.actor_user_id = NULL` with explicit external evidence, never fabricated staff IDs.
+
+## Mutation identity and conflicts
+
+Version fields use `i32`, matching existing sales-work and membership versions. Request keys preserve current 1–80 trimmed-character validation. Every new retryable mutation accepts:
+
+```json
+{"expected_version": 1, "idempotency_key": "client-generated-key"}
+```
+
+Membership APIs use the descriptive existing authority name `expected_membership_version`. Server computes SHA-256 over normalized typed command data, business, actor and operation; no client-supplied request hash is trusted. Keys are scoped to business plus actor plus operation. Same authorized key/hash returns committed safe response; same key/different command conflicts. Secret inputs (password/token) are excluded from persisted hashes and require independent proof before replay. A cached replay never bypasses current authorization.
+
+Keep the existing error envelope, with optional safe conflict detail:
+
+```json
+{"error":{"code":"version_conflict","message":"resource changed; reload and retry","details":{"current_version":2}}}
+```
+
+Codes: `unauthenticated` 401; `forbidden` 403; `not_found` 404 for inaccessible scoped resources; `validation_failed` 400; `version_conflict`, `last_active_admin`, `idempotency_mismatch` 409. Infrastructure saturation stays 503, not a misleading authentication failure. No foreign resource/version evidence in error responses.
+
+## Document, settlement, delivery and artifact boundaries
+
+S2 owns canonical document DTO/snapshot and its deterministic serialization. Cross-lane identity is `{business_id, resource_kind, resource_id, revision: i32, snapshot_sha256}`; money stays decimal strings, currency `QAR`, posted financial and tax behavior unchanged. Quote acceptance freezes terms/prices/identities; it never posts stock/revenue/AR or implicitly reserves. Existing fulfillment posts sale once through current financial engine.
+
+Document state, settlement state and delivery state are separate fields/services: receiving or sending an email is no financial posting; provider acceptance is no recipient receipt. Residual customer AR derives from allocations/credits/returns, separately from supplier AP. S2 and S4 publish concrete state enums with backward-compatible views rather than introducing a second ledger.
+
+S5 artifact identity extends snapshot identity with `{artifact_id, template_id, template_version, media_type, content_sha256, byte_length}`. A delivery request binds exact artifact, recipient and requested document revision; regenerating for a new revision produces another identity, never mutates previous bytes.
+
+Required email attachment interface (S5 owns implementation and exact limits; shared call-site changes submitted to S1):
+
+```rust
+pub struct EmailAttachment {
+    pub filename: String,
+    pub media_type: String,
+    pub content_base64: String,
+    pub content_sha256: String,
+    pub byte_length: u64,
+}
+
+pub enum TransportAcceptance {
+    Accepted { provider_id: String },
+    RetryableBeforeAcceptance { reason: &'static str },
+    Uncertain { reason: &'static str },
+    Terminal { reason: &'static str },
+}
+```
+
+Attachment filenames/types/base64/length/SHA-256 are validated before enqueue/send. Old encrypted envelopes decode with empty attachments; old lifecycle email builders continue via an empty attachment default/builder. Transport timeout/disconnect after possible provider acceptance is `Uncertain`; it cannot be treated as safely unsent. `Accepted` captures provider ID, not delivery confirmation. Preserve encrypted secret payloads, bounded lease/version acknowledgements, quota, dedupe, retry/retention and sanitized Debug/logs. Do not embed financial attachment bytes in staff errors or logs. S5 must migrate transport callers/tests as a coordinated patch, not concurrently edit S1 files.
+
+## Team commands and lock order
+
+Initial routes: GET `/api/business/team`; POST `/api/business/invitations`; POST `/api/business/invitations/{id}/resend`; POST `/api/business/invitations/{id}/revoke`; PATCH `/api/business/members/{identity_id}`; POST `/api/business/leave`; POST `/api/auth/invitations/accept`. Team records expose invitation/member IDs and versions, role/status/email/display name/expiry, never raw capability, token hash or credential data. Sensitive admin/role/status changes require current-password proof. Managed legacy `/api/users` mutations are denied; legacy public users retain existing APIs.
+
+All leave/remove/demote/admin grants serialize on one business row. Order: email advisory lock if needed; all involved identity-auth advisory locks sorted by identity; business FOR UPDATE; invitation/member rows; session/projection/audit writes. Revalidate current actor identity/session/membership/credential versions and ready business under locks. Last-active-admin count and mutation occur in the same transaction. Preserve actor rows and attribution history; synchronize canonical membership, projected role/status, session revocation and audit atomically in the pinned schema transaction.
+
+Invitation recipient/business/fixed role/issuer membership version are immutable bindings. Resend/revoke invalidates old capability. Redemption rechecks issuer active-admin, recipient identity proof, current ready business, live-clock expiry after waits and conditional single consume. Existing password-ready identity cannot have its password replaced by invitation. New identities can choose their own password after email proof. No automatic login after setup/accept.
+
+## Audit and frontend cache
+
+Staff audit evidence includes server business, actor, action/resource, prior/new versions, safe normalized command summary and idempotency identity. External quote evidence includes `actor_kind: external_recipient`, token record ID (not token/hash), exact quote/revision/snapshot, recipient-bound evidence and approval instant. Sensitive data never enters audit payloads.
+
+S6 clears Query cache and sale draft on login/logout/business switch/access loss; query keys include business ID. Business switch rotates/revokes old session and CSRF before loading another workspace. Lost authority fails closed; UI capability flags are no substitute for server enforcement.
+
+## Approved migration registry
+
+Preserve baseline through business 0046. Foundation business 0047/0048, control 0001–0005. S2 0049–0052; S3 0053–0056; S4 0057–0060; S5 0061–0064; S1 0065–0068 and control 0006–0009. Each lane owns only its reserved SQL. Unused numbers remain gaps. S1 mounts shared modules/routes/dependencies. Historical checksums remain unchanged.
+
+## Verification boundary
+
+Contract approval/source implementation/unit checks/disposable DB checks/independent review/browser/real delivery/release are distinct evidence. Cross-business, invite schedules, last-admin concurrency, reset suspension retry, bounded KDF, pinned transactions and legacy compatibility require real assertions. Heavy checks are scheduled by coordinator. No provider/payment/SMTP/production experiment. Final aggregate checks and publication remain coordinator-owned on the exact combined commit.

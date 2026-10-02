@@ -4,7 +4,6 @@ use serde::Serialize;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::cash::{
     CashSessionView, list_open_sessions, list_sessions, list_sessions_for_user,
 };
@@ -34,8 +33,9 @@ pub async fn bootstrap(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<PosBootstrap>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let cash_sessions = if user.role == Role::Cashier {
         list_sessions_for_user(pool, &user.id).await?
     } else {
@@ -75,8 +75,9 @@ pub async fn sell_bootstrap(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<SellBootstrap>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let cashier = (user.role == Role::Cashier).then_some(user.id.as_str());
     let (open_periods, customers, variants, services, cash_sessions) = tokio::try_join!(
         list_open_periods(pool),

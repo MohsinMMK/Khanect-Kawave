@@ -5,7 +5,6 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
-use crate::db::require_pool;
 use crate::domain::catalog::{
     CatalogBaseUnit, CatalogBaseUnitCreate, CatalogBaseUnitPatch, CatalogCategory,
     CatalogCategoryWrite, Product, ProductCreate, ProductPatch, ProductTrim, Service, ServiceWrite,
@@ -56,10 +55,11 @@ pub async fn list_variant_suppliers(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Vec<crate::domain::catalog::VariantSupplier>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     // Purchasing history follows the existing books-role permission boundary.
     catalog_write(&user)?;
     Ok(Json(
-        crate::domain::catalog::list_variant_suppliers(require_pool(&state.database)?, &id).await?,
+        crate::domain::catalog::list_variant_suppliers(&__tenant_pool, &id).await?,
     ))
 }
 
@@ -67,10 +67,9 @@ pub async fn list_base_units(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<CatalogBaseUnit>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    Ok(Json(
-        list_base_unit_records(require_pool(&state.database)?).await?,
-    ))
+    Ok(Json(list_base_unit_records(&__tenant_pool).await?))
 }
 
 pub async fn create_base_unit(
@@ -78,10 +77,11 @@ pub async fn create_base_unit(
     user: AuthUser,
     Json(body): Json<CatalogBaseUnitCreate>,
 ) -> Result<(StatusCode, Json<CatalogBaseUnit>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(create_base_unit_record(require_pool(&state.database)?, body).await?),
+        Json(create_base_unit_record(&__tenant_pool, body).await?),
     ))
 }
 
@@ -91,9 +91,10 @@ pub async fn update_base_unit(
     Path(id): Path<String>,
     Json(body): Json<CatalogBaseUnitPatch>,
 ) -> Result<Json<CatalogBaseUnit>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     Ok(Json(
-        update_base_unit_record(require_pool(&state.database)?, &id, body).await?,
+        update_base_unit_record(&__tenant_pool, &id, body).await?,
     ))
 }
 
@@ -101,10 +102,9 @@ pub async fn list_categories(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<CatalogCategory>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    Ok(Json(
-        list_category_records(require_pool(&state.database)?).await?,
-    ))
+    Ok(Json(list_category_records(&__tenant_pool).await?))
 }
 
 pub async fn create_category(
@@ -112,10 +112,11 @@ pub async fn create_category(
     user: AuthUser,
     Json(body): Json<CatalogCategoryWrite>,
 ) -> Result<(StatusCode, Json<CatalogCategory>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(create_category_record(require_pool(&state.database)?, body).await?),
+        Json(create_category_record(&__tenant_pool, body).await?),
     ))
 }
 
@@ -124,10 +125,9 @@ pub async fn preview_import(
     user: AuthUser,
     Json(body): Json<CatalogImportPreviewRequest>,
 ) -> Result<Json<CatalogImportPreview>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
-    Ok(Json(
-        preview_catalog_import(require_pool(&state.database)?, body).await?,
-    ))
+    Ok(Json(preview_catalog_import(&__tenant_pool, body).await?))
 }
 
 pub async fn commit_import(
@@ -135,10 +135,11 @@ pub async fn commit_import(
     user: AuthUser,
     Json(body): Json<CatalogImportCommitRequest>,
 ) -> Result<(StatusCode, Json<CatalogImportCommitResult>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(commit_catalog_import(require_pool(&state.database)?, &user.id, body).await?),
+        Json(commit_catalog_import(&__tenant_pool, &user.id, body).await?),
     ))
 }
 
@@ -146,8 +147,9 @@ pub async fn list_products(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<Product>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(list_product_records(pool).await?))
 }
 
@@ -156,8 +158,9 @@ pub async fn get_product(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Product>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(get_product_record(pool, &id).await?))
 }
 
@@ -166,8 +169,9 @@ pub async fn create_product(
     user: AuthUser,
     Json(body): Json<ProductCreate>,
 ) -> Result<(StatusCode, Json<Product>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(create_product_record(pool, &user.id, body).await?),
@@ -180,8 +184,9 @@ pub async fn update_product(
     Path(id): Path<String>,
     Json(body): Json<ProductPatch>,
 ) -> Result<Json<Product>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(update_product_record(pool, &id, body).await?))
 }
 
@@ -190,8 +195,9 @@ pub async fn list_product_trims(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Vec<ProductTrim>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(list_trim_records(pool, &id).await?))
 }
 
@@ -201,8 +207,9 @@ pub async fn create_product_trim(
     Path(id): Path<String>,
     Json(body): Json<TrimWrite>,
 ) -> Result<(StatusCode, Json<ProductTrim>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(create_trim_record(pool, &id, body).await?),
@@ -215,8 +222,9 @@ pub async fn update_product_trim(
     Path((product_id, trim_id)): Path<(String, String)>,
     Json(body): Json<TrimPatch>,
 ) -> Result<Json<ProductTrim>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let existing = crate::domain::catalog::get_trim(pool, &trim_id).await?;
     if existing.product_id != product_id {
         return Err(AppError::not_found("trim not found"));
@@ -229,8 +237,9 @@ pub async fn delete_product_trim(
     user: AuthUser,
     Path((product_id, trim_id)): Path<(String, String)>,
 ) -> Result<StatusCode, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     let trim = crate::domain::catalog::get_trim(pool, &trim_id).await?;
     if trim.product_id != product_id {
         return Err(AppError::not_found("trim not found"));
@@ -244,8 +253,9 @@ pub async fn list_variants(
     user: AuthUser,
     Query(query): Query<VariantQuery>,
 ) -> Result<Json<Vec<Variant>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(
         list_variant_records(pool, query.product_id.as_deref()).await?,
     ))
@@ -256,8 +266,9 @@ pub async fn list_product_variants(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Vec<Variant>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(list_variant_records(pool, Some(&id)).await?))
 }
 
@@ -267,8 +278,9 @@ pub async fn create_variant(
     Path(id): Path<String>,
     Json(body): Json<VariantWrite>,
 ) -> Result<(StatusCode, Json<Variant>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(create_variant_record(pool, &id, body).await?),
@@ -280,8 +292,9 @@ pub async fn get_variant(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Variant>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(get_variant_record(pool, &id).await?))
 }
 
@@ -290,8 +303,9 @@ pub async fn get_variant_by_barcode(
     user: AuthUser,
     Path(barcode): Path<String>,
 ) -> Result<Json<Variant>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(get_variant_by_barcode_record(pool, &barcode).await?))
 }
 
@@ -301,8 +315,9 @@ pub async fn update_variant(
     Path(id): Path<String>,
     Json(body): Json<VariantWrite>,
 ) -> Result<Json<Variant>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(update_variant_record(pool, &id, body).await?))
 }
 
@@ -312,9 +327,10 @@ pub async fn assign_variant_base_unit(
     Path(id): Path<String>,
     Json(body): Json<VariantBaseUnitWrite>,
 ) -> Result<Json<Variant>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     Ok(Json(
-        assign_variant_base_unit_record(require_pool(&state.database)?, &id, body).await?,
+        assign_variant_base_unit_record(&__tenant_pool, &id, body).await?,
     ))
 }
 
@@ -322,10 +338,9 @@ pub async fn list_unit_profiles(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<VariantUnitProfile>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    Ok(Json(
-        list_unit_profile_records(require_pool(&state.database)?).await?,
-    ))
+    Ok(Json(list_unit_profile_records(&__tenant_pool).await?))
 }
 
 pub async fn configure_variant_unit(
@@ -334,9 +349,10 @@ pub async fn configure_variant_unit(
     Path(id): Path<String>,
     Json(body): Json<ConfigureVariantUnitRequest>,
 ) -> Result<Json<VariantUnitProfile>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     Ok(Json(
-        configure_variant_unit_record(require_pool(&state.database)?, &user.id, &id, body).await?,
+        configure_variant_unit_record(&__tenant_pool, &user.id, &id, body).await?,
     ))
 }
 
@@ -346,10 +362,11 @@ pub async fn create_pack(
     Path(id): Path<String>,
     Json(body): Json<CreatePackRequest>,
 ) -> Result<(StatusCode, Json<CatalogPackVersion>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(create_pack_record(require_pool(&state.database)?, &user.id, &id, body).await?),
+        Json(create_pack_record(&__tenant_pool, &user.id, &id, body).await?),
     ))
 }
 
@@ -359,10 +376,11 @@ pub async fn revise_pack(
     Path(id): Path<String>,
     Json(body): Json<RevisePackRequest>,
 ) -> Result<(StatusCode, Json<CatalogPackVersion>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(revise_pack_record(require_pool(&state.database)?, &user.id, &id, body).await?),
+        Json(revise_pack_record(&__tenant_pool, &user.id, &id, body).await?),
     ))
 }
 
@@ -371,11 +389,12 @@ pub async fn validate_conversion(
     user: AuthUser,
     Json(body): Json<ValidateConversionRequest>,
 ) -> Result<Json<ConversionValidation>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     // Validation is read-only. Cashiers may inspect configured conversions but
     // cannot configure stock precision or create/revise pack definitions.
     catalog_read(&user)?;
     Ok(Json(
-        validate_conversion_record(require_pool(&state.database)?, body).await?,
+        validate_conversion_record(&__tenant_pool, body).await?,
     ))
 }
 
@@ -383,8 +402,9 @@ pub async fn list_services(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<Service>>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(list_service_records(pool).await?))
 }
 
@@ -393,8 +413,9 @@ pub async fn get_service(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Service>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_read(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(get_service_record(pool, &id).await?))
 }
 
@@ -403,8 +424,9 @@ pub async fn create_service(
     user: AuthUser,
     Json(body): Json<ServiceWrite>,
 ) -> Result<(StatusCode, Json<Service>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
         Json(create_service_record(pool, &user.id, body).await?),
@@ -417,7 +439,8 @@ pub async fn update_service(
     Path(id): Path<String>,
     Json(body): Json<ServiceWrite>,
 ) -> Result<Json<Service>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
-    let pool = require_pool(&state.database)?;
+    let pool = &__tenant_pool;
     Ok(Json(update_service_record(pool, &id, body).await?))
 }

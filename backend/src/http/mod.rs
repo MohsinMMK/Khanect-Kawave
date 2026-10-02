@@ -39,6 +39,21 @@ pub fn router(state: AppState) -> Router {
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/me", get(auth::me))
+        .route("/api/auth/sessions", get(auth::list_sessions))
+        .route(
+            "/api/auth/sessions/{id}",
+            axum::routing::delete(auth::revoke_session_route),
+        )
+        .route("/api/auth/businesses", get(auth::list_businesses))
+        .route("/api/auth/switch", post(auth::switch_business_route))
+        .route("/api/auth/password-change", post(auth::password_change))
+        .route("/api/auth/signup", post(auth::signup))
+        .route("/api/auth/signup/resend", post(auth::resend_setup))
+        .route("/api/auth/setup/approve", post(auth::setup_approve))
+        .route("/api/auth/password/forgot", post(auth::forgot_password))
+        .route("/api/auth/password/reset", post(auth::reset_confirm))
+        .route("/api/auth/caps/inspect", post(auth::inspect_capability))
+        .route("/api/auth/lifecycle-status", get(auth::lifecycle_status))
         .route("/api/pos/bootstrap", get(pos::bootstrap))
         .route("/api/pos/sell-bootstrap", get(pos::sell_bootstrap))
         .route("/api/users", get(users::list).post(users::create))

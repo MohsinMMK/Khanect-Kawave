@@ -23,7 +23,17 @@ async fn run() {
         .init();
 
     let database = connect_database(env::var("DATABASE_URL").ok().as_deref());
+    // Control plane first on a temporary pool (closed before state pools
+    // open), then legacy business migrations + seeds on the legacy pool.
     if let DatabaseState::Configured(pool) = &database {
+        if let Ok(url) = env::var("DATABASE_URL")
+            && let Err(error) = khanect_api::ensure_control_schema(&url).await
+        {
+            tracing::error!("control-plane migration failed");
+            let _ = error;
+            eprintln!("control-plane migration failed");
+            std::process::exit(1);
+        }
         if let Err(error) = migrate(pool).await {
             tracing::error!("database migration failed");
             let _ = error;
@@ -41,7 +51,21 @@ async fn run() {
     // R2=A: periodic expiry sweep. Expiry frees ATP at the instant even if
     // cleanup is delayed; this job only marks expired holds with audit
     // facts. Per-inventory-access sweeps cover correctness between runs.
-    if let khanect_api::DatabaseState::Configured(pool) = &database {
+    // Lane A: every active business sweeps through the tenant registry, not
+    // a global default. Legacy public pool first, then each ready managed
+    // business through its own pinned tenant pool (bounded cache).
+    let state = AppState::from_env(database);
+    // C2: bounded lifecycle recovery worker (activation/provisioning
+    // retry + sealed-mail drain). Wired here, never started by tests.
+    // Log-and-continue ticks; shutdown with the server.
+    if let khanect_api::DatabaseState::Configured(_) = &state.control {
+        let worker_state = state.clone();
+        tokio::spawn(async move {
+            khanect_api::lifecycle::run_recovery_worker(worker_state).await;
+        });
+    }
+    if let khanect_api::DatabaseState::Configured(pool) = &state.database {
+        let sweep_state = state.clone();
         let pool = pool.clone();
         tokio::spawn(async move {
             let mut timer = tokio::time::interval(std::time::Duration::from_secs(60));
@@ -57,6 +81,49 @@ async fn run() {
                 .flatten();
                 if let Some(actor) = actor {
                     let _ = khanect_api::reservations::sweep_expired(&pool, &actor).await;
+                }
+                // Managed businesses via registry leases (fail-closed per
+                // business; one bad entry never blocks the rest). The lease
+                // lives in `context`, so eviction cannot close it mid-sweep.
+                if let khanect_api::DatabaseState::Configured(control) = &sweep_state.control {
+                    let ready: Vec<(String, String)> = sqlx::query_as(
+                        "SELECT business_id, schema_name FROM kawave_control.businesses WHERE status = 'ready'",
+                    )
+                    .fetch_all(control)
+                    .await
+                    .unwrap_or_default();
+                    let base: Option<sqlx::postgres::PgConnectOptions> = sweep_state
+                        .database_url
+                        .as_deref()
+                        .and_then(|url| url.parse().ok());
+                    if let Some(base) = base {
+                        for (business_id, schema) in ready {
+                            if khanect_api::tenancy::validate_tenant_schema(&schema).is_err() {
+                                continue;
+                            }
+                            let context =
+                                khanect_api::tenancy::TenantContext::from_lease(match sweep_state
+                                    .tenants
+                                    .acquire(control, &base, &business_id)
+                                    .await
+                                {
+                                    Ok(lease) => lease,
+                                    Err(_) => continue,
+                                });
+                            let actor: Option<String> = sqlx::query_scalar(
+                                "SELECT id FROM users WHERE role = 'owner' AND is_active ORDER BY created_at LIMIT 1",
+                            )
+                            .fetch_optional(&context.pool)
+                            .await
+                            .ok()
+                            .flatten();
+                            if let Some(actor) = actor {
+                                let _ =
+                                    khanect_api::reservations::sweep_expired(&context.pool, &actor)
+                                        .await;
+                            }
+                        }
+                    }
                 }
             }
         });
@@ -76,7 +143,7 @@ async fn run() {
     tracing::info!("khanect-api listening on {addr}");
     axum::serve(
         listener,
-        app(AppState::from_env(database)).into_make_service_with_connect_info::<SocketAddr>(),
+        app(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await
