@@ -501,7 +501,7 @@ async fn transition_credit_note(
         return Ok(view);
     }
     if issue {
-        super::transaction_date::admit_today(&mut tx, actor).await?;
+        crate::domain::transaction_date::admit_today(&mut tx, actor).await?;
     }
     let sale: String =
         sqlx::query_scalar("SELECT original_sale_id FROM sale_credit_notes WHERE id=$1")

@@ -8,7 +8,7 @@ Future historical HTTP envelope adds optional `transaction_date: YYYY-MM-DD` and
 
 Supported historical roots will be direct opening, direct supplier purchase, direct sale (bank_transfer/on_account), and exactly customer_receipt/supplier_payment/customer_deposit/supplier_advance (bank_transfer only). Shared MoneyRequest must not enable refunds or expenses. Customer purchase/trade-in/corrections/cash/card/order fulfillment are historical-ineligible. Enabled lot/expiry configuration, configured promotions including ended rules, and warranty-creating paths including shop defaults reject until explicitly implemented/tested. No hidden date substitution or current-config-as-past assertion.
 
-All currently explicit dates reject in the foundation-only HTTP stage; supported endpoints are enabled together with their eligibility checks in milestone 2. S4 needs the narrow additional claim `backend/src/http/business.rs` for eligible handler envelope extraction: direct sale/purchase/opening/money handlers live there, not in pos.rs. Coordinator's supplied owned HTTP list includes mod.rs/pos.rs but omits business.rs. No edit to business.rs is made until this narrow claim is assigned. Existing route/auth/CSRF behavior remains intact.
+All currently explicit dates reject in the foundation-only HTTP stage; supported endpoints are enabled together with their eligibility checks in milestone 2. Parent/coordinator assigned S4 date-only changes in `backend/src/http/business.rs` for eligible handler envelope extraction. Direct sale/purchase/opening/money handlers live there, not in pos.rs. Preserve their existing auth, permissions and redaction. Existing route/auth/CSRF behavior remains intact.
 
 ## Domain interface available to other owners
 
