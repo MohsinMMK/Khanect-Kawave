@@ -456,9 +456,15 @@ pub async fn list_quote_deliveries(
         Capability::DeliveryRequest,
     )
     .await?;
-    let mut records = crate::document_delivery::repository::list(&pool, &access, &id)
-        .await
-        .map_err(delivery_error)?;
+    let mut records = crate::document_delivery::repository::list_for_snapshot(
+        &pool,
+        &access,
+        &id,
+        revision.revision_number,
+        &revision.snapshot_hash,
+    )
+    .await
+    .map_err(delivery_error)?;
     records.retain(|record| {
         same_quote_revision(
             &record.document_id,
@@ -680,7 +686,8 @@ fn render_quote_snapshot(
     revision: &QuoteRevisionView,
 ) -> Result<crate::document_delivery::contract::RenderSnapshot, AppError> {
     use crate::document_delivery::contract::{DisplayFact, RenderLine, RenderSnapshot};
-    use crate::domain::ledger::document_snapshot::{DocumentIdentity, render_document_sha256};
+    use crate::document_delivery::snapshot_adapter::recorded_identity_facts;
+    use crate::domain::ledger::document_snapshot::render_document_sha256;
     let document = &revision.render_document;
     if document.contract_version != 1
         || document.document_type != "quotation"
@@ -692,24 +699,6 @@ fn render_quote_snapshot(
     {
         return Err(AppError::internal());
     }
-    let identity = |party: &DocumentIdentity| {
-        [
-            party
-                .legal_name
-                .as_ref()
-                .map(|name| format!("Legal name: {name}")),
-            party
-                .contact_name
-                .as_ref()
-                .map(|name| format!("Contact: {name}")),
-            party.address.clone(),
-            party.phone.clone(),
-            party.email.clone(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-    };
     let snapshot = &revision.snapshot;
     let mut terms = Vec::new();
     if let Some(days) = document.terms.payment_terms_days {
@@ -748,12 +737,16 @@ fn render_quote_snapshot(
             .name
             .clone()
             .ok_or_else(AppError::internal)?,
-        business_identity: identity(&document.issuer),
+        business_identity: recorded_identity_facts(&document.issuer),
         customer_name: document
             .customer
             .as_ref()
             .and_then(|customer| customer.name.clone()),
-        customer_identity: document.customer.as_ref().map(identity).unwrap_or_default(),
+        customer_identity: document
+            .customer
+            .as_ref()
+            .map(recorded_identity_facts)
+            .unwrap_or_default(),
         references: snapshot
             .customer_reference
             .as_ref()
@@ -1324,7 +1317,7 @@ mod tests {
         .await
         .unwrap();
         // A busy newer revision must not consume the older revision's 100-row
-        // history budget. This currently exposes the pending S5 list primitive.
+        // history budget. S5 must filter the exact snapshot before LIMIT 100.
         let next_snapshot = render_quote_snapshot(scope.business_id, &next).unwrap();
         let mut tx = pool.begin().await.unwrap();
         for index in 0..101 {
