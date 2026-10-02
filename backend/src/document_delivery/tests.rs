@@ -696,9 +696,18 @@ fn accepted_offer_terms_reference_and_business_binding_are_preserved() {
             },
         )
         .unwrap();
-        assert!(html.contains("PO&lt;&amp;&gt;-42"));
-        assert!(html.contains("Agreed Arabic العربية text; deliver after approval"));
-        assert!(html.contains("Accepted payment terms (days)"));
+        assert_eq!(
+            html.contains("PO&lt;&amp;&gt;-42"),
+            template == Template::Detailed
+        );
+        assert_eq!(
+            html.contains("Agreed Arabic العربية text; deliver after approval"),
+            template == Template::Detailed
+        );
+        assert_eq!(
+            html.contains("Accepted payment terms (days)"),
+            template == Template::Detailed
+        );
     }
     assert!(matches!(
         super::snapshot_adapter::from_render_document("business_other", &document),
@@ -707,9 +716,24 @@ fn accepted_offer_terms_reference_and_business_binding_are_preserved() {
 }
 
 #[test]
-fn simple_quotation_keeps_offered_terms_validity_and_reference() {
+fn quotation_templates_keep_identity_terms_validity_and_reference() {
     let mut snapshot = fixture();
     snapshot.document_label = "Quotation".into();
+    snapshot.customer_name = Some("Frozen quote customer".into());
+    snapshot.business_identity = vec![
+        "Legal name: Frozen quote issuer LLC".into(),
+        "Contact name: Recorded quote issuer contact".into(),
+        "Frozen quote issuer address\nDoha, Qatar".into(),
+        "+974 4000 0000".into(),
+        "quote-issuer@example.invalid".into(),
+    ];
+    snapshot.customer_identity = vec![
+        "Legal name: Frozen quote customer LLC".into(),
+        "Contact name: Recorded quote customer contact".into(),
+        "Frozen quote customer address".into(),
+        "+974 5000 0000".into(),
+        "quote-customer@example.invalid".into(),
+    ];
     snapshot.terms = vec![
         DisplayFact {
             label: "Terms".into(),
@@ -724,22 +748,45 @@ fn simple_quotation_keeps_offered_terms_validity_and_reference() {
         label: "Customer reference".into(),
         value: "PO-QUOTE-42".into(),
     }];
-    let html = render_html(
-        &snapshot,
-        &ArtifactSelection {
-            template: Template::Simple,
-            ..selection()
-        },
-    )
-    .unwrap();
-    for value in [
-        "Exact offered line one\nExact offered line two",
-        "2026-11-01",
-        "PO-QUOTE-42",
-    ] {
-        assert!(html.contains(value));
+    let frozen_hash = request_hash(&snapshot).unwrap();
+    for paper in [Paper::A4, Paper::A5, Paper::Thermal] {
+        for template in [Template::Simple, Template::Detailed] {
+            let html = render_html(
+                &snapshot,
+                &ArtifactSelection {
+                    template,
+                    paper,
+                    template_version: 1,
+                },
+            )
+            .unwrap();
+            let body = html.split_once("</head>").unwrap().1;
+            for value in snapshot
+                .business_identity
+                .iter()
+                .chain(&snapshot.customer_identity)
+            {
+                assert!(
+                    body.contains(&escape_html(value)),
+                    "quotation identity hidden: {value}"
+                );
+            }
+            for value in [
+                "Frozen quote customer",
+                "Exact offered line one\nExact offered line two",
+                "2026-11-01",
+                "PO-QUOTE-42",
+                "20.01",
+            ] {
+                assert!(
+                    body.contains(value),
+                    "quotation frozen fact hidden: {value}"
+                );
+            }
+            assert!(body.contains("white-space:pre-wrap") || html.contains("white-space:pre-wrap"));
+            assert_eq!(request_hash(&snapshot).unwrap(), frozen_hash);
+        }
     }
-    assert!(html.contains("white-space:pre-wrap"));
 }
 
 #[test]
@@ -767,12 +814,30 @@ fn frozen_optional_party_profile_is_displayed_and_legacy_walkin_stays_optional()
                 },
             )
             .unwrap();
-            assert!(html.contains("Legal name: Frozen shop trading LLC"));
-            assert!(html.contains("Contact name: Recorded shop contact"));
-            assert!(html.contains("Legal name: Frozen customer trading &lt;&amp;&gt; LLC"));
-            assert!(html.contains("Contact name: Recorded customer contact"));
-            assert!(html.contains("Frozen address line one\nRecorded Doha address line two"));
-            assert!(html.contains("<p class=\"note\" dir=\"auto\">Frozen address line one"));
+            assert_eq!(
+                html.contains("Legal name: Frozen shop trading LLC"),
+                template == Template::Detailed
+            );
+            assert_eq!(
+                html.contains("Contact name: Recorded shop contact"),
+                template == Template::Detailed
+            );
+            assert_eq!(
+                html.contains("Legal name: Frozen customer trading &lt;&amp;&gt; LLC"),
+                template == Template::Detailed
+            );
+            assert_eq!(
+                html.contains("Contact name: Recorded customer contact"),
+                template == Template::Detailed
+            );
+            assert_eq!(
+                html.contains("Frozen address line one\nRecorded Doha address line two"),
+                template == Template::Detailed
+            );
+            assert_eq!(
+                html.contains("<p class=\"note\" dir=\"auto\">Frozen address line one"),
+                template == Template::Detailed
+            );
             assert!(html.contains("white-space:pre-wrap"));
         }
     }
@@ -793,4 +858,85 @@ fn frozen_optional_party_profile_is_displayed_and_legacy_walkin_stays_optional()
     assert!(html.contains("Walk-in customer"));
     assert!(!html.contains("Legal name:"));
     assert!(!html.contains("Contact name:"));
+}
+
+#[test]
+fn simple_receipt_and_detailed_invoice_follow_browser_visibility_fixture() {
+    use crate::domain::ledger::document_snapshot::{RenderDocument, render_document_sha256};
+    // S6's browser companion consumes these same canonical/visibility fixtures.
+    // Do not duplicate current party data or compare recomputed monetary values.
+    let policy: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/template-visibility-v1.json")).unwrap();
+    let case: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/a4-detailed-b2b.json")).unwrap();
+    let document: RenderDocument = serde_json::from_value(case["document"].clone()).unwrap();
+    let checksum = render_document_sha256(&document).unwrap();
+    let snapshot =
+        super::snapshot_adapter::from_render_document("business_alpha", &document).unwrap();
+    assert_eq!(snapshot.snapshot_checksum, checksum);
+    for paper in [Paper::A4, Paper::A5, Paper::Thermal] {
+        for template in [Template::Simple, Template::Detailed] {
+            let html = render_html(
+                &snapshot,
+                &ArtifactSelection {
+                    paper,
+                    template,
+                    template_version: 1,
+                },
+            )
+            .unwrap();
+            let body = html.split_once("</head>").unwrap().1;
+            for phrase in policy["visible_both"].as_array().unwrap() {
+                assert!(
+                    body.contains(&escape_html(phrase.as_str().unwrap())),
+                    "missing common fact {phrase}"
+                );
+            }
+            for phrase in policy["detailed_only"].as_array().unwrap() {
+                assert_eq!(
+                    body.contains(&escape_html(phrase.as_str().unwrap())),
+                    template == Template::Detailed,
+                    "identity/detail visibility differs from browser policy for {phrase}"
+                );
+            }
+            assert!(body.contains("3.0000"));
+            assert!(body.contains("Unit price QAR 0.01"));
+            assert!(body.contains("Subtotal QAR"));
+            assert!(body.contains("Total QAR"));
+            assert_eq!(
+                snapshot.totals.last().unwrap().value,
+                document.amounts.total
+            );
+            assert_eq!(
+                snapshot.payment_at_posting[0].value,
+                document.original_on_account
+            );
+            assert_eq!(snapshot.snapshot_checksum, checksum);
+        }
+    }
+    assert_eq!(render_document_sha256(&document).unwrap(), checksum);
+}
+
+#[test]
+fn simple_non_sales_documents_keep_existing_identity_presentation() {
+    let mut snapshot = fixture();
+    snapshot.customer_identity = vec!["Recorded other-document contact".into()];
+    for kind in ["Supplier bill", "Credit note", "Customer receipt"] {
+        snapshot.document_label = kind.into();
+        for paper in [Paper::A4, Paper::A5, Paper::Thermal] {
+            let html = render_html(
+                &snapshot,
+                &ArtifactSelection {
+                    template: Template::Simple,
+                    paper,
+                    template_version: 1,
+                },
+            )
+            .unwrap();
+            let body = html.split_once("</head>").unwrap().1;
+            assert!(body.contains("Doha, Qatar"));
+            assert!(body.contains("Recorded other-document contact"));
+            assert!(body.contains("20.01"));
+        }
+    }
 }

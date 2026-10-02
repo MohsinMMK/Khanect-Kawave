@@ -88,7 +88,9 @@
       "Current outstanding balance",
       "Cost of goods",
       "<script>alert",
-      "fixture@example.invalid"
+      "fixture@example.invalid",
+      "Doha, Qatar",
+      "+974 5550 0000"
     ],
     "page_count_min": 1,
     "page_count_max": 1,
