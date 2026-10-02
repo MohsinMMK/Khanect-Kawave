@@ -10,7 +10,7 @@
     },
     {
       "name": "a4-detailed-b2b",
-      "canonical_sha256": "06962ad031a01fb3d36bc33c45d1212046bb796618e13adc0805f518601565ba",
+      "canonical_sha256": "57422512fd09a66ef0e71dafd749de9443c37e0afc5beebb84bf66f41d4bd02b",
       "expected_total": "0.02",
       "file": "a4-detailed-b2b.json"
     },

@@ -70,10 +70,19 @@
     "references": {
       "originating_document_id": null,
       "linked_document_id": "fixture-accepted-quotation"
+    },
+    "accepted_offer": {
+      "business_id": "business_alpha",
+      "quote_id": "fixture-accepted-quotation",
+      "revision_id": "fixture-offer-revision",
+      "snapshot_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "offered_terms": "Agreed offer: repair after approval; retain customer reference.",
+      "customer_reference": "PO-ACCEPTED-42",
+      "payment_terms_days": 30
     }
   },
   "expected": {
-    "canonical_sha256": "06962ad031a01fb3d36bc33c45d1212046bb796618e13adc0805f518601565ba",
+    "canonical_sha256": "57422512fd09a66ef0e71dafd749de9443c37e0afc5beebb84bf66f41d4bd02b",
     "subtotal": "0.03",
     "discount": "0.01",
     "tax": "0.00",
@@ -89,7 +98,12 @@
       "0.02",
       "References and terms",
       "2026-11-01",
-      "30"
+      "30",
+      "Accepted offer terms",
+      "Agreed offer: repair after approval; retain customer reference.",
+      "Accepted customer reference",
+      "PO-ACCEPTED-42",
+      "Accepted payment terms (days)"
     ],
     "forbidden_text": [
       "Current outstanding balance",
