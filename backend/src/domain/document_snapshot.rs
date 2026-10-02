@@ -17,7 +17,7 @@ pub enum IdentityProvenance {
 pub struct DocumentIdentity {
     /// Known customer type captured at issue, omitted for legacy/unknown identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub entity_type: Option<super::party::PartyEntityType>,
+    pub entity_type: Option<crate::domain::party::PartyEntityType>,
     pub name: Option<String>,
     pub address: Option<String>,
     pub phone: Option<String>,
