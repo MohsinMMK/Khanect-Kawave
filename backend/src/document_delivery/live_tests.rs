@@ -1111,3 +1111,275 @@ async fn two_connection_pool_keeps_reserved_marker_and_ack_connection() {
     pool.close().await;
     observer.close().await;
 }
+
+struct CountingRenderer {
+    calls: Arc<AtomicUsize>,
+}
+impl PdfRenderer for CountingRenderer {
+    fn render(&self, _html: &str) -> DeliveryResult<Vec<u8>> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(fake_pdf())
+    }
+}
+struct CountingAdmissionTransport {
+    admissions: AtomicUsize,
+    blocked: BlockedTransport,
+}
+impl DocumentTransport for CountingAdmissionTransport {
+    fn admit(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<AdmissionDecision>> + Send + '_>> {
+        Box::pin(async move {
+            self.admissions.fetch_add(1, Ordering::SeqCst);
+            DisabledTransport.admit().await
+        })
+    }
+    fn send<'a>(
+        &'a self,
+        message: &'a DocumentMessage,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<TransportOutcome>> + Send + 'a>> {
+        self.blocked.send(message)
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "coordinator slot; owned PostgreSQL two-dispatcher cap=2 admission contention"]
+async fn two_dispatchers_defer_before_quota_claim_or_attempt_in_two_connection_pool() {
+    use std::time::Duration;
+    let _slot = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let observer = postgres.migrated_pool().await;
+    sqlx::query(
+        "CREATE TABLE delivery_test_authority(id integer PRIMARY KEY,eligible boolean NOT NULL)",
+    )
+    .execute(&observer)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO delivery_test_authority VALUES(1,true)")
+        .execute(&observer)
+        .await
+        .unwrap();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .acquire_timeout(Duration::from_secs(3))
+        .connect(&postgres.url)
+        .await
+        .unwrap();
+    let first = enqueue(&pool, "dispatcher-one").await;
+    let second = enqueue(&pool, "dispatcher-two").await;
+    let render_calls = Arc::new(AtomicUsize::new(0));
+    let renderer = Arc::new(CountingRenderer {
+        calls: render_calls.clone(),
+    });
+    let transport = Arc::new(CountingAdmissionTransport {
+        admissions: AtomicUsize::new(0),
+        blocked: BlockedTransport {
+            started: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+            calls: AtomicUsize::new(0),
+        },
+    });
+    let worker_pool = pool.clone();
+    let worker_transport = transport.clone();
+    let worker_renderer = renderer.clone();
+    let first_worker = tokio::spawn(async move {
+        service::process_one(
+            &worker_pool,
+            "business_alpha",
+            "worker_first",
+            worker_renderer,
+            &*worker_transport,
+            &LockedAuthorityGuard,
+        )
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(3), transport.blocked.started.notified())
+        .await
+        .unwrap();
+    assert_eq!(pool.size(), 2);
+    assert_eq!(pool.num_idle(), 0);
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(500),
+            service::process_one(
+                &pool,
+                "business_alpha",
+                "worker_second",
+                renderer.clone(),
+                &*transport,
+                &LockedAuthorityGuard
+            )
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .is_none()
+    );
+    assert_eq!(
+        transport.admissions.load(Ordering::SeqCst),
+        1,
+        "busy dispatcher cannot reserve quota"
+    );
+    assert_eq!(transport.blocked.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(render_calls.load(Ordering::SeqCst), 1);
+    let queued = repository::get(&observer, &access(), &second.document_id, &second.id)
+        .await
+        .unwrap();
+    assert_eq!(queued.status, DeliveryStatus::Queued);
+    assert_eq!(queued.attempts, 0);
+    assert_eq!(queued.version, second.version);
+    let attempts: i64 = sqlx::query_scalar("SELECT count(*) FROM document_delivery_attempts")
+        .fetch_one(&observer)
+        .await
+        .unwrap();
+    assert_eq!(attempts, 1);
+    transport.blocked.release.notify_one();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), first_worker)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+        Some(DeliveryStatus::ProviderAccepted)
+    );
+    transport.blocked.release.notify_one();
+    assert_eq!(
+        service::process_one(
+            &pool,
+            "business_alpha",
+            "worker_second",
+            renderer,
+            &*transport,
+            &LockedAuthorityGuard
+        )
+        .await
+        .unwrap(),
+        Some(DeliveryStatus::ProviderAccepted)
+    );
+    for view in [first, second] {
+        let completed = repository::get(&observer, &access(), &view.document_id, &view.id)
+            .await
+            .unwrap();
+        assert_eq!(completed.status, DeliveryStatus::ProviderAccepted);
+        assert_eq!(completed.attempts, 1);
+    }
+    assert_eq!(transport.admissions.load(Ordering::SeqCst), 2);
+    assert_eq!(transport.blocked.calls.load(Ordering::SeqCst), 2);
+    pool.close().await;
+    observer.close().await;
+}
+struct StalledAdmissionTransport {
+    started: tokio::sync::Notify,
+    admissions: AtomicUsize,
+    sends: AtomicUsize,
+}
+impl DocumentTransport for StalledAdmissionTransport {
+    fn admit(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<AdmissionDecision>> + Send + '_>> {
+        Box::pin(async move {
+            self.admissions.fetch_add(1, Ordering::SeqCst);
+            self.started.notify_one();
+            std::future::pending::<DeliveryResult<AdmissionDecision>>().await
+        })
+    }
+    fn send<'a>(
+        &'a self,
+        _message: &'a DocumentMessage,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<TransportOutcome>> + Send + 'a>> {
+        Box::pin(async move {
+            self.sends.fetch_add(1, Ordering::SeqCst);
+            Err(DeliveryError::Transport)
+        })
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "coordinator slot; owned PostgreSQL real stalled-admission timeout, no renderer/provider"]
+async fn stalled_admission_times_out_without_claim_attempt_render_or_send() {
+    use std::time::Duration;
+    let _slot = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    let view = enqueue(&pool, "stalled-admission").await;
+    let render_calls = Arc::new(AtomicUsize::new(0));
+    let renderer = Arc::new(CountingRenderer {
+        calls: render_calls.clone(),
+    });
+    let transport = Arc::new(StalledAdmissionTransport {
+        started: tokio::sync::Notify::new(),
+        admissions: AtomicUsize::new(0),
+        sends: AtomicUsize::new(0),
+    });
+    let worker_pool = pool.clone();
+    let worker_transport = transport.clone();
+    let worker_renderer = renderer.clone();
+    let started = std::time::Instant::now();
+    let worker = tokio::spawn(async move {
+        service::process_one(
+            &worker_pool,
+            "business_alpha",
+            "worker_stalled",
+            worker_renderer,
+            &*worker_transport,
+            &Guard { suppress: false },
+        )
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(2), transport.started.notified())
+        .await
+        .unwrap();
+    for after_timeout in [false, true] {
+        if after_timeout {
+            assert!(
+                tokio::time::timeout(Duration::from_secs(7), async {
+                    while !worker.is_finished() {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                })
+                .await
+                .is_ok()
+            );
+            assert!(started.elapsed() >= Duration::from_secs(5));
+        }
+        let untouched = repository::get(&pool, &access(), &view.document_id, &view.id)
+            .await
+            .unwrap();
+        assert_eq!(untouched.status, DeliveryStatus::Queued);
+        assert_eq!(untouched.attempts, 0);
+        assert_eq!(untouched.version, view.version);
+        let attempts: i64 = sqlx::query_scalar("SELECT count(*) FROM document_delivery_attempts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(attempts, 0);
+        let leased:bool=sqlx::query_scalar("SELECT lease_owner IS NOT NULL OR lease_until IS NOT NULL FROM document_deliveries WHERE id=$1").bind(&view.id).fetch_one(&pool).await.unwrap();
+        assert!(!leased);
+        assert_eq!(render_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(transport.sends.load(Ordering::SeqCst), 0);
+        assert_eq!(transport.admissions.load(Ordering::SeqCst), 1);
+    }
+    assert!(worker.await.unwrap().unwrap().is_none());
+    // The cancelled admission releases the dispatcher slot for real work.
+    let sends = Arc::new(AtomicUsize::new(0));
+    let accepted = Transport {
+        outcome: TransportOutcome::Accepted {
+            provider_message_id: "after-stalled-admission".into(),
+        },
+        calls: sends.clone(),
+    };
+    assert_eq!(
+        service::process_one(
+            &pool,
+            "business_alpha",
+            "worker_recovered",
+            renderer,
+            &accepted,
+            &Guard { suppress: false }
+        )
+        .await
+        .unwrap(),
+        Some(DeliveryStatus::ProviderAccepted)
+    );
+    assert_eq!(render_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(sends.load(Ordering::SeqCst), 1);
+    pool.close().await;
+}
