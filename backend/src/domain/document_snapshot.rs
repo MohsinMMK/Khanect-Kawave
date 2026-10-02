@@ -132,6 +132,33 @@ pub struct RenderDocument {
     /// pre-extension typed fixture digests remain byte-for-byte unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_offer: Option<RenderAcceptedOffer>,
+    /// Effective Qatar business date, captured only for new economic issues.
+    /// Omission means it was not recorded; never substitute issued_at here.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_render_transaction_date"
+    )]
+    pub transaction_date: Option<String>,
+    /// explicit or server_today. Legacy read fallbacks belong in the live DTO.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transaction_date_source: Option<String>,
+}
+
+fn deserialize_render_transaction_date<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    let value = Option::<String>::deserialize(deserializer)?;
+    if let Some(date) = &value {
+        let parsed = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+            .map_err(serde::de::Error::custom)?;
+        if date.len() != 10 || parsed.format("%Y-%m-%d").to_string() != *date {
+            return Err(serde::de::Error::custom(
+                "transaction_date must be YYYY-MM-DD",
+            ));
+        }
+    }
+    Ok(value)
 }
 
 /// Stable serde struct field order; no floating-point numbers or live fields.

@@ -1,0 +1,11 @@
+--- a/backend/src/domain/quote_approval.rs
++++ b/backend/src/domain/quote_approval.rs
+@@ -504,6 +504,8 @@
+             linked_document_id: None,
+         },
+         accepted_offer: None,
++        transaction_date: None,
++        transaction_date_source: None,
+     })
+ }
+ 
