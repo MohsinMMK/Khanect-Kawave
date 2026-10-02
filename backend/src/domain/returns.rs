@@ -25,7 +25,7 @@ use super::stock::{
     accessory_on_hand, insert_stock_event, issue_accessory, lock_variant, original_stock_location,
     return_accessory_at_cost, return_accessory_with_value,
 };
-use super::subledger::{allocate, entry_for_document, insert_entry};
+use super::subledger::{allocate, entry_for_document, insert_entry, lock_subledger_party};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SaleReturnRequest {
@@ -258,6 +258,9 @@ pub async fn post_sale_return(
     }
     reject_reversed_original(&mut tx, &request.original_sale_id).await?;
     let party_id: Option<String> = original.try_get("party_id")?;
+    if let Some(party) = &party_id {
+        lock_subledger_party(&mut tx, party).await?;
+    }
 
     let orig_lines = sqlx::query(
         "SELECT line_kind, variant_id, device_id, service_id, quantity, unit_price, unit_cost, line_amount, memo, identity_snapshot, pricing_snapshot
@@ -1124,6 +1127,9 @@ pub async fn post_purchase_return(
     }
     reject_reversed_original(&mut tx, &request.original_purchase_id).await?;
     let party_id: Option<String> = original.try_get("party_id")?;
+    if let Some(party) = &party_id {
+        lock_subledger_party(&mut tx, party).await?;
+    }
     let orig_lines = sqlx::query(
         "SELECT line_kind, variant_id, device_id, quantity, unit_cost, line_amount, identity_snapshot
          FROM document_lines WHERE document_id = $1",

@@ -116,8 +116,13 @@ successful posting; never reuse another business's cached projection.
 
 ## Allocation and reversal coordination
 
-Allocation callers prelock all existing involved documents in sorted ID order
-before balances/period/tender locks. Refund candidates are read without locks,
+Allocation callers prelock all existing involved documents in sorted ID order,
+then take a shared party guard before balances/period/tender locks. This avoids
+a late document foreign-key party lock inverting sale's party-before-period
+order; the shared guard also stabilizes party flags through posting. Reversals
+prelock every party present in the original header or journal in sorted order,
+including opening/accountant journals with no header party.
+Refund candidates are read without locks,
 then candidate and explicit-target documents are jointly prelocked; only those
 candidates are locked/consumed. This preserves FIFO without taking balance locks
 before document locks. Two original balance rows lock in sorted entry order;
@@ -159,7 +164,7 @@ copied; no proprietary licensing decision or hosted dependency was introduced.
 
 At this handoff, `cargo fmt --all -- --check` and `git diff --check` passed before
 the latest documentation/due-provenance addition; final formatting is repeated.
-Pure tests and nine ignored disposable DB regressions are implemented but have
+Pure tests and ten ignored disposable DB regressions are implemented but have
 not yet been compiled/run. Normal `./scripts/verify-local.sh`, S4 DB tests, S2
 combined rendering/AR tests, tenant/capability route tests and independent review
 remain required. Do not treat source readiness as acceptance.
@@ -173,13 +178,17 @@ cargo test domain::payments::credits::tests
 cargo test live_tests_payments_upgrade -- --ignored --test-threads=1
 ```
 
-DB regressions cover partial/split payments; two allocations racing; reverse
+DB regressions cover party-before-period ordering with a blocked-party/NOWAIT
+period probe; partial/split payments; two allocations racing; reverse
 target order across separate posting periods; return vs payment and ambiguous
 original rollback; reversal vs allocation; draft/replay/version/cancel/cap;
 concurrent credit issues and payment vs credit; paid allowance liability with
 separate refund; deposits/advances and dual-role customer AR/supplier AP. Every
 test uses OwnedTestPostgres and serialized LIVE_DB, never protected port 5433.
-Journal balance is asserted; service allowances produce no stock events. Final
+Journal balance is asserted; service allowances produce no stock events. S2
+stored credit renders are checked for zero quantity/price, positive recorded
+allowance, signed AR versus liability evidence, and immutability after a refund.
+Final
 rounding/actual inventory (new regression pending), cross-business authorization, public-projection,
 browser and aggregate release gates need fresh measured evidence on combined
 HEAD. Parent/coordinator owns scheduling, independent final review and publication.

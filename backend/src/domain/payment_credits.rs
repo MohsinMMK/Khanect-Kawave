@@ -14,7 +14,7 @@ use super::super::ledger::{
     post_ledger, require_idempotency_key,
 };
 use super::super::subledger::{
-    allocate, entry_for_document, insert_entry, lock_allocation_documents,
+    allocate, entry_for_document, insert_entry, lock_allocation_documents, lock_subledger_party,
 };
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -313,7 +313,9 @@ async fn original_party(tx: &mut Transaction<'_, Postgres>, id: &str) -> Result<
             "credit original must be a posted QAR sale",
         ));
     }
-    row.try_get::<Option<String>,_>("party_id")?.ok_or_else(||AppError::validation("standalone credit requires an original customer; use linked returns for walk-in refunds"))
+    let party = row.try_get::<Option<String>,_>("party_id")?.ok_or_else(||AppError::validation("standalone credit requires an original customer; use linked returns for walk-in refunds"))?;
+    lock_subledger_party(tx, &party).await?;
+    Ok(party)
 }
 
 async fn line_entitlement(

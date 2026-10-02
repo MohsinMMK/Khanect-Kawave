@@ -4,13 +4,13 @@
   "s2_imported": false,
   "validation": "format and diff checks only; unit/DB/normal checks pending scheduled slot",
   "files": {
-    "backend/src/domain/payments.rs": "589f811d840f0d0d71439f909ca1f4cb3ce77fd2e6bdb06907ab7250dfed370e",
-    "backend/src/domain/returns.rs": "c1909b4bdf10f814dccae99ab2be3471f649c77eb4df5610366e753038a0d3bf",
-    "backend/src/domain/reversal.rs": "430135491b4c1b4408bbbfa6ba4df52e146cff47da7669ac2b7ca693e6eaac72",
-    "backend/src/domain/subledger.rs": "510439f447ae03c6f6f649078b4bd8c783a58c96f284225b3467e92d87fe0cd8",
-    "backend/src/domain/payment_credits.rs": "1fe84e1d5a6b8c4a463526fbe95926de459cbdc8045acec35a676ad167a729a7",
-    "backend/src/live_tests_payments_upgrade.rs": "9fe5da3240b3c48941282a7a181f4d5506a1dc3ef26f82ec2c9e7b357050f9b9",
+    "backend/src/domain/payments.rs": "b2417c2a8a010202b6079bf704e34818b341da1dd656de9be3085c1c91741bae",
+    "backend/src/domain/returns.rs": "2c41b0b4b0296b740f9373c1e480d986bc87b860b4237bfb53a36b00a684d251",
+    "backend/src/domain/reversal.rs": "392c49d0d5d4bf2a0fbe33ca111a44a414b8f431b091d7be737fcd6ea6855be8",
+    "backend/src/domain/subledger.rs": "cea244c88325018ff0d09918599975614573fc10778bc8ea0f2ea1e2050f7f5f",
+    "backend/src/domain/payment_credits.rs": "1559c11cef450aafad5f0947516b5ce9b0aa05d6abe3371af1afa566582a8308",
+    "backend/src/live_tests_payments_upgrade.rs": "cd8ec01b9f1a8505e8592df3c99fada378ea7c94659ad03f7e27e9c24c65448d",
     "backend/migrations/0057_sale_credit_notes.sql": "bad386f4ccf64128a9aed27d7c86be0160baf449e45991c584de767ba90133b0",
-    "docs/payment-credit-contract.md": "b77c01776505589c15dad77de426b8d3a5ff963fbe7fe6bb3689592f457c29fb"
+    "docs/payment-credit-contract.md": "3f3e93a90427063d1026dc4bcdcd6c081233bb608fb1f8c00596fea486573125"
   }
 }
