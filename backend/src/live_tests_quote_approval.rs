@@ -402,6 +402,9 @@ use crate::domain::sales_work::{
 };
 use crate::test_support::{LIVE_DB, OwnedTestPostgres, wait_until_ready};
 
+const QUOTE_FIXTURE_OFFERED_TERMS: &str =
+    "Supply the agreed service after approval; payment due 30 days after invoice posting.";
+
 async fn fixture(pool: &sqlx::PgPool) -> String {
     bootstrap_owner(pool, "quote_owner", "correct-horse-battery")
         .await
@@ -457,7 +460,7 @@ async fn issued(scope: &QuoteBusinessScope<'_>, actor: &str, key: &str) -> Quote
             revalidation_token: draft.revalidation_token,
             price_action: "keep".into(),
             expires_at: Utc::now() + Duration::hours(1),
-            terms: None,
+            terms: Some(QUOTE_FIXTURE_OFFERED_TERMS.into()),
             customer_reference: Some("PO-100".into()),
         },
     )
@@ -529,6 +532,12 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
     assert_eq!(revision.snapshot.gross, "21.00");
     assert_eq!(revision.snapshot.discount, "2.10");
     assert_eq!(revision.snapshot.net, "18.90");
+    assert_eq!(
+        revision.snapshot.terms.as_deref(),
+        Some(QUOTE_FIXTURE_OFFERED_TERMS)
+    );
+    assert!(revision.render_document.accepted_offer.is_none());
+
     let link = grant(&scope, &actor, &revision, Duration::minutes(30)).await;
     sqlx::raw_sql("UPDATE services SET base_selling_price=99.00,name='Changed service' WHERE id='quote-service';UPDATE promotions SET is_active=FALSE WHERE id='quote-promo';UPDATE parties SET display_name='Changed customer',phone='87654321',email='changed@example.com',customer_payment_terms_days=1 WHERE id='quote-customer';UPDATE shop_settings SET shop_name='Changed Shop' WHERE id=1").execute(&pool).await.unwrap();
     let public = view_customer_quote(&scope, &revision.quote_id, link.secret.delivery_secret())
@@ -735,6 +744,26 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
     assert_eq!(
         sale.document.render_document.issuer.name.as_deref(),
         Some("Frozen Shop")
+    );
+    let offer = sale
+        .document
+        .render_document
+        .accepted_offer
+        .as_ref()
+        .unwrap();
+    assert_eq!(offer.business_id, scope.business_id);
+    assert_eq!(offer.quote_id, revision.quote_id);
+    assert_eq!(offer.revision_id, revision.revision_id);
+    assert_eq!(offer.snapshot_hash, revision.snapshot_hash);
+    assert_eq!(
+        offer.offered_terms.as_deref(),
+        Some(QUOTE_FIXTURE_OFFERED_TERMS)
+    );
+    assert_eq!(offer.customer_reference.as_deref(), Some("PO-100"));
+    assert_eq!(offer.payment_terms_days, Some(30));
+    assert_eq!(
+        replay.document.render_document.accepted_offer.as_ref(),
+        Some(offer)
     );
     let terms: (i32, String, bool) = sqlx::query_as("SELECT se.payment_terms_days_snapshot,se.payment_terms_snapshot_source,se.due_on=(d.posted_at AT TIME ZONE 'UTC')::date+30 FROM subledger_entries se JOIN documents d ON d.id=se.document_id WHERE se.document_id=$1 AND se.entry_kind='receivable'")
         .bind(&sale.document.id).fetch_one(&pool).await.unwrap();

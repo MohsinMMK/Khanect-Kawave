@@ -499,6 +499,7 @@ pub fn canonical_quote_document(
             originating_document_id: None,
             linked_document_id: None,
         },
+        accepted_offer: None,
     })
 }
 
