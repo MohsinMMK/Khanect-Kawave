@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test"
 import {
   emptyPartyProfile,
   partyProfile,
+  partyEntityType,
   partyProfileErrors,
   partyProfilePatch,
 } from "./party-profile"
@@ -58,5 +59,14 @@ describe("S2 optional commercial profile", () => {
       contact_name: expect.any(String),
       address: expect.any(String),
     })
+  })
+})
+
+describe("party entity classification", () => {
+  it("preserves unknown legacy responses without guessing", () => {
+    expect(partyEntityType({})).toBe("unknown")
+    expect(partyEntityType({ entity_type: "unknown" })).toBe("unknown")
+    expect(partyEntityType({ entity_type: "company" })).toBe("company")
+    expect(partyEntityType({ entity_type: "person" })).toBe("person")
   })
 })

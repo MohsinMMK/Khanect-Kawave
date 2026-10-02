@@ -563,11 +563,117 @@ describe("saved commercial party profile", () => {
       )
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Edit party" }))
+    expect(screen.getByRole("radio", { name: "Person" })).not.toBeChecked()
+    expect(screen.getByRole("radio", { name: "Company" })).not.toBeChecked()
     const address = await screen.findByLabelText("Address (optional)")
     await user.clear(address)
     await user.click(screen.getByRole("button", { name: "Save" }))
     expect(patches[0]).toMatchObject({ address: null })
     expect(patches[0]).not.toHaveProperty("legal_name")
     expect(patches[0]).not.toHaveProperty("contact_name")
+    expect(patches[0]).not.toHaveProperty("entity_type")
   })
+})
+
+describe("explicit customer entity type", () => {
+  it("creates a company with a separate contact through the directory form", async () => {
+    const posted: Record<string, unknown>[] = []
+    const created = {
+      ...supplier,
+      id: "company-1",
+      display_name: "Demo Devices Company",
+      entity_type: "company",
+      is_customer: true,
+      is_supplier: false,
+      is_active: true,
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/parties") && init?.method === "POST") {
+          if (typeof init.body !== "string")
+            throw new Error("Expected JSON party body")
+          posted.push(JSON.parse(init.body))
+          return json(created, 201)
+        }
+        if (input.endsWith("/api/parties"))
+          return json(posted.length ? [created] : [])
+        if (input.endsWith("/api/parties/company-1")) return json(created)
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPartiesList()
+    await user.click(await screen.findByRole("button", { name: "Add party" }))
+    expect(
+      screen.getByRole("textbox", { name: "Person name" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("radio", { name: "Company" }))
+    await user.type(
+      screen.getByRole("textbox", { name: "Company name" }),
+      "Demo Devices Company"
+    )
+    await user.type(
+      screen.getByLabelText("Contact person (optional)"),
+      "Demo purchasing contact"
+    )
+    await user.click(screen.getByRole("button", { name: "Save party" }))
+    expect(posted[0]).toMatchObject({
+      display_name: "Demo Devices Company",
+      entity_type: "company",
+      contact_name: "Demo purchasing contact",
+      is_customer: true,
+      is_supplier: false,
+    })
+  })
+})
+
+it("corrects explicit type without changing buyer name, contact or commercial roles", async () => {
+  const saved = {
+    ...supplier,
+    entity_type: "company",
+    display_name: "Demo billed buyer",
+    contact_name: "Demo contact",
+    is_customer: true,
+    is_supplier: false,
+    is_active: true,
+  }
+  const patches: Record<string, unknown>[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.endsWith("/api/parties/p1")) {
+        if (init?.method === "PATCH") {
+          if (typeof init.body !== "string")
+            throw new Error("Expected JSON patch")
+          patches.push(JSON.parse(init.body))
+        }
+        return json(saved)
+      }
+      if (input.includes("/activity"))
+        return json({ rows: [], has_more: false })
+      return json([])
+    })
+  )
+  const user = userEvent.setup()
+  renderParty()
+  await user.click(await screen.findByRole("button", { name: "Edit party" }))
+  expect(screen.getByRole("radio", { name: "Company" })).toBeChecked()
+  await user.click(screen.getByRole("radio", { name: "Person" }))
+  expect(screen.getByRole("textbox", { name: "Person name" })).toHaveValue(
+    "Demo billed buyer"
+  )
+  expect(screen.getByLabelText("Contact name (optional)")).toHaveValue(
+    "Demo contact"
+  )
+  await user.click(screen.getByRole("button", { name: "Save" }))
+  expect(patches[0]).toMatchObject({
+    entity_type: "person",
+    display_name: "Demo billed buyer",
+    is_customer: true,
+    is_supplier: false,
+  })
+  expect(patches[0]).not.toHaveProperty("contact_name")
 })

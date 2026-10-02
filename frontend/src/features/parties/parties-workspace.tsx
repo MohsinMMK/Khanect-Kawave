@@ -1,7 +1,10 @@
+import { PartyEntityFields, type PartyEntityType } from "./party-entity-fields"
 import { PartyProfileFields } from "./party-profile-fields"
 import {
   emptyPartyProfile,
+  partyNameLabel,
   partyProfile,
+  partyEntityType,
   partyProfileErrors,
   partyProfileFields,
   partyProfilePatch,
@@ -18,7 +21,7 @@ import {
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField } from "@/components/search-field"
 import { PartyImportSheet } from "./party-import-sheet"
-import { useMemo, useState, useSyncExternalStore } from "react"
+import { useMemo, useRef, useState, useSyncExternalStore } from "react"
 import {
   ArrowRight01Icon,
   ArrowLeft01Icon,
@@ -162,6 +165,11 @@ function partySourceLabel(source: Party["source_context"]): string {
 function PartyRoleBadges({ party }: { party: Party }) {
   return (
     <span className="flex flex-wrap gap-2">
+      {partyEntityType(party) !== "unknown" ? (
+        <Badge variant="outline">
+          {partyEntityType(party) === "company" ? "Company" : "Person"}
+        </Badge>
+      ) : null}
       {party.is_customer ? <Badge variant="secondary">Customer</Badge> : null}
       {party.is_supplier ? <Badge variant="outline">Supplier</Badge> : null}
     </span>
@@ -622,7 +630,10 @@ function PartyAccountPanel({
                 party[name] ? (
                   <div key={name}>
                     <dt className="text-xs font-medium text-foreground/60">
-                      {label}
+                      {party.entity_type === "company" &&
+                      name === "contact_name"
+                        ? "Contact person"
+                        : label}
                     </dt>
                     <dd
                       dir="auto"
@@ -737,7 +748,7 @@ function PartyAccountPanel({
         )}
       </div>
       <PartyEditSheet
-        key={`${party.id}:${party.display_name}:${party.is_customer}:${party.is_supplier}:${party.is_active}:${party.notes}:${party.phone}:${party.email}:${party.legal_name}:${party.address}:${party.contact_name}:${editOpen}`}
+        key={`${party.id}:${party.display_name}:${party.is_customer}:${party.is_supplier}:${party.is_active}:${party.notes}:${party.phone}:${party.email}:${party.legal_name}:${party.address}:${party.contact_name}:${party.entity_type}:${editOpen}`}
         party={party}
         books={books}
         customerGroups={customerGroups.data ?? []}
@@ -1074,6 +1085,8 @@ function PartyCreateSheet({
   const [phone, setPhone] = useState("")
   const [email, setEmail] = useState("")
   const [notes, setNotes] = useState("")
+  const nameInputRef = useRef<HTMLInputElement>(null)
+  const [entityType, setEntityType] = useState<PartyEntityType>("person")
   const [commercialProfile, setCommercialProfile] = useState(emptyPartyProfile)
   const commercialErrors = partyProfileErrors(commercialProfile)
   const parsedCustomerTerms = parseTermsDays(customerTerms)
@@ -1091,6 +1104,7 @@ function PartyCreateSheet({
         const created = await businessAction(() =>
           createParty({
             display_name: value.display_name.trim(),
+            entity_type: entityType,
             is_customer: value.is_customer,
             is_supplier: value.is_supplier,
             phone: phone.trim(),
@@ -1127,7 +1141,9 @@ function PartyCreateSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="Add party"
+      initialFocusRef={nameInputRef}
       dirty={
+        entityType !== "person" ||
         form.state.values.display_name.trim() !== "" ||
         !form.state.values.is_customer ||
         form.state.values.is_supplier ||
@@ -1161,7 +1177,7 @@ function PartyCreateSheet({
                 Object.keys(commercialErrors).length > 0
               }
             >
-              Save party
+              {isSubmitting ? "Saving…" : "Save party"}
             </Button>
           )}
         </form.Subscribe>
@@ -1174,18 +1190,28 @@ function PartyCreateSheet({
       }}
     >
       <FieldGroup density="comfortable">
+        <PartyEntityFields
+          idPrefix="party"
+          value={entityType}
+          onChange={setEntityType}
+          disabled={form.state.isSubmitting}
+        />
         <form.Field
           name="display_name"
           validators={{
-            onSubmit: ({ value }) => requiredTrimmed(value, "Name"),
+            onSubmit: ({ value }) =>
+              requiredTrimmed(value, partyNameLabel(entityType)),
           }}
         >
           {(field) => (
             <Field
               data-invalid={field.state.meta.errors.length > 0 || undefined}
             >
-              <FieldLabel htmlFor="party-name">Name</FieldLabel>
+              <FieldLabel htmlFor="party-name">
+                {partyNameLabel(entityType)}
+              </FieldLabel>
               <Input
+                ref={nameInputRef}
                 id="party-name"
                 aria-invalid={field.state.meta.errors.length > 0}
                 value={field.state.value}
@@ -1244,6 +1270,7 @@ function PartyCreateSheet({
           </form.Subscribe>
         </FieldSet>
         <PartyProfileFields
+          entityType={entityType}
           idPrefix="party-profile"
           value={commercialProfile}
           onChange={setCommercialProfile}
@@ -1422,6 +1449,10 @@ function PartyEditSheet({
   books: boolean
   customerGroups: CustomerGroup[]
 }) {
+  const nameInputRef = useRef<HTMLInputElement>(null)
+  const [entityType, setEntityType] = useState<PartyEntityType>(() =>
+    partyEntityType(party)
+  )
   const [commercialProfile, setCommercialProfile] = useState(() =>
     partyProfile(party)
   )
@@ -1448,6 +1479,9 @@ function PartyEditSheet({
     mutationFn: () =>
       updateParty(party.id, {
         display_name: name.trim(),
+        ...(entityType !== partyEntityType(party)
+          ? { entity_type: entityType }
+          : {}),
         is_customer: isCustomer,
         is_supplier: isSupplier,
         notes,
@@ -1474,6 +1508,7 @@ function PartyEditSheet({
   })
 
   const dirty =
+    entityType !== partyEntityType(party) ||
     name !== party.display_name ||
     isCustomer !== party.is_customer ||
     isSupplier !== party.is_supplier ||
@@ -1496,6 +1531,7 @@ function PartyEditSheet({
       open={open}
       onOpenChange={onOpenChange}
       title={`Edit ${party.display_name}`}
+      initialFocusRef={nameInputRef}
       dirty={dirty}
       pending={save.isPending}
       footer={
@@ -1511,21 +1547,34 @@ function PartyEditSheet({
           }
           onClick={() => save.mutate()}
         >
-          Save
+          {save.isPending ? "Saving…" : "Save"}
         </Button>
       }
     >
       <FieldGroup density="comfortable">
+        <PartyEntityFields
+          idPrefix="edit-party"
+          value={entityType}
+          onChange={setEntityType}
+          disabled={save.isPending}
+        />
         <Field data-invalid={nameError || undefined}>
-          <FieldLabel htmlFor="edit-name">Name</FieldLabel>
+          <FieldLabel htmlFor="edit-name">
+            {partyNameLabel(entityType)}
+          </FieldLabel>
           <Input
+            ref={nameInputRef}
             id="edit-name"
             aria-invalid={nameError}
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
           {nameError ? (
-            <FieldError errors={[{ message: "Name is required" }]} />
+            <FieldError
+              errors={[
+                { message: `${partyNameLabel(entityType)} is required` },
+              ]}
+            />
           ) : null}
         </Field>
         <FieldSet data-invalid={roleError || undefined} density="compact">
@@ -1553,6 +1602,7 @@ function PartyEditSheet({
           ) : null}
         </FieldSet>
         <PartyProfileFields
+          entityType={entityType}
           idPrefix="edit-profile"
           value={commercialProfile}
           onChange={setCommercialProfile}

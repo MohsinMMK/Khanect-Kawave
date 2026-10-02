@@ -1,6 +1,7 @@
 import QRCode from "react-qr-code"
 import {
   invoiceCustomerName,
+  invoiceCustomerLabel,
   invoiceTaxNote,
   invoiceIssuerName,
   invoiceIdentityNote,
@@ -145,7 +146,7 @@ export function CustomerInvoice({
       </header>
       <div className="invoice-paper-meta">
         <div>
-          <span>Customer</span>
+          <span>{invoiceCustomerLabel(document)}</span>
           <strong dir="auto">{invoiceCustomerName(document, partyName)}</strong>
         </div>
         <div>
@@ -241,7 +242,10 @@ function IdentityContact({ identity }: { identity: DocumentIdentity | null }) {
         <p dir="auto">Legal name: {identity.legal_name}</p>
       ) : null}
       {identity.contact_name ? (
-        <p dir="auto">Contact: {identity.contact_name}</p>
+        <p dir="auto">
+          {identity.entity_type === "company" ? "Contact person" : "Contact"}:{" "}
+          {identity.contact_name}
+        </p>
       ) : null}
       {identity.address ? (
         <p dir="auto" className="whitespace-pre-line">

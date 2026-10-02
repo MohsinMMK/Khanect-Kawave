@@ -1,6 +1,14 @@
+import { PartyEntityFields, type PartyEntityType } from "./party-entity-fields"
+import { PartyProfileFields } from "./party-profile-fields"
+import {
+  emptyPartyProfile,
+  partyNameLabel,
+  partyProfileErrors,
+  partyProfilePatch,
+} from "@/lib/party-profile"
 import { Checkbox } from "@/components/ui/checkbox"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
@@ -38,6 +46,10 @@ export function QuickPartySheet({
   onSelected: (partyId: string) => void | Promise<void>
 }) {
   const queryClient = useQueryClient()
+  const nameInputRef = useRef<HTMLInputElement>(null)
+  const [entityType, setEntityType] = useState<PartyEntityType>("person")
+  const [commercialProfile, setCommercialProfile] = useState(emptyPartyProfile)
+  const commercialErrors = partyProfileErrors(commercialProfile)
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
   const [email, setEmail] = useState("")
@@ -68,6 +80,8 @@ export function QuickPartySheet({
     mutationFn: () =>
       createParty({
         display_name: name.trim(),
+        entity_type: entityType,
+        ...partyProfilePatch(commercialProfile),
         is_customer: kind !== "supplier",
         is_supplier: kind !== "customer",
         phone: phone.trim(),
@@ -87,6 +101,8 @@ export function QuickPartySheet({
   })
 
   function reset() {
+    setEntityType("person")
+    setCommercialProfile(emptyPartyProfile)
     setName("")
     setPhone("")
     setEmail("")
@@ -100,19 +116,28 @@ export function QuickPartySheet({
   const canCreate =
     name.trim().length > 0 &&
     (!possibleMatches.length || confirmedDistinct) &&
-    !create.isPending
+    !create.isPending &&
+    Object.keys(commercialErrors).length === 0
 
   return (
     <FormSheet
       open={open}
       onOpenChange={onOpenChange}
       title={`Add ${roleLabel}`}
-      dirty={Boolean(name || phone || email || notes)}
+      initialFocusRef={nameInputRef}
+      dirty={Boolean(
+        entityType !== "person" ||
+        name ||
+        phone ||
+        email ||
+        notes ||
+        Object.values(commercialProfile).some(Boolean)
+      )}
       pending={create.isPending}
       onDiscard={reset}
       footer={
         <Button type="submit" disabled={!canCreate}>
-          Save and select
+          {create.isPending ? "Saving…" : "Save and select"}
         </Button>
       }
       form={{
@@ -123,9 +148,18 @@ export function QuickPartySheet({
       }}
     >
       <FieldGroup density="comfortable">
+        <PartyEntityFields
+          idPrefix="quick-party"
+          value={entityType}
+          onChange={setEntityType}
+          disabled={create.isPending}
+        />
         <Field>
-          <FieldLabel htmlFor="quick-party-name">Name</FieldLabel>
+          <FieldLabel htmlFor="quick-party-name">
+            {partyNameLabel(entityType)}
+          </FieldLabel>
           <Input
+            ref={nameInputRef}
             id="quick-party-name"
             required
             maxLength={200}
@@ -136,6 +170,15 @@ export function QuickPartySheet({
             }}
           />
         </Field>
+        {entityType === "company" ||
+        Object.values(commercialProfile).some(Boolean) ? (
+          <PartyProfileFields
+            idPrefix="quick-party-profile"
+            entityType={entityType}
+            value={commercialProfile}
+            onChange={setCommercialProfile}
+          />
+        ) : null}
         <Field>
           <FieldLabel htmlFor="quick-party-phone">Phone</FieldLabel>
           <Input

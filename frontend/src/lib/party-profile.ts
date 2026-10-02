@@ -1,4 +1,21 @@
-import type { Party } from "./types"
+import type { Party, PartyEntityType } from "./types"
+
+export function partyNameLabel(entityType: PartyEntityType) {
+  return entityType === "company"
+    ? "Company name"
+    : entityType === "person"
+      ? "Person name"
+      : "Name"
+}
+
+/** Older responses remain unclassified; never guess from names, roles or volume. */
+export function partyEntityType(
+  party: Pick<Party, "entity_type">
+): PartyEntityType {
+  return party.entity_type === "person" || party.entity_type === "company"
+    ? party.entity_type
+    : "unknown"
+}
 
 export type PartyCommercialProfile = {
   legal_name: string

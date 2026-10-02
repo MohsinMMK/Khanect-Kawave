@@ -588,3 +588,42 @@ describe("recorded commercial identity", () => {
     expect(view.container).not.toHaveTextContent("Contact:")
   })
 })
+
+describe("company billed buyer", () => {
+  it.each(["1.0000", "400.0000"])(
+    "keeps recorded company identity primary at quantity %s",
+    (quantity) => {
+      const doc = frozenInvoice()
+      const snapshot = doc.render_document!
+      snapshot.customer = {
+        ...snapshot.customer!,
+        entity_type: "company",
+        name: "Recorded Demo Company",
+        contact_name: "Recorded purchasing contact",
+      }
+      snapshot.lines[0]!.quantity = quantity
+      const original = JSON.stringify(snapshot)
+      const view = render(
+        <CustomerInvoice
+          document={doc}
+          partyName="Current renamed person"
+          template="detailed"
+        />
+      )
+      const buyer = screen.getByText("Billed company").parentElement!
+      expect(buyer).toHaveTextContent("Recorded Demo Company")
+      expect(buyer).not.toHaveTextContent("Recorded purchasing contact")
+      expect(
+        screen.getByText("Contact person: Recorded purchasing contact")
+      ).toBeInTheDocument()
+      expect(view.container).not.toHaveTextContent("Current renamed person")
+      expect(JSON.stringify(snapshot)).toBe(original)
+      view.rerender(<CustomerInvoice document={doc} template="simple" />)
+      expect(screen.getByText("Recorded Demo Company")).toBeInTheDocument()
+      expect(view.container).not.toHaveTextContent(
+        "Recorded purchasing contact"
+      )
+      expect(JSON.stringify(snapshot)).toBe(original)
+    }
+  )
+})
