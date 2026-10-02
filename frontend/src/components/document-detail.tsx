@@ -40,7 +40,7 @@ import {
 } from "@/components/ui/tooltip"
 import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
 import { moneyEqual, sumMoney } from "@/lib/money"
-import { formatQatarPostedOn } from "@/lib/posted-on"
+import { documentDateFacts } from "@/lib/render-document-dates"
 import { staffLabel } from "@/lib/staff-labels"
 import { cn } from "@/lib/utils"
 import type { DocumentView } from "@/lib/types"
@@ -58,6 +58,7 @@ export function DocumentDetail({
   onPrint?: () => void
   presentation?: "embedded" | "page"
 }) {
+  const dates = documentDateFacts(document)
   const lineTotal = sumMoney(document.lines.map((line) => line.line_amount))
   const onAccountTotal = document.original_on_account
   const tenderTotal = sumMoney(
@@ -111,9 +112,18 @@ export function DocumentDetail({
               </dd>
             </div>
             <div className="col-start-1 flex min-w-0 flex-col items-start gap-1 print:flex-row print:flex-wrap print:items-baseline print:justify-between print:gap-2">
-              <dt className="text-muted-foreground">Posted</dt>
+              <dt className="text-muted-foreground">Transaction date</dt>
               <dd>
-                <bdi>{formatQatarPostedOn(document.posted_at)}</bdi>
+                <bdi>{dates.transactionDate}</bdi>
+              </dd>
+              <dd className="text-muted-foreground">
+                {dates.transactionDateNote}
+              </dd>
+            </div>
+            <div className="col-start-1 flex min-w-0 flex-col items-start gap-1 print:flex-row print:flex-wrap print:items-baseline print:justify-between print:gap-2">
+              <dt className="text-muted-foreground">Recorded at (Qatar)</dt>
+              <dd>
+                <bdi>{dates.recordedAt}</bdi>
               </dd>
             </div>
             <div className="col-start-1 flex min-w-0 flex-wrap items-center gap-2 print:justify-between">

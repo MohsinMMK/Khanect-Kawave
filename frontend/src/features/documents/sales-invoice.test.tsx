@@ -8,6 +8,7 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { formatQatarPostedOn } from "@/lib/posted-on"
 import { unrecordedLineIdentity, type DocumentView } from "@/lib/types"
 import { CustomerInvoice } from "./customer-invoice"
 import { InvoicePrint } from "./invoice-print"
@@ -459,7 +460,8 @@ describe("frozen document contract v1", () => {
         "Business at issue",
         "Customer at issue",
         "SI-TEST-42",
-        "13 September 2026",
+        "Original transaction date unavailable",
+        formatQatarPostedOn("2026-09-13T09:00:00Z"),
         "Identity recorded at issue.",
         "Frozen cable",
         "3 pc × QAR 7.00",
@@ -477,7 +479,7 @@ describe("frozen document contract v1", () => {
       expect(screen.getAllByText("QAR 19.99")).toHaveLength(3)
       for (const value of [
         "CURRENT-NUMBER",
-        "2 October 2026",
+        formatQatarPostedOn("2026-10-02T10:00:00Z"),
         "Changed current customer",
         "Changed current business",
         "Posted phone",
@@ -626,4 +628,82 @@ describe("company billed buyer", () => {
       expect(JSON.stringify(snapshot)).toBe(original)
     }
   )
+})
+
+describe("frozen economic date in document preview/print", () => {
+  function datedInvoice() {
+    const doc = frozenInvoice()
+    return {
+      ...doc,
+      posted_at: "2030-01-01T00:00:00Z",
+      render_document: {
+        ...doc.render_document!,
+        issued_at: "2026-10-02T10:00:00Z",
+        transaction_date: "2026-06-01",
+        transaction_date_source: "explicit" as const,
+        backdate_reason: "PRIVATE-DATE-REASON",
+        transaction_sequence: 884414,
+      },
+    }
+  }
+  it.each(["simple", "detailed"] as const)(
+    "keeps frozen June date and actual October recorded time in %s output",
+    (template) => {
+      const doc = datedInvoice()
+      const before = JSON.stringify(doc.render_document)
+      const { container } = render(
+        <CustomerInvoice document={doc} template={template} />
+      )
+      expect(container).toHaveTextContent("Transaction date1 June 2026")
+      expect(container).toHaveTextContent("Transaction date entered by staff.")
+      expect(container).toHaveTextContent("Recorded at (Qatar)")
+      expect(container).toHaveTextContent(
+        formatQatarPostedOn("2026-10-02T10:00:00Z")
+      )
+      expect(container).not.toHaveTextContent("2030")
+      expect(container).not.toHaveTextContent("backdate_reason")
+      expect(container).not.toHaveTextContent("transaction_sequence")
+      expect(container).not.toHaveTextContent("PRIVATE-DATE-REASON")
+      expect(container).not.toHaveTextContent("884414")
+      expect(JSON.stringify(doc.render_document)).toBe(before)
+    }
+  )
+  it("keeps screen header and posting timeline tied to the sealed actual issue time", async () => {
+    const { container } = await renderScreen(datedInvoice())
+    const header = container.querySelector(".invoice-screen-header")!
+    expect(header).toHaveTextContent("Transaction date: 1 June 2026")
+    expect(header).toHaveTextContent("Recorded at (Qatar):")
+    expect(header).toHaveTextContent(
+      formatQatarPostedOn("2026-10-02T10:00:00Z")
+    )
+    expect(container.querySelector(".invoice-timeline")).toHaveTextContent(
+      formatQatarPostedOn("2026-10-02T10:00:00Z")
+    )
+    expect(header).not.toHaveTextContent("2030")
+  })
+  it("uses identical frozen date facts in preview and offscreen A4/A5/80 mm print copies", async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<InvoicePrint document={datedInvoice()} />)
+    await user.click(screen.getByRole("button", { name: "Print receipt" }))
+    const dialog = await screen.findByRole("dialog")
+    for (const paper of ["a4", "a5", "thermal"]) {
+      await user.selectOptions(
+        within(dialog).getByLabelText("Paper size"),
+        paper
+      )
+      const preview = dialog.querySelector(".customer-invoice")!
+      const printed = document.querySelector(
+        ".invoice-print-root .customer-invoice"
+      )!
+      for (const output of [preview, printed]) {
+        expect(output).toHaveTextContent("1 June 2026")
+        expect(output).toHaveTextContent("Recorded at (Qatar)")
+        expect(output).toHaveTextContent(
+          formatQatarPostedOn("2026-10-02T10:00:00Z")
+        )
+        expect(output).not.toHaveTextContent("2030")
+      }
+    }
+    unmount()
+  })
 })

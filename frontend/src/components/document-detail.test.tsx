@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vite-plus/test"
 
 import { TooltipProvider } from "@/components/ui/tooltip"
+import type { RenderDocument } from "@/lib/render-document"
 import { DocumentDetail } from "./document-detail"
 import { lineIdentityLines } from "@/lib/line-identity"
 import type {
@@ -406,5 +407,66 @@ describe("lineIdentityLines", () => {
     )
     expect(parts).toEqual(["QA Phone", "SKU QA-PHONE", "IMEI 111111111111111"])
     expect(parts.join(" ")).not.toContain("RENAMED")
+  })
+})
+
+describe("generic frozen document dates", () => {
+  it("prints supplier effective date separately from actual recording without internal provenance fields", () => {
+    const frozen: RenderDocument = {
+      contract_version: 1,
+      document_id: "purchase",
+      document_type: "supplier_purchase",
+      document_number: "PO-1",
+      snapshot_version: 1,
+      identity_provenance: "recorded_at_issue",
+      issuer: { name: "Frozen shop", address: null, phone: null, email: null },
+      customer: null,
+      party_id: "p1",
+      currency: "QAR",
+      issued_at: "2026-10-02T10:00:00Z",
+      transaction_date: "2026-06-01",
+      transaction_date_source: "explicit",
+      tax_status: "not_configured",
+      tax_applied: false,
+      lines: [],
+      amounts: {
+        subtotal: "0.00",
+        discount: "0.00",
+        tax: "0.00",
+        total: "0.00",
+      },
+      original_on_account: "0.00",
+      terms: { payment_terms_days: null, due_on: null, provenance: "unknown" },
+      references: { originating_document_id: null, linked_document_id: null },
+    }
+    const withInternalFields = {
+      ...frozen,
+      backdate_reason: "PRIVATE-DATE-REASON",
+      transaction_sequence: 884414,
+    }
+    const { container } = render(
+      <DocumentDetail
+        document={saleDoc({
+          doc_type: "supplier_purchase",
+          posted_at: "2030-01-01T00:00:00Z",
+          render_document: withInternalFields,
+        })}
+      />
+    )
+    expect(container).toHaveTextContent("Transaction date1 June 2026")
+    expect(container).toHaveTextContent("Transaction date entered by staff.")
+    expect(container).toHaveTextContent("Recorded at (Qatar)")
+    expect(container).toHaveTextContent("13:00")
+    expect(container).not.toHaveTextContent("2030")
+    expect(container).not.toHaveTextContent("PRIVATE-DATE-REASON")
+    expect(container).not.toHaveTextContent("884414")
+  })
+  it("labels the missing historical date rather than borrowing the live recorded date", () => {
+    render(<DocumentDetail document={saleDoc()} />)
+    expect(
+      screen.getByText("Original transaction date unavailable")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Recorded at (Qatar)")).toBeInTheDocument()
+    expect(screen.getByText("1 Jan 2026, 03:00")).toBeInTheDocument()
   })
 })

@@ -65,6 +65,9 @@ export type RenderDocument = {
     customer_reference: string | null
     payment_terms_days: number | null
   } | null
+  /** S2 frozen date v1: absent/null on old snapshots; never derive from issued_at. */
+  transaction_date?: string | null
+  transaction_date_source?: "explicit" | "server_today" | null
   references: {
     originating_document_id: string | null
     linked_document_id: string | null
