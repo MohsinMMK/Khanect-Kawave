@@ -1383,3 +1383,114 @@ async fn stalled_admission_times_out_without_claim_attempt_render_or_send() {
     assert_eq!(sends.load(Ordering::SeqCst), 1);
     pool.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "coordinator slot; owned PostgreSQL snapshot history filtering before limit"]
+async fn snapshot_history_filters_revision_hash_business_and_document_before_limit() {
+    let _slot = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    let target_snapshot = fixture();
+    let target_access = access();
+    let target = enqueue(&pool, "history_older_target").await;
+
+    let mut alternate_hash = target_snapshot.clone();
+    alternate_hash.snapshot_checksum = "c".repeat(64);
+    let mut other_document = target_snapshot.clone();
+    other_document.document_id = "history_other_document".into();
+    let mut other_business = target_snapshot.clone();
+    other_business.business_id = "business_beta".into();
+    let other_access = DeliveryAccess {
+        business_id: other_business.business_id.clone(),
+        actor_id: target_access.actor_id.clone(),
+    };
+    let mut tx = pool.begin().await.unwrap();
+    for (context, snapshot, key) in [
+        (&target_access, &alternate_hash, "history_alternate_hash"),
+        (&target_access, &other_document, "history_other_document"),
+        (&other_access, &other_business, "history_other_business"),
+    ] {
+        repository::enqueue(&mut tx, context, snapshot, &request(key), None)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    // Newer revisions must not consume the old revision's bounded history page.
+    let mut newer_snapshot = target_snapshot.clone();
+    newer_snapshot.snapshot_version = 2;
+    newer_snapshot.snapshot_checksum = "b".repeat(64);
+    let mut tx = pool.begin().await.unwrap();
+    for ordinal in 0..101 {
+        let mut new_request = request(&format!("history_newer_{ordinal}"));
+        new_request.expected_snapshot_version = 2;
+        repository::enqueue(&mut tx, &target_access, &newer_snapshot, &new_request, None)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let generic = repository::list(&pool, &target_access, &target_snapshot.document_id)
+        .await
+        .unwrap();
+    assert_eq!(generic.len(), 100);
+    assert!(!generic.iter().any(|item| item.id == target.id));
+    let scoped = repository::list_for_snapshot(
+        &pool,
+        &target_access,
+        &target_snapshot.document_id,
+        1,
+        &target_snapshot.snapshot_checksum,
+    )
+    .await
+    .unwrap();
+    assert_eq!(scoped.len(), 1);
+    assert_eq!(scoped[0].id, target.id);
+    let recent = repository::list_for_snapshot(
+        &pool,
+        &target_access,
+        &target_snapshot.document_id,
+        2,
+        &newer_snapshot.snapshot_checksum,
+    )
+    .await
+    .unwrap();
+    assert_eq!(recent.len(), 100);
+    assert!(recent.iter().all(|item| item.snapshot_version == 2
+        && item.snapshot_checksum == newer_snapshot.snapshot_checksum));
+    assert!(
+        repository::list_for_snapshot(
+            &pool,
+            &target_access,
+            &target_snapshot.document_id,
+            1,
+            &"d".repeat(64)
+        )
+        .await
+        .unwrap()
+        .is_empty()
+    );
+    assert!(matches!(
+        repository::list_for_snapshot(
+            &pool,
+            &target_access,
+            &target_snapshot.document_id,
+            -1,
+            &target_snapshot.snapshot_checksum
+        )
+        .await,
+        Err(DeliveryError::Validation(_))
+    ));
+    assert!(matches!(
+        repository::list_for_snapshot(
+            &pool,
+            &target_access,
+            &target_snapshot.document_id,
+            1,
+            "invalid_hash"
+        )
+        .await,
+        Err(DeliveryError::Validation(_))
+    ));
+    pool.close().await;
+}
