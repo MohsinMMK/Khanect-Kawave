@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
   InputGroup,
@@ -11,7 +12,8 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
@@ -427,8 +429,12 @@ export function TradeInWorkspace({
       })
       queryClient.setQueryData(keys.document(view.sale.id), view.sale)
       queryClient.setQueryData(keys.document(view.purchase.id), view.purchase)
-      void queryClient.invalidateQueries({ queryKey: ["documents"] })
-      void queryClient.invalidateQueries({ queryKey: ["devices"] })
+      void queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["documents"]),
+      })
+      void queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["devices"]),
+      })
       void queryClient.invalidateQueries({
         queryKey: keys.party(
           view.sale.party_id ?? view.purchase.party_id ?? partyId
@@ -452,7 +458,9 @@ export function TradeInWorkspace({
         ),
       })
       void queryClient.invalidateQueries({ queryKey: keys.cash })
-      void queryClient.invalidateQueries({ queryKey: ["reports"] })
+      void queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["reports"]),
+      })
     },
   })
 

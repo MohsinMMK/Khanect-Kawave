@@ -288,3 +288,168 @@ describe("InvoicePrint", () => {
     expect(document.querySelector(".invoice-print-root")).toBeNull()
   })
 })
+
+function frozenInvoice(): DocumentView {
+  return invoice({
+    render_document: {
+      contract_version: 1,
+      document_id: "sale-test",
+      document_type: "sale",
+      document_number: "SI-TEST-42",
+      snapshot_version: 1,
+      identity_provenance: "recorded_at_issue",
+      issuer: {
+        name: "Business at issue",
+        address: "Original business address",
+        phone: null,
+        email: "billing@original.test",
+      },
+      party_id: "customer-1",
+      customer: {
+        name: "Customer at issue",
+        address: "Original customer address",
+        phone: "+974 4000 0000",
+        email: "customer@original.test",
+      },
+      currency: "QAR",
+      issued_at: "2026-09-13T09:00:00Z",
+      tax_status: "not_configured",
+      tax_applied: false,
+      lines: [
+        {
+          line_no: 1,
+          line_kind: "accessory",
+          quantity: "3.0000",
+          unit_price: "7.00",
+          gross_amount: "21.00",
+          net_amount: "19.99",
+          identity: {
+            recorded_at_posting: true,
+            brand: null,
+            product_name: "Frozen cable",
+            variant_name: null,
+            sku: "FROZEN-1",
+            service_name: null,
+            base_unit_name: null,
+            base_unit_symbol: "pc",
+            pack_name: null,
+            pack_symbol: null,
+            transaction_quantity: null,
+            transaction_unit_price: null,
+            imeis: [],
+            serial: null,
+          },
+        },
+      ],
+      amounts: {
+        subtotal: "21.00",
+        discount: "1.01",
+        tax: "0.00",
+        total: "19.99",
+      },
+      original_on_account: "4.00",
+      terms: {
+        payment_terms_days: 14,
+        due_on: "2026-09-27",
+        provenance: "recorded",
+      },
+      references: { originating_document_id: null, linked_document_id: null },
+    },
+  })
+}
+
+describe("frozen document contract v1", () => {
+  it("renders original identities, canonical lines and exact amounts after profiles change", () => {
+    const { container } = render(
+      <CustomerInvoice
+        document={{ ...frozenInvoice(), doc_number: "CURRENT-NUMBER" }}
+        partyName="Renamed customer"
+        shopName="Renamed business"
+        template="detailed"
+      />
+    )
+    expect(
+      screen.getByRole("heading", { name: "Business at issue" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Customer at issue")).toBeInTheDocument()
+    expect(screen.getByText("Frozen cable")).toBeInTheDocument()
+    expect(container).toHaveTextContent("SI-TEST-42")
+    expect(container).not.toHaveTextContent("CURRENT-NUMBER")
+    expect(screen.getByText("customer@original.test")).toBeInTheDocument()
+    expect(screen.getByText("Due 2026-09-27")).toBeInTheDocument()
+    expect(container).toHaveTextContent("QAR 19.99")
+    expect(container).toHaveTextContent("QAR 4.00")
+    expect(container).not.toHaveTextContent("QAR 400.00")
+    expect(container).not.toHaveTextContent("Posted phone")
+    expect(container).not.toHaveTextContent("Renamed customer")
+    expect(container).not.toHaveTextContent("Renamed business")
+    expect(container).not.toHaveTextContent("PRIVATE-COST-ACCOUNT")
+  })
+  it("keeps walk-in simple receipt free of optional rich contact and terms blocks", () => {
+    const doc = frozenInvoice()
+    doc.party_id = null
+    doc.render_document = {
+      ...doc.render_document!,
+      party_id: null,
+      customer: null,
+    }
+    render(<CustomerInvoice document={doc} template="simple" />)
+    expect(screen.getByRole("heading", { name: "Receipt" })).toBeInTheDocument()
+    expect(screen.getByText("Walk-in customer")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("region", { name: "Details recorded at issue" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("billing@original.test")).not.toBeInTheDocument()
+  })
+  it("marks legacy identity as unavailable instead of substituting today's profiles", () => {
+    const doc = frozenInvoice()
+    doc.render_document = {
+      ...doc.render_document!,
+      snapshot_version: 0,
+      identity_provenance: "legacy_unknown",
+      issuer: { name: null, address: null, phone: null, email: null },
+      customer: { name: null, address: null, phone: null, email: null },
+    }
+    render(
+      <CustomerInvoice
+        document={doc}
+        partyName="Current customer"
+        shopName="Current shop"
+      />
+    )
+    expect(
+      screen.getByText("Original customer identity unavailable")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", {
+        name: "Original business identity unavailable",
+      })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Current customer")).not.toBeInTheDocument()
+    expect(screen.queryByText("Current shop")).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/Original identity was not recorded/)
+    ).toBeInTheDocument()
+  })
+})
+
+describe("accepted offer evidence", () => {
+  it("prints the accepted reference and offered terms only in the detailed historical template", () => {
+    const doc = frozenInvoice()
+    doc.render_document!.accepted_offer = {
+      business_id: "business",
+      quote_id: "quote",
+      revision_id: "revision",
+      snapshot_hash: "a".repeat(64),
+      offered_terms: "Approved delivery on Friday",
+      customer_reference: "CUSTOMER-PO-42",
+      payment_terms_days: 14,
+    }
+    const view = render(<CustomerInvoice document={doc} template="detailed" />)
+    expect(view.container).toHaveTextContent("CUSTOMER-PO-42")
+    expect(view.container).toHaveTextContent("Approved delivery on Friday")
+    view.rerender(<CustomerInvoice document={doc} template="simple" />)
+    expect(view.container).not.toHaveTextContent("CUSTOMER-PO-42")
+    expect(view.container).not.toHaveTextContent("Approved delivery on Friday")
+  })
+})

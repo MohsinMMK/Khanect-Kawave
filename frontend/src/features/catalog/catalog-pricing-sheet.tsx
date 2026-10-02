@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"

@@ -18,7 +18,8 @@ import {
   Search01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "sonner"
 
 import { AccountField } from "@/components/account-field"

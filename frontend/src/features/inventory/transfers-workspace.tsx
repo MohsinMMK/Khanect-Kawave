@@ -1,6 +1,8 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
 import { PeriodField } from "@/components/period-field"
@@ -113,7 +115,7 @@ export function TransfersWorkspace() {
     enabled: canUse,
   })
   const devices = useQuery({
-    queryKey: ["devices", "transfer-choices"],
+    queryKey: businessQueryKey(["devices", "transfer-choices"]),
     queryFn: () => fetchDevices(),
     enabled: canUse,
   })

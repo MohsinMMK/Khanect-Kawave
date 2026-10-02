@@ -1,7 +1,9 @@
+import { sessionRuntime } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
   Add01Icon,
@@ -267,6 +269,7 @@ export function PurchaseOrdersWorkspace({
 
   const saveMutation = useMutation({
     mutationFn: async ({ confirm }: { confirm: boolean }) => {
+      const capture = sessionRuntime.capture()
       await Promise.all(
         lines
           .filter((line) => line.pack_version_id)
@@ -277,6 +280,7 @@ export function PurchaseOrdersWorkspace({
             })
           )
       )
+      capture.assertCurrent()
       const bodyLines = lines.map(({ local_id: _localId, ...line }) => line)
       const saved = editing
         ? await updatePurchaseOrder(editing.id, {
@@ -293,6 +297,7 @@ export function PurchaseOrdersWorkspace({
             memo,
             lines: bodyLines,
           })
+      capture.assertCurrent()
       if (!confirm) return saved
       setLastSavedOrder(saved)
       return confirmPurchaseOrder(saved.id, saved.version)

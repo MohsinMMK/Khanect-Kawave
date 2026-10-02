@@ -31,11 +31,30 @@ import type {
 
 import { SettingsWorkspace } from "./settings-workspace"
 
-const authState = { role: "owner" as Role }
+const authState = { role: "owner" as Role, managed: false }
 
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
-    user: { id: "u-owner", username: "owner", role: authState.role },
+    user: {
+      id: "u-owner",
+      username: "owner",
+      role: authState.role,
+      ...(authState.managed
+        ? {
+            identity: {
+              kind: "managed",
+              email: "admin@example.test",
+              email_verified: true,
+              display_name: "Admin",
+            },
+            current_business: {
+              business_id: "business-test",
+              display_name: "Business test",
+            },
+            capabilities: ["member_manage"],
+          }
+        : {}),
+    },
     isLoading: false,
     isError: false,
     login: vi.fn(),
@@ -52,6 +71,7 @@ afterEach(() => {
 
 beforeEach(() => {
   authState.role = "owner"
+  authState.managed = false
 })
 
 function json(data: unknown, status = 200) {
@@ -474,6 +494,28 @@ describe("SettingsWorkspace", () => {
     ).toBeVisible()
     expect(screen.getByText("Tax treatment")).toBeInTheDocument()
     expect(screen.queryByText("4 of 4 staff shown")).not.toBeInTheDocument()
+  })
+
+  it("uses canonical managed team APIs and never requests legacy users", async () => {
+    authState.managed = true
+    const urls: string[] = []
+    mockSettingsApi((url) => {
+      urls.push(url)
+      if (url.endsWith("/api/business/team"))
+        return json({ members: [], invitations: [] })
+      return null
+    })
+    const user = userEvent.setup()
+    renderSettings()
+    await screen.findByText("Business admin required")
+    await user.click(screen.getByRole("button", { name: "Team" }))
+    await screen.findByText("No members were returned.")
+    expect(screen.getByRole("button", { name: "Invite member" })).toBeEnabled()
+    expect(urls.some((url) => url.endsWith("/api/business/team"))).toBe(true)
+    expect(urls.some((url) => url.endsWith("/api/users"))).toBe(false)
+    expect(
+      screen.queryByRole("button", { name: "Add user" })
+    ).not.toBeInTheDocument()
   })
 
   it("creates an empty location through review without exposing stock controls", async () => {

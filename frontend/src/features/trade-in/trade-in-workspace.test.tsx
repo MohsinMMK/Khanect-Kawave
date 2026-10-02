@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
@@ -302,9 +303,15 @@ describe("TradeInWorkspace", () => {
     expect(
       await screen.findByRole("heading", { name: "Trade-in posted" })
     ).toBeInTheDocument()
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["documents"] })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["devices"] })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["reports"] })
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: businessQueryKey(["documents"]),
+    })
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: businessQueryKey(["devices"]),
+    })
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: businessQueryKey(["reports"]),
+    })
     expect(screen.getByRole("link", { name: "View sale" })).toHaveAttribute(
       "href",
       "/documents/sale-doc"

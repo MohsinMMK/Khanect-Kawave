@@ -1,5 +1,12 @@
 import QRCode from "react-qr-code"
-import { invoiceCustomerName, invoiceTaxNote } from "./invoice-labels"
+import {
+  invoiceCustomerName,
+  invoiceTaxNote,
+  invoiceIssuerName,
+  invoiceIdentityNote,
+  invoiceRecordedAccount,
+} from "./invoice-labels"
+import type { DocumentTemplate, DocumentIdentity } from "@/lib/render-document"
 
 import { MoneyText } from "@/components/money-text"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
@@ -8,6 +15,7 @@ import { moneyEqual } from "@/lib/money"
 import { formatPostedOn } from "@/lib/posted-on"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DocumentView } from "@/lib/types"
+import { invoiceDisplayLines } from "./invoice-lines"
 
 export type InvoicePaper = "a4" | "a5" | "thermal"
 
@@ -15,20 +23,26 @@ export type CustomerInvoiceProps = {
   document: DocumentView
   partyName?: string
   shopName?: string
+  template?: DocumentTemplate
+  defaults?: { template: DocumentTemplate; paper: InvoicePaper }
+  /** Device-local defaults, scoped by server-authorized business and staff. */
+  preferenceScope?: string
 }
 
 export function InvoiceItems({
   document,
 }: Pick<CustomerInvoiceProps, "document">) {
+  const documentNumber =
+    document.render_document?.document_number ?? document.doc_number
   const totals = invoiceTotals(document)
-  const items = document.lines.filter((line) => line.line_kind !== "account")
+  const items = invoiceDisplayLines(document)
   return (
     <div className="invoice-items">
       <table>
         <caption className="sr-only">Invoice items</caption>
         <thead>
           <tr className="invoice-repeat-reference">
-            <th colSpan={2}>Invoice {document.doc_number}</th>
+            <th colSpan={2}>Invoice {documentNumber}</th>
           </tr>
           <tr>
             <th scope="col">Item / quantity</th>
@@ -111,18 +125,22 @@ export function CustomerInvoice({
   document,
   partyName,
   shopName,
+  template = "detailed",
 }: CustomerInvoiceProps) {
+  const documentNumber =
+    document.render_document?.document_number ?? document.doc_number
   const totals = invoiceTotals(document)
+  const recordedAccount = invoiceRecordedAccount(document)
   const payments = document.settlements.filter(
     (item) => item.method !== "on_account"
   )
   return (
     <article className="customer-invoice" aria-label="Customer invoice">
       <header className="invoice-paper-header">
-        <h1 dir="auto">{shopName || "Shop name unavailable"}</h1>
+        <h1 dir="auto">{invoiceIssuerName(document, shopName)}</h1>
         <div>
-          <h2>Invoice</h2>
-          <p dir="auto">{document.doc_number}</p>
+          <h2>{template === "simple" ? "Receipt" : "Invoice"}</h2>
+          <p dir="auto">{documentNumber}</p>
         </div>
       </header>
       <div className="invoice-paper-meta">
@@ -133,10 +151,18 @@ export function CustomerInvoice({
         <div>
           <span>Invoice date</span>
           <strong>
-            <bdi>{formatPostedOn(document.posted_at)}</bdi>
+            <bdi>
+              {formatPostedOn(
+                document.render_document?.issued_at ?? document.posted_at
+              )}
+            </bdi>
           </strong>
         </div>
       </div>
+      <p className="invoice-paper-note">{invoiceIdentityNote(document)}</p>
+      {template === "detailed" && document.render_document ? (
+        <InvoiceSnapshotDetails document={document} />
+      ) : null}
       {document.status !== "posted" && (
         <p dir="auto" className="invoice-paper-status">
           Status: {staffLabel(document.status)}
@@ -168,19 +194,18 @@ export function CustomerInvoice({
                 )}
               </div>
             ))}
-            {!moneyEqual(document.original_on_account, "0.00") && (
+            {!moneyEqual(recordedAccount, "0.00") && (
               <div>
                 <dt>On account at sale</dt>
                 <dd>
-                  <MoneyText value={document.original_on_account} />
+                  <MoneyText value={recordedAccount} />
                 </dd>
               </div>
             )}
           </dl>
-          {payments.length === 0 &&
-            moneyEqual(document.original_on_account, "0.00") && (
-              <p dir="auto">No payment recorded.</p>
-            )}
+          {payments.length === 0 && moneyEqual(recordedAccount, "0.00") && (
+            <p dir="auto">No payment recorded.</p>
+          )}
           <p dir="auto" className="invoice-paper-note">
             Amounts recorded at sale. Later payments are not included.
           </p>
@@ -195,15 +220,79 @@ export function CustomerInvoice({
       </div>
       <footer className="invoice-paper-footer">
         <QRCode
-          value={document.doc_number}
+          value={documentNumber}
           size={80}
-          title={`Invoice reference ${document.doc_number}`}
+          title={`Invoice reference ${documentNumber}`}
         />
         <div>
           <strong>Keep this invoice for your records.</strong>
-          <p dir="auto">Invoice reference: {document.doc_number}</p>
+          <p dir="auto">Invoice reference: {documentNumber}</p>
         </div>
       </footer>
     </article>
+  )
+}
+
+function IdentityContact({ identity }: { identity: DocumentIdentity | null }) {
+  if (!identity) return null
+  return (
+    <div>
+      {identity.address ? <p dir="auto">{identity.address}</p> : null}
+      {identity.phone ? <p dir="auto">{identity.phone}</p> : null}
+      {identity.email ? <p dir="auto">{identity.email}</p> : null}
+    </div>
+  )
+}
+
+function InvoiceSnapshotDetails({ document }: { document: DocumentView }) {
+  const snapshot = document.render_document
+  if (!snapshot) return null
+  const hasTerms =
+    snapshot.terms.payment_terms_days !== null || snapshot.terms.due_on !== null
+  return (
+    <section
+      className="invoice-paper-meta invoice-paper-details"
+      aria-label="Details recorded at issue"
+    >
+      <div>
+        <strong>Business contact</strong>
+        <IdentityContact identity={snapshot.issuer} />
+      </div>
+      {snapshot.customer ? (
+        <div>
+          <strong>Customer contact</strong>
+          <IdentityContact identity={snapshot.customer} />
+        </div>
+      ) : null}
+      {hasTerms ? (
+        <div>
+          <strong>Payment terms</strong>
+          {snapshot.terms.payment_terms_days !== null ? (
+            <p>{snapshot.terms.payment_terms_days} days</p>
+          ) : null}
+          {snapshot.terms.due_on ? <p>Due {snapshot.terms.due_on}</p> : null}
+        </div>
+      ) : null}
+      {snapshot.accepted_offer?.customer_reference ? (
+        <div>
+          <strong>Customer PO / reference</strong>
+          <p dir="auto">{snapshot.accepted_offer.customer_reference}</p>
+        </div>
+      ) : null}
+      {snapshot.accepted_offer?.offered_terms ? (
+        <div>
+          <strong>Accepted quotation terms</strong>
+          <p dir="auto" className="whitespace-pre-line">
+            {snapshot.accepted_offer.offered_terms}
+          </p>
+        </div>
+      ) : null}
+      {snapshot.references.originating_document_id ? (
+        <div>
+          <strong>Original document</strong>
+          <p dir="auto">{snapshot.references.originating_document_id}</p>
+        </div>
+      ) : null}
+    </section>
   )
 }

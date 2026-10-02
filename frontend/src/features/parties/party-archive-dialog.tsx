@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useMutation } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { errorMessage } from "@/components/form-utils"
 import { Button } from "@/components/ui/button"

@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
   Empty,
@@ -9,7 +10,8 @@ import {
 import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { useEffect, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { MoneyText } from "@/components/money-text"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -290,10 +292,18 @@ export function AdjustmentsWorkspace({
       setAdjKey(null)
       setLines([emptyLine()])
       setNote("")
-      await queryClient.invalidateQueries({ queryKey: ["inventory"] })
-      await queryClient.invalidateQueries({ queryKey: ["reports"] })
-      await queryClient.invalidateQueries({ queryKey: ["devices"] })
-      await queryClient.invalidateQueries({ queryKey: ["documents"] })
+      await queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["inventory"]),
+      })
+      await queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["reports"]),
+      })
+      await queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["devices"]),
+      })
+      await queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["documents"]),
+      })
     },
     onError: (error) => {
       setUncertain(

@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useQuery } from "@tanstack/react-query"
 
@@ -46,7 +47,12 @@ export function ShortageLotEditor({
   const trimmedVariant = variantId.trim()
   const selectedLocation = locationId || "loc_current_shop"
   const balances = useQuery({
-    queryKey: ["inventory", "lot-balances", trimmedVariant, selectedLocation],
+    queryKey: businessQueryKey([
+      "inventory",
+      "lot-balances",
+      trimmedVariant,
+      selectedLocation,
+    ]),
     queryFn: () => fetchLotBalances(trimmedVariant, selectedLocation),
     enabled: trimmedVariant !== "",
   })

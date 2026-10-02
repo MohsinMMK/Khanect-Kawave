@@ -1,3 +1,4 @@
+import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField } from "@/components/search-field"
 import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
@@ -21,7 +22,8 @@ import {
   type ReactNode,
 } from "react"
 import { useForm } from "@tanstack/react-form"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
@@ -1974,7 +1976,7 @@ function AddItemSheet({
     initialBrand?.brand_name ?? initialBrand?.brand ?? ""
   )
   const trimsQuery = useQuery({
-    queryKey: ["catalog", "trims", productId],
+    queryKey: businessQueryKey(["catalog", "trims", productId]),
     queryFn: () => fetchProductTrims(productId),
     enabled: kind === "variant" && productId !== "",
   })

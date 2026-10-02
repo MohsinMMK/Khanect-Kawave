@@ -18,7 +18,12 @@ import { moneyEqual, moneyPositive, sumMoney } from "@/lib/money"
 import { formatPostedOn } from "@/lib/posted-on"
 import { staffLabel } from "@/lib/staff-labels"
 import { InvoiceItems, type CustomerInvoiceProps } from "./customer-invoice"
-import { invoiceCustomerName, invoiceTaxNote } from "./invoice-labels"
+import {
+  invoiceCustomerName,
+  invoiceTaxNote,
+  invoiceIdentityNote,
+  invoiceRecordedAccount,
+} from "./invoice-labels"
 import { InvoicePrint } from "./invoice-print"
 import "./sales-invoice.css"
 
@@ -26,6 +31,8 @@ export function SalesInvoice({
   document,
   partyName,
   shopName,
+  preferenceScope,
+  defaults,
   onReverse,
 }: CustomerInvoiceProps & { onReverse?: () => void }) {
   const totals = invoiceTotals(document)
@@ -33,7 +40,7 @@ export function SalesInvoice({
     (payment) => payment.method !== "on_account"
   )
   const tender = sumMoney(payments.map((payment) => payment.amount))
-  const account = document.original_on_account
+  const account = invoiceRecordedAccount(document)
   const showAccount = !moneyEqual(account, "0.00")
   const hasAccounting =
     document.journal_lines.length > 0 ||
@@ -65,9 +72,12 @@ export function SalesInvoice({
         </div>
         <div className="invoice-header-actions">
           <InvoicePrint
+            key={`${preferenceScope ?? "unscoped"}:${document.id}`}
             document={document}
+            defaults={defaults}
             partyName={partyName}
             shopName={shopName}
+            preferenceScope={preferenceScope}
           />
           {onReverse && (
             <DropdownMenu>
@@ -266,7 +276,7 @@ export function SalesInvoice({
               <h2>Customer</h2>
               <p dir="auto">
                 {invoiceCustomerName(document, partyName)}
-                {document.party_id && <span>Current name</span>}
+                <span>{invoiceIdentityNote(document)}</span>
               </p>
             </div>
           </div>
