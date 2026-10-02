@@ -204,7 +204,7 @@ fn attachment_corruption_or_missing_pdf_is_rejected() {
     assert!(VerifiedAttachment::new("../invoice.pdf".into(), pdf, &hash).is_err());
     assert!(verify_pdf(b"").is_err());
 }
-fn message() -> DocumentMessage {
+pub(super) fn message() -> DocumentMessage {
     let pdf = fake_pdf();
     let hash = checksum(&pdf);
     DocumentMessage {
@@ -588,4 +588,51 @@ fn six_pdf_fixtures_keep_exact_canonical_financial_facts() {
         assert!(html.contains("font/ttf;base64,"));
         assert!(!html.contains("src=\"https://"));
     }
+}
+
+#[test]
+fn provider_response_requires_message_id_and_quarantines_ambiguity() {
+    use super::provider_transport::classify_response;
+    assert!(matches!(
+        classify_response(200, br#"{"id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"}"#),
+        TransportOutcome::Accepted { .. }
+    ));
+    for body in [
+        br#"{}"#.as_slice(),
+        br#"{"id":""}"#,
+        br#"{"id":"bad\r\nid"}"#,
+        b"accepted but truncated",
+    ] {
+        assert!(matches!(
+            classify_response(200, body),
+            TransportOutcome::Uncertain { .. }
+        ));
+    }
+    for status in [302, 408, 409, 500, 502, 503, 504] {
+        assert!(matches!(
+            classify_response(status, b""),
+            TransportOutcome::Uncertain { .. }
+        ));
+    }
+    assert!(matches!(
+        classify_response(429, b""),
+        TransportOutcome::RetryableBeforeAcceptance { .. }
+    ));
+    for status in [400, 401, 403, 404, 413, 422] {
+        assert!(matches!(
+            classify_response(status, b""),
+            TransportOutcome::Rejected { .. }
+        ));
+    }
+    assert!(matches!(
+        classify_response(200, &vec![b' '; 16385]),
+        TransportOutcome::Uncertain { .. }
+    ));
+}
+#[test]
+fn mutated_attachment_filename_cannot_inject_mime_headers() {
+    let mut message = message();
+    message.attachment.filename = "document.pdf\r\nBcc: unknown@example.invalid".into();
+    assert!(message.validate().is_err());
+    assert!(LocalSpoolTransport::mime(&message).is_err());
 }

@@ -3,6 +3,7 @@
 pub mod artifact;
 pub mod container_renderer;
 pub mod contract;
+pub mod provider_transport;
 pub mod reminders;
 pub mod render;
 pub mod repository;

@@ -136,7 +136,7 @@ async fn enqueue_artifacts_and_delivery_failure_boundaries() {
     ] {
         // CASCADE removes foreign-key refusal as an explanation; the exact
         // statement guard must reject even before any rows exist.
-        let error = sqlx::query(&format!("TRUNCATE {table} CASCADE"))
+        let error = sqlx::query(sqlx::AssertSqlSafe(format!("TRUNCATE {table} CASCADE")))
             .execute(&pool)
             .await
             .unwrap_err();

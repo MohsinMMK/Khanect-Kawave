@@ -1,0 +1,409 @@
+//! Dedicated required-PDF transport. Uses S1 configuration/secrets and durable
+//! quota; never adapts lifecycle `Sent` into a provider acceptance claim.
+//! Construct only after explicit external-delivery authorization/config review.
+use super::contract::{DeliveryError, DeliveryResult};
+use super::transport::{DocumentMessage, DocumentTransport, TransportOutcome};
+use crate::email::{EmailConfig, EmailMode, QuotaConfig, QuotaDecision, reserve_quota};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use sqlx::PgPool;
+use std::future::Future;
+use std::pin::Pin;
+use std::time::Duration;
+
+const ENDPOINT: &str = "https://api.resend.com/emails";
+const MAX_RESPONSE_BYTES: usize = 16_384;
+
+pub struct ResendDocumentTransport {
+    control_pool: PgPool,
+    quota: QuotaConfig,
+    authorization: reqwest::header::HeaderValue,
+    from: String,
+    client: reqwest::Client,
+    endpoint: String,
+}
+impl std::fmt::Debug for ResendDocumentTransport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ResendDocumentTransport([redacted])")
+    }
+}
+impl ResendDocumentTransport {
+    /// S1 owns configuration/mounting and passes the SAME quota service and
+    /// limits used by lifecycle mail. No key lookup, sender/domain provisioning,
+    /// paid-service setup or provider call is performed by construction.
+    pub fn new(
+        control_pool: PgPool,
+        config: &EmailConfig,
+        quota: QuotaConfig,
+        externally_authorized: bool,
+    ) -> DeliveryResult<Self> {
+        if !externally_authorized || config.mode != EmailMode::Resend || !config.can_send() {
+            return Err(DeliveryError::Forbidden);
+        }
+        config
+            .validate()
+            .map_err(|_| DeliveryError::Validation("shared mail configuration"))?;
+        if quota.service.is_empty()
+            || quota.service.len() > 128
+            || quota.max_per_24h < 1
+            || !(1..=3600).contains(&quota.pace_secs)
+        {
+            return Err(DeliveryError::Validation("shared mail quota"));
+        }
+        let key = config
+            .resend_api_key
+            .as_ref()
+            .ok_or(DeliveryError::Forbidden)?;
+        let mut authorization =
+            reqwest::header::HeaderValue::from_str(&format!("Bearer {}", key.expose()))
+                .map_err(|_| DeliveryError::Validation("shared mail credential"))?;
+        authorization.set_sensitive(true);
+        let client = reqwest::Client::builder()
+            .https_only(true)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(10))
+            .build()
+            .map_err(|_| DeliveryError::Transport)?;
+        Ok(Self {
+            control_pool,
+            quota,
+            authorization,
+            from: config.from.clone(),
+            client,
+            endpoint: ENDPOINT.into(),
+        })
+    }
+    fn payload(&self, message: &DocumentMessage) -> DeliveryResult<serde_json::Value> {
+        message.validate()?;
+        Ok(
+            serde_json::json!({"from":self.from,"to":[message.recipient.email],"subject":message.subject,"text":message.text,
+            "attachments":[{"filename":message.attachment.filename,"content":STANDARD.encode(&message.attachment.pdf)}]}),
+        )
+    }
+    async fn send_inner(&self, message: &DocumentMessage) -> DeliveryResult<TransportOutcome> {
+        let payload = self.payload(message)?;
+        // Shared rolling quota is fail-safe: reservation counts even if the
+        // provider outcome later becomes uncertain. No parallel quota engine.
+        let decision = reserve_quota(&self.control_pool, &self.quota, chrono::Utc::now()).await;
+        match decision {
+            Ok(QuotaDecision::Reserved) => {}
+            Ok(QuotaDecision::RetryAfter(_)) => {
+                return Ok(TransportOutcome::RetryableBeforeAcceptance {
+                    code: "shared_mail_pacing",
+                });
+            }
+            Ok(QuotaDecision::Spent) => {
+                return Ok(TransportOutcome::RetryableBeforeAcceptance {
+                    code: "shared_mail_quota",
+                });
+            }
+            Err(_) => {
+                return Ok(TransportOutcome::RetryableBeforeAcceptance {
+                    code: "shared_mail_quota_unavailable",
+                });
+            }
+        }
+        let response = self
+            .client
+            .post(&self.endpoint)
+            .header(reqwest::header::AUTHORIZATION, self.authorization.clone())
+            .header(
+                "Idempotency-Key",
+                format!("kawave-document/{}", message.dedupe_key),
+            )
+            .json(&payload)
+            .send()
+            .await;
+        let mut response = match response {
+            Ok(response) => response,
+            // Connection establishment failed: no provider request could be
+            // accepted. Every other send/read timeout/disconnect is ambiguous.
+            Err(error) if error.is_connect() => {
+                return Ok(TransportOutcome::RetryableBeforeAcceptance {
+                    code: "provider_connect_failed",
+                });
+            }
+            Err(_) => {
+                return Ok(TransportOutcome::Uncertain {
+                    code: "provider_request_uncertain",
+                });
+            }
+        };
+        let status = response.status().as_u16();
+        if response
+            .content_length()
+            .is_some_and(|length| length > MAX_RESPONSE_BYTES as u64)
+        {
+            return Ok(TransportOutcome::Uncertain {
+                code: "provider_response_unbounded",
+            });
+        }
+        let mut bytes = Vec::new();
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) if bytes.len() + chunk.len() <= MAX_RESPONSE_BYTES => {
+                    bytes.extend_from_slice(&chunk)
+                }
+                Ok(Some(_)) => {
+                    return Ok(TransportOutcome::Uncertain {
+                        code: "provider_response_unbounded",
+                    });
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    return Ok(TransportOutcome::Uncertain {
+                        code: "provider_response_uncertain",
+                    });
+                }
+            }
+        }
+        Ok(classify_response(status, &bytes))
+    }
+}
+impl DocumentTransport for ResendDocumentTransport {
+    fn send<'a>(
+        &'a self,
+        message: &'a DocumentMessage,
+    ) -> Pin<Box<dyn Future<Output = DeliveryResult<TransportOutcome>> + Send + 'a>> {
+        Box::pin(async move { self.send_inner(message).await })
+    }
+}
+pub(crate) fn classify_response(status: u16, bytes: &[u8]) -> TransportOutcome {
+    if bytes.len() > MAX_RESPONSE_BYTES {
+        return TransportOutcome::Uncertain {
+            code: "provider_response_unbounded",
+        };
+    }
+    if (200..300).contains(&status) {
+        let id = serde_json::from_slice::<serde_json::Value>(bytes)
+            .ok()
+            .and_then(|value| {
+                value
+                    .get("id")
+                    .and_then(|id| id.as_str())
+                    .map(str::to_owned)
+            });
+        return match id {
+            Some(id) if !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control) => {
+                TransportOutcome::Accepted {
+                    provider_message_id: id,
+                }
+            }
+            _ => TransportOutcome::Uncertain {
+                code: "provider_acceptance_unidentified",
+            },
+        };
+    }
+    match status {
+        // A complete explicit rate-limit rejection is a known non-acceptance.
+        429 => TransportOutcome::RetryableBeforeAcceptance {
+            code: "provider_rate_limited",
+        },
+        400 | 401 | 403 | 404 | 413 | 422 => TransportOutcome::Rejected {
+            code: "provider_rejected",
+        },
+        // 408/409/5xx, redirects and unknown results may follow emission or
+        // concurrent idempotent acceptance. Never blindly retry them.
+        _ => TransportOutcome::Uncertain {
+            code: "provider_response_uncertain",
+        },
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+    use crate::test_support::{LIVE_DB, OwnedTestPostgres};
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpListener};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::thread::JoinHandle;
+
+    struct Stub {
+        address: SocketAddr,
+        calls: Arc<AtomicUsize>,
+        thread: JoinHandle<Vec<u8>>,
+    }
+    fn stub(response: Vec<u8>, delay: Duration) -> Stub {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let thread = std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            let mut socket = loop {
+                match listener.accept() {
+                    Ok((socket, _)) => break socket,
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            && started.elapsed() < Duration::from_secs(5) =>
+                    {
+                        std::thread::sleep(Duration::from_millis(10))
+                    }
+                    Err(_) => panic!("loopback provider stub did not receive expected request"),
+                }
+            };
+            socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            socket
+                .set_write_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut bytes = Vec::new();
+            let mut block = [0; 4096];
+            let (header_end, length) = loop {
+                let received = socket.read(&mut block).unwrap();
+                assert!(received > 0);
+                bytes.extend_from_slice(&block[..received]);
+                assert!(bytes.len() < 1_000_000);
+                if let Some(offset) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
+                    let headers = String::from_utf8_lossy(&bytes[..offset]).to_ascii_lowercase();
+                    let length = headers
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .unwrap()
+                        .trim()
+                        .parse::<usize>()
+                        .unwrap();
+                    assert!(length < 1_000_000);
+                    break (offset + 4, length);
+                }
+            };
+            while bytes.len() < header_end + length {
+                let received = socket.read(&mut block).unwrap();
+                assert!(received > 0);
+                bytes.extend_from_slice(&block[..received]);
+            }
+            count.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(delay);
+            // After a simulated provider timeout the peer may have disconnected.
+            let _ = socket.write_all(&response);
+            bytes
+        });
+        Stub {
+            address,
+            calls,
+            thread,
+        }
+    }
+    fn config() -> EmailConfig {
+        EmailConfig {
+            mode: EmailMode::Resend,
+            public_app_url: "https://fixture.example.invalid".into(),
+            from: "fixture@example.invalid".into(),
+            resend_api_key: Some(crate::email::SecretString::new(
+                "fixture-key-never-used-at-real-provider".into(),
+            )),
+            outbox_key: Some([7; 32]),
+            spool_dir: None,
+            cookie_secure: true,
+        }
+    }
+    fn local_transport(
+        pool: &PgPool,
+        address: SocketAddr,
+        service: &str,
+        max: i32,
+    ) -> ResendDocumentTransport {
+        assert!(address.ip().is_loopback());
+        let mut transport = ResendDocumentTransport::new(
+            pool.clone(),
+            &config(),
+            QuotaConfig {
+                service: service.into(),
+                max_per_24h: max,
+                pace_secs: 1,
+            },
+            true,
+        )
+        .unwrap();
+        transport.client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_millis(250))
+            .timeout(Duration::from_millis(500))
+            .build()
+            .unwrap();
+        // Only compiled into this owned fixture; production endpoint is fixed
+        // HTTPS and cannot be selected via an API request/config parameter.
+        transport.endpoint = format!("http://{address}/emails");
+        transport
+    }
+    fn response(status: u16, body: &str) -> Vec<u8> {
+        format!("HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).into_bytes()
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "coordinator slot; owned PostgreSQL and loopback HTTP fixture only"]
+    async fn required_pdf_shared_quota_and_provider_timeout_boundaries() {
+        let _slot = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let pool = postgres.migrated_pool().await;
+        let message = crate::document_delivery::tests::message();
+        assert!(
+            ResendDocumentTransport::new(pool.clone(), &config(), QuotaConfig::default(), false)
+                .is_err()
+        );
+        let accepted = stub(
+            response(200, r#"{"id":"provider-fixture-id"}"#),
+            Duration::ZERO,
+        );
+        let transport = local_transport(&pool, accepted.address, "shared-mail-fixture", 1);
+        assert!(!format!("{transport:?}").contains("fixture-key"));
+        assert_eq!(
+            transport.send(&message).await.unwrap(),
+            TransportOutcome::Accepted {
+                provider_message_id: "provider-fixture-id".into()
+            }
+        );
+        let request = accepted.thread.join().unwrap();
+        assert_eq!(accepted.calls.load(Ordering::SeqCst), 1);
+        let split = request
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .unwrap()
+            + 4;
+        let headers = String::from_utf8_lossy(&request[..split]).to_ascii_lowercase();
+        assert!(headers.contains("idempotency-key: kawave-document/delivery_key_123"));
+        let body: serde_json::Value = serde_json::from_slice(&request[split..]).unwrap();
+        assert_eq!(body["to"][0], "customer@example.invalid");
+        assert_eq!(body["attachments"][0]["filename"], "invoice.pdf");
+        let pdf = STANDARD
+            .decode(body["attachments"][0]["content"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(pdf, message.attachment.pdf);
+        // Shared quota refusal happens before a second request (stub is closed).
+        assert!(matches!(
+            transport.send(&message).await.unwrap(),
+            TransportOutcome::RetryableBeforeAcceptance { .. }
+        ));
+        let reservations:i64=sqlx::query_scalar("SELECT count(*) FROM kawave_control.email_quota_events WHERE service='shared-mail-fixture'").fetch_one(&pool).await.unwrap();
+        assert_eq!(reservations, 1);
+
+        for (name,raw,delay) in [
+            ("truncated",b"HTTP/1.1 200 Fixture\r\nContent-Length: 999\r\nConnection: close\r\n\r\n{\"id\":\"accepted\"}".to_vec(),Duration::ZERO),
+            ("accepted-timeout",response(200,r#"{"id":"fixture-already-accepted"}"#),Duration::from_millis(800)),
+            ("unknown-response",response(503,"unavailable"),Duration::ZERO),
+        ] {
+            let server=stub(raw,delay);let transport=local_transport(&pool,server.address,name,100);
+            assert!(matches!(transport.send(&message).await.unwrap(),TransportOutcome::Uncertain {..}));
+            let _=server.thread.join().unwrap();assert_eq!(server.calls.load(Ordering::SeqCst),1);
+        }
+        // A refused TCP connection is established evidence of no acceptance.
+        let unused = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = unused.local_addr().unwrap();
+        drop(unused);
+        let transport = local_transport(&pool, address, "before-acceptance", 100);
+        assert_eq!(
+            transport.send(&message).await.unwrap(),
+            TransportOutcome::RetryableBeforeAcceptance {
+                code: "provider_connect_failed"
+            }
+        );
+        pool.close().await;
+    }
+}

@@ -64,7 +64,15 @@ impl DocumentMessage {
         {
             return Err(DeliveryError::Validation("message"));
         }
-        if checksum(&self.attachment.pdf) != self.attachment.checksum {
+        if !self.attachment.filename.ends_with(".pdf")
+            || self.attachment.filename.len() > 160
+            || self
+                .attachment
+                .filename
+                .bytes()
+                .any(|c| !c.is_ascii_alphanumeric() && !b"._-".contains(&c))
+            || checksum(&self.attachment.pdf) != self.attachment.checksum
+        {
             return Err(DeliveryError::Integrity);
         }
         verify_pdf(&self.attachment.pdf)
