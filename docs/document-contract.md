@@ -18,7 +18,8 @@ to a public token route because its journal and unit costs are staff-only.
 
 ```ts
 type Identity = { name: string | null; address: string | null;
-  phone: string | null; email: string | null }
+  phone: string | null; email: string | null;
+  legal_name?: string; contact_name?: string }
 type RenderDocument = {
   contract_version: 1
   document_id: string
@@ -68,7 +69,10 @@ No unit costs, internal memo/pricing reasons or journal information are included
 
 New ordinary issues capture `shop_name` and available S1 business address/phone/email
 from settings; pre-configuration schemas and missing fields stay null.
-Customer captures display name/phone/email at issue. Legacy identity stays null
+New customer issue capture includes saved display name/address/phone/email plus
+optional legal_name/contact_name from the shared party profile. Legal name remains
+declared profile text, not verified registration. New optional identity fields are
+serde-defaulted and omitted when absent, preserving previous typed snapshot digests. Legacy identity stays null
 and `legacy_unknown`; any staff current-profile fallback must be separately
 labelled and never persisted as original. Snapshot version 0 cannot support a
 claim that an artifact contains original issuer/customer identity.
@@ -189,3 +193,13 @@ provenance. S3 `1dccab6` initializes `accepted_offer:None` in its quotation DTO 
 S5/S6 must display the offered text and customer reference from this new field.
 No live renderer or browser completion is asserted by this S2 source checkpoint.
 The combined dependency head and scheduled checks are required before integration.
+
+## Party commercial profile extension (0070)
+
+[The additive profile contract](party-profile-contract.md) defines nullable saved
+legal_name/address/contact_name, Unicode character limits and omitted/null/blank
+PATCH semantics. New issues capture these facts in the immutable customer identity;
+profile rename/edit/archive never mutates an existing document or inserts missing
+history. Supplier/customer/both share this descriptive profile while AR/AP remain
+separate. No customer email/address/legal name is required for a walk-in sale.
+New fields do not introduce tax identifiers or legal verification claims.
