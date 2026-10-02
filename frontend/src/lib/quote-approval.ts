@@ -1,6 +1,7 @@
 import { apiRequest } from "./http"
 import type { RenderDocument } from "./render-document"
 export type QuoteParty = {
+  contact_name?: string | null
   display_name: string
   legal_name: string | null
   address: string | null

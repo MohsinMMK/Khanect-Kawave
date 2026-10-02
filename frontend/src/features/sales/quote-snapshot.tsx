@@ -33,8 +33,18 @@ export function QuoteSnapshotView({
               {party ? (
                 <>
                   <p className="break-words" dir="auto">
-                    {party.legal_name || party.display_name}
+                    {party.display_name}
                   </p>
+                  {party.legal_name ? (
+                    <p className="break-words" dir="auto">
+                      Legal name: {party.legal_name}
+                    </p>
+                  ) : null}
+                  {party.contact_name ? (
+                    <p className="break-words" dir="auto">
+                      Contact: {party.contact_name}
+                    </p>
+                  ) : null}
                   {[party.address, party.phone, party.email]
                     .filter(Boolean)
                     .map((value, index) => (

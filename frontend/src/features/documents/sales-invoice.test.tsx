@@ -453,3 +453,32 @@ describe("accepted offer evidence", () => {
     expect(view.container).not.toHaveTextContent("Approved delivery on Friday")
   })
 })
+
+describe("recorded commercial identity", () => {
+  it("prints captured legal/contact facts only in detailed output without inferring missing legacy facts", () => {
+    const doc = frozenInvoice()
+    doc.render_document!.customer!.legal_name = "Original Customer WLL"
+    doc.render_document!.customer!.contact_name = "Original purchasing contact"
+    const view = render(
+      <CustomerInvoice
+        document={doc}
+        partyName="Changed current profile"
+        template="detailed"
+      />
+    )
+    expect(view.container).toHaveTextContent(
+      "Legal name: Original Customer WLL"
+    )
+    expect(view.container).toHaveTextContent(
+      "Contact: Original purchasing contact"
+    )
+    expect(view.container).not.toHaveTextContent("Changed current profile")
+    view.rerender(<CustomerInvoice document={doc} template="simple" />)
+    expect(view.container).not.toHaveTextContent("Original Customer WLL")
+    view.rerender(
+      <CustomerInvoice document={frozenInvoice()} template="detailed" />
+    )
+    expect(view.container).not.toHaveTextContent("Legal name:")
+    expect(view.container).not.toHaveTextContent("Contact:")
+  })
+})

@@ -760,6 +760,9 @@ export function fetchParty(id: string) {
 }
 
 export function createParty(body: {
+  legal_name?: string | null
+  address?: string | null
+  contact_name?: string | null
   display_name: string
   is_customer: boolean
   is_supplier: boolean
@@ -778,6 +781,9 @@ export function createParty(body: {
 export function updateParty(
   id: string,
   body: {
+    legal_name?: string | null
+    address?: string | null
+    contact_name?: string | null
     display_name: string
     is_customer: boolean
     is_supplier: boolean
