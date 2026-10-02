@@ -5,9 +5,11 @@ Render each page and emit text/geometry/font evidence. A successful automated
 report does not replace visual inspection of the latest PNGs/cropped tiles.
 """
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 import time
 import unicodedata
@@ -35,6 +37,7 @@ def review(fixtures, evidence):
             raise ValueError("PDF too large: " + name)
         expected = case["expected"]
         faults = []
+        rtl_glyph_evidence = []
         pages = []
         with pymupdf.open(stream=data, filetype="pdf") as document:
             text = "\n".join(page.get_text() for page in document)
@@ -42,9 +45,30 @@ def review(fixtures, evidence):
             for phrase in expected["required_text"]:
                 needle = normalized(phrase)
                 # Arabic PDF glyph runs can be returned in visual RTL order.
-                # Either full normalized phrase order must be present; glyph
-                # correctness/shape is independently inspected in rendered PNG.
-                if needle not in comparison and needle[::-1] not in comparison:
+                # Full normalized logical/visual phrase order is preferred.
+                # Any recorded glyph fallback still requires latest PNG review.
+                found = needle in comparison or needle[::-1] in comparison
+                if not found and re.fullmatch(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+", needle):
+                    # A printed identifier may wrap immediately after its
+                    # actual hyphen; preserve every non-whitespace character.
+                    found = needle in re.sub(r"(?<=-)\s+", "", comparison)
+                if not found and any("\u0600" <= c <= "\u06ff" for c in needle):
+                    # Skia ToUnicode can expose reshaped RTL runs out of order.
+                    # Require EXACT glyph multiset in a small adjacent line
+                    # block, record it and leave word order/shaping to PNG QA.
+                    glyphs = lambda value: [c for c in value if c.isalpha() and "\u0600" <= c <= "\u06ff"]
+                    expected_glyphs = Counter(glyphs(needle))
+                    lines = text.splitlines()
+                    for i in range(len(lines)):
+                        for count in (1, 2, 3):
+                            candidate = " ".join(lines[i:i+count])
+                            if len(candidate) <= max(80, len(needle)*3) and Counter(glyphs(candidate)) == expected_glyphs:
+                                rtl_glyph_evidence.append({"expected":phrase,"extracted":candidate,"visual_word_order_required":True})
+                                found = True
+                                break
+                        if found:
+                            break
+                if not found:
                     faults.append("missing text: " + phrase)
             for phrase in expected["forbidden_text"]:
                 if normalized(phrase) in comparison:
@@ -91,7 +115,7 @@ def review(fixtures, evidence):
                         tiles.append(str(tile))
                 pages.append({"page":ordinal,"width_mm":width_mm,"height_mm":height_mm,"outside_margin":outside,"png":str(png),"tiles":tiles,"fonts":[list(font) for font in page.get_fonts()]})
             (evidence / (name + ".txt")).write_text(text)
-        report["cases"].append({"name":name,"pdf_sha256":hashlib.sha256(data).hexdigest(),"bytes":len(data),"expected_canonical_sha256":expected["canonical_sha256"],"faults":faults,"pages":pages})
+        report["cases"].append({"name":name,"pdf_sha256":hashlib.sha256(data).hexdigest(),"bytes":len(data),"expected_canonical_sha256":expected["canonical_sha256"],"faults":faults,"rtl_glyph_evidence":rtl_glyph_evidence,"pages":pages})
     report["elapsed_seconds"] = time.monotonic() - started
     report["automated_pass"] = all(not case["faults"] for case in report["cases"])
     report["visual_acceptance"] = "pending latest PNG and tile inspection"

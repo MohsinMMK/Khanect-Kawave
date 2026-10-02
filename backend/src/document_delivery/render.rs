@@ -45,6 +45,9 @@ pub fn render_html(
     write!(html,"<style>@font-face{{font-family:'DM Sans';font-style:normal;font-weight:100 1000;src:url(data:font/woff2;base64,{body_font}) format('woff2')}}@font-face{{font-family:'Montserrat';font-style:normal;font-weight:100 1000;src:url(data:font/woff2;base64,{heading_font}) format('woff2')}}</style>").unwrap();
     let arabic_font = STANDARD.encode(include_bytes!("fonts/noto-sans-arabic.ttf"));
     write!(html,"<style>@font-face{{font-family:'Kawave Noto Arabic';font-style:normal;font-weight:100 900;src:url(data:font/ttf;base64,{arabic_font}) format('truetype')}}</style>").unwrap();
+    if selection.paper == Paper::A5 {
+        html.push_str("<style>body{font-size:9pt}h1{font-size:18pt;margin-bottom:3mm}.header{gap:5mm;padding-bottom:4mm}.meta{gap:5mm;margin:4mm 0}th,td{padding:2mm 1mm}.totals{margin-top:4mm;margin-bottom:4mm}.footer{margin-top:5mm;break-inside:avoid}</style>");
+    }
     if selection.paper == Paper::Thermal {
         html.push_str("<style>body{font-size:9pt;width:72mm}h1{font-size:15pt}.header,.meta{display:block}.header>div+div,.meta>section+section{margin-top:4mm}.quantity{font-size:8pt}.totals{max-width:none}</style>");
     }
@@ -221,7 +224,7 @@ impl PdfRenderer for ChromeRenderer {
                 "--user-data-dir={}",
                 directory.0.join("profile").display()
             ))
-            .arg("about:blank")
+            .arg("--no-startup-window")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
