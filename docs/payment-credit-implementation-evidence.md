@@ -23,10 +23,20 @@ git diff --check
 
 Rustfmt parsed all Rust source. This is not compilation or financial acceptance.
 No Cargo compile/clippy/unit/DB suite, browser, deployment or protected database
-operation was run in this lane. Nine ignored disposable DB regressions and three
+operation was run in this lane. Ten ignored disposable DB regressions and three
 pure tests are implemented; all remain unexecuted pending the coordinator's slot.
 
 ## Required continuation
+
+Static follow-up after checkpoint `da8279245700e5ded777935e5488bc110ce35448`
+found a party/period inversion: sale's party FOR UPDATE precedes period locking,
+while a late document INSERT party FK could wait after acquiring the period.
+S4 now takes shared party guards before balance/tender/period locks. Reversal
+includes every original journal party, even when its document header has none.
+The tenth DB regression observes a blocked party, then probes the period with
+NOWAIT before releasing it. S2 stored-render assertions also check positive
+allowance with zero quantity/price, negative AR versus zero AR for liability,
+and unchanged issue facts after a separate refund. These tests remain pending.
 
 Import accepted S1 foundation and S2 document snapshot commits through the
 coordinator. S2 compatibility commit is

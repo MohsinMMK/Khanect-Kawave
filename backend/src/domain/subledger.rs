@@ -109,6 +109,21 @@ pub async fn lock_allocation_documents(
     Ok(())
 }
 
+/// Take the FK/party read guard before period and tender locks. Sale credit
+/// validation holds this party FOR UPDATE before its period, so a late implicit
+/// INSERT foreign-key lock could otherwise invert that order.
+pub async fn lock_subledger_party(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: &str,
+) -> Result<(), AppError> {
+    sqlx::query("SELECT id FROM parties WHERE id=$1 FOR SHARE")
+        .bind(party_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("subledger party not found"))?;
+    Ok(())
+}
+
 pub async fn insert_entry(
     tx: &mut Transaction<'_, Postgres>,
     party_id: &str,

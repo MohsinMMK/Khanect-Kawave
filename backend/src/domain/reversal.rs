@@ -10,7 +10,7 @@ use super::ledger::{
     lock_idempotency, post_ledger, record_idempotency, require_idempotency_key,
 };
 use super::posting::BalancedLine;
-use super::subledger::has_allocations;
+use super::subledger::{has_allocations, lock_subledger_party};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct ReverseRequest {
@@ -65,6 +65,20 @@ pub async fn reverse_document(
     }
     if doc_type == "reversal" {
         return Err(AppError::validation("cannot reverse a reversal"));
+    }
+    // Opening/accountant journals may have no header party but still carry
+    // party-linked GL lines. Guard every party copied by the compensation.
+    let journal_parties: Vec<String> = sqlx::query_scalar(
+        "SELECT party_id FROM documents WHERE id=$1 AND party_id IS NOT NULL
+         UNION
+         SELECT jl.party_id FROM journal_lines jl JOIN journals j ON j.id=jl.journal_id
+         WHERE j.document_id=$1 AND jl.party_id IS NOT NULL ORDER BY 1",
+    )
+    .bind(document_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for party in journal_parties {
+        lock_subledger_party(&mut tx, &party).await?;
     }
     let has_terminal_settlement: bool = sqlx::query_scalar(
         "SELECT EXISTS(

@@ -176,6 +176,50 @@ fn transition(key: &str) -> CreditTransitionRequest {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs coordinator Docker slot; owned disposable database"]
+async fn money_waits_for_party_before_locking_posting_period() {
+    let _serial = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (_, pool) = postgres.router().await;
+    let f = Fixture::new(pool).await;
+    let sale = f.sale("party-lock-original").await;
+    let mut party_guard = f.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM parties WHERE id=$1 FOR UPDATE")
+        .bind(&f.party)
+        .fetch_one(&mut *party_guard)
+        .await
+        .unwrap();
+    let receipt = f.receipt("party-lock-receipt", 0, &[(&sale, "10.00")]);
+    let pool = f.pool.clone();
+    let actor = f.actor.clone();
+    let task = tokio::spawn(async move { post_customer_receipt(&pool, &actor, receipt).await });
+    tokio::time::timeout(Duration::from_secs(5),async {
+        loop {
+            let waiting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND state='active' AND wait_event_type='Lock')")
+                .fetch_one(&f.pool).await.unwrap();
+            if waiting {break;}
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.expect("receipt must reach its blocked party guard");
+    // This NOWAIT probe fails if receipt has acquired the posting period and
+    // only then blocked on its implicit document/party FK. No timing guess.
+    let mut period_probe = f.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM accounting_periods WHERE id=$1 FOR UPDATE NOWAIT")
+        .bind(&f.periods[0])
+        .fetch_one(&mut *period_probe)
+        .await
+        .expect("receipt must not hold the period while waiting for the party");
+    period_probe.rollback().await.unwrap();
+    party_guard.commit().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    f.assert_balanced().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs coordinator Docker slot; owned disposable database"]
 async fn allowance_and_returns_preserve_original_rounding_and_stock() {
     use crate::domain::commerce::AccessoryIntake;
     use crate::domain::opening::{OpeningRequest, post_opening};
@@ -279,6 +323,27 @@ async fn allowance_and_returns_preserve_original_rounding_and_stock() {
     )
     .await
     .unwrap();
+    let render: serde_json::Value = sqlx::query_scalar(
+        "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+    )
+    .bind(&issued.issued_document_id)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(render["document_type"], "sale_credit_note");
+    assert_eq!(render["amounts"]["total"], "0.34");
+    assert_eq!(render["amounts"]["tax"], "0.00");
+    assert_eq!(render["tax_applied"], false);
+    assert_eq!(render["original_on_account"], "-0.34");
+    assert_eq!(render["references"]["originating_document_id"], sale);
+    assert_eq!(render["lines"][0]["gross_amount"], "0.34");
+    assert_eq!(render["lines"][0]["net_amount"], "0.34");
+    assert_eq!(render["lines"][0]["unit_price"], "0.00");
+    assert_eq!(
+        crate::money::parse_quantity(render["lines"][0]["quantity"].as_str().unwrap()).unwrap(),
+        Decimal::ZERO
+    );
+    assert!(render["lines"][0].get("unit_cost").is_none());
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM stock_cost_events")
             .fetch_one(&f.pool)
@@ -662,6 +727,28 @@ async fn paid_credit_creates_liability_and_separate_refund_evidence() {
     .await
     .unwrap();
     let credit_doc = issued.issued_document_id.unwrap();
+    let issued_render: serde_json::Value = sqlx::query_scalar(
+        "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+    )
+    .bind(&credit_doc)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(issued_render["amounts"]["total"], "25.00");
+    assert_eq!(issued_render["original_on_account"], "0.00");
+    let unsupported = reverse_document(
+        &f.pool,
+        &f.actor,
+        &credit_doc,
+        ReverseRequest {
+            idempotency_key: "credit-liability-unsupported-reverse".into(),
+            period_id: f.periods[1].clone(),
+            memo: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(unsupported.message.contains("this document type must use"));
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM recorded_settlements")
             .fetch_one(&f.pool)
@@ -688,8 +775,16 @@ async fn paid_credit_creates_liability_and_separate_refund_evidence() {
     )
     .await
     .unwrap();
-    let liability:Decimal=sqlx::query_scalar("SELECT open_amount FROM subledger_entries WHERE document_id=$1 AND entry_kind='customer_deposit'").bind(credit_doc).fetch_one(&f.pool).await.unwrap();
+    let liability:Decimal=sqlx::query_scalar("SELECT open_amount FROM subledger_entries WHERE document_id=$1 AND entry_kind='customer_deposit'").bind(&credit_doc).fetch_one(&f.pool).await.unwrap();
     assert_eq!(liability, Decimal::from(15));
+    let after_refund_render: serde_json::Value = sqlx::query_scalar(
+        "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+    )
+    .bind(&credit_doc)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(issued_render, after_refund_render);
     assert_eq!(
         sqlx::query_scalar::<_, Decimal>(
             "SELECT open_amount FROM subledger_entries WHERE document_id=$1"
