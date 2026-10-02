@@ -13,7 +13,7 @@ Source base: `f6cbb05eaf9c70d15518d155f0ad5f3da3b61c1a`. Main and other lanes we
 not edited or merged. Source preparation was explicitly authorized by parent;
 no compilation/database/browser/provider work was started without a slot.
 
-S3 source read at `54156049` (canonical facts introduced by `1419c278`):
+S3 source read at `1dccab6` (initializer and exact receipt assertions after `54156049`) (canonical facts introduced by `1419c278`):
 `domain::sales_work::quote_approval::load_accepted_quote_commercial_facts_tx`.
 S2 calls it at the top of internal reservation-owner posting; S3 does not need a
 new fulfillment call signature. The caller holds its work row before financial
@@ -39,27 +39,26 @@ A failed header/AR/audit/deferred seal aborts the whole existing posting transac
 
 ## Concrete integration requests through parent
 
-1. S1: reserve a fresh S2 tenant migration ID and return it. The complete SQL is
-   [accepted-quote-invoice-migration.sql](accepted-quote-invoice-migration.sql),
-   deliberately outside the executable migration directory until assignment.
+1. Completed source correction: S1's upgrade-migration-registry assigns 0069
+   exclusively to S2. The prepared SQL is now installed as
+   [0069_accepted_quote_invoice_snapshots.sql](../backend/migrations/0069_accepted_quote_invoice_snapshots.sql).
    It adds accepted_offer to the immutable header and extends the canonical SQL
    builder. It does not touch or repeat S4's 0058 due-provenance constraint.
-2. Coordinator: propagate approved S3 `1419c278` + `54156049` (and existing quote
+2. Coordinator: propagate approved S3 `1419c278` + `54156049` + `1dccab6` (and existing quote
    dependencies) and S4 `ad7e29a` accepted-terms interface/0058 to documents.
    The S2 current base has neither implementation; this checkpoint cannot compile
    or post accepted quotes before that combined head exists.
-3. S3: add `accepted_offer: None` to the canonical_quote_document RenderDocument
-   literal. No fulfillment caller change is needed. Extend the existing real-DB
-   quote test to assert exact business/work/revision/hash, offered_terms and
-   customer_reference in the issued/replayed invoice's accepted_offer. Prefer
-   custom offered text in the issue request so success cannot be inferred from
-   generated day-count text. Keep changed profiles/terms and concurrent retry.
+3. S3 source correction completed at `1dccab6`: `accepted_offer: None` is added
+   to the quotation DTO literal and exact issued/replayed offer assertions are
+   authored. No fulfillment caller change is needed. The combined real-DB run
+   must verify custom offered text, customer reference, changed profiles/terms
+   and concurrent retry; authored source is not a passed test.
 4. S5: map accepted_offer.offered_terms into RenderSnapshot.terms and
    accepted_offer.customer_reference into references; bind/check business_id to
    the authorized artifact business. The adapter currently uses canonical digest
    but omits these display fields. No money recomputation is required. S6 consumes
    the same optional fields and must label their accepted-offer provenance.
-5. Parent: return the resulting exact combined dependency head/migration ID and
+5. Parent: return the resulting exact combined dependency head and
    grant the documents heavy slot before affected checks. S2 then runs format /
    Clippy / unit and owned DB regression checks; S3 runs its existing accepted-
    quote profile/terms/concurrent-fulfillment test on that same contract.
@@ -81,3 +80,20 @@ Previous S2 normal and truncate-correction passes are recorded separately and
 cannot certify these new sources. No protected database/service/environment,
 production action, real email or remote push occurred. No new environment variable
 or dependency.
+
+## Registry installation and issuer-contact correction
+
+S1 assigned 0069 in `identity/docs/upgrade-migration-registry.md` with the draft
+SHA-256 `2b3d8e89e5ffaed08597f32295061886d44a93d85868c0eed9c6b83b5df57572`.
+S2 verified that hash, installed the identical SQL body in executable 0069 and
+replaced only the pending-assignment comment. Historical 0049–0052 remain unchanged.
+
+S1 also identified saved business contacts missing from new ordinary issue
+snapshots. S2's capture now uses `to_jsonb(shop_settings)` optional address/phone/
+email fields, so old schemas return null and S1 0065-configured schemas capture
+saved values. Existing issued snapshots are never updated or reserialized. The
+owned DB history regression now authors configured contacts plus profile changes
+and requires the complete old RenderDocument to remain equal. Optional fixture
+columns use `IF NOT EXISTS` only inside the disposable S2 test; they do not prove
+S1 configuration policy/migration acceptance. This extended DB test has not run.
+S3 owns the equivalent contact capture at quote issue; it is not edited by S2.

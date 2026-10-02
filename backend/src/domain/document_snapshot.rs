@@ -229,7 +229,10 @@ pub async fn capture_issue_identity_with_override(
     let result = sqlx::query(
         "INSERT INTO document_issue_snapshots (document_id, issuer, customer, tax_status, tax_applied)
          SELECT d.id,
-                jsonb_build_object('name',s.shop_name,'address',NULL,'phone',NULL,'email',NULL),
+                jsonb_build_object('name',s.shop_name,
+                    'address',NULLIF(to_jsonb(s)->>'business_address',''),
+                    'phone',NULLIF(to_jsonb(s)->>'business_phone',''),
+                    'email',NULLIF(to_jsonb(s)->>'business_email','')),
                 CASE WHEN d.party_id IS NULL THEN NULL ELSE
                   jsonb_build_object('name',p.display_name,'address',NULL,
                                      'phone',NULLIF(p.phone,''),'email',NULLIF(p.email,'')) END,

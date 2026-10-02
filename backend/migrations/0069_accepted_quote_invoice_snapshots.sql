@@ -1,5 +1,5 @@
--- Candidate migration. S1 must assign a fresh tenant migration ID before
--- placing this file in backend/migrations. Not applied or numbered by S2.
+-- S1 registered tenant migration 0069 exclusively to S2 on 2 October 2026.
+-- Capture the exact accepted commercial offer only on new invoice issues.
 -- No legacy backfill, mutation of sealed snapshots or renumbering.
 ALTER TABLE document_issue_snapshots ADD COLUMN accepted_offer JSONB
     CHECK (accepted_offer IS NULL OR jsonb_typeof(accepted_offer) = 'object');

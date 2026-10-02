@@ -66,7 +66,8 @@ allocate missing legacy discounts, rerun promotions or consult current profiles.
 `net_amount:null` explicitly means no recorded line entitlement, not zero.
 No unit costs, internal memo/pricing reasons or journal information are included.
 
-Issuer currently has only `shop_name`; unavailable address/contact stays null.
+New ordinary issues capture `shop_name` and available S1 business address/phone/email
+from settings; pre-configuration schemas and missing fields stay null.
 Customer captures display name/phone/email at issue. Legacy identity stays null
 and `legacy_unknown`; any staff current-profile fallback must be separately
 labelled and never persisted as original. Snapshot version 0 cannot support a
@@ -180,11 +181,11 @@ there is no fallback to today's party/group terms. Current eligibility/exposure
 and credit-limit checks remain intact. For fully paid invoices, recorded agreed
 days and offered text/reference still survive without creating an AR row.
 
-**Integration is pending.** S1 must assign a new migration ID for
-[the complete snapshot migration candidate](accepted-quote-invoice-migration.sql).
+**Combined validation is pending.** S1 assigned migration 0069, now installed as
+[0069_accepted_quote_invoice_snapshots.sql](../backend/migrations/0069_accepted_quote_invoice_snapshots.sql).
 It adds a nullable accepted-offer header column and extends the SQL projection;
 reviewed 0049–0052 are unchanged. S4 separately owns migration 0058 widening due
-provenance. S3 must initialize `accepted_offer:None` in its quotation DTO literal;
+provenance. S3 `1dccab6` initializes `accepted_offer:None` in its quotation DTO literal;
 S5/S6 must display the offered text and customer reference from this new field.
 No live renderer or browser completion is asserted by this S2 source checkpoint.
 The combined dependency head and scheduled checks are required before integration.
