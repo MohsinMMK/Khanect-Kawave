@@ -619,11 +619,26 @@ describe("explicit customer entity type", () => {
       screen.getByLabelText("Contact person (optional)"),
       "Demo purchasing contact"
     )
+    await user.type(
+      screen.getByLabelText("Contact email (optional)"),
+      "buyer@example.invalid"
+    )
+    await user.type(
+      screen.getByLabelText("Contact job title (optional)"),
+      "Purchasing manager"
+    )
+    await user.type(
+      screen.getByRole("textbox", { name: "Email" }),
+      "accounts@example.invalid"
+    )
     await user.click(screen.getByRole("button", { name: "Save party" }))
     expect(posted[0]).toMatchObject({
       display_name: "Demo Devices Company",
       entity_type: "company",
       contact_name: "Demo purchasing contact",
+      contact_email: "buyer@example.invalid",
+      contact_role: "Purchasing manager",
+      email: "accounts@example.invalid",
       is_customer: true,
       is_supplier: false,
     })
@@ -676,4 +691,68 @@ it("corrects explicit type without changing buyer name, contact or commercial ro
     is_supplier: false,
   })
   expect(patches[0]).not.toHaveProperty("contact_name")
+})
+
+it("backfills optional contact facts without extracting or rewriting existing notes or primary email", async () => {
+  const notes =
+    "  Contact: previous@example.invalid\nRole: prior fact\nKeep this exact note 😀  "
+  let saved = {
+    ...supplier,
+    entity_type: "company",
+    email: "accounts@example.invalid",
+    notes,
+    contact_email: null as string | null,
+    contact_role: null as string | null,
+  }
+  const patches: Record<string, unknown>[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.endsWith("/api/parties/p1")) {
+        if (init?.method === "PATCH") {
+          if (typeof init.body !== "string")
+            throw new Error("Expected JSON patch")
+          const patch = JSON.parse(init.body) as Record<string, unknown>
+          patches.push(patch)
+          saved = { ...saved, ...patch }
+        }
+        return json(saved)
+      }
+      if (input.includes("/activity"))
+        return json({ rows: [], has_more: false })
+      return json([])
+    })
+  )
+  const user = userEvent.setup()
+  renderParty()
+  await user.click(await screen.findByRole("button", { name: "Edit party" }))
+  expect(screen.getByLabelText("Contact email (optional)")).toHaveValue("")
+  expect(screen.getByLabelText("Contact job title (optional)")).toHaveValue("")
+  await user.type(
+    screen.getByLabelText("Contact email (optional)"),
+    "buyer@example.invalid"
+  )
+  await user.type(
+    screen.getByLabelText("Contact job title (optional)"),
+    "Purchasing manager"
+  )
+  await user.click(screen.getByRole("button", { name: "Save" }))
+  expect(await screen.findByText("buyer@example.invalid")).toBeInTheDocument()
+  expect(screen.getByText("Purchasing manager")).toBeInTheDocument()
+  expect(patches[0]).toMatchObject({
+    contact_email: "buyer@example.invalid",
+    contact_role: "Purchasing manager",
+    email: "accounts@example.invalid",
+    notes,
+  })
+  await user.click(screen.getByRole("button", { name: "Edit party" }))
+  await user.clear(screen.getByLabelText("Contact email (optional)"))
+  await user.clear(screen.getByLabelText("Contact job title (optional)"))
+  await user.click(screen.getByRole("button", { name: "Save" }))
+  expect(patches[1]).toMatchObject({
+    contact_email: null,
+    contact_role: null,
+    email: "accounts@example.invalid",
+    notes,
+  })
 })

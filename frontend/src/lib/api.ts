@@ -765,6 +765,8 @@ export function createParty(body: {
   legal_name?: string | null
   address?: string | null
   contact_name?: string | null
+  contact_email?: string | null
+  contact_role?: string | null
   display_name: string
   is_customer: boolean
   is_supplier: boolean
@@ -787,6 +789,8 @@ export function updateParty(
     legal_name?: string | null
     address?: string | null
     contact_name?: string | null
+    contact_email?: string | null
+    contact_role?: string | null
     display_name: string
     is_customer: boolean
     is_supplier: boolean

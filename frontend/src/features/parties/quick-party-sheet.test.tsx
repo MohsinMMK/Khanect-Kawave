@@ -191,6 +191,18 @@ describe("inline company buyer", () => {
       screen.getByLabelText("Legal name (optional)"),
       "Demo Gulf Trading WLL"
     )
+    await user.type(
+      screen.getByRole("textbox", { name: "Email" }),
+      "accounts@example.invalid"
+    )
+    await user.type(
+      screen.getByLabelText("Contact email (optional)"),
+      "buyer@example.invalid"
+    )
+    await user.type(
+      screen.getByLabelText("Contact job title (optional)"),
+      "Purchasing manager"
+    )
     await user.click(screen.getByRole("button", { name: "Save and select" }))
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Review company details"
@@ -201,12 +213,21 @@ describe("inline company buyer", () => {
     expect(screen.getByLabelText("Contact person (optional)")).toHaveValue(
       "Demo purchasing contact"
     )
+    expect(screen.getByLabelText("Contact email (optional)")).toHaveValue(
+      "buyer@example.invalid"
+    )
+    expect(screen.getByLabelText("Contact job title (optional)")).toHaveValue(
+      "Purchasing manager"
+    )
     expect(selected).not.toHaveBeenCalled()
     expect(requests[0]).toMatchObject({
       entity_type: "company",
       display_name: "Demo Gulf Trading",
       contact_name: "Demo purchasing contact",
       legal_name: "Demo Gulf Trading WLL",
+      email: "accounts@example.invalid",
+      contact_email: "buyer@example.invalid",
+      contact_role: "Purchasing manager",
     })
     await user.click(screen.getByRole("button", { name: "Save and select" }))
     expect(selected).toHaveBeenCalledWith("company-1")
@@ -224,7 +245,21 @@ describe("inline company buyer", () => {
       screen.getByLabelText("Contact person (optional)"),
       "Demo contact"
     )
+    await user.type(
+      screen.getByLabelText("Contact email (optional)"),
+      "buyer@example.invalid"
+    )
+    await user.type(
+      screen.getByLabelText("Contact job title (optional)"),
+      "Buyer"
+    )
     await user.click(screen.getByRole("radio", { name: "Person" }))
+    expect(screen.getByLabelText("Contact email (optional)")).toHaveValue(
+      "buyer@example.invalid"
+    )
+    expect(screen.getByLabelText("Contact job title (optional)")).toHaveValue(
+      "Buyer"
+    )
     expect(screen.getByRole("textbox", { name: "Person name" })).toHaveValue(
       "Demo company"
     )

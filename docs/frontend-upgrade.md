@@ -269,3 +269,21 @@ pnpm exec vp lint src/features/parties/party-entity-fields.tsx src/features/part
 Tests cover explicit classification, installed radio keyboard selection, pending prevention, optional progressive fields, directory and inline company payloads, retained edits after rejected saves, preservation of unknown legacy classification, and the recorded company remaining primary at quantities 1 and 400 in simple/detailed templates. Full `./scripts/verify-local.sh`, independent review and UI-only persistence/posting acceptance on the exact combined commit remain coordinator-scheduled gates; heavy suites were not started by S6. No new environment variables, dependencies or global theme tokens.
 
 Before/after browser evidence is under `/tmp/kawave-person-company-review`. Before uses existing QA15320; after uses a separate frontend-only preview15326 over read-only fallback QA data. Both use an isolated browser, not the user's active tabs. Name autofocus, LTR/RTL arrow-key selection, reachable phone contact fields, dark mode, reduced-motion mode and 390px containment were checked. Only unsaved type selections were exercised: no customer/product/price/stock/transaction records were entered. This is rendering/focus evidence, not backend acceptance. A narrow shared DESIGN direction patch is provided in that evidence directory for central application.
+
+
+## Optional human contact fields (S6, separate contacts base)
+
+Based on approved `6e5f9e23bbb37698b88f5e6fb31ac5bf04ce95e2` and S2 contract `23fd55b62397b50168e666c5ce692b0218e7c73b` (`docs/party-contact-contract.md`), the party profile offers optional **Contact email** and **Contact job title** beside Contact person. Directory and inline Company creation, saved profile display and editing use the existing Kawave fields, sheets and blue tokens. Empty Person profiles remain compact; existing contact facts stay visible when the classification changes. Job title is descriptive and grants no application permission.
+
+Contact email is distinct from the existing primary party Email; delivery defaults and duplicate detection still use the existing primary email. Edits trim these contact values, omit unchanged facts, and send `null` only for an explicitly cleared saved contact field. Email uses the backend primary validator's UTF-8 byte bound and shape; job title uses 200 Unicode scalars and rejects controls. Pending saves disable the profile controls, and rejected requests retain edits. Notes are not parsed or rewritten; the edit payload retains their exact supplied text and supports existing explicit empty-string clearing. No records were backfilled, and frozen document types, issued artifacts and delivery behavior were not changed.
+
+Source-only validation: scoped format/lint and TypeScript checks are recorded with this commit. Focused tests are authored but execution, combined backend/browser acceptance and independent review remain coordinator gates. Queue serially:
+
+```sh
+cd frontend
+pnpm exec vp test --run src/lib/party-profile.test.ts src/features/parties/party-profile-fields.test.tsx src/features/parties/quick-party-sheet.test.tsx src/features/parties/parties-workspace.test.tsx --maxWorkers=1 --no-file-parallelism
+cd ..
+./scripts/verify-local.sh
+```
+
+Browser acceptance must use the combined S2/S6 candidate: desktop and phone Company creation/edit, rejected save retention, close/reopen and focus restore, primary/contact email separation, explicit clearing with unchanged notes, Person compactness/type changes, and owner-managed normal-UI contact backfill. The historical P2 reason correction is a separate source commit/worktree. No environment variables, dependencies or runtime actions were introduced.
