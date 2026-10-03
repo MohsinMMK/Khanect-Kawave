@@ -47,7 +47,7 @@ Dependency lockfiles are authoritative: `frontend/pnpm-lock.yaml`, `backend/Carg
 
 ## Quick checks
 
-From the repository root, run `./scripts/verify-local.sh` for the normal local checks or `./scripts/verify-local.sh full` for audits and disposable-database integration tests. See [Development](docs/development.md#automated-checks) for prerequisites and the individual commands.
+From the repository root, run `./scripts/verify-local.sh` for all normal local checks, `./scripts/verify-local.sh full` for audits and all disposable integrations, or `./scripts/verify-local.sh focused BASE` for conservative affected lanes. A focused pass is not full validation. Main/merge-group/release CI retains the full suite and both audits. See [Development](docs/development.md#automated-checks) and [CI routing/release policy](docs/ci-verification.md).
 
 ```sh
 # From backend/

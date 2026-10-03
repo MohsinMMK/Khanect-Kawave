@@ -3,30 +3,24 @@ set -euo pipefail
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 verification_mode="${1:-quick}"
-
 case "$verification_mode" in
-  quick|full) ;;
+  quick|full)
+    if (( $# > 1 )); then printf 'quick/full take no comparison base.\n' >&2; exit 2; fi ;;
+  focused)
+    if (( $# != 2 )); then printf 'Usage: %s focused BASE\n' "$0" >&2; exit 2; fi ;;
   -h|--help)
-    printf 'Usage: %s [quick|full]\n' "$0"
-    printf 'quick: format, lint, type, unit tests, and frontend build\n'
-    printf 'full: quick checks plus dependency audits and disposable-database integration tests\n'
-    exit 0
-    ;;
-  *)
-    printf 'Unknown verification mode: %s\n' "$verification_mode" >&2
-    exit 2
-    ;;
+    printf 'Usage: %s [quick|full|focused BASE]\n' "$0"
+    printf 'quick: all normal format, lint, type, unit tests, and frontend build\n'
+    printf 'full: quick checks plus both audits and all owned integration tests\n'
+    printf 'focused BASE: conservative affected lanes, including uncommitted source; not full validation\n'
+    exit 0 ;;
+  *) printf 'Unknown verification mode: %s\n' "$verification_mode" >&2; exit 2 ;;
 esac
 
-if (( $# > 1 )); then
-  printf 'Usage: %s [quick|full]\n' "$0" >&2
-  exit 2
-fi
-
-if [[ "$verification_mode" == full ]]; then
-  renderer_path="${KHANECT_DOCUMENT_RENDERER_EXECUTABLE:-}"
+require_renderer() {
+  local renderer_path="${KHANECT_DOCUMENT_RENDERER_EXECUTABLE:-}"
   if [[ -z "$renderer_path" || "$renderer_path" != /* || ! -f "$renderer_path" || -L "$renderer_path" || ! -x "$renderer_path" ]]; then
-    printf 'Full checks require KHANECT_DOCUMENT_RENDERER_EXECUTABLE to name an absolute regular Chrome/Chromium executable.\n' >&2
+    printf 'Full/renderer checks require KHANECT_DOCUMENT_RENDERER_EXECUTABLE to name an absolute regular Chrome/Chromium executable.\n' >&2
     exit 2
   fi
   if [[ -z "${KHANECT_DOCUMENT_PDF_EVIDENCE_DIR:-}" ]]; then
@@ -34,31 +28,53 @@ if [[ "$verification_mode" == full ]]; then
     export KHANECT_DOCUMENT_PDF_EVIDENCE_DIR
   fi
   printf 'PDF evidence directory: %s\n' "$KHANECT_DOCUMENT_PDF_EVIDENCE_DIR"
+}
+
+if [[ "$verification_mode" == focused ]]; then
+  plan_file="$(mktemp "${TMPDIR:-/tmp}/kawave-focused-plan.XXXXXX")"
+  trap 'rm -f "$plan_file" "$plan_file.flags"' EXIT
+  python3 "$repository_root/scripts/ci-plan.py" --base "$2" > "$plan_file"
+  cat "$plan_file"
+  python3 - "$plan_file" > "$plan_file.flags" <<'PYFLAGS'
+import json
+import sys
+plan = json.load(open(sys.argv[1]))
+keys = ("full", "backend", "frontend", "integration")
+if plan.get("version") != 1 or not all(type(plan.get(key)) is bool for key in keys):
+    raise ValueError("invalid focused plan")
+print(" ".join(str(plan[key]).lower() for key in keys))
+PYFLAGS
+  read -r full_checks backend_checks frontend_checks integration_checks < "$plan_file.flags"
+  if [[ "$full_checks" == true ]]; then
+    printf 'Conservative fallback: running the complete full local gate.\n'
+    bash "$repository_root/scripts/verify-local.sh" full
+    exit 0
+  fi
+  if [[ "$backend_checks" == true ]]; then bash "$repository_root/scripts/ci-checks.sh" backend; fi
+  if [[ "$frontend_checks" == true ]]; then bash "$repository_root/scripts/ci-checks.sh" frontend; fi
+  bash "$repository_root/scripts/ci-checks.sh" python
+  if [[ "$integration_checks" == true ]]; then
+    # Currently the only selective backend lane is catalog media, without renderer tests.
+    integration_dir="$(mktemp -d "${TMPDIR:-/tmp}/kawave-focused-integration.XXXXXX")"
+    python3 "$repository_root/scripts/ci-shards.py" prepare --artifact-dir "$integration_dir/compiled"
+    CI_PLAN_JSON="$(cat "$plan_file")"
+    export CI_PLAN_JSON
+    python3 -c 'import json,sys; [print(row["shard"]) for row in json.load(open(sys.argv[1]))["matrix"]["include"]]' "$plan_file" > "$integration_dir/shards"
+    while IFS= read -r shard; do
+      python3 "$repository_root/scripts/ci-shards.py" run --artifact-dir "$integration_dir/compiled" --shard "$shard"
+    done < "$integration_dir/shards"
+  fi
+  printf 'Focused selected lanes passed. Not a full-suite or dependency-audit result; CI audits both lockfiles.\n'
+  exit 0
 fi
 
-(
-  cd "$repository_root/backend"
-  cargo fmt --all -- --check
-  cargo clippy --all-targets -- -D warnings
-  cargo test
-  if [[ "$verification_mode" == full ]]; then
-    cargo audit
-    cargo test -- --ignored --test-threads=1
-  fi
-)
-
-(
-  cd "$repository_root/frontend"
-  pnpm install --frozen-lockfile
-  pnpm run typecheck
-  pnpm run lint
-  pnpm run design:lint
-  pnpm exec vp fmt --check
-  pnpm exec vp test --run --maxWorkers=1 --no-file-parallelism
-  pnpm run build
-  if [[ "$verification_mode" == full ]]; then
-    pnpm audit --json
-  fi
-)
-
-python3 -m unittest discover -s "$repository_root/scripts/tests" -v
+if [[ "$verification_mode" == full ]]; then require_renderer; fi
+bash "$repository_root/scripts/ci-checks.sh" backend
+if [[ "$verification_mode" == full ]]; then
+  (cd "$repository_root/backend" && cargo audit && cargo test --locked -- --ignored --test-threads=1)
+fi
+bash "$repository_root/scripts/ci-checks.sh" frontend
+if [[ "$verification_mode" == full ]]; then
+  (cd "$repository_root/frontend" && pnpm audit --json)
+fi
+bash "$repository_root/scripts/ci-checks.sh" python

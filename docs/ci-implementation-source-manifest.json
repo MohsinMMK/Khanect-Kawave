@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "recorded_utc": "2026-10-03T15:30:12.044135+00:00",
+  "base_commit": "e2787923dffaf7f2e63088f3b0f810106b925bfa",
+  "validated_code_commit": "9520c0be9a05a38c5e4dc5213e9abb3d16cc7e15",
+  "full_executed_commit": "2ace970e9a699a93c005e54bc0e7f4db4cdccfed",
+  "observed_main_commit": "33604af3b27500df105484a2ea21789fad7be9b2",
+  "test_result_source": "Captured execution-tool completion outputs before the Mac disconnected; no rerun and no recreated raw logs.",
+  "final_normal_checks": {
+    "rust": 280,
+    "frontend": 630,
+    "frontend_files": 100,
+    "python": 32,
+    "exit_code": 0,
+    "elapsed_seconds": 130.841
+  },
+  "final_other_checks": {
+    "dependency_audits": {
+      "exit_code": 0,
+      "elapsed_seconds": 3.904,
+      "reported_vulnerabilities": 0
+    },
+    "actionlint": {
+      "version": "1.7.12",
+      "exit_code": 0,
+      "elapsed_seconds": 0.026
+    },
+    "bash_syntax": {
+      "exit_code": 0,
+      "elapsed_seconds": 0.012
+    },
+    "compiled_inventory_preflight": {
+      "exit_code": 0,
+      "elapsed_seconds": 2.102
+    },
+    "merge_group_gate": {
+      "exit_code": 0,
+      "elapsed_seconds": 0.03
+    },
+    "diff_check": {
+      "exit_code": 0,
+      "elapsed_seconds": 0.011
+    }
+  },
+  "full_composed_checks": {
+    "started_utc": "2026-10-03T12:14:48.892624+00:00",
+    "finished_utc": "2026-10-03T12:31:31.816891+00:00",
+    "exit_code": 0,
+    "source_dirty_after": "",
+    "shards": [
+      {
+        "index": 0,
+        "passed": 62,
+        "elapsed_seconds": 215.825,
+        "exit_code": 0
+      },
+      {
+        "index": 1,
+        "passed": 63,
+        "elapsed_seconds": 216.087,
+        "exit_code": 0
+      },
+      {
+        "index": 2,
+        "passed": 64,
+        "elapsed_seconds": 221.436,
+        "exit_code": 0
+      },
+      {
+        "index": 3,
+        "passed": 64,
+        "elapsed_seconds": 219.744,
+        "exit_code": 0
+      }
+    ]
+  },
+  "compiled_binary_identity": {
+    "assertion_result": "PASS: final preflight compared binary SHA256 and sorted253 inventory with full-run artifact, then completed exit0.",
+    "literal_binary_sha256": null,
+    "literal_hash_status": "The original metadata/binaries in /tmp are now absent; the literal checksum is not reconstructed or invented."
+  },
+  "live_source_fingerprints": {
+    "method": "SHA256 of current tracked file bytes; application tree digest is SHA256 of git ls-tree -r --full-tree REV -- backend frontend output.",
+    "application_git_tree_sha256": "238322ae5807b6b108d7781ef7eaf839e684f750bc21121732c85d96febbe451",
+    "application_equal_full_tested_code_main": true,
+    "implementation_sha256": {
+      ".github/workflows/verify.yml": "e254f2c86b6b06b693a962e7ae5a51bfc6bd133f4f04896f8355a3f04ee82187",
+      "AGENTS.md": "48ac828ec76a90af4c57bc5550261b9d658fabf07d857ee1d85bb401d54e9b6c",
+      "README.md": "e91423cf550728a11517f11cd12f05ade9051ee4353c7c234ab54f4311300df0",
+      "docs/ci-verification.md": "b3bf6509fe178b5f4d511b35218b13bcacc6930aaee4854ac8e63a159eac6f24",
+      "docs/development.md": "dda887d3e39b5277382acd85fa9190eeea45734a693a4eda17570ab1fbb634fa",
+      "docs/release.md": "ea04ea36003c0b8810ca29106e32c06d44653a6843d0683e59ecdaa425d568bb",
+      "scripts/ci-checks.sh": "85bee9048b8825269a1f9cb2f46482ddefd4cfda8deeae4075ca780a385549da",
+      "scripts/ci-gate.py": "94b1cb92261e9b943d3e72a5ddab4f44b557542165661b165f5bde2dd19c96a4",
+      "scripts/ci-integration-shards.json": "c0b6a2341933b8f7b75ad3742b06b57d1eceaad0aa12301455f4dd4e404b0f07",
+      "scripts/ci-plan.py": "b47bb48968ad05e0c96b6b2e5f917dbe5e0e3a817ea08ab099cf2a60bb0b232f",
+      "scripts/ci-shards.py": "bbc1b84cba996ca8ecf8df06002b4732f737e543a8681a19043736beb5eb9ca9",
+      "scripts/tests/test_ci.py": "cdddb92dc660488cb4f4ffb2d3daad9cfc87fddb217ebc7264816b0248e26888",
+      "scripts/verify-local.sh": "5678d3350a60175fdc43b24fb7df70c98ec230acba191d416f91550e73093442"
+    },
+    "integration_inventory_sha256": "c1eea2caf26ae5e43b24ecf95dfa5887affff43f2bef81b7291249ee9427fab0"
+  },
+  "independent_review": {
+    "status": "Coordinator reports textual PASS on9520c0b; allthreeP2 closed.",
+    "local_report_file": "Not confirmed after reconnect."
+  },
+  "toolchain": {
+    "rust": "1.98.1",
+    "node": "26.10.0",
+    "pnpm": "12.6.0",
+    "python": "3.14.7",
+    "actionlint": "1.7.12"
+  },
+  "serving_model": "Exact serving-model identifier is not exposed by this execution context.",
+  "artifact_limit": "Temporary raw logs, compiled test binaries and checker/cache directories are absent after reconnect. Terminal pass facts above remain captured in the delegation transcript.",
+  "publication_status": "Local commits only; no push, merge, remote branch/protection/queue change, deploy or runtime/business mutation.",
+  "hosted_acceptance_remaining": [
+    "Linux inter-runner artifact/executable portability",
+    "actual GitHub selected-job and required-check behavior",
+    "cold/warm cache and wall-clock benchmark"
+  ],
+  "integration_note": "Current main has newer release/status documentation; preserve33604af while integrating only the CI change."
+}
