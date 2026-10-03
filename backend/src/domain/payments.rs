@@ -75,7 +75,7 @@ pub async fn post_customer_receipt_dated(
 }
 
 /// Omitted-date compatibility entry point retained for existing domain tests/callers.
-#[cfg_attr(not(test), allow(dead_code))]
+#[allow(dead_code)]
 pub async fn post_supplier_payment(
     pool: &PgPool,
     actor_id: &str,
