@@ -327,6 +327,8 @@ export function DevicesListPage() {
           <div className="ms-auto flex items-center gap-3">
             {canBooks ? (
               <Button
+                nativeButton={false}
+                role="link"
                 size="header-action"
                 render={<Link to="/purchases" search={{ create: true }} />}
               >
