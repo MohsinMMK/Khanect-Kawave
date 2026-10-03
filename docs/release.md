@@ -44,7 +44,11 @@ business/schema identity check; see PostgreSQL's [ON CONFLICT semantics](https:/
 Older direct-SQL fixtures now enter through the root date admission and initial
 sealing context, without disabling financial triggers or changing migrations.
 A timestamp assertion compares instants rather than optional fractional-zero
-formatting. The complete suite is rerunning after the concurrency repair.
+formatting. All 253 database/PDF integration checks passed after the concurrency
+repair. The subsequent frontend dependency audit found an unused generator's
+unpatched dependency; its package was removed while retaining the licensed shared
+CSS and installed components. The full release checks are rerunning with that
+dependency chain removed.
 
 ## What the old branches contained
 

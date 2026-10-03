@@ -189,6 +189,20 @@ The loader only accepts loopback ports 15200 or 18100; it cannot target the prot
 
 ## Dependency maintenance
 
+The 3 October consolidation removed the unused `shadcn` generator package from
+application dependencies. Its dependency chain included the unpatched
+[braces stack-exhaustion advisory](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm).
+The installed components remain source files; `@shadcn/lint` remains enabled.
+The shared stylesheet is now `frontend/src/styles/shadcn.css`, copied from
+`shadcn@4.21.0/dist/tailwind.css` and formatted with the repository formatter.
+Its upstream SHA-256 is
+`bc7d83425702955b4cb67cb14ede9d603f9d912376d57a2d81d661094d2a782a`;
+the adjacent `shadcn.LICENSE.md` preserves the MIT license. Compare the built CSS
+and review affected browser screens when updating this stylesheet. Generator
+commands are maintenance tools; review their current dependency advisories before
+running them on demand rather than adding the generator to application runtime
+dependencies.
+
 As checked on 29 September 2026, the project used Node.js 26.10.0, pnpm 12.6.0, Vite+ 1.0.0 (bundled Vite 8.3.1 and Vitest 5.0.1), Rust 1.98.1 with the 2024 edition, and PostgreSQL 18.6. The lockfiles and current manifests are authoritative when these versions change. PostgreSQL 19 Beta 4 was tested only in disposable containers; the configured development database remains on stable 18.6.
 
 Keep Vite+ core and its Vitest override at matching versions. For an upgrade, run the [Vite+ migration procedure](https://viteplus.dev/guide/upgrade-project) before updating packages, then check `pnpm exec vp toolchain vitest`, `pnpm outdated --json`, `pnpm audit --json`, `cargo update --verbose --dry-run`, and `cargo audit` in the relevant package directories. Run the automated checks above afterward. React Compiler is annotation-only; profile an additional component before opting it in.
