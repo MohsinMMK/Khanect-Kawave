@@ -172,28 +172,39 @@ struct LedgerRow {
     checksum: Vec<u8>,
 }
 fn pending_versions(rows: &[LedgerRow]) -> Result<Vec<i64>, UpgradeError> {
-    let known: Vec<_> = BUSINESS_MIGRATOR
+    let known: std::collections::BTreeMap<_, _> = BUSINESS_MIGRATOR
         .iter()
         .filter(|migration| !migration.migration_type.is_down_migration())
+        .map(|migration| (migration.version, migration))
         .collect();
     if rows.is_empty() || rows.len() > known.len() {
         return Err(UpgradeError::LedgerRejected);
     }
-    for (row, migration) in rows.iter().zip(&known) {
+    let mut applied = std::collections::BTreeSet::new();
+    let mut previous = None;
+    for row in rows {
+        // Later independently released migrations may already be present.
+        // Validate every applied version by identity, never by prefix position.
+        let migration = known
+            .get(&row.version)
+            .ok_or(UpgradeError::LedgerRejected)?;
         if !row.success
-            || row.version != migration.version
             || row.checksum.as_slice() != migration.checksum.as_ref()
+            || previous.is_some_and(|version| row.version <= version)
+            || !applied.insert(row.version)
         {
             return Err(UpgradeError::LedgerRejected);
         }
+        previous = Some(row.version);
     }
-    if known[rows.len()..].iter().any(|migration| migration.no_tx) {
+    let pending: Vec<_> = known
+        .values()
+        .filter(|migration| !applied.contains(&migration.version))
+        .collect();
+    if pending.iter().any(|migration| migration.no_tx) {
         return Err(UpgradeError::LedgerRejected);
     }
-    Ok(known[rows.len()..]
-        .iter()
-        .map(|migration| migration.version)
-        .collect())
+    Ok(pending.iter().map(|migration| migration.version).collect())
 }
 async fn ledger(connection: &mut PgConnection) -> Result<Vec<LedgerRow>, UpgradeError> {
     sqlx::query_as("SELECT version,success,checksum FROM _sqlx_migrations ORDER BY version")
@@ -440,7 +451,7 @@ mod tests {
             .collect()
     }
     #[test]
-    fn ledger_rejects_missing_dirty_gap_unknown_version_and_changed_checksum() {
+    fn ledger_rejects_empty_dirty_duplicate_unknown_version_and_changed_checksum() {
         assert!(pending_versions(&[]).is_err());
         let valid = applied_prefix(2);
         assert!(pending_versions(&valid).is_ok());
@@ -450,12 +461,25 @@ mod tests {
         let mut mismatch = applied_prefix(2);
         mismatch[1].checksum[0] ^= 1;
         assert!(pending_versions(&mismatch).is_err());
-        let mut missing = applied_prefix(3);
-        missing.remove(1);
-        assert!(pending_versions(&missing).is_err());
+        let mut duplicate = applied_prefix(2);
+        duplicate[1].version = duplicate[0].version;
+        duplicate[1].checksum = duplicate[0].checksum.clone();
+        assert!(pending_versions(&duplicate).is_err());
+        let mut out_of_order = applied_prefix(3);
+        out_of_order.reverse();
+        assert!(pending_versions(&out_of_order).is_err());
         let mut unknown = applied_prefix(2);
         unknown[1].version = compiled_latest_version() + 1;
         assert!(pending_versions(&unknown).is_err());
+    }
+    #[test]
+    fn known_gaps_are_pending_after_a_later_checksum_verified_migration() {
+        let count = BUSINESS_MIGRATOR.iter().count();
+        let mut rows = applied_prefix(count);
+        let penultimate = rows.remove(count - 3).version;
+        let next = rows.remove(count - 3).version;
+        assert_eq!(pending_versions(&rows).unwrap(), vec![penultimate, next]);
+        assert_eq!(rows.last().unwrap().version, compiled_latest_version());
     }
     fn backup_fixture() -> (std::path::PathBuf, String) {
         use std::io::Write;
@@ -706,6 +730,358 @@ mod tests {
         ));
         first.close().await.unwrap();
         second.close().await.unwrap();
+        control.close().await;
+    }
+    fn fixture_apply_mode() -> UpgradeMode {
+        let (path, digest) = backup_fixture();
+        let backup = VerifiedBackup::from_file(&path, &digest).unwrap();
+        std::fs::remove_file(path).unwrap();
+        UpgradeMode::Apply {
+            backup,
+            app_paused: true,
+        }
+    }
+    async fn frozen_ledger_rows(
+        connection: &mut PgConnection,
+        versions: &[i64],
+    ) -> Vec<serde_json::Value> {
+        sqlx::query_scalar(
+            "SELECT to_jsonb(m) FROM _sqlx_migrations m WHERE version=ANY($1) ORDER BY version",
+        )
+        .bind(versions)
+        .fetch_all(connection)
+        .await
+        .unwrap()
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "coordinator slot; exact historical/contact candidate with real72/73/74 and owned PostgreSQL only"]
+    async fn known_71_74_gap_retries_pending_72_73_without_rewriting_history() {
+        let _slot = crate::test_support::LIVE_DB.lock().await;
+        assert!(BUSINESS_MIGRATOR.version_exists(72));
+        assert!(BUSINESS_MIGRATOR.version_exists(73));
+        assert!(BUSINESS_MIGRATOR.version_exists(74));
+        let postgres = crate::test_support::OwnedTestPostgres::spawn();
+        crate::ensure_control_schema(&postgres.url).await.unwrap();
+        let crate::DatabaseState::Configured(control) =
+            crate::connect_database(Some(&postgres.url))
+        else {
+            panic!("owned fixture database must parse");
+        };
+        // Model the real contact-only release through SQLx's migrator. No
+        // migration rows are forged, deleted, rewritten or marked skipped.
+        let contact_release = sqlx::migrate::Migrator {
+            migrations: std::borrow::Cow::Owned(
+                BUSINESS_MIGRATOR
+                    .iter()
+                    .filter(|migration| migration.version <= 71 || migration.version == 74)
+                    .cloned()
+                    .collect(),
+            ),
+            ..sqlx::migrate::Migrator::DEFAULT
+        };
+        contact_release.run(&control).await.unwrap();
+        let a = uuid::Uuid::new_v4().to_string();
+        let b = uuid::Uuid::new_v4().to_string();
+        let mut first = ready_at_previous_version(&control, &postgres.url, &a, 71).await;
+        let mut second = ready_at_previous_version(&control, &postgres.url, &b, 71).await;
+        contact_release
+            .run_direct(None, &mut first, false)
+            .await
+            .unwrap();
+        contact_release
+            .run_direct(None, &mut second, false)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE parties SET entity_type='company',contact_email='buyer.fixture@example.test',contact_role='Accounts lead' WHERE id='existing-party'")
+            .execute(&mut first).await.unwrap();
+        let data_before: Vec<serde_json::Value> =
+            sqlx::query_scalar("SELECT to_jsonb(p) FROM parties p ORDER BY id")
+                .fetch_all(&mut first)
+                .await
+                .unwrap();
+        let other_data_before: Vec<serde_json::Value> =
+            sqlx::query_scalar("SELECT to_jsonb(p) FROM parties p ORDER BY id")
+                .fetch_all(&mut second)
+                .await
+                .unwrap();
+        let before = ledger(&mut first).await.unwrap();
+        let old_versions: Vec<i64> = before.iter().map(|row| row.version).collect();
+        assert!(old_versions.contains(&71) && old_versions.contains(&74));
+        assert!(!old_versions.contains(&72) && !old_versions.contains(&73));
+        let frozen_before = frozen_ledger_rows(&mut first, &old_versions).await;
+        let other_ledger_before = ledger(&mut second).await.unwrap();
+        let first_counts = record_counts(&mut first).await;
+        let second_counts = record_counts(&mut second).await;
+        let public_before: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT to_jsonb(m) FROM public._sqlx_migrations m ORDER BY version",
+        )
+        .fetch_all(&control)
+        .await
+        .unwrap();
+        let control_before: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT to_jsonb(m) FROM kawave_control.control_schema_migrations m ORDER BY version",
+        )
+        .fetch_all(&control)
+        .await
+        .unwrap();
+        let directory_before: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT to_jsonb(b) FROM kawave_control.businesses b ORDER BY business_id",
+        )
+        .fetch_all(&control)
+        .await
+        .unwrap();
+        let parsed: PgConnectOptions = postgres.url.parse().unwrap();
+        let target = LocalTarget::new(
+            &postgres.url,
+            parsed.get_database().unwrap(),
+            parsed.get_port(),
+            compiled_latest_version(),
+        )
+        .unwrap();
+        let expected_pending: Vec<i64> = BUSINESS_MIGRATOR
+            .iter()
+            .filter(|migration| {
+                !migration.migration_type.is_down_migration()
+                    && !old_versions.contains(&migration.version)
+            })
+            .map(|migration| migration.version)
+            .collect();
+        assert_eq!(&expected_pending[..2], &[72, 73]);
+        let dry = run(&target, &a, UpgradeMode::DryRun).await.unwrap();
+        assert_eq!(dry.pending_versions, expected_pending);
+        assert_eq!(dry.legacy_public_pending_versions, expected_pending);
+        assert_eq!(dry.versions_before, old_versions);
+        assert_eq!(dry.versions_before, dry.versions_after);
+        assert_eq!(
+            frozen_ledger_rows(&mut first, &old_versions).await,
+            frozen_before
+        );
+
+        // A fixture-only collision makes migration72 fail before its DDL and
+        // ledger transaction commits. Preserve every previously applied row.
+        sqlx::query("CREATE TABLE transaction_date_cursor(fixture_only boolean)")
+            .execute(&mut first)
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            assert!(matches!(
+                run(&target, &a, fixture_apply_mode()).await,
+                Err(UpgradeError::MigrationFailed)
+            ));
+            assert_eq!(ledger(&mut first).await.unwrap(), before);
+            assert_eq!(
+                frozen_ledger_rows(&mut first, &old_versions).await,
+                frozen_before
+            );
+            // A new inspection succeeds: failed sessions released their locks;
+            // no partial/dirty migration was hidden or rewritten for retry.
+            let retry = run(&target, &a, UpgradeMode::DryRun).await.unwrap();
+            assert_eq!(retry.pending_versions, expected_pending);
+        }
+        // Only our empty disposable collision fixture is removed. Neither the
+        // production CLI nor this regression deletes migration/history rows.
+        sqlx::query("DROP TABLE transaction_date_cursor")
+            .execute(&mut first)
+            .await
+            .unwrap();
+        // Next, let72 commit but force73's SQL function validation to fail.
+        // Renaming an empty fixture column changes no business/history rows;
+        // restoring its name is fixture repair, never an operator CLI action.
+        sqlx::query("ALTER TABLE document_issue_snapshots RENAME COLUMN accepted_offer TO fixture_blocked_accepted_offer")
+            .execute(&mut first).await.unwrap();
+        let remaining_after_72: Vec<i64> = expected_pending
+            .iter()
+            .copied()
+            .filter(|version| *version != 72)
+            .collect();
+        let mut committed_72 = None;
+        for _ in 0..2 {
+            assert!(matches!(
+                run(&target, &a, fixture_apply_mode()).await,
+                Err(UpgradeError::MigrationFailed)
+            ));
+            let rows = ledger(&mut first).await.unwrap();
+            assert!(rows.iter().any(|row| row.version == 72));
+            assert!(!rows.iter().any(|row| row.version == 73));
+            assert_eq!(
+                frozen_ledger_rows(&mut first, &old_versions).await,
+                frozen_before
+            );
+            let current_72 = frozen_ledger_rows(&mut first, &[72]).await;
+            if let Some(frozen) = &committed_72 {
+                assert_eq!(&current_72, frozen);
+            } else {
+                committed_72 = Some(current_72);
+            }
+            assert_eq!(
+                run(&target, &a, UpgradeMode::DryRun)
+                    .await
+                    .unwrap()
+                    .pending_versions,
+                remaining_after_72
+            );
+        }
+        sqlx::query("ALTER TABLE document_issue_snapshots RENAME COLUMN fixture_blocked_accepted_offer TO accepted_offer")
+            .execute(&mut first).await.unwrap();
+        let applied = run(&target, &a, fixture_apply_mode()).await.unwrap();
+        assert!(applied.applied);
+        assert_eq!(applied.pending_versions, remaining_after_72);
+        assert_eq!(
+            frozen_ledger_rows(&mut first, &[72]).await,
+            committed_72.unwrap()
+        );
+        let known_versions: Vec<i64> = BUSINESS_MIGRATOR
+            .iter()
+            .filter(|migration| !migration.migration_type.is_down_migration())
+            .map(|migration| migration.version)
+            .collect();
+        assert_eq!(applied.versions_after, known_versions);
+        assert!(
+            run(&target, &a, UpgradeMode::DryRun)
+                .await
+                .unwrap()
+                .pending_versions
+                .is_empty()
+        );
+        let after_success = frozen_ledger_rows(&mut first, &known_versions).await;
+        assert!(
+            run(&target, &a, fixture_apply_mode())
+                .await
+                .unwrap()
+                .pending_versions
+                .is_empty()
+        );
+        assert_eq!(
+            frozen_ledger_rows(&mut first, &known_versions).await,
+            after_success
+        );
+        assert_eq!(
+            frozen_ledger_rows(&mut first, &old_versions).await,
+            frozen_before
+        );
+        let data_after: Vec<serde_json::Value> =
+            sqlx::query_scalar("SELECT to_jsonb(p) FROM parties p ORDER BY id")
+                .fetch_all(&mut first)
+                .await
+                .unwrap();
+        let other_data_after: Vec<serde_json::Value> =
+            sqlx::query_scalar("SELECT to_jsonb(p) FROM parties p ORDER BY id")
+                .fetch_all(&mut second)
+                .await
+                .unwrap();
+        assert_eq!(data_after, data_before);
+        assert_eq!(other_data_after, other_data_before);
+        assert_eq!(record_counts(&mut first).await, first_counts);
+        assert_eq!(record_counts(&mut second).await, second_counts);
+        assert_eq!(ledger(&mut second).await.unwrap(), other_ledger_before);
+        let public_after: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT to_jsonb(m) FROM public._sqlx_migrations m ORDER BY version",
+        )
+        .fetch_all(&control)
+        .await
+        .unwrap();
+        let control_after: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT to_jsonb(m) FROM kawave_control.control_schema_migrations m ORDER BY version",
+        )
+        .fetch_all(&control)
+        .await
+        .unwrap();
+        let directory_after: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT to_jsonb(b) FROM kawave_control.businesses b ORDER BY business_id",
+        )
+        .fetch_all(&control)
+        .await
+        .unwrap();
+        assert_eq!(public_before, public_after);
+        assert_eq!(control_before, control_after);
+        assert_eq!(directory_before, directory_after);
+        first.close().await.unwrap();
+        second.close().await.unwrap();
+        control.close().await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "coordinator slot; owned PostgreSQL invalid SQLx-applied ledgers must reject without mutation"]
+    async fn invalid_applied_version_or_checksum_rejects_without_database_mutation() {
+        let _slot = crate::test_support::LIVE_DB.lock().await;
+        assert!(BUSINESS_MIGRATOR.version_exists(74));
+        let postgres = crate::test_support::OwnedTestPostgres::spawn();
+        let control = postgres.migrated_pool().await;
+        let parsed: PgConnectOptions = postgres.url.parse().unwrap();
+        let target = LocalTarget::new(
+            &postgres.url,
+            parsed.get_database().unwrap(),
+            parsed.get_port(),
+            compiled_latest_version(),
+        )
+        .unwrap();
+        for (version, sql) in [
+            (
+                compiled_latest_version() + 1000,
+                "CREATE TABLE fixture_unknown_version(marker boolean);",
+            ),
+            (
+                74,
+                "CREATE TABLE fixture_alternate_checksum(marker boolean);",
+            ),
+        ] {
+            let business_id = uuid::Uuid::new_v4().to_string();
+            let mut connection =
+                ready_at_previous_version(&control, &postgres.url, &business_id, 71).await;
+            // Model another migration source using real SQLx SQL/checksum/DDL
+            // bookkeeping. Never modify or forge an already-applied row.
+            let alternate = sqlx::migrate::Migration::new(
+                version,
+                "owned alternate source fixture".into(),
+                sqlx::migrate::MigrationType::Simple,
+                sqlx::SqlStr::from_static(sql),
+                false,
+            );
+            let mut migrations: Vec<_> = BUSINESS_MIGRATOR
+                .iter()
+                .filter(|migration| migration.version <= 71)
+                .cloned()
+                .collect();
+            migrations.push(alternate);
+            let alternate_source = sqlx::migrate::Migrator {
+                migrations: std::borrow::Cow::Owned(migrations),
+                ..sqlx::migrate::Migrator::DEFAULT
+            };
+            alternate_source
+                .run_direct(None, &mut connection, false)
+                .await
+                .unwrap();
+            let before = ledger(&mut connection).await.unwrap();
+            let versions: Vec<i64> = before.iter().map(|row| row.version).collect();
+            let frozen = frozen_ledger_rows(&mut connection, &versions).await;
+            let counts = record_counts(&mut connection).await;
+            let data_before: Vec<serde_json::Value> =
+                sqlx::query_scalar("SELECT to_jsonb(p) FROM parties p ORDER BY id")
+                    .fetch_all(&mut connection)
+                    .await
+                    .unwrap();
+            for mode in [UpgradeMode::DryRun, fixture_apply_mode()] {
+                assert!(matches!(
+                    run(&target, &business_id, mode).await,
+                    Err(UpgradeError::LedgerRejected)
+                ));
+                assert_eq!(ledger(&mut connection).await.unwrap(), before);
+                assert_eq!(frozen_ledger_rows(&mut connection, &versions).await, frozen);
+                assert_eq!(record_counts(&mut connection).await, counts);
+                let data_after: Vec<serde_json::Value> =
+                    sqlx::query_scalar("SELECT to_jsonb(p) FROM parties p ORDER BY id")
+                        .fetch_all(&mut connection)
+                        .await
+                        .unwrap();
+                assert_eq!(data_after, data_before);
+                let dates_table: Option<String> =
+                    sqlx::query_scalar("SELECT to_regclass('transaction_date_cursor')::text")
+                        .fetch_one(&mut connection)
+                        .await
+                        .unwrap();
+                assert_eq!(dates_table, None);
+            }
+            connection.close().await.unwrap();
+        }
         control.close().await;
     }
 }
