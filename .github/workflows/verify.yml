@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 60
     env:
       KHANECT_DOCUMENT_RENDERER_EXECUTABLE: /opt/google/chrome/chrome
-      KHANECT_DOCUMENT_PDF_EVIDENCE_DIR: ${{ runner.temp }}/kawave-pdf-evidence
+      KHANECT_DOCUMENT_PDF_EVIDENCE_DIR: /tmp/kawave-pdf-evidence
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.1
