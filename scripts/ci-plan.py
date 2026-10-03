@@ -10,6 +10,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts/ci-integration-shards.json"
+MEDIA_ISOLATION_TEST = "live_tests_tenancy::live::two_business_isolation_guessed_ids_media_import_report_readiness_parallel"
 DOCS = {"README.md", "docs/status.md"}
 MEDIA_FILES = {
     "backend/src/domain/catalog_media.rs", "backend/src/http/catalog_media.rs",
@@ -51,9 +52,9 @@ def selected_tests(scope):
     if scope == "full":
         return sorted(tests)
     if scope == "media":
-        selected = sorted(test for test in tests if test.startswith("live_tests_catalog_media::"))
-        if not selected:
-            raise ValueError("media integration mapping empty")
+        selected = sorted(test for test in tests if test.startswith("live_tests_catalog_media::") or test == MEDIA_ISOLATION_TEST)
+        if MEDIA_ISOLATION_TEST not in selected or not any(test.startswith("live_tests_catalog_media::") for test in selected):
+            raise ValueError("media integration mapping or tenant guard missing")
         return selected
     return []
 

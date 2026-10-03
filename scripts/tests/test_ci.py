@@ -40,7 +40,8 @@ class RoutingTests(unittest.TestCase):
         self.assertTrue(media["backend"])
         self.assertTrue(media["integration"])
         self.assertFalse(media["full"])
-        self.assertTrue(all(name.startswith("live_tests_catalog_media::") for name in media["integration_tests"]))
+        self.assertIn(planner.MEDIA_ISOLATION_TEST, media["integration_tests"])
+        self.assertTrue(all(name.startswith("live_tests_catalog_media::") or name == planner.MEDIA_ISOLATION_TEST for name in media["integration_tests"]))
 
     def test_shared_critical_renderer_configuration_and_unknown_fail_full(self):
         for path in (

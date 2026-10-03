@@ -40,7 +40,7 @@ Git path output is NUL-delimited; paths never become shell code.
 | Other/unmapped docs, including API/architecture/policy/development/operations/release/product or contracts; AGENTS/DESIGN | Full fallback |
 | Frontend feature/app-route files | Entire frontend format/lint/design/type/test/build lane |
 | Document/financial frontend, shared components/libraries, generated routes, frontend config/lock | Full fallback |
-| Exact catalog-media domain/HTTP/integration files | Backend format/clippy/all units and all catalog-media integrations |
+| Exact catalog-media domain/HTTP/integration files | Backend format/clippy/all units, catalog-media integrations and two-business media isolation |
 | Other backend, auth/tenancy/money/stock/posting, migrations, Cargo config/lock, scripts/CI, unknown paths | Full fallback |
 
 Any full-fallback change overrides narrow selection. Combined narrow changes
@@ -80,7 +80,7 @@ local Docker suites serialized; CI shards do not authorize local concurrency.
 
 Focused checks compare BASE with tracked staged/unstaged work and non-ignored
 untracked files, then run selected lanes and Python regressions. Selected
-catalog-media integrations run serially. Full fallback invokes the full command
+catalog-media and cross-business isolation integrations run serially. Full fallback invokes the full command
 and requires Docker, cargo-audit and configured regular Chrome executable.
 A narrow focused pass omits audits; CI audits both lockfiles independently.
 An empty comparison is Python-only, not evidence that the application passes.
