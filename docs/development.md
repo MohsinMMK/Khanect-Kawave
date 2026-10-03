@@ -53,6 +53,7 @@ From the repository root, run all local checks with one command:
 ```sh
 ./scripts/verify-local.sh        # Format, lint, types, unit tests and frontend build
 ./scripts/verify-local.sh full   # Also dependency audits and isolated database tests
+./scripts/verify-local.sh focused BASE  # Conservative affected lanes; not full validation
 ```
 
 The script uses frozen frontend dependencies and stops at the first failure. Its `pnpm run design:lint` step validates the root `DESIGN.md` against Google's pinned `@google/design.md` format: structural errors fail the run, while warnings are reported. It then runs `qa/check-design-tokens.ts`, which compares the documented light/dark colors (including alpha) and base radius with `src/index.css` using Google's color parser. Keep both aligned when changing a token, then inspect the affected UI in the browser. The comparison covers the documented subset, not every Tailwind utility or rendered state. Do not export the partial token set over the installed Tailwind theme. The `full` mode requires Docker and `cargo-audit`; its ignored Rust tests create and clean up their own disposable database containers. Neither mode starts the manual development runtime or reads `backend/.env`. The individual commands below remain useful while fixing a specific failure.
@@ -87,7 +88,7 @@ pnpm exec vp test --run --maxWorkers=1 --no-file-parallelism
 pnpm run build
 ```
 
-Use serialized frontend tests for predictable local resource use. `pnpm run build` creates `frontend/dist/`; it does not deploy it.
+Use serialized frontend tests for predictable local resource use. `pnpm run build` creates `frontend/dist/`; it does not deploy it. [CI routing and release policy](ci-verification.md) defines focused checks, full merge/release gates, independent lanes and isolated integration shards. A narrow focused pass omits dependency audits and must not be reported as full; GitHub audits both lockfiles on every run. Critical/shared/unknown focused changes invoke the full local gate and require all its prerequisites.
 
 From repository root:
 

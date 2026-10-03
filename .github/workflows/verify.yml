@@ -3,6 +3,7 @@ name: Verify and package main
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -15,40 +16,175 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      KHANECT_DOCUMENT_RENDERER_EXECUTABLE: /opt/google/chrome/chrome
-      KHANECT_DOCUMENT_PDF_EVIDENCE_DIR: /tmp/kawave-pdf-evidence
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.select.outputs.plan }}
+      backend: ${{ steps.select.outputs.backend }}
+      frontend: ${{ steps.select.outputs.frontend }}
+      integration: ${{ steps.select.outputs.integration }}
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select checks from complete Git history
+        id: select
+        run: python3 scripts/ci-plan.py
+
+  backend:
+    needs: plan
+    if: needs.plan.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.1
         with:
           components: rustfmt, clippy
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: frontend/.node-version
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.6.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
+          shared-key: kawave-backend
           cache-on-failure: "true"
+      - name: Backend formatting, lint and unit tests
+        run: bash scripts/ci-checks.sh backend
+      - name: Compile and validate exhaustive integration inventory
+        if: needs.plan.outputs.integration == 'true'
+        run: python3 scripts/ci-shards.py prepare --artifact-dir "${{ runner.temp }}/kawave-integration"
+      - uses: actions/upload-artifact@v4
+        if: needs.plan.outputs.integration == 'true'
+        with:
+          name: integration-executable-${{ github.sha }}
+          path: ${{ runner.temp }}/kawave-integration/
+          retention-days: 1
+          if-no-files-found: error
+
+  frontend:
+    needs: plan
+    if: needs.plan.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.node-version
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Frontend formatting, lint, types, tests and build
+        run: bash scripts/ci-checks.sh frontend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist-${{ github.sha }}
+          path: frontend/dist/
+          retention-days: 1
+          if-no-files-found: error
+
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Script and CI contract regressions
+        run: bash scripts/ci-checks.sh python
+
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          shared-key: kawave-auditor
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.node-version
       - name: Install dependency auditor
         run: cargo install cargo-audit --locked
-      - name: Verify source, dependencies and disposable databases
-        run: ./scripts/verify-local.sh full
+      - name: Audit both dependency lockfiles
+        run: bash scripts/ci-checks.sh security
+
+  integration:
+    needs: [plan, backend]
+    if: needs.plan.outputs.integration == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      KHANECT_DOCUMENT_RENDERER_EXECUTABLE: /opt/google/chrome/chrome
+      KHANECT_DOCUMENT_PDF_EVIDENCE_DIR: /tmp/kawave-pdf-evidence
+      CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
+      CI_SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: integration-executable-${{ github.sha }}
+          path: ${{ runner.temp }}/kawave-integration/
+      - name: Run assigned exact integration tests serially
+        run: python3 scripts/ci-shards.py run --artifact-dir "${{ runner.temp }}/kawave-integration" --shard "$CI_SHARD"
       - name: Preserve owned renderer evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: renderer-evidence-${{ github.sha }}-${{ github.run_attempt }}
+          name: renderer-evidence-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.shard }}
           path: /tmp/kawave-pdf-evidence/
           retention-days: 14
           if-no-files-found: ignore
-      - name: Compile locked Linux release
+
+  # Keep the existing check identity. Do not filter the whole required workflow.
+  verify:
+    if: always()
+    needs: [plan, backend, frontend, python, security, integration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
+      CI_NEEDS_JSON: ${{ toJSON(needs) }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject failed classifiers, failed checks and unexpected skips
+        run: python3 scripts/ci-gate.py
+
+  release:
+    needs: [verify, frontend]
+    if: >-
+      needs.verify.result == 'success' &&
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require release tags to reference accepted main history
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: git merge-base --is-ancestor HEAD origin/main
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          shared-key: kawave-release
+          cache-on-failure: "true"
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist-${{ github.sha }}
+          path: frontend/dist/
+      - name: Compile locked optimized Linux release
         run: cargo build --locked --release --manifest-path backend/Cargo.toml --bins
       - name: Package application files only
         run: python3 scripts/package-release.py "${{ runner.temp }}/kawave-linux-${{ github.sha }}.tar.gz"

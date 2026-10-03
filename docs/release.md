@@ -14,6 +14,12 @@ their individual checkpoints; this page records the consolidated release.
 | Current local application | <http://localhost:15330> |
 | Verification and release artifacts | GitHub Actions → Verify and package main |
 
+Current workflow policy is defined in [CI verification](ci-verification.md).
+Every main/manual/tag gate remains full. Main pushes and manual dispatch on main
+retain exact-SHA release artifacts; version tags must reference main history.
+PR feedback uses conservative routing and excludes optimized packaging. Release
+artifacts require the separate release job to succeed; verification is not deployment.
+
 ## 3 October consolidation
 
 The 15 feature branches cover identity and business isolation, documents and
