@@ -12,15 +12,17 @@ def validate(plan, needs, event=None):
         raise ValueError("classifier failed or required job set differs")
     if plan.get("version") != 1:
         raise ValueError("unknown plan version")
-    for key in ("full", "backend", "frontend", "python", "security", "integration"):
+    for key in ("full", "backend", "frontend", "python", "security", "integration", "release"):
         if type(plan.get(key)) is not bool:
             raise ValueError("plan flags must be booleans")
     if not plan["python"] or not plan["security"]:
         raise ValueError("mandatory validation/security jobs deselected")
     if plan["full"] and not all(plan[key] for key in ("backend", "frontend", "integration")):
         raise ValueError("incomplete full gate")
-    if event in {"push", "workflow_dispatch"} and not plan["full"]:
+    if event in {"push", "workflow_dispatch", "merge_group"} and not plan["full"]:
         raise ValueError("trusted merge/release event requires full validation")
+    if plan["release"] and (event not in {"push", "workflow_dispatch"} or not plan["full"]):
+        raise ValueError("release requires an allowed event and full validation")
     if plan["integration"] and not plan["backend"]:
         raise ValueError("integration has no validated backend")
     for job in expected - {"plan"}:

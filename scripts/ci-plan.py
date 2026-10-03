@@ -12,6 +12,14 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts/ci-integration-shards.json"
 MEDIA_ISOLATION_TEST = "live_tests_tenancy::live::two_business_isolation_guessed_ids_media_import_report_readiness_parallel"
 DOCS = {"README.md", "docs/status.md"}
+FRONTEND_LEAF_FEATURES = {
+    "catalog", "devices", "home", "inventory", "parties", "purchases",
+    "reports", "sales", "sell", "trade-in", "warranty",
+}
+CRITICAL_FRONTEND_ROUTES = {
+    "frontend/src/routes/_app/settings.tsx", "frontend/src/routes/_app/money.tsx",
+    "frontend/src/routes/_app/accounting.tsx",
+}
 MEDIA_FILES = {
     "backend/src/domain/catalog_media.rs", "backend/src/http/catalog_media.rs",
     "backend/src/live_tests_catalog_media.rs",
@@ -66,17 +74,20 @@ def classify(entries, trusted=False, fallback=None):
     if trusted:
         reasons.append("trusted full merge/release gate")
     for entry in entries:
-        if entry["status"] not in {"A", "M"}:
+        if entry["status"] != "M":
             full = True
-            reasons.append("rename/deletion/ambiguous status: " + entry["status"])
+            reasons.append("new/renamed/deleted/ambiguous path status: " + entry["status"])
         for path in entry["paths"]:
             if path in MEDIA_FILES:
                 backend = True
             elif path.startswith(("frontend/src/features/documents/", "frontend/src/features/money/",
-                                  "frontend/src/features/accounting/", "frontend/src/routes/_app/documents/")):
+                                  "frontend/src/features/accounting/", "frontend/src/routes/_app/documents/",
+                                  "frontend/src/features/auth/", "frontend/src/features/settings/",
+                                  "frontend/src/features/identity/", "frontend/src/features/business/",
+                                  "frontend/src/features/onboarding/")) or path in CRITICAL_FRONTEND_ROUTES:
                 full = True
-                reasons.append("renderer/financial frontend: " + path)
-            elif path.startswith("frontend/src/features/"):
+                reasons.append("auth/team/settings/renderer/financial frontend: " + path)
+            elif path.startswith("frontend/src/features/") and path.split("/")[3] in FRONTEND_LEAF_FEATURES:
                 frontend = True
             elif path.startswith("frontend/src/routes/_app/"):
                 frontend = True
@@ -98,20 +109,20 @@ def classify(entries, trusted=False, fallback=None):
         matrix["include"] = [{"shard": 0}]
     return {
         "version": 1, "full": full, "frontend": frontend, "backend": backend,
-        "python": True, "security": True, "integration": bool(selected),
+        "python": True, "security": True, "integration": bool(selected), "release": False,
         "integration_scope": scope, "integration_tests": selected,
         "matrix": matrix, "reasons": sorted(set(reasons)), "changes": entries,
     }
 
 
 def plan_for_event(event, payload):
-    trusted = event in {"push", "workflow_dispatch"}
+    trusted = event in {"push", "workflow_dispatch", "merge_group"}
     if event == "pull_request":
         base = payload["pull_request"]["base"]["sha"]
         head = payload["pull_request"]["head"]["sha"]
     elif event == "push":
         base, head = payload["before"], payload["after"]
-    elif event == "workflow_dispatch":
+    elif event in {"workflow_dispatch", "merge_group"}:
         return classify([], trusted=True)
     else:
         return classify([], fallback="unsupported event")
@@ -122,7 +133,10 @@ def plan_for_event(event, payload):
         return classify([], trusted=trusted, fallback="new/deleted ref has no comparison base")
     try:
         if event == "pull_request":
-            base = git("merge-base", base, head).decode().strip()
+            bases = git("merge-base", "--all", base, head).decode().splitlines()
+            if len(bases) != 1 or not re.fullmatch(r"[0-9a-f]{40}", bases[0]):
+                return classify([], fallback="comparison has ambiguous or invalid merge bases")
+            base = bases[0]
         entries = parse_diff(git("diff", "--name-status", "-z", "--find-renames", base, head, "--"))
     except (subprocess.CalledProcessError, UnicodeError, ValueError):
         return classify([], trusted=trusted, fallback="comparison history unavailable or ambiguous")
@@ -143,24 +157,32 @@ def local_plan(base):
     return classify(entries)
 
 
+def release_allowed(event, ref):
+    return event in {"push", "workflow_dispatch"} and isinstance(ref, str) and (
+        ref == "refs/heads/main" or ref.startswith("refs/tags/v")
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="local focused comparison, including uncommitted/untracked source")
     parser.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME"))
     parser.add_argument("--event-path", default=os.environ.get("GITHUB_EVENT_PATH"))
+    parser.add_argument("--ref", default=os.environ.get("GITHUB_REF"))
     parser.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     args = parser.parse_args()
     if args.base:
         plan = local_plan(args.base)
     elif args.event and args.event_path:
         plan = plan_for_event(args.event, json.loads(Path(args.event_path).read_text()))
+        plan["release"] = release_allowed(args.event, args.ref)
     else:
         parser.error("provide --base or a workflow event and payload")
     encoded = json.dumps(plan, separators=(",", ":"), sort_keys=True)
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as output:
             output.write("plan=" + encoded + "\n")
-            for key in ("frontend", "backend", "integration"):
+            for key in ("frontend", "backend", "integration", "release"):
                 output.write(f"{key}={str(plan[key]).lower()}\n")
             output.write("matrix=" + json.dumps(plan["matrix"], separators=(",", ":")) + "\n")
     print(encoded)

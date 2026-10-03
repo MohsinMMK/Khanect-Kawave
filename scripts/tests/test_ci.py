@@ -47,6 +47,9 @@ class RoutingTests(unittest.TestCase):
         for path in (
             "frontend/src/components/device-identifier-input.tsx", "frontend/src/lib/http.ts",
             "frontend/src/lib/money.ts", "frontend/src/features/documents/invoice-print.tsx",
+            "frontend/src/features/auth/login-form.tsx", "frontend/src/features/settings/settings-business-team.tsx",
+            "frontend/src/features/settings/settings-capabilities.tsx", "frontend/src/routes/_app/settings.tsx",
+            "frontend/src/features/onboarding/start.tsx", "frontend/src/features/unknown-family/new.tsx",
             "frontend/src/routes/_app/documents/$documentId.tsx", "frontend/src/features/money/money-workspace.tsx",
             "frontend/src/features/accounting/accounting-workspace.tsx",
             "backend/src/auth/mod.rs", "backend/src/tenancy.rs", "backend/src/money.rs",
@@ -84,6 +87,52 @@ class RoutingTests(unittest.TestCase):
             planner.plan_for_event("push", {"before": "--bad", "after": "a" * 40})
 
 
+    def test_new_paths_are_full_and_multiple_merge_bases_are_full(self):
+        self.assertTrue(planner.classify([entry("frontend/src/features/catalog/new.tsx", "A")])["full"])
+        payload = {"pull_request": {"base": {"sha": "a" * 40}, "head": {"sha": "b" * 40}}}
+        for bases in (("c" * 40) + "\n" + ("d" * 40) + "\n", "invalid\n"):
+            with patch.object(planner, "git", return_value=bases.encode()) as compare:
+                self.assertTrue(planner.plan_for_event("pull_request", payload)["full"])
+                compare.assert_called_once_with("merge-base", "--all", "a" * 40, "b" * 40)
+
+    def test_merge_group_full_gate_and_release_event_ref_allowlist(self):
+        with patch.object(planner, "git") as compare:
+            plan = planner.plan_for_event("merge_group", {"action": "checks_requested"})
+            self.assertTrue(plan["full"])
+            self.assertFalse(plan["release"])
+            compare.assert_not_called()
+        for event, ref, expected in (
+            ("push", "refs/heads/main", True), ("push", "refs/tags/v1.2.3", True),
+            ("workflow_dispatch", "refs/heads/main", True), ("workflow_dispatch", "refs/heads/feature", False),
+            ("pull_request", "refs/heads/main", False), ("merge_group", "refs/heads/main", False),
+            ("merge_group", "refs/heads/gh-readonly-queue/main/pr-1", False), ("push", "refs/tags/other", False),
+        ):
+            with self.subTest(event=event, ref=ref):
+                self.assertEqual(planner.release_allowed(event, ref), expected)
+
+
+    def test_cli_exports_tested_release_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            event_path = Path(directory) / "event.json"
+            output_path = Path(directory) / "outputs"
+            for event, payload, expected in (
+                ("workflow_dispatch", {}, True),
+                ("merge_group", {"action": "checks_requested"}, False),
+            ):
+                event_path.write_text(json.dumps(payload))
+                if output_path.exists():
+                    output_path.unlink()
+                result = subprocess.run([
+                    "python3", str(ROOT / "scripts/ci-plan.py"), "--event", event,
+                    "--event-path", str(event_path), "--ref", "refs/heads/main",
+                    "--github-output", str(output_path),
+                ], capture_output=True, text=True, check=True)
+                plan = json.loads(result.stdout)
+                self.assertTrue(plan["full"])
+                self.assertEqual(plan["release"], expected)
+                self.assertIn("release=" + str(expected).lower() + "\n", output_path.read_text())
+
+
 class GitHistoryTests(unittest.TestCase):
     def test_pr_uses_merge_base_push_is_full_and_local_includes_untracked(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -96,12 +145,13 @@ class GitHistoryTests(unittest.TestCase):
 
             git("init", "-b", "main")
             (root / "README.md").write_text("base\n")
+            (root / "frontend/src/features/catalog").mkdir(parents=True)
+            (root / "frontend/src/features/catalog/new.tsx").write_text("export {}\n")
             git("add", ".")
             git("commit", "-m", "base")
             ancestor = git("rev-parse", "HEAD")
             git("checkout", "-b", "feature")
-            (root / "frontend/src/features/catalog").mkdir(parents=True)
-            (root / "frontend/src/features/catalog/new.tsx").write_text("export {}\n")
+            (root / "frontend/src/features/catalog/new.tsx").write_text("export const changed = true\n")
             git("add", ".")
             git("commit", "-m", "ui")
             head = git("rev-parse", "HEAD")
@@ -110,11 +160,17 @@ class GitHistoryTests(unittest.TestCase):
             git("add", ".")
             git("commit", "-m", "main")
             base = git("rev-parse", "HEAD")
+            tree = git("rev-parse", "HEAD^{tree}")
+            left_merge = git("commit-tree", tree, "-p", head, "-p", base, "-m", "left merge")
+            right_merge = git("commit-tree", tree, "-p", base, "-p", head, "-m", "right merge")
             with patch.object(planner, "ROOT", root):
                 plan = planner.plan_for_event("pull_request", {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}})
                 self.assertFalse(plan["full"])
-                self.assertEqual(plan["changes"], [entry("frontend/src/features/catalog/new.tsx", "A")])
+                self.assertEqual(plan["changes"], [entry("frontend/src/features/catalog/new.tsx", "M")])
                 self.assertTrue(planner.plan_for_event("push", {"before": ancestor, "after": base})["full"])
+                ambiguous = planner.plan_for_event("pull_request", {"pull_request": {"base": {"sha": left_merge}, "head": {"sha": right_merge}}})
+                self.assertTrue(ambiguous["full"])
+                self.assertIn("comparison has ambiguous or invalid merge bases", ambiguous["reasons"])
                 (root / "unknown-untracked").write_text("new\n")
                 self.assertTrue(planner.local_plan(base)["full"])
 
@@ -130,6 +186,9 @@ class GateTests(unittest.TestCase):
         for plan in (planner.classify([entry("docs/status.md")]), planner.classify([], trusted=True)):
             gate.validate(plan, self.needs(plan), "pull_request")
 
+        full = planner.classify([], trusted=True)
+        gate.validate(full, self.needs(full), "merge_group")
+
     def test_failure_cancel_missing_classifier_unexpected_skip_and_trusted_downgrade(self):
         plan = planner.classify([], trusted=True)
         for job in ("plan", "backend", "frontend", "python", "security", "integration"):
@@ -142,8 +201,15 @@ class GateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.validate(plan, {})
         docs = planner.classify([entry("docs/status.md")])
-        with self.assertRaises(ValueError):
-            gate.validate(docs, self.needs(docs), "push")
+        for event in ("push", "workflow_dispatch", "merge_group"):
+            with self.assertRaises(ValueError):
+                gate.validate(docs, self.needs(docs), event)
+        release_plan = planner.classify([], trusted=True)
+        release_plan["release"] = True
+        for event in ("pull_request", "merge_group"):
+            with self.assertRaises(ValueError):
+                gate.validate(release_plan, self.needs(release_plan), event)
+        gate.validate(release_plan, self.needs(release_plan), "push")
         needs = self.needs(docs)
         needs["backend"]["result"] = "success"
         with self.assertRaises(ValueError):
