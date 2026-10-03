@@ -42,7 +42,7 @@ export function DeviceIdentifierValue({
       <Button
         type="button"
         variant="ghost"
-        size="icon-sm"
+        size="icon"
         aria-label={`Copy ${label}`}
         title={`Copy ${label}`}
         onClick={() => void copyIdentifier(value, label)}

@@ -21,7 +21,15 @@ and cashier cost redaction. Browser review used an unposted synthetic draft on
 the local app at 1440×1000, 390×844 and 320×740: paste/copy retained zeros,
 two numbers remained one draft unit, phone numbers stayed fully visible after
 moving actions below the field, and there was no page-wide horizontal overflow.
-The draft was cleared; no business records were posted. Physical camera/barcode
+The MOBITRON draft was cleared; no records were posted in that shop. A separate
+owned disposable shop then passed browser posting of a dual-IMEI purchase,
+reopening the saved device and copying both raw numbers from the register/full
+page. It produced one unit and retained both leading-zero identifiers. Saved
+copy controls use 44px phone targets. The same disposable shop also passed
+purchase-order receiving on a phone: one ordered unit saved two different IMEIs
+and became fully received. Read-only database checks found two devices, four
+identifiers (two per device) and two posted purchase documents across both flows.
+Physical camera/barcode
 hardware acceptance remains pending. No dependencies, migrations or environment
 variables were added.
 
