@@ -56,8 +56,10 @@ completion deltas from serial Linux run 37112099902, including fixture setup and
 cleanup. Estimated work is 240.114/241.750/240.094/240.107 seconds. These are
 balancing estimates, not measured shard speedups.
 
-`scripts/ci-shards.py prepare` compiles the locked test binary once, lists ignored
-tests without execution, and rejects missing/obsolete/duplicate assignments.
+`scripts/ci-shards.py prepare` compiles locked test executables once, lists ignored
+tests without execution, and rejects missing/obsolete/duplicate assignments. It
+also rejects new ignored bin/integration-target tests or doctests until explicit
+shard support is added, so non-library tests cannot silently disappear.
 Its artifact binds the source commit, binary SHA-256 and compiled inventory.
 Each shard uses a separate hosted Ubuntu runner, validates artifact and selected
 matrix coverage, and runs exact tests serially with `--ignored --exact` and

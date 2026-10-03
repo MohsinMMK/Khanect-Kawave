@@ -162,6 +162,14 @@ class ShardTests(unittest.TestCase):
         shards.validate_selection(planner.classify([], trusted=True), self.manifest, self.names)
         shards.validate_selection(planner.classify([entry("backend/src/domain/catalog_media.rs")]), self.manifest, self.names)
 
+    def test_new_ignored_binary_target_fails_closed(self):
+        binaries = [(["lib"], Path("/library")), (["bin"], Path("/cli"))]
+        with patch.object(shards, "inventory", side_effect=[sorted(self.names), []]):
+            self.assertEqual(shards.check_target_inventory(binaries)[1], sorted(self.names))
+        with patch.object(shards, "inventory", side_effect=[sorted(self.names), ["new_cli::ignored"]]):
+            with self.assertRaises(ValueError):
+                shards.check_target_inventory(binaries)
+
     def test_missing_duplicate_obsolete_empty_and_missing_matrix_fail(self):
         with self.assertRaises(ValueError):
             shards.validate_manifest(self.manifest, self.names + ["new::test"])

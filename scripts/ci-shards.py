@@ -15,10 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts/ci-integration-shards.json"
 
 
-def inventory(binary):
+def inventory(binary, require_nonempty=True):
     output = subprocess.check_output([str(binary), "--ignored", "--list"], text=True)
     names = [line[:-6] for line in output.splitlines() if line.endswith(": test")]
-    if not names or len(names) != len(set(names)):
+    if (require_nonempty and not names) or len(names) != len(set(names)):
         raise ValueError("empty or duplicate compiled ignored-test inventory")
     return sorted(names)
 
@@ -57,10 +57,22 @@ def validate_selection(plan, manifest, names):
         raise ValueError("matrix must include every selected shard exactly once")
 
 
+def check_target_inventory(binaries):
+    libraries = [binary for kinds, binary in binaries if "lib" in kinds]
+    if len(libraries) != 1:
+        raise ValueError("expected exactly one compiled library test executable")
+    primary = libraries[0]
+    names = inventory(primary)
+    for kinds, binary in binaries:
+        if binary != primary and inventory(binary, require_nonempty=False):
+            raise ValueError("ignored tests outside the library require explicit shard support: " + str(binary))
+    return primary, names
+
+
 def prepare(destination):
     result = subprocess.run(
         ["cargo", "test", "--locked", "--manifest-path", str(ROOT / "backend/Cargo.toml"),
-         "--lib", "--no-run", "--message-format=json"],
+         "--no-run", "--message-format=json"],
         check=True, stdout=subprocess.PIPE, text=True,
     )
     binaries = []
@@ -68,15 +80,20 @@ def prepare(destination):
         message = json.loads(line)
         if message.get("reason") == "compiler-artifact" and message.get("profile", {}).get("test"):
             if message.get("executable"):
-                binaries.append(Path(message["executable"]))
-    if len(binaries) != 1:
-        raise ValueError("expected exactly one compiled library test executable")
-    names = inventory(binaries[0])
+                binaries.append((message["target"]["kind"], Path(message["executable"])))
+    primary, names = check_target_inventory(binaries)
+    # Preserve fail-closed coverage for ignored doctests as well as bin/test targets.
+    docs = subprocess.check_output(
+        ["cargo", "test", "--locked", "--manifest-path", str(ROOT / "backend/Cargo.toml"),
+         "--doc", "--", "--ignored", "--list"], text=True,
+    )
+    if any(line.endswith(": test") for line in docs.splitlines()):
+        raise ValueError("ignored doctests require explicit shard support")
     manifest = json.loads(MANIFEST.read_text())
     validate_manifest(manifest, names)
     destination.mkdir(parents=True, exist_ok=False)
     binary = destination / "khanect-api-tests"
-    shutil.copy2(binaries[0], binary)
+    shutil.copy2(primary, binary)
     metadata = {
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
