@@ -23,6 +23,7 @@ import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { CopyableId } from "@/components/copyable-id"
+import { DeviceIdentifierValue } from "@/components/device-identifier-input"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
 import { MoneyText } from "@/components/money-text"
@@ -323,17 +324,27 @@ export function DevicesListPage() {
           <SidebarTrigger className="relative z-10 size-11 shrink-0 md:hidden" />
         }
         trailing={
-          <time
-            className="ms-auto hidden text-sm text-foreground/70 md:block"
-            dir="ltr"
-          >
-            {new Intl.DateTimeFormat("en-GB", {
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-              timeZone: "Asia/Qatar",
-            }).format(new Date())}
-          </time>
+          <div className="ms-auto flex items-center gap-3">
+            {canBooks ? (
+              <Button
+                size="header-action"
+                render={<Link to="/purchases" search={{ create: true }} />}
+              >
+                Receive device
+              </Button>
+            ) : null}
+            <time
+              className="ms-auto hidden text-sm text-foreground/70 md:block"
+              dir="ltr"
+            >
+              {new Intl.DateTimeFormat("en-GB", {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+                timeZone: "Asia/Qatar",
+              }).format(new Date())}
+            </time>
+          </div>
         }
       />
       <div className="grid min-w-0 gap-2 xl:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1.5fr)] xl:items-center">
@@ -714,7 +725,18 @@ export function DeviceDetailPage() {
             ) : null}
             <ul className="list-disc ps-5 text-sm">
               {device.data.identifiers.map((item) => (
-                <li key={item.id}>{formatIdentifier(item)}</li>
+                <li key={item.id}>
+                  <span>
+                    {item.identifier_type === "imei" ? "IMEI" : "Serial"}:{" "}
+                  </span>
+                  <DeviceIdentifierValue
+                    value={item.value}
+                    label={`${item.identifier_type === "imei" ? "IMEI" : "serial"} ${item.value}`}
+                  />
+                  {item.manufacturer_scope
+                    ? ` (${item.manufacturer_scope})`
+                    : null}
+                </li>
               ))}
             </ul>
             <CopyableId value={device.data.id} label="Device ID" />

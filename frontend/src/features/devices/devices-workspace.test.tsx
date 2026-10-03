@@ -31,11 +31,13 @@ vi.mock("@tanstack/react-router", () => ({
     children,
     to,
     params: _params,
+    search: _search,
     ...props
   }: {
     children: ReactNode
     to: string
     params?: Record<string, string>
+    search?: Record<string, unknown>
   } & Omit<ComponentPropsWithoutRef<"a">, "href">) => (
     <a href={to} {...props}>
       {children}
@@ -125,6 +127,50 @@ function renderPage(page: ReactNode, width = 1440) {
 }
 
 describe("DevicesWorkspace", () => {
+  it("copies a saved IMEI exactly without exposing cashier costs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const catalog = catalogResponse(String(input))
+        if (catalog) return catalog
+        if (String(input).includes("/api/devices/dev-1"))
+          return json({
+            ...device,
+            acquisition_cost: null,
+            current_cost: null,
+            identifiers: [
+              { ...device.identifiers[0], value: "001234567890123" },
+            ],
+          })
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue()
+    renderPage(<DeviceDetailPage />)
+    await user.click(
+      await screen.findByRole("button", { name: "Copy IMEI 001234567890123" })
+    )
+    expect(write).toHaveBeenCalledWith("001234567890123")
+    expect(screen.queryByText(/Current cost/)).not.toBeInTheDocument()
+    write.mockRestore()
+  })
+
+  it("offers owners the purchase intake entry point from Devices", async () => {
+    auth.role = "owner"
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async (input: string) =>
+          catalogResponse(String(input)) ?? devicePage([])
+      )
+    )
+    renderPage(<DevicesListPage />)
+    expect(
+      await screen.findByRole("link", { name: "Receive device" })
+    ).toHaveAttribute("href", "/purchases")
+  })
+
   it("omits cost columns and text for cashier", async () => {
     auth.role = "cashier"
     vi.stubGlobal(

@@ -779,6 +779,20 @@ describe("PurchaseOrdersWorkspace", () => {
       await user.click(screen.getByRole("button", { name: "Receive items" }))
       await user.type(screen.getByLabelText("Receive now"), "1")
       await user.type(screen.getByLabelText("IMEI"), imei)
+      if (receiptCount === 0) {
+        await user.type(screen.getByLabelText("IMEI 2"), imei)
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "This IMEI is repeated in the receipt"
+        )
+        expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+        await user.clear(screen.getByLabelText("IMEI 2"))
+        await user.type(screen.getByLabelText("IMEI 2"), "wrong-barcode")
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "IMEI must contain 8 to 16 digits"
+        )
+        await user.clear(screen.getByLabelText("IMEI 2"))
+        await user.type(screen.getByLabelText("IMEI 2"), "003456789012345")
+      }
       await user.click(screen.getByRole("button", { name: "Continue" }))
       await user.click(screen.getByRole("combobox", { name: "Period" }))
       await user.click(
@@ -809,6 +823,7 @@ describe("PurchaseOrdersWorkspace", () => {
             {
               identifiers: [
                 { identifier_type: "imei", value: "123456789012345" },
+                { identifier_type: "imei", value: "003456789012345" },
               ],
             },
           ],

@@ -14,6 +14,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { AppSelect } from "@/components/app-select"
+import { DeviceIdentifierInput } from "@/components/device-identifier-input"
 import { MoneyText } from "@/components/money-text"
 import { PageHeader } from "@/components/page-header"
 import { SidebarTrigger } from "@/components/ui/sidebar"
@@ -103,6 +104,7 @@ type ReceiptDeviceDraft = {
   local_id: string
   condition: "new" | "used" | "refurbished"
   identifier: string
+  second_imei: string
   manufacturer_scope: string
 }
 
@@ -1650,6 +1652,7 @@ function blankReceiptDevice(): ReceiptDeviceDraft {
     local_id: crypto.randomUUID(),
     condition: "new",
     identifier: "",
+    second_imei: "",
     manufacturer_scope: "",
   }
 }
@@ -1693,8 +1696,22 @@ function ReceiptFlow({
       if (line.tracking_mode !== "serialized") return true
       return Number.isInteger(quantity) && devices[line.id]?.length === quantity
     })
+  const receiptImeis = selectedLines.flatMap((line) =>
+    line.tracking_mode === "serialized" &&
+    (line.required_identifier_kind ?? "imei") === "imei"
+      ? (devices[line.id] ?? []).flatMap((device) =>
+          [device.identifier.trim(), device.second_imei.trim()].filter(Boolean)
+        )
+      : []
+  )
+  const imeiError = receiptImeis.some((value) => !/^\d{8,16}$/.test(value))
+    ? "IMEI must contain 8 to 16 digits. Check the scanned or pasted number."
+    : new Set(receiptImeis).size !== receiptImeis.length
+      ? "This IMEI is repeated in the receipt. Each physical device needs its own identifiers."
+      : null
   const identifiersValid =
     quantitiesValid &&
+    !imeiError &&
     selectedLines.every((line) => {
       if (line.tracking_mode !== "serialized") return true
       const kind = line.required_identifier_kind ?? "imei"
@@ -1777,6 +1794,15 @@ function ReceiptFlow({
                             ? device.manufacturer_scope.trim()
                             : null,
                       },
+                      ...(kind === "imei" && device.second_imei.trim()
+                        ? [
+                            {
+                              identifier_type: "imei",
+                              value: device.second_imei.trim(),
+                              manufacturer_scope: null,
+                            },
+                          ]
+                        : []),
                     ],
                   }
                 })
@@ -1953,17 +1979,41 @@ function ReceiptFlow({
                             >
                               {kind === "serial" ? "Serial" : "IMEI"}
                             </FieldLabel>
-                            <Input
+                            <DeviceIdentifierInput
                               id={`receipt-identifier-${device.local_id}`}
-                              inputMode={kind === "imei" ? "numeric" : "text"}
+                              label={kind === "serial" ? "Serial" : "IMEI"}
+                              kind={kind === "serial" ? "serial" : "imei"}
                               value={device.identifier}
-                              onChange={(event) =>
+                              onChange={(identifier) =>
                                 updateDevice(line.id, device.local_id, {
-                                  identifier: event.target.value,
+                                  identifier,
                                 })
                               }
                             />
                           </Field>
+                          {kind === "imei" ? (
+                            <Field>
+                              <FieldLabel
+                                htmlFor={`receipt-imei2-${device.local_id}`}
+                              >
+                                IMEI 2
+                              </FieldLabel>
+                              <DeviceIdentifierInput
+                                id={`receipt-imei2-${device.local_id}`}
+                                label="IMEI 2"
+                                kind="imei"
+                                value={device.second_imei}
+                                onChange={(second_imei) =>
+                                  updateDevice(line.id, device.local_id, {
+                                    second_imei,
+                                  })
+                                }
+                              />
+                              <FieldDescription>
+                                Optional second IMEI on the same device.
+                              </FieldDescription>
+                            </Field>
+                          ) : null}
                           {kind === "serial" ? (
                             <Field>
                               <FieldLabel
@@ -1988,6 +2038,11 @@ function ReceiptFlow({
                   })}
               </RecordPanel>
             ))}
+          {imeiError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {imeiError}
+            </p>
+          ) : null}
           <div className="flex justify-between border-y py-3 font-semibold">
             <span>Receipt total</span>
             <MoneyText value={receiptTotal} />

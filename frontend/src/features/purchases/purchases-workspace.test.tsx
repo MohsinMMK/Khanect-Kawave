@@ -210,6 +210,116 @@ function renderPurchases() {
 }
 
 describe("PurchasesWorkspace", () => {
+  it("posts both IMEIs on one device, retains zeros and rejects repeated draft identifiers", async () => {
+    const posts: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
+        if (input.endsWith("/api/variants"))
+          return json([
+            {
+              id: "phone-1",
+              product_id: "product-1",
+              sku: "PHONE-1",
+              name: "Phone",
+              tracking_mode: "serialized",
+              condition_default: "new",
+              required_identifier_kind: "imei",
+              is_active: true,
+            },
+          ])
+        if (input.endsWith("/api/parties"))
+          return json([
+            {
+              id: "supplier-1",
+              display_name: "Device supplier",
+              is_supplier: true,
+              is_customer: false,
+              is_active: true,
+              notes: "",
+            },
+          ])
+        if (
+          input.endsWith("/api/periods") ||
+          input.endsWith("/api/periods/open")
+        )
+          return json([
+            {
+              id: "per1",
+              name: "January",
+              status: "open",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+            },
+          ])
+        if (input.endsWith("/api/purchases") && init?.method === "POST") {
+          posts.push(
+            typeof init.body === "string" ? JSON.parse(init.body) : null
+          )
+          return json(purchase, 201)
+        }
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+    await user.click(
+      await screen.findByRole("button", { name: "New purchase" })
+    )
+    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    await user.click(screen.getByRole("combobox", { name: "Supplier" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Device supplier" })
+    )
+    await user.click(screen.getByRole("combobox", { name: "Device variant" }))
+    await user.click(
+      await screen.findByRole("option", { name: "PHONE-1 Phone" })
+    )
+    await user.type(
+      screen.getAllByRole("textbox", { name: "Unit cost" })[0],
+      "10"
+    )
+    await user.type(screen.getByLabelText("IMEI 1"), "bad-barcode")
+    await user.click(screen.getByRole("button", { name: "Add device to bill" }))
+    expect(
+      screen.getByText(/IMEI must contain 8 to 16 digits/)
+    ).toBeInTheDocument()
+    await user.clear(screen.getByLabelText("IMEI 1"))
+    await user.type(screen.getByLabelText("IMEI 1"), "001234567890123")
+    await user.type(screen.getByLabelText("IMEI 2"), "002234567890123")
+    await user.click(screen.getByRole("button", { name: "Add device to bill" }))
+    expect(screen.getByText("1 device")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Copy Device 1 IMEI 2" })
+    ).toBeInTheDocument()
+    await user.type(screen.getByLabelText("IMEI 1"), "002234567890123")
+    await user.click(screen.getByRole("button", { name: "Add device to bill" }))
+    expect(
+      screen.getByText(/This IMEI is already in the bill/)
+    ).toBeInTheDocument()
+    expect(posts).toHaveLength(0)
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(screen.getByLabelText("On account QAR"), "10")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Post purchase" }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({
+      devices: [
+        {
+          variant_id: "phone-1",
+          unit_cost: "10.00",
+          identifiers: [
+            { identifier_type: "imei", value: "001234567890123" },
+            { identifier_type: "imei", value: "002234567890123" },
+          ],
+        },
+      ],
+    })
+  })
+
   it("expands and closes a bill reader without losing its tab or selected bill", async () => {
     vi.stubGlobal(
       "fetch",

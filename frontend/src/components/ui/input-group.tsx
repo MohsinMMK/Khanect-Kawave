@@ -70,6 +70,7 @@ const inputGroupButtonVariants = cva(
   {
     variants: {
       size: {
+        default: "",
         xs: "h-6 gap-1 rounded-xl px-1.5 [&>svg:not([class*='size-'])]:size-3.5",
         sm: "",
         "icon-xs": "size-6 rounded-xl p-0 has-[>svg]:p-0",

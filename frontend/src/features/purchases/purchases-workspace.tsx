@@ -26,6 +26,10 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
+import {
+  DeviceIdentifierInput,
+  DeviceIdentifierValue,
+} from "@/components/device-identifier-input"
 import { errorMessage } from "@/components/form-utils"
 import { MoneyText } from "@/components/money-text"
 import { PageHeader } from "@/components/page-header"
@@ -729,6 +733,30 @@ function PurchaseForm() {
         manufacturer_scope: serialScope.trim() || null,
       })
     }
+    const imeis = identifiers.filter(
+      (identifier) => identifier.identifier_type === "imei"
+    )
+    if (imeis.some((identifier) => !/^\d{8,16}$/.test(identifier.value))) {
+      setIntakeError(
+        "IMEI must contain 8 to 16 digits. Check the scanned or pasted number."
+      )
+      return
+    }
+    const draftImeis = devices.flatMap((device) =>
+      device.identifiers
+        .filter((identifier) => identifier.identifier_type === "imei")
+        .map((identifier) => identifier.value)
+    )
+    if (
+      new Set(imeis.map((identifier) => identifier.value)).size !==
+        imeis.length ||
+      imeis.some((identifier) => draftImeis.includes(identifier.value))
+    ) {
+      setIntakeError(
+        "This IMEI is already in the bill. Each physical device needs its own identifiers."
+      )
+      return
+    }
     setDevices((current) => [
       ...current,
       {
@@ -968,24 +996,30 @@ function PurchaseForm() {
                     </Field>
                     <Field>
                       <FieldLabel htmlFor="po-imei1">IMEI 1</FieldLabel>
-                      <Input
+                      <DeviceIdentifierInput
                         id="po-imei1"
-                        aria-invalid={Boolean(intakeError)}
-                        aria-describedby={
+                        label="IMEI 1"
+                        kind="imei"
+                        invalid={Boolean(intakeError)}
+                        describedBy={
                           intakeError ? "po-intake-error" : undefined
                         }
                         value={imei1}
-                        onChange={(event) => setImei1(event.target.value)}
-                        autoComplete="off"
+                        onChange={setImei1}
                       />
+                      <FieldDescription>
+                        Scan the device label or paste its number. Saved when
+                        the purchase is posted.
+                      </FieldDescription>
                     </Field>
                     <Field>
                       <FieldLabel htmlFor="po-imei2">IMEI 2</FieldLabel>
-                      <Input
+                      <DeviceIdentifierInput
                         id="po-imei2"
+                        label="IMEI 2"
+                        kind="imei"
                         value={imei2}
-                        onChange={(event) => setImei2(event.target.value)}
-                        autoComplete="off"
+                        onChange={setImei2}
                       />
                       <FieldDescription>
                         Optional second IMEI on same device.
@@ -993,11 +1027,12 @@ function PurchaseForm() {
                     </Field>
                     <Field>
                       <FieldLabel htmlFor="po-serial">Serial</FieldLabel>
-                      <Input
+                      <DeviceIdentifierInput
                         id="po-serial"
+                        label="Serial"
+                        kind="serial"
                         value={serial}
-                        onChange={(event) => setSerial(event.target.value)}
-                        autoComplete="off"
+                        onChange={setSerial}
                       />
                     </Field>
                     <Field>
@@ -1238,6 +1273,17 @@ function PurchaseForm() {
                         <p className="text-xs text-muted-foreground">
                           Device · <MoneyText value={device.unit_cost} />
                         </p>
+                        <div className="flex flex-wrap gap-x-3 text-sm">
+                          {device.identifiers.map(
+                            (identifier, identifierIndex) => (
+                              <DeviceIdentifierValue
+                                key={`${identifier.identifier_type}-${identifier.value}`}
+                                value={identifier.value}
+                                label={`Device ${index + 1} ${identifier.identifier_type === "imei" ? `IMEI ${identifierIndex + 1}` : "Serial"}`}
+                              />
+                            )
+                          )}
+                        </div>
                       </div>
                       <Button
                         type="button"

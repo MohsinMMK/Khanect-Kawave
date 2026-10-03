@@ -1,5 +1,30 @@
 # Current project status
 
+## 3 October IMEI intake and copying
+
+Direct purchases and purchase-order receiving now provide camera scan, clipboard
+paste and copy controls for device identifiers. Receiving supports an optional
+second IMEI on the same unit; the direct-purchase draft shows copyable numbers,
+and the full device page also copies raw identifiers. Owners/accountants can open
+new purchase intake from Devices via **Receive device**. Catalog remains model
+metadata; IMEIs are saved against physical units when the purchase/receipt posts.
+Leading zeros are retained, malformed/repeated draft IMEIs are rejected, and a
+keyboard scanner's Enter cannot post the form.
+
+`./scripts/verify-local.sh` passed formatting, lint, design lint, types, 630 frontend
+tests, 280 Rust tests, 15 script tests and the frontend build. The owned disposable
+database test `cd backend && cargo test purchase_sale_payment_return_tradein_and_guards -- --ignored --test-threads=1`
+confirmed posting and retrieving both IMEIs on one unit. New UI regressions cover
+camera capture callbacks, scanner Enter, clipboard failure/manual fallback,
+raw-number copying, direct-purchase and partial-receipt payloads, duplicate guards
+and cashier cost redaction. Browser review used an unposted synthetic draft on
+the local app at 1440×1000, 390×844 and 320×740: paste/copy retained zeros,
+two numbers remained one draft unit, phone numbers stayed fully visible after
+moving actions below the field, and there was no page-wide horizontal overflow.
+The draft was cleared; no business records were posted. Physical camera/barcode
+hardware acceptance remains pending. No dependencies, migrations or environment
+variables were added.
+
 ## 3 October main consolidation
 
 The combined identity, business isolation, document, quote, payment/credit,
