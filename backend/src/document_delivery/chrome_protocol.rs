@@ -12,6 +12,15 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 const MAX_FRAME: usize = MAX_PDF_BYTES * 4 / 3 + 65_536;
+enum CommandError {
+    Failed,
+    NavigationContextChanged,
+}
+impl From<DeliveryError> for CommandError {
+    fn from(_: DeliveryError) -> Self {
+        Self::Failed
+    }
+}
 pub(crate) struct OwnedChrome {
     child: Child,
     input: UnixStream,
@@ -74,6 +83,17 @@ impl OwnedChrome {
         params: Value,
         session: Option<&str>,
     ) -> DeliveryResult<Value> {
+        self.command_detailed(method, params, session).map_err(|_| {
+            tracing::warn!(operation = method, "owned Chrome protocol command failed");
+            DeliveryError::Render
+        })
+    }
+    fn command_detailed(
+        &mut self,
+        method: &str,
+        params: Value,
+        session: Option<&str>,
+    ) -> Result<Value, CommandError> {
         self.next_id += 1;
         let id = self.next_id;
         let mut request = json!({"id":id,"method":method,"params":params});
@@ -94,10 +114,18 @@ impl OwnedChrome {
                     .map_err(|_| DeliveryError::Render)?;
                 self.buffered.drain(..=end);
                 if response["id"].as_u64() == Some(id) {
-                    if response.get("error").is_some() {
-                        return Err(DeliveryError::Render);
+                    if let Some(error) = response.get("error") {
+                        let message = error["message"].as_str().unwrap_or_default();
+                        if method == "Runtime.evaluate"
+                            && error["code"].as_i64() == Some(-32000)
+                            && (message.contains("Execution context was destroyed")
+                                || message.contains("Cannot find context with specified id"))
+                        {
+                            return Err(CommandError::NavigationContextChanged);
+                        }
+                        return Err(CommandError::Failed);
                     }
-                    return response.get("result").cloned().ok_or(DeliveryError::Render);
+                    return response.get("result").cloned().ok_or(CommandError::Failed);
                 }
             } else {
                 self.output
@@ -109,7 +137,7 @@ impl OwnedChrome {
                     .read(&mut block)
                     .map_err(|_| DeliveryError::Render)?;
                 if count == 0 || self.buffered.len() + count > MAX_FRAME {
-                    return Err(DeliveryError::Render);
+                    return Err(CommandError::Failed);
                 }
                 self.buffered.extend_from_slice(&block[..count]);
             }
@@ -132,22 +160,9 @@ impl OwnedChrome {
         if navigation.get("errorText").is_some() {
             return Err(DeliveryError::Render);
         }
-        // Await actual load/fonts, then one task turn for the trusted thermal
-        // measurement callback. No virtual-time guess or unbounded animation.
-        let expected = serde_json::to_string(url).map_err(|_| DeliveryError::Render)?;
-        let expression = format!(
-            "(async()=>{{if(document.readyState!=='complete')await new Promise(r=>addEventListener('load',r,{{once:true}}));await document.fonts.ready;await new Promise(r=>setTimeout(r,0));return {{ready:document.URL==={expected}&&document.fonts.status==='loaded'&&!!document.body&&document.body.innerText.length>0}}}})()"
-        );
-        let readiness = self.command(
-            "Runtime.evaluate",
-            json!({"expression":expression,"awaitPromise":true,"returnByValue":true}),
-            Some(session),
-        )?;
-        if readiness.get("exceptionDetails").is_some()
-            || readiness["result"]["value"]["ready"] != true
-        {
-            return Err(DeliveryError::Render);
-        }
+        self.await_document_ready(url, session).inspect_err(|_| {
+            tracing::warn!("owned Chrome document readiness failed");
+        })?;
         let printed = self.command("Page.printToPDF", json!({"printBackground":true,"displayHeaderFooter":false,"preferCSSPageSize":true,"transferMode":"ReturnAsBase64"}), Some(session))?;
         let data = printed["data"].as_str().ok_or(DeliveryError::Render)?;
         if data.len() > MAX_PDF_BYTES.div_ceil(3) * 4 {
@@ -162,6 +177,35 @@ impl OwnedChrome {
         self.command("Browser.close", json!({}), None)?;
         self.cleanup()?;
         Ok(bytes)
+    }
+    fn await_document_ready(&mut self, url: &str, session: &str) -> DeliveryResult<()> {
+        // Page.navigate acknowledges navigation before the new document is
+        // necessarily installed. Never await load on the previous blank page.
+        // Once the owned document is complete, await its fonts and thermal task.
+        let expected = serde_json::to_string(url).map_err(|_| DeliveryError::Render)?;
+        let expression = format!(
+            "(async()=>{{if(document.URL!=={expected}||document.readyState!=='complete')return {{ready:false}};await document.fonts.ready;await new Promise(r=>setTimeout(r,0));return {{ready:document.URL==={expected}&&document.fonts.status==='loaded'&&!!document.body&&document.body.innerText.length>0}}}})()"
+        );
+        loop {
+            self.remaining()?;
+            match self.command_detailed(
+                "Runtime.evaluate",
+                json!({"expression":expression,"awaitPromise":true,"returnByValue":true}),
+                Some(session),
+            ) {
+                Ok(readiness) if readiness.get("exceptionDetails").is_some() => {
+                    return Err(DeliveryError::Render);
+                }
+                Ok(readiness) if readiness["result"]["value"]["ready"] == true => return Ok(()),
+                Ok(readiness) if readiness["result"]["value"]["ready"] == false => {
+                    std::thread::sleep(Duration::from_millis(10).min(self.remaining()?));
+                }
+                Err(CommandError::NavigationContextChanged) => {
+                    std::thread::sleep(Duration::from_millis(10).min(self.remaining()?));
+                }
+                Ok(_) | Err(CommandError::Failed) => return Err(DeliveryError::Render),
+            }
+        }
     }
     fn cleanup(&mut self) -> DeliveryResult<()> {
         if self.reaped {
@@ -406,6 +450,52 @@ mod tests {
             let started = Instant::now();
             let mut browser = OwnedChrome::spawn(command, Duration::from_millis(150)).unwrap();
             assert!(browser.print("file:///synthetic-fixture.html").is_err());
+            browser.cleanup().unwrap();
+            assert!(browser.reaped);
+            assert!(started.elapsed() < Duration::from_secs(3));
+        }
+    }
+    #[test]
+    fn document_readiness_waits_for_navigation_and_rejects_other_errors() {
+        let script = r#"
+import json,os,sys
+attempt=0
+while True:
+    frame=bytearray()
+    while True:
+        byte=os.read(3,1)
+        if not byte: sys.exit(0)
+        if byte==b'\0': break
+        frame.extend(byte)
+    request=json.loads(frame)
+    attempt+=1
+    response={'id':request['id']}
+    if sys.argv[1]=='recover' and attempt==1:
+        response['error']={'code':-32000,'message':'Execution context was destroyed.'}
+    elif sys.argv[1]=='fatal':
+        response['error']={'code':-32601,'message':'Unknown method'}
+    elif sys.argv[1]=='malformed':
+        response['result']={}
+    else:
+        response['result']={'result':{'value':{'ready':sys.argv[1]=='recover' and attempt>=3}}}
+    os.write(4,json.dumps(response).encode()+b'\0')
+"#;
+        for mode in ["recover", "fatal", "malformed", "never-ready"] {
+            let mut command = Command::new("/usr/bin/python3");
+            command.args(["-c", script, mode]);
+            let started = Instant::now();
+            let timeout = if mode == "never-ready" {
+                Duration::from_millis(150)
+            } else {
+                Duration::from_secs(2)
+            };
+            let mut browser = OwnedChrome::spawn(command, timeout).unwrap();
+            assert_eq!(
+                browser
+                    .await_document_ready("file:///synthetic-fixture.html", "owned-session")
+                    .is_ok(),
+                mode == "recover"
+            );
             browser.cleanup().unwrap();
             assert!(browser.reaped);
             assert!(started.elapsed() < Duration::from_secs(3));

@@ -426,3 +426,21 @@ review and independent combined review are UNRUN until dependencies are mounted
 and coordinator grants the slot. Existing PDF evidence is bounded to its earlier
 commit and does not certify these new header/date layouts. No new dependency,
 environment variable, runtime/provider action or data write is required.
+
+## 3 October native navigation readiness
+
+Source review after an intermittent Linux fixture failure found that
+`Page.navigate` can be acknowledged while the target still has its previous blank
+document. The native adapter now checks the expected document URL and complete
+load state before awaiting fonts and the trusted thermal-measurement task. It
+rechecks only unfinished readiness and recognized execution-context changes
+within the original total deadline; malformed results, other protocol errors and
+JavaScript exceptions still fail. PDF verification, sandbox flags and owned
+process-group cleanup are unchanged. This uses the published
+[Page navigation protocol](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-navigate).
+
+An owned pipe fixture exercises a destroyed context, delayed readiness, fatal
+protocol errors, malformed results and deadline expiry, including child cleanup.
+The native ten-case PDF test now identifies each fixture and saves its synthetic
+HTML before rendering; CI retains that owned evidence on failure. The dedicated
+production renderer isolation assessment above remains a separate gate.

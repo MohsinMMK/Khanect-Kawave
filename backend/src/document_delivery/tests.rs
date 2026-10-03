@@ -354,15 +354,18 @@ fn chrome_renders_real_pdf() {
             case["expected"]["total"].as_str().unwrap()
         );
         let html = render_html(&snapshot, &selection).unwrap();
-        let pdf = renderer.render(&html).unwrap();
         let name = case["name"].as_str().unwrap();
-        let path = std::path::Path::new(&directory).join(format!("{name}.pdf"));
-        std::fs::write(path, pdf).unwrap();
+        println!("Rendering owned PDF fixture: {name}");
         std::fs::write(
             std::path::Path::new(&directory).join(format!("{name}.html")),
-            html,
+            &html,
         )
         .unwrap();
+        let pdf = renderer
+            .render(&html)
+            .unwrap_or_else(|error| panic!("Owned PDF fixture {name} failed: {error:?}"));
+        let path = std::path::Path::new(&directory).join(format!("{name}.pdf"));
+        std::fs::write(path, pdf).unwrap();
     }
 }
 

@@ -35,10 +35,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
+          cache-on-failure: "true"
       - name: Install dependency auditor
         run: cargo install cargo-audit --locked
       - name: Verify source, dependencies and disposable databases
         run: ./scripts/verify-local.sh full
+      - name: Preserve owned renderer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: renderer-evidence-${{ github.sha }}-${{ github.run_attempt }}
+          path: /tmp/kawave-pdf-evidence/
+          retention-days: 14
+          if-no-files-found: ignore
       - name: Compile locked Linux release
         run: cargo build --locked --release --manifest-path backend/Cargo.toml --bins
       - name: Package application files only
