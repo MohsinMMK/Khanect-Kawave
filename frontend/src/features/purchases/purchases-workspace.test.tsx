@@ -771,7 +771,7 @@ describe("PurchasesWorkspace", () => {
     expect(screen.getByText("SN-HISTORICAL-10")).toBeVisible()
 
     await user.click(screen.getByRole("tab", { name: "Related returns" }))
-    expect(screen.getAllByText("PR-000009").length).toBeGreaterThan(0)
+    expect((await screen.findAllByText("PR-000009")).length).toBeGreaterThan(0)
     expect(screen.queryByText("PR-000008")).not.toBeInTheDocument()
   })
 
