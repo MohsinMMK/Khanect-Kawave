@@ -197,7 +197,15 @@ fn request(key: &str) -> SaleRequest {
 async fn issue_replay_history_return_rollback_and_ordinary_role_guards() {
     let _guard = LIVE_DB.lock().await;
     let postgres = OwnedTestPostgres::spawn();
-    let pool = postgres.migrated_pool().await;
+    // Create the legacy record before the date-admission migration, matching
+    // an actual upgrade instead of inserting around the new economic guard.
+    crate::ensure_control_schema(&postgres.url).await.unwrap();
+    let pool = sqlx::PgPool::connect(&postgres.url).await.unwrap();
+    sqlx::migrate!("./migrations")
+        .run_to(71, &pool)
+        .await
+        .unwrap();
+    crate::seed::seed(&pool).await.unwrap();
     crate::bootstrap_owner(&pool, "owner", "correct-horse-battery")
         .await
         .unwrap();
@@ -216,6 +224,9 @@ async fn issue_replay_history_return_rollback_and_ordinary_role_guards() {
     ] {
         sqlx::query(sql).execute(&pool).await.unwrap();
     }
+
+    sqlx::query("INSERT INTO documents(id,doc_type,status,doc_number,party_id) VALUES('s2-legacy','sale','posted','SI-old','s2-party')").execute(&pool).await.unwrap();
+    crate::db::migrate(&pool).await.unwrap();
 
     let mut tasks = Vec::new();
     for _ in 0..6 {
@@ -371,7 +382,6 @@ async fn issue_replay_history_return_rollback_and_ordinary_role_guards() {
     );
     assert_eq!(returned.render_document.original_on_account, "-0.02");
 
-    sqlx::query("INSERT INTO documents(id,doc_type,status,doc_number,party_id) VALUES('s2-legacy','sale','posted','SI-old','s2-party')").execute(&pool).await.unwrap();
     let legacy = load_document_pool(&pool, "s2-legacy").await.unwrap();
     assert_eq!(legacy.render_document.snapshot_version, 0);
     assert_eq!(
