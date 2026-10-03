@@ -9,11 +9,16 @@ import {
 describe("S2 optional commercial profile", () => {
   it("omits untouched legacy values and clears only explicitly changed saved facts", () => {
     const saved = {
+      ...emptyPartyProfile,
       legal_name: "Recorded WLL",
       address: "Original address",
       contact_name: "Original contact",
     }
-    expect(partyProfilePatch({ ...saved })).toEqual(saved)
+    expect(partyProfilePatch({ ...saved })).toEqual({
+      legal_name: saved.legal_name,
+      address: saved.address,
+      contact_name: saved.contact_name,
+    })
     expect(partyProfilePatch({ ...saved }, saved)).toEqual({})
     expect(partyProfilePatch({ ...saved, address: "  " }, saved)).toEqual({
       address: null,
@@ -68,5 +73,69 @@ describe("party entity classification", () => {
     expect(partyEntityType({ entity_type: "unknown" })).toBe("unknown")
     expect(partyEntityType({ entity_type: "company" })).toBe("company")
     expect(partyEntityType({ entity_type: "person" })).toBe("person")
+  })
+})
+
+describe("optional human contact facts", () => {
+  it("preserves omitted contact facts, trims explicit edits and clears only selected fields", () => {
+    const saved = partyProfile({
+      contact_email: "contact@example.invalid",
+      contact_role: "Purchasing manager",
+    })
+    expect(partyProfilePatch(saved, saved)).toEqual({})
+    expect(
+      partyProfilePatch(
+        { ...saved, contact_email: "  next@example.invalid  " },
+        saved
+      )
+    ).toEqual({ contact_email: "next@example.invalid" })
+    expect(partyProfilePatch({ ...saved, contact_role: " " }, saved)).toEqual({
+      contact_role: null,
+    })
+    expect(partyProfile({ contact_email: null, contact_role: null })).toEqual(
+      emptyPartyProfile
+    )
+  })
+  it("validates contact email in UTF-8 bytes and job title in Unicode scalars", () => {
+    expect(
+      partyProfileErrors({
+        ...emptyPartyProfile,
+        contact_email: "  contact@example.invalid  ",
+        contact_role: "😀".repeat(200),
+      })
+    ).toEqual({})
+    expect(
+      partyProfileErrors({
+        ...emptyPartyProfile,
+        contact_email: "é".repeat(120) + "@example.invalid",
+      })
+    ).toHaveProperty("contact_email")
+    expect(
+      partyProfileErrors({
+        ...emptyPartyProfile,
+        contact_role: "😀".repeat(201),
+      })
+    ).toHaveProperty("contact_role")
+    expect(
+      partyProfileErrors({
+        ...emptyPartyProfile,
+        contact_role: "Buyer\tManager",
+      })
+    ).toHaveProperty("contact_role")
+    expect(
+      partyProfileErrors({ ...emptyPartyProfile, contact_role: "owner" })
+    ).toEqual({})
+    for (const contact_email of [
+      "missing-at.invalid",
+      "@example.invalid",
+      "contact@",
+      "contact@example",
+      "con tact@example.invalid",
+      "contact\u0085@example.invalid",
+    ]) {
+      expect(
+        partyProfileErrors({ ...emptyPartyProfile, contact_email })
+      ).toHaveProperty("contact_email")
+    }
   })
 })
