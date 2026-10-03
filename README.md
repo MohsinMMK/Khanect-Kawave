@@ -4,7 +4,7 @@ Official product name: **Khanect Kawave**. Local repository slug: `khanect-kawav
 
 Browser-based staff POS and accounting for a Qatar shop. React/TypeScript frontend, Rust/Axum API, PostgreSQL. Internet required; no payment-provider charging.
 
-**Current state: implemented and locally tested; VPS infrastructure is live at https://kawave.khanect.com. First production owner setup and operational/business acceptance remain pending. Not production-certified.**
+**Current state: consolidated `main` is live at https://kawave.khanect.com, with zero production businesses/users and registration closed. Full Linux verification passed 1,170 tests; first-owner use, email/PDF provider setup and operational/business acceptance remain pending.**
 
 Official source and release entrypoint: [Release status](docs/release.md). All feature work is consolidated into `main`; production registration remains closed and local business data is never deployed.
 

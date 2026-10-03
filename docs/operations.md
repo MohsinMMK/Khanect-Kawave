@@ -122,3 +122,32 @@ The main website's prepared `/kawave` landing is not published yet. Its existing
 The backup robustness follow-up on 1 October includes all eight recovery unit/helper definitions in encrypted archives, excluding the encryption key. Cleanup removes only marked unpublished scratch with validated names, root ownership, private modes and known regular-file contents; completed backups, unmarked/unknown content and symlinks are preserved. Seven cleanup fixture scenarios and an isolated injected shell-failure test passed without production DB/secret access. An intentional temporary systemd failure proved local OnFailure journal/root-only status visibility. The new encrypted backup at `20261001T203717Z` restored all 80 table counts and 46 migrations with zero users, and the disposable restore database was removed. Failed backup visibility is local via systemd/journal and `/var/lib/khanect-kawave-backup`; no external alert delivery or additional monitor credentials were added. Same-VPS/offsite and first-owner limitations remain as above.
 
 Official references: [Hostinger A records](https://www.hostinger.com/support/4468886-how-to-manage-a-records-at-hostinger/), [Docker loopback publishing](https://docs.docker.com/engine/network/port-publishing/), [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https), [PostgreSQL dumps](https://www.postgresql.org/docs/18/backup-dump.html), [Hostinger provider backups](https://www.hostinger.com/support/1583232-how-to-back-up-or-restore-a-vps-at-hostinger/).
+
+## Consolidated main release — 3 October 2026
+
+The earlier infrastructure checkpoint above is historical. The official private
+source repository is now <https://github.com/MohsinMMK/khanect-kawave>, containing
+only `main`; the Mac has one primary worktree. Application
+`7698a8aa15e559b6ef6f3db7642d866c45521530` is deployed under
+`/opt/khanect-kawave/releases/20261003-main-7698a8a`, selected by `current`.
+The prior immutable release and encrypted backups remain available. See
+[official release status](release.md) for exact verification commands and the
+branch preservation record.
+
+The live API executable and 186 release-file hashes were verified. Business
+migrations are now 63 rows through version 74; the control ledger has six rows.
+All businesses, identities, users, memberships, sessions, contacts, catalog items,
+documents and journals remain empty. Registration, email and outbound document
+delivery are explicitly closed; no new application environment-variable names
+were introduced. TLS, readiness, unauthorized-route rejection, frontend hashes,
+and desktop/phone login and closed-signup rendering passed. No local shop data
+was copied, and all 12 unrelated containers retained their IDs.
+
+Encrypted pre-release snapshot `20261003T093250Z` restored all 80 original tables;
+post-release snapshot `20261003T093735Z` restored all 116 current public/control
+tables with matching row counts and sorted-row digests. Owned temporary restore
+databases were removed. The existing daily timer remains active. Same-VPS backups
+still do not establish offsite recovery or protection against losing the server
+and encryption key. First-owner authenticated workflows, provider email receipt,
+production renderer isolation and hardware/accounting acceptance remain pending;
+no account was created during deployment or browser review.

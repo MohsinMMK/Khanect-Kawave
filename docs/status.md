@@ -2,7 +2,25 @@
 
 ## 3 October main consolidation
 
-The latest combined identity, business isolation, document, quote, payment/credit, artifact, frontend, contact and transaction-date source is now on `main`. All 15 feature branch tips are preserved in its history, including equivalent lane implementations superseded by combined fixes. GitHub source/release locations and the ongoing aggregate checks are recorded in [official release status](release.md). A fresh read-only production check found zero users, contacts and documents; no local business data was copied or production data deleted. Production continues to use the earlier release while integration failures are investigated. Older dated signup-preview descriptions below record their original checkpoint and do not describe the newly consolidated account lifecycle.
+The combined identity, business isolation, document, quote, payment/credit,
+artifact, frontend, contact and transaction-date source is live from `main`.
+The original 16 local branches and 21 worktrees are now one branch and one primary
+checkout; all original tips remain in history, with recovery bundles retained.
+GitHub has only `main`, and the local app was restarted with persistent MOBITRON
+data preserved. [Official release status](release.md) records the exact build,
+branch correlation and recovery procedure.
+
+Application `7698a8aa15e559b6ef6f3db7642d866c45521530` passed independent Linux
+full verification (1,170 tests), audits and release compilation. Live HTTPS,
+asset/running-binary hashes, both migration ledgers, desktop/phone account entry
+and an encrypted restore of all 116 current tables passed. Production retains
+zero businesses, users, identities, contacts, catalog items and documents; signup
+and outbound delivery remain closed. No local business data was copied or
+production records deleted, and all 12 unrelated containers were preserved.
+First-owner authenticated use, provider email delivery, isolated production PDF
+rendering and hardware/business acceptance remain pending. Older dated signup
+previews below record their original checkpoint rather than the consolidated
+account lifecycle.
 
 ## 2 October account-entry simplification
 

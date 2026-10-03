@@ -30,40 +30,94 @@ browser-review artifacts are preserved locally under
 are disposable; local database data, configuration and backups are separate from
 source and are never packaged or pushed.
 
-Local aggregate verification passed for application source
-`46a64cd646fc118264c7bdbe3771150ddef5cf3b`. Linux found a quote-expiry precision
-difference; the issue response now reads the stored expiry and a regression
-forces nanoseconds on every platform. The independent Linux verification and
-release publication are rerunning with that correction. The pre-update
-production release is `20261001-initial`; a fresh read-only inspection found zero
-users, parties and documents and business migration version 46. No data was
-deleted. Production registration and outbound email remain closed. Local business
-records are not production seed data.
+Consolidation is complete: **16 local branches → one `main`; 21 worktrees →
+one primary checkout**. GitHub also contains only `main`. All 16 original branch
+tips are ancestors of the final source, and recovery bundles preserve the earlier
+inventory before cleanup.
 
-The combined checks found and repaired two application regressions: the root
-JSON date gate was overriding larger bounded image-upload limits, and concurrent
-provisioning of one business could hit its separate unique schema index. The
-latter now handles both unique constraints while retaining the subsequent
-business/schema identity check; see PostgreSQL's [ON CONFLICT semantics](https://www.postgresql.org/docs/18/sql-insert.html#SQL-ON-CONFLICT).
-Older direct-SQL fixtures now enter through the root date admission and initial
-sealing context, without disabling financial triggers or changing migrations.
-A timestamp assertion compares instants rather than optional fractional-zero
-formatting. All 253 database/PDF integration checks passed after the concurrency
-repair. The subsequent frontend dependency audit found an unused generator's
-unpatched dependency; its package was removed while retaining the licensed shared
-CSS and installed components. All three built CSS assets are byte-identical to
-the preceding build. The final local full check passed 278 Rust library tests,
+The deployed application source is
+`7698a8aa15e559b6ef6f3db7642d866c45521530`, built by successful [GitHub run
+37112099902](https://github.com/MohsinMMK/khanect-kawave/actions/runs/37112099902).
+Production now selects `/opt/khanect-kawave/releases/20261003-main-7698a8a`.
+All 186 packaged file hashes were verified before installation; the actual
+running unprivileged API executable matches the release manifest. Trusted HTTPS,
+HTTP redirection, readiness, unauthorized business-route rejection and the live
+index plus 40 entry-asset hashes passed. Login and closed signup were reviewed at
+1280×720 and 390×844; the staff path requires a private invitation. No account or
+business was created during review.
+
+Production contains **zero businesses, identities, users, memberships, sessions,
+contacts, products, variants, services, devices, documents and journals**. Signup,
+email and outbound document delivery remain closed. The existing database was
+upgraded from 46 to 63 business migrations (latest version 74), plus six control
+migrations; its standard structural tables are not shop seed data. No local
+business records were copied and no production data was deleted. All 12 unrelated
+containers retained their IDs. The daily encrypted backup timer remains active.
+
+The pre-release encrypted backup `20261003T093250Z` restored all 80 original
+table counts and row digests. The post-release backup `20261003T093735Z` restored
+all 116 current public/control tables with identical counts and row digests.
+Both owned temporary restore databases were removed. Existing same-VPS/offsite
+recovery limitations in [operations](operations.md) still apply. A separate local
+restore matched all 100 business tables before restarting the local application;
+MOBITRON remains available at port 15330 with its persistent data preserved.
+
+Combined verification repaired four application regressions: bounded media
+uploads were intercepted by a smaller root JSON limit; concurrent provisioning
+could collide with the separate unique schema index; quote issue responses used
+nanosecond expiry values instead of PostgreSQL's stored microseconds; native
+Chromium could evaluate readiness before navigation installed the expected
+page. The fixes retain authorization, database identity checks, financial
+triggers, renderer deadlines and sandbox rules. An asynchronous purchase-return
+test now waits for its query before checking origin filtering. Older SQL fixtures
+use the current date-admission and initial-sealing context, and timestamp tests
+compare instants rather than fractional-zero formatting.
+
+The unused shadcn generator CLI carried an unpatched dependency and was removed.
+Installed components, lint rules and its licensed shared stylesheet remain; all
+three CSS assets matched the preceding build byte-for-byte. The public build
+includes the upstream license notice. Frontend and Rust dependency audits passed
+with zero reported vulnerabilities.
+
+Full local verification passed on `4a74126` with the same runtime code as the
+release; the final source adds only the asynchronous test correction and public
+license notice. The normal checks passed again on `7698a8a`. Independent Linux
+full verification passed on the exact release source: 279 Rust library tests,
 one CLI test, 253 database/PDF integration tests, 622 frontend tests across 99
-files and 15 script tests (1,169 total), plus format, lint, type, build and both
-dependency audits.
+files and 15 script tests (**1,170 total**), plus formatting, lint, types, build
+and both audits. Ten Linux PDF fixtures produced 23 pages, with synthetic HTML
+and PDFs retained in the build evidence. This is development renderer evidence;
+production renderer isolation remains a separate acceptance gate.
 
-The exact local verification command was:
+The exact local full verification command was:
 
 ```sh
 KHANECT_DOCUMENT_RENDERER_EXECUTABLE='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
-KHANECT_DOCUMENT_PDF_EVIDENCE_DIR=/tmp/kawave-consolidation-dependency-final-pdf-20261003 \
+KHANECT_DOCUMENT_PDF_EVIDENCE_DIR=/tmp/kawave-consolidation-navigation-final-pdf-20261003 \
 ./scripts/verify-local.sh full
 ```
+
+The final normal check was:
+
+```sh
+./scripts/verify-local.sh
+```
+
+The targeted asynchronous check, from `frontend/`, was:
+
+```sh
+pnpm exec vp test --run src/features/purchases/purchases-workspace.test.tsx --maxWorkers=1 --no-file-parallelism
+```
+
+Linux ran `./scripts/verify-local.sh full` with its installed Chrome executable
+and owned evidence directory, then:
+
+```sh
+cargo build --locked --release --manifest-path backend/Cargo.toml --bins
+```
+
+The final documentation commit does not change the deployed runtime source;
+release identity remains the application SHA above.
 
 No application environment-variable names were added. Production explicitly keeps
 the existing registration, email and delivery settings closed. Native PDF layout
