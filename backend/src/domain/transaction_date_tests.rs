@@ -686,8 +686,9 @@ async fn historical_stock_rounding_month_filters_and_replay_preserve_recorded_cl
             .await
             .unwrap();
     assert!(actual.date_naive() > day("2026-06-02"));
-    sqlx::query("UPDATE accounting_periods SET status='closed' WHERE id=$1")
+    sqlx::query("UPDATE accounting_periods SET status='closed',closed_at=now(),closed_by_user_id=$2 WHERE id=$1")
         .bind(&f.base.period)
+        .bind(&f.base.actor)
         .execute(&f.base.pool)
         .await
         .unwrap();
@@ -886,6 +887,8 @@ async fn historical_upgrade_preserves_legacy_hash_due_snapshot_and_qatar_fallbac
     let _serial = LIVE_DB.lock().await;
     let postgres = OwnedTestPostgres::spawn();
     let pool = PgPool::connect(&postgres.url).await.unwrap();
+    // Match application startup before applying historical business migrations.
+    crate::ensure_control_schema(&postgres.url).await.unwrap();
     let mut before = sqlx::migrate!("./migrations");
     before.migrations = std::borrow::Cow::Owned(
         before
@@ -971,8 +974,9 @@ async fn historical_upgrade_preserves_legacy_hash_due_snapshot_and_qatar_fallbac
     )
     .await
     .unwrap();
-    sqlx::query("UPDATE accounting_periods SET status='closed' WHERE id=$1")
+    sqlx::query("UPDATE accounting_periods SET status='closed',closed_at=now(),closed_by_user_id=$2 WHERE id=$1")
         .bind(&f.base.period)
+        .bind(&f.base.actor)
         .execute(&f.base.pool)
         .await
         .unwrap();
