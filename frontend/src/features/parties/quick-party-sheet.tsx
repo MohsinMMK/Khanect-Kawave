@@ -173,6 +173,7 @@ export function QuickPartySheet({
         {entityType === "company" ||
         Object.values(commercialProfile).some(Boolean) ? (
           <PartyProfileFields
+            disabled={create.isPending}
             idPrefix="quick-party-profile"
             entityType={entityType}
             value={commercialProfile}

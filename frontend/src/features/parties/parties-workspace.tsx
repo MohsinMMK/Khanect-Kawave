@@ -617,10 +617,14 @@ function PartyAccountPanel({
           </dl>
         ) : (
           <p className="text-sm text-muted-foreground">
-            No contact details recorded.
+            No primary phone or email recorded.
           </p>
         )}
-        {party.legal_name || party.address || party.contact_name ? (
+        {party.legal_name ||
+        party.address ||
+        party.contact_name ||
+        party.contact_email ||
+        party.contact_role ? (
           <section
             className="mt-3 text-sm"
             aria-label="Current business identity"
@@ -748,7 +752,7 @@ function PartyAccountPanel({
         )}
       </div>
       <PartyEditSheet
-        key={`${party.id}:${party.display_name}:${party.is_customer}:${party.is_supplier}:${party.is_active}:${party.notes}:${party.phone}:${party.email}:${party.legal_name}:${party.address}:${party.contact_name}:${party.entity_type}:${editOpen}`}
+        key={`${party.id}:${party.display_name}:${party.is_customer}:${party.is_supplier}:${party.is_active}:${party.notes}:${party.phone}:${party.email}:${party.legal_name}:${party.address}:${party.contact_name}:${party.contact_email}:${party.contact_role}:${party.entity_type}:${editOpen}`}
         party={party}
         books={books}
         customerGroups={customerGroups.data ?? []}
@@ -1271,6 +1275,7 @@ function PartyCreateSheet({
         </FieldSet>
         <PartyProfileFields
           entityType={entityType}
+          disabled={form.state.isSubmitting}
           idPrefix="party-profile"
           value={commercialProfile}
           onChange={setCommercialProfile}
@@ -1603,6 +1608,7 @@ function PartyEditSheet({
         </FieldSet>
         <PartyProfileFields
           entityType={entityType}
+          disabled={save.isPending}
           idPrefix="edit-profile"
           value={commercialProfile}
           onChange={setCommercialProfile}

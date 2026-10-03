@@ -345,3 +345,20 @@ Integration prerequisites: coordinator imports S2 DTO, the S1-reserved frozen sn
 Independent aggregate source review `/tmp/kawave-independent-historical-review-a253bfc.md` identified that moving an earlier date with a reason to explicit today hid the retained reason while submitting it, contradicting server admission. The shared reason stays visible whenever nonempty, including default/today or unsupported states. New nonhistorical drafts with retained text are explicitly invalid and explain clearing it or choosing an eligible earlier date; text is never silently stripped. Required only applies to an earlier date. Existing serializers, date choices, request keys and dispatched-attempt envelopes remain unchanged.
 
 Authored regressions cover past+reason→explicit today and →omitted default, visible/accessibly connected guidance, verbatim retained text, explicit clearing, and unchanged dispatched replay after chronology refresh. Tests remain queued for the coordinator's aggregate slot; no browser/runtime or backend mutation occurred. Source checks are formatting, TypeScript, zero-warning changed-file lint and diff validation. After admission run `pnpm exec vp test --run src/lib/transaction-date.test.ts src/components/transaction-date-fields.test.tsx src/lib/use-transaction-date.test.tsx --maxWorkers=1 --no-file-parallelism`, then coordinator `./scripts/verify-local.sh` and independent P2 rereview on exact combined HEAD. No environment variables or dependencies.
+
+## Optional human contact fields (S6, separate contacts base)
+
+Based on approved `6e5f9e23bbb37698b88f5e6fb31ac5bf04ce95e2` and S2 contract `23fd55b62397b50168e666c5ce692b0218e7c73b` (`docs/party-contact-contract.md`), the party profile offers optional **Contact email** and **Contact job title** beside Contact person. Directory and inline Company creation, saved profile display and editing use the existing Kawave fields, sheets and blue tokens. Empty Person profiles remain compact; existing contact facts stay visible when the classification changes. Job title is descriptive and grants no application permission.
+
+Contact email is distinct from the existing primary party Email; delivery defaults and duplicate detection still use the existing primary email. Edits trim these contact values, omit unchanged facts, and send `null` only for an explicitly cleared saved contact field. Email uses the backend primary validator's UTF-8 byte bound and shape; job title uses 200 Unicode scalars and rejects controls. Pending saves disable the profile controls, and rejected requests retain edits. Notes are not parsed or rewritten; the edit payload retains their exact supplied text and supports existing explicit empty-string clearing. No records were backfilled, and frozen document types, issued artifacts and delivery behavior were not changed.
+
+Source-only validation: scoped format/lint and TypeScript checks are recorded with this commit. Focused tests are authored but execution, combined backend/browser acceptance and independent review remain coordinator gates. Queue serially:
+
+```sh
+cd frontend
+pnpm exec vp test --run src/lib/party-profile.test.ts src/features/parties/party-profile-fields.test.tsx src/features/parties/quick-party-sheet.test.tsx src/features/parties/parties-workspace.test.tsx --maxWorkers=1 --no-file-parallelism
+cd ..
+./scripts/verify-local.sh
+```
+
+Browser acceptance must use the combined S2/S6 candidate: desktop and phone Company creation/edit, rejected save retention, close/reopen and focus restore, primary/contact email separation, explicit clearing with unchanged notes, Person compactness/type changes, and owner-managed normal-UI contact backfill. The historical P2 reason correction is a separate source commit/worktree. No environment variables, dependencies or runtime actions were introduced.

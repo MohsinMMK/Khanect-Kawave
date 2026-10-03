@@ -21,11 +21,13 @@ export function PartyProfileFields({
   value,
   onChange,
   entityType = "unknown",
+  disabled = false,
 }: {
   idPrefix: string
   value: PartyCommercialProfile
   onChange: (value: PartyCommercialProfile) => void
   entityType?: PartyEntityType
+  disabled?: boolean
 }) {
   const errors = partyProfileErrors(value)
   return (
@@ -38,8 +40,7 @@ export function PartyProfileFields({
             : "Business identity (optional)"}
       </FieldLegend>
       <FieldDescription>
-        Current profile for future documents. Issued documents keep the details
-        recorded at issue.
+        Current profile. Issued documents keep the details recorded at issue.
       </FieldDescription>
       {partyProfileFields
         .filter(
@@ -50,11 +51,24 @@ export function PartyProfileFields({
         )
         .map((field) => {
           const id = `${idPrefix}-${field.name}`
+          const help =
+            field.name === "contact_email"
+              ? "Named contact’s email. The primary party email and delivery defaults stay unchanged."
+              : field.name === "contact_role"
+                ? "Job title only; this does not grant app access."
+                : undefined
           const props = {
+            disabled,
             id,
             value: value[field.name],
             "aria-invalid": Boolean(errors[field.name]),
-            "aria-describedby": errors[field.name] ? `${id}-error` : undefined,
+            "aria-describedby":
+              [
+                help ? `${id}-help` : undefined,
+                errors[field.name] ? `${id}-error` : undefined,
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined,
             onChange: (
               event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
             ) => onChange({ ...value, [field.name]: event.target.value }),
@@ -73,8 +87,14 @@ export function PartyProfileFields({
               {field.name === "address" ? (
                 <Textarea {...props} />
               ) : (
-                <Input {...props} />
+                <Input
+                  {...props}
+                  type={field.name === "contact_email" ? "email" : "text"}
+                />
               )}
+              {help ? (
+                <FieldDescription id={`${id}-help`}>{help}</FieldDescription>
+              ) : null}
               {errors[field.name] ? (
                 <FieldError id={`${id}-error`}>{errors[field.name]}</FieldError>
               ) : null}
