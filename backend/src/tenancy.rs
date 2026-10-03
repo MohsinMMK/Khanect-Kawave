@@ -970,12 +970,15 @@ pub async fn provision_business_with_options(
 ) -> Result<ProvisionOutcome, AppError> {
     let schema = schema_for_business_id(business_id)?;
     // Setup rows without locks: concurrent creators converge via INSERT
-    // ... ON CONFLICT DO NOTHING, then serialize physically + durably.
+    // ... ON CONFLICT DO NOTHING, then serialize physically + durably. Both
+    // business_id and schema_name are unique: naming only the ID arbiter can
+    // reject a concurrent identical insert on the schema index. The subsequent
+    // identity check still rejects any schema owned by a different business.
     sqlx::query(
         "INSERT INTO kawave_control.businesses
          (business_id, schema_name, display_name, status, provision_attempts)
          VALUES ($1, $2, $3, 'provisioning', 0)
-         ON CONFLICT (business_id) DO NOTHING",
+         ON CONFLICT DO NOTHING",
     )
     .bind(business_id)
     .bind(&schema)

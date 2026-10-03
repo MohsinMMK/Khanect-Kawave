@@ -36,6 +36,48 @@ users, parties and documents and business migration version 46. No data was
 deleted. Production registration and outbound email remain closed. Local business
 records are not production seed data.
 
+The combined checks found and repaired two application regressions: the root
+JSON date gate was overriding larger bounded image-upload limits, and concurrent
+provisioning of one business could hit its separate unique schema index. The
+latter now handles both unique constraints while retaining the subsequent
+business/schema identity check; see PostgreSQL's [ON CONFLICT semantics](https://www.postgresql.org/docs/18/sql-insert.html#SQL-ON-CONFLICT).
+Older direct-SQL fixtures now enter through the root date admission and initial
+sealing context, without disabling financial triggers or changing migrations.
+A timestamp assertion compares instants rather than optional fractional-zero
+formatting. The complete suite is rerunning after the concurrency repair.
+
+## What the old branches contained
+
+A branch records a line of changes; a worktree is a separate folder used to work
+on or review those changes. The 21 folders comprised 16 branch checkouts and five
+detached review checkouts, rather than 21 separate products. The branch prefix
+below was `codex/kawave-upgrade/` except for `main`.
+
+| Previous branch | Work included | Result |
+| --- | --- | --- |
+| `main` | Original staff POS and account-entry design | Retained and advanced |
+| `identity` | Account lifecycle, staff permissions, business isolation | Integrated |
+| `documents` | Issued document identity, numbering and snapshots | Integrated |
+| `quotes` | Customer quote approval and accepted terms | Integrated |
+| `payments` | Receipts, credits, deposits, refunds and allocations | Integrated |
+| `delivery` | PDF artifacts and durable email-delivery controls | Integrated; deployment gates below |
+| `frontend` | Connected UI for the new backend capabilities | Integrated |
+| `combined-check` | Combined feature verification and repairs | Integrated |
+| `contacts-backend` | Stored business/customer commercial contacts | Integrated |
+| `contacts-frontend` | Contact editors and display | Integrated |
+| `contacts-integration` | Joined contact backend/frontend | Integrated |
+| `migration-gap-fix` | Safe upgrade of existing businesses with migration gaps | Integrated |
+| `historical-integration` | Guarded effective transaction dates | Integrated |
+| `historical-contacts-integration` | Joined date and contact changes | Integrated |
+| `historical-final-check` | Latest combined source and integration fixes | Consolidation source |
+| `renderer-check` | Renderer lifecycle and PDF checks | Integrated |
+
+[The original tips and preservation record](consolidation-inventory.json) retain
+the exact correlation. Detached reviews were `foundation-check`,
+`frontend-wiring-check`, `historical-backend-check`, `historical-check` and
+`migration-check`; their reachable commits were preserved before removing the
+folders. The remaining primary checkout is on `main`.
+
 ## Release procedure
 
 1. Commit reviewed work to `main`; run the normal local checks and the full suite

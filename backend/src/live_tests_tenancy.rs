@@ -2131,7 +2131,7 @@ mod live {
         // Gate timeout for the rest: saturation without ever connecting.
         for handle in handles {
             match tokio::time::timeout(std::time::Duration::from_secs(45), handle).await {
-                Ok(Ok(Err(error))) => assert_eq!(error.code, "pool_saturated"),
+                Ok(Ok(Err(error))) => assert_eq!(error.code, "pool_saturated", "{error:?}"),
                 other => panic!("queued task must time out saturated, got {other:?}"),
             }
         }

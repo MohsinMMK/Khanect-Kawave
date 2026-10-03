@@ -6,7 +6,7 @@ Browser-based staff POS and accounting for a Qatar shop. React/TypeScript fronte
 
 **Current state: implemented and locally tested; VPS infrastructure is live at https://kawave.khanect.com. First production owner setup and operational/business acceptance remain pending. Not production-certified.**
 
-Official source and release entrypoint: [Release status](docs/release.md). All feature work is being consolidated into `main`; production registration remains closed and local business data is never deployed.
+Official source and release entrypoint: [Release status](docs/release.md). All feature work is consolidated into `main`; production registration remains closed and local business data is never deployed.
 
 ## Start here
 
@@ -35,10 +35,10 @@ See [status](docs/status.md) for verification limits. A feature existing in code
 ## Repository map
 
 ```text
-backend/          Rust API, domain logic, 46 ordered migrations, unit/DB tests
+backend/          Rust API, domain logic, business and control-plane migrations, unit/DB tests
 frontend/         React staff UI, feature tests, Vite+ configuration
 scripts/          Restricted backup/restore rehearsal tools and tests
-docs/             Seven current product, architecture, API, policy, setup, operation and status guides
+docs/             Current product, architecture, API, policy, setup, operation, status and release guides
 verification/     Latest local verification only; not application runtime
 local-backups/    Ignored safety copies and existing database backup; never seed data
 ```
