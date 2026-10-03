@@ -46,6 +46,7 @@ progress.md
 /graphify-out/
 /backend/src/graphify-out/
 /frontend/src/graphify-out/
+/.impeccable/hook.cache.json
 /.impeccable/build/
 /.impeccable/mocks/
 /.impeccable/questions/

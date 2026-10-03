@@ -1,0 +1,51 @@
+name: Verify and package main
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kawave-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      KHANECT_DOCUMENT_RENDERER_EXECUTABLE: /opt/google/chrome/chrome
+      KHANECT_DOCUMENT_PDF_EVIDENCE_DIR: ${{ runner.temp }}/kawave-pdf-evidence
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.node-version
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - name: Install dependency auditor
+        run: cargo install cargo-audit --locked
+      - name: Verify source, dependencies and disposable databases
+        run: ./scripts/verify-local.sh full
+      - name: Compile locked Linux release
+        run: cargo build --locked --release --manifest-path backend/Cargo.toml --bins
+      - name: Package application files only
+        run: python3 scripts/package-release.py "${{ runner.temp }}/kawave-linux-${{ github.sha }}.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kawave-linux-${{ github.sha }}
+          path: ${{ runner.temp }}/kawave-linux-${{ github.sha }}.tar.gz
+          retention-days: 14
+          if-no-files-found: error

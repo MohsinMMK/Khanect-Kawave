@@ -481,6 +481,7 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
     .execute(&pool)
     .await
     .unwrap();
+    let mut fixture = crate::test_support::fixture_transaction(&pool).await;
     for (doc_id, journal_id) in [
         ("p8-invoice", "p8-journal"),
         ("p8-receipt", "p8-r-journal"),
@@ -495,7 +496,7 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
         .bind(doc_id)
         .bind(&period.id)
         .bind(&owner_id)
-        .execute(&pool)
+        .execute(&mut *fixture)
         .await
         .unwrap();
         sqlx::query(
@@ -506,13 +507,12 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
         .bind(doc_id)
         .bind(&period.id)
         .bind(&owner_id)
-        .execute(&pool)
+        .execute(&mut *fixture)
         .await
         .unwrap();
     }
-    let mut invoice_tx = pool.begin().await.unwrap();
     let invoice_entry = insert_entry(
-        &mut invoice_tx,
+        &mut fixture,
         "p8-customer",
         "receivable",
         "p8-invoice",
@@ -521,10 +521,8 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
     )
     .await
     .unwrap();
-    invoice_tx.commit().await.unwrap();
-    let mut receipt_tx = pool.begin().await.unwrap();
     let receipt_entry = insert_entry(
-        &mut receipt_tx,
+        &mut fixture,
         "p8-customer",
         "receivable",
         "p8-receipt",
@@ -533,10 +531,8 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
     )
     .await
     .unwrap();
-    receipt_tx.commit().await.unwrap();
-    let mut tx = pool.begin().await.unwrap();
     allocate(
-        &mut tx,
+        &mut fixture,
         &receipt_entry,
         &invoice_entry,
         Decimal::from(40),
@@ -547,7 +543,6 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
     )
     .await
     .unwrap();
-    tx.commit().await.unwrap();
     sqlx::query(
         "INSERT INTO subledger_entries (
             id,party_id,entry_kind,document_id,journal_id,amount,open_amount,
@@ -557,9 +552,10 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
             'p8-legacy-journal',25,25,NULL,NULL,'legacy_unknown','2025-01-01'
          )",
     )
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .unwrap();
+    fixture.commit().await.unwrap();
     sqlx::query("UPDATE parties SET customer_payment_terms_days=90 WHERE id='p8-customer'")
         .execute(&pool)
         .await
@@ -585,11 +581,8 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
     assert_eq!(legacy_due.due_status, "unavailable");
     assert_eq!(legacy_due.payment_terms_snapshot_source, "legacy_unknown");
 
-    for (doc_id, journal_id, doc_type) in [
-        ("p8-race-invoice", "p8-race-journal", "sale"),
-        ("p8-race-receipt-a", "p8-race-journal-a", "customer_receipt"),
-        ("p8-race-receipt-b", "p8-race-journal-b", "customer_receipt"),
-    ] {
+    let mut race_setup = crate::test_support::fixture_transaction(&pool).await;
+    for (doc_id, journal_id, doc_type) in [("p8-race-invoice", "p8-race-journal", "sale")] {
         sqlx::query(
             "INSERT INTO documents (
                 id,doc_type,status,doc_number,period_id,party_id,posted_at,posted_by_user_id,created_by_user_id
@@ -599,7 +592,7 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
         .bind(doc_type)
         .bind(&period.id)
         .bind(&owner_id)
-        .execute(&pool)
+        .execute(&mut *race_setup)
         .await
         .unwrap();
         sqlx::query(
@@ -610,11 +603,10 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
         .bind(doc_id)
         .bind(&period.id)
         .bind(&owner_id)
-        .execute(&pool)
+        .execute(&mut *race_setup)
         .await
         .unwrap();
     }
-    let mut race_setup = pool.begin().await.unwrap();
     let race_invoice = insert_entry(
         &mut race_setup,
         "p8-customer",
@@ -625,54 +617,38 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
     )
     .await
     .unwrap();
-    let race_source_a = insert_entry(
-        &mut race_setup,
-        "p8-customer",
-        "receivable",
-        "p8-race-receipt-a",
-        "p8-race-journal-a",
-        Decimal::from(-80),
-    )
-    .await
-    .unwrap();
-    let race_source_b = insert_entry(
-        &mut race_setup,
-        "p8-customer",
-        "receivable",
-        "p8-race-receipt-b",
-        "p8-race-journal-b",
-        Decimal::from(-80),
-    )
-    .await
-    .unwrap();
     race_setup.commit().await.unwrap();
-    let race = |source: String, document: &'static str| {
+    // Compete through the real receipt root: each successful command must
+    // create its document, dated child entries and allocation atomically.
+    let race = |key: &'static str| {
         let pool = pool.clone();
-        let invoice = race_invoice.clone();
         let actor = owner_id.clone();
+        let period_id = period.id.clone();
         async move {
-            let mut tx = pool.begin().await.unwrap();
-            let result = allocate(
-                &mut tx,
-                &source,
-                &invoice,
-                Decimal::from(80),
-                document,
+            crate::domain::payments::post_customer_receipt(
+                &pool,
                 &actor,
-                "receivable",
-                "receivable",
+                crate::domain::payments::MoneyRequest {
+                    idempotency_key: key.into(),
+                    period_id,
+                    party_id: "p8-customer".into(),
+                    memo: None,
+                    settlements: vec![SettlementInput {
+                        method: "bank_transfer".into(),
+                        amount: "80.00".into(),
+                        terminal_reference: None,
+                        cash_session_id: None,
+                    }],
+                    allocations: Some(vec![crate::domain::commerce::AllocationInput {
+                        document_id: "p8-race-invoice".into(),
+                        amount: "80.00".into(),
+                    }]),
+                },
             )
-            .await;
-            if result.is_ok() {
-                tx.commit().await.unwrap();
-            }
-            result
+            .await
         }
     };
-    let (race_a, race_b) = tokio::join!(
-        race(race_source_a, "p8-race-receipt-a"),
-        race(race_source_b, "p8-race-receipt-b")
-    );
+    let (race_a, race_b) = tokio::join!(race("p8-race-receipt-a"), race("p8-race-receipt-b"));
     assert_eq!(usize::from(race_a.is_ok()) + usize::from(race_b.is_ok()), 1);
     let race_open: Decimal =
         sqlx::query_scalar("SELECT open_amount FROM subledger_entries WHERE id=$1")

@@ -55,14 +55,27 @@ mod tests {
         let _guard = LIVE_DB.lock().await;
         let postgres = OwnedTestPostgres::spawn();
         let pool = postgres.migrated_pool().await;
+        crate::bootstrap_owner(&pool, "home_owner", "home-fixture-password")
+            .await
+            .expect("home fixture owner");
+        let actor: String = sqlx::query_scalar("SELECT id FROM users WHERE username='home_owner'")
+            .fetch_one(&pool)
+            .await
+            .expect("home fixture actor");
+        sqlx::query("INSERT INTO accounting_periods(id,name,starts_on,ends_on,status) VALUES('home-period','Home fixture','1900-01-01','2200-12-31','open')")
+            .execute(&pool).await.expect("home fixture period");
+        let mut fixture = pool.begin().await.expect("home fixture transaction");
+        crate::domain::transaction_date::admit_today(&mut fixture, &actor)
+            .await
+            .expect("home fixture date admission");
 
         sqlx::query(
-            "INSERT INTO documents (id, doc_type, status, doc_number, posted_at)
+            "INSERT INTO documents (id, doc_type, status, doc_number, posted_at, period_id, posted_by_user_id)
              SELECT 'home-sale-' || g, 'sale', 'posted', 'HOME-' || g,
-                    date_trunc('day', now(), 'Asia/Qatar')
+                    date_trunc('day', now(), 'Asia/Qatar'), 'home-period', (SELECT id FROM users WHERE username='home_owner')
              FROM generate_series(1, 201) AS g",
         )
-        .execute(&pool)
+        .execute(&mut *fixture)
         .await
         .expect("daily posted sales");
         sqlx::query(
@@ -71,7 +84,7 @@ mod tests {
              SELECT 'home-line-' || g, 'home-sale-' || g, 1, 'service', 1, 10, 10
              FROM generate_series(1, 201) AS g",
         )
-        .execute(&pool)
+        .execute(&mut *fixture)
         .await
         .expect("posted sale lines");
         sqlx::query(
@@ -79,22 +92,23 @@ mod tests {
                 (id, document_id, line_no, line_kind, quantity, unit_price, line_amount)
              VALUES ('home-discount', 'home-sale-1', 2, 'account', 0, 0, 2)",
         )
-        .execute(&pool)
+        .execute(&mut *fixture)
         .await
         .expect("discount line");
         sqlx::query(
-            "INSERT INTO documents (id, doc_type, status, doc_number, posted_at)
+            "INSERT INTO documents (id, doc_type, status, doc_number, posted_at, period_id, posted_by_user_id)
              VALUES
                ('home-old', 'sale', 'posted', 'HOME-OLD',
-                date_trunc('day', now(), 'Asia/Qatar') - interval '1 second'),
+                date_trunc('day', now(), 'Asia/Qatar') - interval '1 second', 'home-period', (SELECT id FROM users WHERE username='home_owner')),
                ('home-next', 'sale', 'posted', 'HOME-NEXT',
-                date_trunc('day', now() + interval '1 day', 'Asia/Qatar')),
-               ('home-reversed', 'sale', 'reversed', 'HOME-REVERSED', now()),
-               ('home-return', 'sale_return', 'posted', 'HOME-RETURN', now())",
+                date_trunc('day', now() + interval '1 day', 'Asia/Qatar'), 'home-period', (SELECT id FROM users WHERE username='home_owner')),
+               ('home-reversed', 'sale', 'reversed', 'HOME-REVERSED', now(), 'home-period', (SELECT id FROM users WHERE username='home_owner')),
+               ('home-return', 'sale_return', 'posted', 'HOME-RETURN', now(), 'home-period', (SELECT id FROM users WHERE username='home_owner'))",
         )
-        .execute(&pool)
+        .execute(&mut *fixture)
         .await
         .expect("excluded documents");
+        fixture.commit().await.expect("seal home fixture documents");
         sqlx::query("INSERT INTO products (id, name) VALUES ('home-product', 'Home device')")
             .execute(&pool)
             .await

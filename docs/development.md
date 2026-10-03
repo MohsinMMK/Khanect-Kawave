@@ -40,6 +40,14 @@ The existing PostgreSQL on **5433**, services on **5173/8080**, and `backend/.en
 
 ## Automated checks
 
+The full suite includes real PDF rendering. Set
+`KHANECT_DOCUMENT_RENDERER_EXECUTABLE` to an absolute regular Chrome/Chromium
+executable (on this Mac, `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`).
+An absent or symlinked executable fails before running the suite. Optionally set
+`KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` to an owned capture directory; otherwise the
+script creates a temporary directory and reports its location. These are existing
+test/renderer settings, not production signup or email enablement.
+
 From the repository root, run all local checks with one command:
 
 ```sh

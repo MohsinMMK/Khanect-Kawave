@@ -91,7 +91,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
             .unwrap();
     sqlx::raw_sql(
         "INSERT INTO accounting_periods (id,name,starts_on,ends_on,status,created_by_user_id)
-         VALUES ('fulfillment-period','Fulfillment period','2026-09-01','2026-09-30','open',
+         VALUES ('fulfillment-period','Fulfillment period','1900-01-01','2200-12-31','open',
                  (SELECT id FROM users WHERE username='fulfillment_owner'));
          INSERT INTO parties (id,display_name,is_customer,is_supplier,is_active)
          VALUES ('fulfillment-customer','Fulfillment Customer',TRUE,FALSE,TRUE),

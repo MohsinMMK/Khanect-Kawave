@@ -6,6 +6,8 @@ Browser-based staff POS and accounting for a Qatar shop. React/TypeScript fronte
 
 **Current state: implemented and locally tested; VPS infrastructure is live at https://kawave.khanect.com. First production owner setup and operational/business acceptance remain pending. Not production-certified.**
 
+Official source and release entrypoint: [Release status](docs/release.md). All feature work is being consolidated into `main`; production registration remains closed and local business data is never deployed.
+
 ## Start here
 
 | Document | Purpose |

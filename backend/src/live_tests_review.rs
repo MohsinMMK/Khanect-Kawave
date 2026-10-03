@@ -481,8 +481,8 @@ async fn review_fixes_money_stock_docs_and_sessions() {
                 "/api/periods",
                 serde_json::json!({
                     "name": "2026-05",
-                    "starts_on": "2026-05-01",
-                    "ends_on": "2026-05-31"
+                    "starts_on": "1900-01-01",
+                    "ends_on": "2200-12-31"
                 }),
                 Some(&owner),
                 true,
@@ -1070,6 +1070,9 @@ async fn review_fixes_money_stock_docs_and_sessions() {
         .unwrap()
         .is_none()
     );
+    crate::domain::transaction_date::admit_today(&mut tx, &actor_id)
+        .await
+        .unwrap();
     let legacy_sale = crate::domain::sale::post_sale_tx(
         &mut tx,
         &actor_id,
@@ -1489,8 +1492,8 @@ async fn concurrent_card_settlement_and_consumed_opening_reversal() {
                 "/api/periods",
                 serde_json::json!({
                     "name": "2026-06",
-                    "starts_on": "2026-06-01",
-                    "ends_on": "2026-06-30"
+                    "starts_on": "1900-01-01",
+                    "ends_on": "2200-12-31"
                 }),
                 Some(&owner),
                 true,
@@ -1816,8 +1819,8 @@ async fn review_round2_remaining_p1s() {
                 "/api/periods",
                 serde_json::json!({
                     "name": "2026-07",
-                    "starts_on": "2026-07-01",
-                    "ends_on": "2026-07-31"
+                    "starts_on": "1900-01-01",
+                    "ends_on": "2200-12-31"
                 }),
                 Some(&owner),
                 true,
@@ -2664,8 +2667,8 @@ async fn sale_reversal_restores_exact_depletion_stock_value() {
                 "/api/periods",
                 serde_json::json!({
                     "name": "2026-08",
-                    "starts_on": "2026-08-01",
-                    "ends_on": "2026-08-31"
+                    "starts_on": "1900-01-01",
+                    "ends_on": "2200-12-31"
                 }),
                 Some(&owner),
                 true,

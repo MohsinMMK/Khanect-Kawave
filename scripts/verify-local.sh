@@ -23,6 +23,19 @@ if (( $# > 1 )); then
   exit 2
 fi
 
+if [[ "$verification_mode" == full ]]; then
+  renderer_path="${KHANECT_DOCUMENT_RENDERER_EXECUTABLE:-}"
+  if [[ -z "$renderer_path" || "$renderer_path" != /* || ! -f "$renderer_path" || -L "$renderer_path" || ! -x "$renderer_path" ]]; then
+    printf 'Full checks require KHANECT_DOCUMENT_RENDERER_EXECUTABLE to name an absolute regular Chrome/Chromium executable.\n' >&2
+    exit 2
+  fi
+  if [[ -z "${KHANECT_DOCUMENT_PDF_EVIDENCE_DIR:-}" ]]; then
+    KHANECT_DOCUMENT_PDF_EVIDENCE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kawave-pdf-evidence.XXXXXX")"
+    export KHANECT_DOCUMENT_PDF_EVIDENCE_DIR
+  fi
+  printf 'PDF evidence directory: %s\n' "$KHANECT_DOCUMENT_PDF_EVIDENCE_DIR"
+fi
+
 (
   cd "$repository_root/backend"
   cargo fmt --all -- --check

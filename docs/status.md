@@ -1,5 +1,9 @@
 # Current project status
 
+## 3 October main consolidation
+
+The latest combined identity, business isolation, document, quote, payment/credit, artifact, frontend, contact and transaction-date source is now on `main`. All 15 feature branch tips are preserved in its history, including equivalent lane implementations superseded by combined fixes. GitHub source/release locations and the ongoing aggregate checks are recorded in [official release status](release.md). A fresh read-only production check found zero users, contacts and documents; no local business data was copied or production data deleted. Production continues to use the earlier release while integration failures are investigated. Older dated signup-preview descriptions below record their original checkpoint and do not describe the newly consolidated account lifecycle.
+
 ## 2 October account-entry simplification
 
 Signup/sign-in retain the selected split layout but use a quieter brand panel, narrow top-aligned form, compact navigation and shared shadcn InputGroup password-eye control. Optional explanations moved to question-mark help with hover/focus/click/Escape behavior; field labels, validation errors and the no-account-created disclosure remain visible. Heading/tabs stay at identical document coordinates through owner → staff → owner at 1440×900, 390×844 and 320×740; only the form bottom moves. Screen-reader descriptions remain associated with inputs. First browser inspection found hidden-description overflow, repaired before the final zero-overflow captures. Real sandbox-owner sign-in still reaches the owner-only onboarding preview.

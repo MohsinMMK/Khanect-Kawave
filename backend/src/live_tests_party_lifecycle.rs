@@ -86,14 +86,16 @@ async fn party_archive_retains_history_and_restore_requires_owner() {
     assert_eq!(created["email"], "lifecycle@example.invalid");
     assert_eq!(created["source_context"], "sale");
 
+    sqlx::query("INSERT INTO accounting_periods(id,name,starts_on,ends_on,status) VALUES('lifecycle-period','Lifecycle fixture','1900-01-01','2200-12-31','open')").execute(&pool).await.unwrap();
+    let mut fixture = crate::test_support::fixture_transaction(&pool).await;
     for (id, doc_type, status) in [
         ("lifecycle-sale", "sale", "posted"),
         ("lifecycle-purchase", "supplier_purchase", "posted"),
         ("lifecycle-draft", "sale", "draft"),
     ] {
         sqlx::query(
-            "INSERT INTO documents (id,doc_type,status,doc_number,party_id,posted_at,created_by_user_id)
-             VALUES ($1,$2,$3,$4,$5,now(),$6)",
+            "INSERT INTO documents (id,doc_type,status,doc_number,party_id,posted_at,created_by_user_id,posted_by_user_id,period_id)
+             VALUES ($1,$2,$3,$4,$5,now(),$6,$6,'lifecycle-period')",
         )
         .bind(id)
         .bind(doc_type)
@@ -101,10 +103,12 @@ async fn party_archive_retains_history_and_restore_requires_owner() {
         .bind(id)
         .bind(party_id)
         .bind(&owner_id)
-        .execute(&pool)
+        .execute(&mut *fixture)
         .await
         .expect("seed party document");
     }
+
+    fixture.commit().await.unwrap();
 
     let activity_path = format!("/api/parties/{party_id}/activity");
     let owner_activity = json_body(get_authed(router.clone(), &activity_path, &owner).await).await;

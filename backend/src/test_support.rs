@@ -14,6 +14,23 @@ use crate::{AppState, app};
 
 pub static LIVE_DB: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Direct SQL reader fixtures must obey the same date admission as real writers.
+/// Call only after creating an owner in an owned disposable database. This does
+/// not disable guards or substitute a clock; the database chooses Qatar today.
+pub async fn fixture_transaction(pool: &sqlx::PgPool) -> sqlx::Transaction<'_, sqlx::Postgres> {
+    let mut transaction = pool.begin().await.expect("fixture transaction");
+    let actor: String = sqlx::query_scalar(
+        "SELECT id FROM users WHERE role='owner' AND is_active ORDER BY id LIMIT 1",
+    )
+    .fetch_one(&mut *transaction)
+    .await
+    .expect("economic fixture requires an existing active owner");
+    crate::domain::transaction_date::admit_today(&mut transaction, &actor)
+        .await
+        .expect("economic fixture date admission");
+    transaction
+}
+
 pub const OWNED_TEST_POSTGRES_PREFIX: &str = "khanect-live-test-pg-";
 pub const DEVELOPER_POSTGRES_CONTAINER: &str = "khanect-pos-foundation-postgres";
 pub const TEST_ORIGIN: &str = "http://127.0.0.1:5173";

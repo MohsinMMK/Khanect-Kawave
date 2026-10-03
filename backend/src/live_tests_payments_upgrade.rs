@@ -48,9 +48,12 @@ impl Fixture {
         .await
         .unwrap();
         let periods = [crate::ids::new_id(), crate::ids::new_id()];
+        // These direct SQL fixtures exercise distinct period-row lock identities,
+        // not period creation. Both must admit omitted-date posting on the real
+        // server day; nonoverlap/chronology policies have their own API tests.
         for (i, id) in periods.iter().enumerate() {
             sqlx::query("INSERT INTO accounting_periods(id,name,starts_on,ends_on,status,created_by_user_id) VALUES($1,$2,$3::date,$4::date,'open',$5)")
-                .bind(id).bind(format!("Fixture {i}")).bind(if i==0{"2026-01-01"}else{"2026-07-01"}).bind(if i==0{"2026-06-30"}else{"2026-12-31"}).bind(&actor).execute(&pool).await.unwrap();
+                .bind(id).bind(format!("Fixture {i}")).bind("1900-01-01").bind("2200-12-31").bind(&actor).execute(&pool).await.unwrap();
         }
         Self {
             pool,
@@ -61,37 +64,73 @@ impl Fixture {
         }
     }
 
+    fn sale_request(&self, key: &str) -> SaleRequest {
+        SaleRequest {
+            idempotency_key: key.into(),
+            period_id: self.periods[0].clone(),
+            party_id: Some(self.party.clone()),
+            memo: None,
+            discount_amount: None,
+            warranty_policy_id: None,
+            credit_override_reason: None,
+            manual_discount_reason: None,
+            promotion_preview_token: None,
+            lines: vec![SaleLineInput {
+                kind: "service".into(),
+                device_id: None,
+                variant_id: None,
+                service_id: Some(self.service.clone()),
+                quantity: Some("10".into()),
+                unit_price: "10.00".into(),
+                pack_version_id: None,
+                line_amount_override: None,
+            }],
+            settlements: vec![tender("on_account", "100.00")],
+        }
+    }
+
     async fn sale(&self, key: &str) -> String {
-        post_sale(
-            &self.pool,
+        post_sale(&self.pool, &self.actor, true, self.sale_request(key))
+            .await
+            .unwrap()
+            .id
+    }
+
+    async fn ambiguous_sale(&self, key: &str) -> String {
+        let request = self.sale_request(key);
+        let hash = crate::domain::ledger::hash_payload(&serde_json::to_value(&request).unwrap());
+        let mut fixture = self.pool.begin().await.unwrap();
+        assert!(
+            crate::domain::ledger::lock_idempotency(&mut fixture, &self.actor, key, &hash)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        crate::domain::transaction_date::admit_today(&mut fixture, &self.actor)
+            .await
+            .unwrap();
+        let sale = crate::domain::sale::post_sale_tx(
+            &mut fixture,
             &self.actor,
             true,
-            SaleRequest {
-                idempotency_key: key.into(),
-                period_id: self.periods[0].clone(),
-                party_id: Some(self.party.clone()),
-                memo: None,
-                discount_amount: None,
-                warranty_policy_id: None,
-                credit_override_reason: None,
-                manual_discount_reason: None,
-                promotion_preview_token: None,
-                lines: vec![SaleLineInput {
-                    kind: "service".into(),
-                    device_id: None,
-                    variant_id: None,
-                    service_id: Some(self.service.clone()),
-                    quantity: Some("10".into()),
-                    unit_price: "10.00".into(),
-                    pack_version_id: None,
-                    line_amount_override: None,
-                }],
-                settlements: vec![tender("on_account", "100.00")],
-            },
+            false,
+            request,
+            None,
+            None,
+            Some(hash),
+            true,
+            false,
+            true,
         )
         .await
-        .unwrap()
-        .id
+        .unwrap();
+        // Construct ambiguous legacy attribution before the initial seal, under
+        // the original command's date context. Never append to an issued parent.
+        sqlx::query("INSERT INTO subledger_entries(id,party_id,entry_kind,document_id,amount,open_amount) VALUES($1,$2,'receivable',$3,10,10)")
+            .bind(crate::ids::new_id()).bind(&self.party).bind(&sale.id)
+            .execute(&mut *fixture).await.unwrap();
+        fixture.commit().await.unwrap();
+        sale.id
     }
 
     fn receipt(&self, key: &str, period: usize, targets: &[(&str, &str)]) -> MoneyRequest {
@@ -185,6 +224,9 @@ async fn accepted_terms_override_current_policy_preserve_unknown_and_credit_prov
     };
     async fn invoice(f: &Fixture, key: &str, accepted: Option<AcceptedQuoteTerms>) -> String {
         let mut tx = f.pool.begin().await.unwrap();
+        crate::domain::transaction_date::admit_today(&mut tx, &f.actor)
+            .await
+            .unwrap();
         lock_subledger_party(&mut tx, &f.party).await.unwrap();
         let ar = account_by_purpose(&mut tx, "ar").await.unwrap();
         let revenue = account_by_purpose(&mut tx, "revenue_service")
@@ -1190,8 +1232,7 @@ async fn return_vs_receipt_and_ambiguous_original_roll_back() {
         .await
         .unwrap();
     assert_eq!(after, before + 1);
-    let ambiguous = f.sale("ambiguous-sale").await;
-    sqlx::query("INSERT INTO subledger_entries(id,party_id,entry_kind,document_id,amount,open_amount) VALUES($1,$2,'receivable',$3,10,10)").bind(crate::ids::new_id()).bind(&f.party).bind(&ambiguous).execute(&f.pool).await.unwrap();
+    let ambiguous = f.ambiguous_sale("ambiguous-sale").await;
     let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM documents")
         .fetch_one(&f.pool)
         .await

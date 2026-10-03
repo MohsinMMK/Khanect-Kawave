@@ -1,0 +1,9 @@
+{
+  "migrations": {
+    "applied": {
+      "add-supervisor-local-template-v1": {
+        "appliedAt": "2026-09-07T21:35:19.683Z"
+      }
+    }
+  }
+}

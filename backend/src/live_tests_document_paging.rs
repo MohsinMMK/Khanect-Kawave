@@ -16,32 +16,50 @@ async fn document_pages_and_origin_returns_reach_beyond_legacy_cap() {
     bootstrap_owner(&pool, "owner", "correct-horse-battery")
         .await
         .expect("bootstrap test owner");
+    let actor: String = sqlx::query_scalar("SELECT id FROM users WHERE username='owner'")
+        .fetch_one(&pool)
+        .await
+        .expect("paging fixture actor");
+    sqlx::query("INSERT INTO accounting_periods(id,name,starts_on,ends_on,status) VALUES('paging-period','Paging fixture','1900-01-01','2200-12-31','open')")
+        .execute(&pool).await.expect("paging fixture period");
+    let mut fixture = pool.begin().await.expect("paging fixture transaction");
+    crate::domain::transaction_date::admit(
+        &mut fixture,
+        &actor,
+        &crate::domain::transaction_date::DateInput {
+            transaction_date: Some(NaiveDate::from_ymd_opt(2026, 9, 1).unwrap()),
+            backdate_reason: Some("Deterministic register paging fixture".into()),
+        },
+        true,
+    )
+    .await
+    .expect("paging fixture date admission");
 
     sqlx::query(
-        "INSERT INTO documents (id, doc_type, status, doc_number, posted_at, created_at)
+        "INSERT INTO documents (id, doc_type, status, doc_number, posted_at, created_at, period_id, posted_by_user_id)
          SELECT 'page-sale-' || lpad(n::text, 4, '0'), 'sale', 'posted',
                 'SI-' || lpad(n::text, 6, '0'),
                 '2026-09-01T00:00:00Z'::timestamptz + n * interval '1 second',
-                '2026-09-01T00:00:00Z'::timestamptz + n * interval '1 second'
+                '2026-09-01T00:00:00Z'::timestamptz + n * interval '1 second', 'paging-period', (SELECT id FROM users WHERE username='owner')
          FROM generate_series(1, 251) AS n",
     )
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .expect("insert sales");
     sqlx::query(
-        "INSERT INTO documents (id, doc_type, status, doc_number, posted_at)
-         VALUES ('page-supplier', 'supplier_purchase', 'posted', 'SP-1', '2026-09-03T00:00:00Z'),
-                ('page-buyback', 'customer_purchase', 'posted', 'CP-1', '2026-09-04T00:00:00Z')",
+        "INSERT INTO documents (id, doc_type, status, doc_number, posted_at, period_id, posted_by_user_id)
+         VALUES ('page-supplier', 'supplier_purchase', 'posted', 'SP-1', '2026-09-03T00:00:00Z', 'paging-period', (SELECT id FROM users WHERE username='owner')),
+                ('page-buyback', 'customer_purchase', 'posted', 'CP-1', '2026-09-04T00:00:00Z', 'paging-period', (SELECT id FROM users WHERE username='owner'))",
     )
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .expect("insert purchase types");
     sqlx::query(
-        "INSERT INTO documents (id, doc_type, status, doc_number, originating_document_id, posted_at)
+        "INSERT INTO documents (id, doc_type, status, doc_number, originating_document_id, posted_at, period_id, posted_by_user_id)
          VALUES ('page-purchase-return', 'purchase_return', 'posted', 'PR-1',
-                 'page-supplier', '2026-09-05T00:00:00Z')",
+                 'page-supplier', '2026-09-05T00:00:00Z', 'paging-period', (SELECT id FROM users WHERE username='owner'))",
     )
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .expect("insert purchase return");
     sqlx::query(
@@ -50,19 +68,19 @@ async fn document_pages_and_origin_returns_reach_beyond_legacy_cap() {
          VALUES ('page-line-old', 'page-sale-0001', 1, 'service', 1,
                  1, 1, '{\"sku\":\"OLD-SKU-123\",\"product_name\":\"Old Phone\"}'::jsonb)",
     )
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .expect("insert searchable identity");
     sqlx::query(
         "INSERT INTO documents (id, doc_type, status, doc_number, originating_document_id,
-                                posted_at, created_at)
+                                posted_at, created_at, period_id, posted_by_user_id)
          SELECT 'page-return-' || lpad(n::text, 4, '0'), 'sale_return', 'posted',
                 'SR-' || lpad(n::text, 6, '0'), 'page-sale-0001',
                 '2026-09-02T00:00:00Z'::timestamptz + n * interval '1 second',
-                '2026-09-02T00:00:00Z'::timestamptz + n * interval '1 second'
+                '2026-09-02T00:00:00Z'::timestamptz + n * interval '1 second', 'paging-period', (SELECT id FROM users WHERE username='owner')
          FROM generate_series(1, 251) AS n",
     )
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .expect("insert returns");
     sqlx::query(
@@ -72,9 +90,13 @@ async fn document_pages_and_origin_returns_reach_beyond_legacy_cap() {
                 'page-return-' || lpad(n::text, 4, '0'), 1, 'service', 1, 1, 5, 1
          FROM generate_series(1, 251) AS n",
     )
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .expect("insert return lines");
+    fixture
+        .commit()
+        .await
+        .expect("seal paging fixture documents");
 
     assert_eq!(
         list_documents(&pool, Some("sale"))

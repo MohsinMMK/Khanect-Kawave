@@ -220,7 +220,7 @@ async fn inventory_location_concurrency_preserves_single_shop_truth() {
     let insert_pool = pool.clone();
     let (insert_pid_tx, insert_pid_rx) = tokio::sync::oneshot::channel();
     let insert = tokio::spawn(async move {
-        let mut tx = insert_pool.begin().await.expect("insert transaction");
+        let mut tx = crate::test_support::fixture_transaction(&insert_pool).await;
         let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(&mut *tx)
             .await
@@ -262,7 +262,7 @@ async fn inventory_location_concurrency_preserves_single_shop_truth() {
         .execute(&pool)
         .await
         .expect("restore current fixture");
-    let mut stock_tx = pool.begin().await.expect("stock-first transaction");
+    let mut stock_tx = crate::test_support::fixture_transaction(&pool).await;
     sqlx::query(
         "INSERT INTO stock_cost_events (
             id, occurred_at, variant_id, quantity, unit_cost, value_amount, event_kind,
@@ -563,6 +563,14 @@ async fn stock_location_upgrade_preserves_legacy_quantity_and_device_value() {
     let postgres = OwnedTestPostgres::spawn();
     let (_router, pool) = postgres.router().await;
 
+    bootstrap_owner(
+        &pool,
+        "location_upgrade_owner",
+        "owned-location-fixture-password",
+    )
+    .await
+    .expect("legacy location fixture owner");
+
     sqlx::raw_sql(
         "DROP TRIGGER stock_cost_events_location_active ON stock_cost_events;
          DROP TRIGGER devices_location_active ON devices;
@@ -583,6 +591,7 @@ async fn stock_location_upgrade_preserves_legacy_quantity_and_device_value() {
     .await
     .expect("restore pre-location stock schema");
 
+    let mut fixture = crate::test_support::fixture_transaction(&pool).await;
     sqlx::raw_sql(
         "INSERT INTO products (id, name) VALUES ('upgrade-product', 'Upgrade stock');
          INSERT INTO variants (
@@ -600,9 +609,10 @@ async fn stock_location_upgrade_preserves_legacy_quantity_and_device_value() {
              ('upgrade-device-event', now(), 'upgrade-device-variant', 'upgrade-device', 1, 20, 20, 'opening'),
              ('upgrade-quantity-event', now(), 'upgrade-quantity-variant', NULL, 3, 5, 15, 'opening');",
     )
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .expect("legacy stock fixture");
+    fixture.commit().await.expect("commit legacy stock fixture");
 
     let before: (rust_decimal::Decimal, rust_decimal::Decimal) = sqlx::query_as(
         "SELECT COALESCE(SUM(quantity), 0), COALESCE(SUM(value_amount), 0)
@@ -956,6 +966,7 @@ async fn stock_movement_history_is_permissioned_filtered_and_stably_paginated() 
     .execute(&pool)
     .await
     .expect("movement catalog fixture");
+    let mut fixture = crate::test_support::fixture_transaction(&pool).await;
     sqlx::query(
         "INSERT INTO stock_cost_events (
              id, occurred_at, variant_id, device_id, quantity, unit_cost, value_amount,
@@ -973,9 +984,10 @@ async fn stock_movement_history_is_permissioned_filtered_and_stably_paginated() 
          WHERE shop_settings.id = 1",
     )
     .bind(&actor_id)
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .expect("movement events");
+    fixture.commit().await.expect("commit movement events");
 
     let forbidden = get_authed(router.clone(), "/api/inventory/stock-movements", &cashier).await;
     assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
@@ -2097,6 +2109,7 @@ async fn inventory_locations_are_permissioned_audited_and_stock_safe() {
     .execute(&pool)
     .await
     .expect("location variant");
+    let mut fixture = crate::test_support::fixture_transaction(&pool).await;
     sqlx::query(
         "INSERT INTO stock_cost_events (
             id, occurred_at, variant_id, quantity, unit_cost, value_amount, event_kind,
@@ -2105,9 +2118,10 @@ async fn inventory_locations_are_permissioned_audited_and_stock_safe() {
                   'opening', current_location_id, 'captured_current_shop'
            FROM shop_settings WHERE id = 1",
     )
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .expect("location stock");
+    fixture.commit().await.expect("commit location stock");
 
     let (third_status, third) = post(
         router.clone(),
@@ -2514,8 +2528,8 @@ async fn validation_end_to_end_guards_and_statements() {
                 "/api/periods",
                 serde_json::json!({
                     "name": "2026-03",
-                    "starts_on": "2026-03-01",
-                    "ends_on": "2026-03-31"
+                    "starts_on": "1900-01-01",
+                    "ends_on": "2200-12-31"
                 }),
                 Some(&accountant),
                 true,
@@ -3254,8 +3268,8 @@ async fn receipt_line_identity_survives_catalog_rename_and_old_fallback() {
                 "/api/periods",
                 serde_json::json!({
                     "name": "2026-09",
-                    "starts_on": "2026-09-01",
-                    "ends_on": "2026-09-30"
+                    "starts_on": "1900-01-01",
+                    "ends_on": "2200-12-31"
                 }),
                 Some(&owner),
                 true,
@@ -3948,6 +3962,9 @@ async fn receipt_line_identity_survives_catalog_rename_and_old_fallback() {
         .unwrap()
         .is_none()
     );
+    crate::domain::transaction_date::admit_today(&mut tx, &actor_id)
+        .await
+        .unwrap();
     let legacy_sale = crate::domain::sale::post_sale_tx(
         &mut tx,
         &actor_id,
@@ -4160,8 +4177,8 @@ async fn opening_on_account_memo_does_not_fabricate_credit() {
                 "/api/periods",
                 serde_json::json!({
                     "name": "2026-09",
-                    "starts_on": "2026-09-01",
-                    "ends_on": "2026-09-30"
+                    "starts_on": "1900-01-01",
+                    "ends_on": "2200-12-31"
                 }),
                 Some(&owner),
                 true,

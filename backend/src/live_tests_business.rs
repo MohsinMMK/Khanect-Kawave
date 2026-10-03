@@ -210,8 +210,8 @@ async fn purchase_sale_payment_return_tradein_and_guards() {
                 "/api/periods",
                 serde_json::json!({
                     "name": "2026-02",
-                    "starts_on": "2026-02-01",
-                    "ends_on": "2026-02-28"
+                    "starts_on": "1900-01-01",
+                    "ends_on": "2200-12-31"
                 }),
                 Some(&cookies),
                 true,

@@ -639,6 +639,7 @@ async fn migrate_auth_settings_catalog_and_posting_core() {
     .await;
     assert_eq!(assigned_gram["base_unit_symbol"], "g");
 
+    let mut fixture = crate::test_support::fixture_transaction(&pool).await;
     sqlx::query(
         "INSERT INTO stock_cost_events
          (id, occurred_at, variant_id, quantity, unit_cost, value_amount, event_kind,
@@ -648,9 +649,13 @@ async fn migrate_auth_settings_catalog_and_posting_core() {
          FROM shop_settings WHERE id = 1",
     )
     .bind(&accessory_id)
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .expect("unit assignment history event");
+    fixture
+        .commit()
+        .await
+        .expect("commit unit assignment history event");
 
     let change_after_history = send(
         router.clone(),
@@ -986,8 +991,8 @@ async fn migrate_auth_settings_catalog_and_posting_core() {
             "/api/periods",
             serde_json::json!({
                 "name": "2026-01",
-                "starts_on": "2026-01-01",
-                "ends_on": "2026-01-31"
+                "starts_on": "1900-01-01",
+                "ends_on": "2200-12-31"
             }),
             Some(&cookies),
             true,

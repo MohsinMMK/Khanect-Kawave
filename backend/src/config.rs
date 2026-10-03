@@ -113,6 +113,8 @@ pub fn parse_session_ttl(value: Option<&str>) -> Duration {
 }
 
 pub const MAX_BODY_BYTES: usize = 256 * 1024;
+pub const MAX_BRAND_JSON_BYTES: usize = 730_000;
+pub const MAX_VARIANT_IMAGE_JSON_BYTES: usize = 1_400_000;
 pub const LOGIN_MAX_FAILURES: i32 = 8;
 pub const LOGIN_WINDOW_SECS: i64 = 15 * 60;
 

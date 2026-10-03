@@ -7,7 +7,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::AppState;
 use crate::auth::require_write_origin;
-use crate::config::MAX_BODY_BYTES;
+use crate::config::{MAX_BODY_BYTES, MAX_BRAND_JSON_BYTES, MAX_VARIANT_IMAGE_JSON_BYTES};
 
 mod accounts;
 mod auth;
@@ -152,13 +152,13 @@ pub(crate) fn router_with_document_dependencies(
             "/api/brands",
             get(catalog_media::list_brands)
                 .post(catalog_media::create_brand)
-                .layer(DefaultBodyLimit::max(730_000)),
+                .layer(DefaultBodyLimit::max(MAX_BRAND_JSON_BYTES)),
         )
         .route(
             "/api/brands/{id}",
             get(catalog_media::get_brand)
                 .patch(catalog_media::update_brand)
-                .layer(DefaultBodyLimit::max(730_000)),
+                .layer(DefaultBodyLimit::max(MAX_BRAND_JSON_BYTES)),
         )
         .route("/api/brands/{id}/logo", get(catalog_media::get_logo))
         .route(
@@ -195,14 +195,14 @@ pub(crate) fn router_with_document_dependencies(
             "/api/variants/{id}/images",
             get(catalog_media::list_images)
                 .post(catalog_media::create_image)
-                .layer(DefaultBodyLimit::max(1_400_000)),
+                .layer(DefaultBodyLimit::max(MAX_VARIANT_IMAGE_JSON_BYTES)),
         )
         .route(
             "/api/variants/{id}/images/{image_id}",
             get(catalog_media::get_image)
                 .patch(catalog_media::update_image)
                 .delete(catalog_media::delete_image)
-                .layer(DefaultBodyLimit::max(1_400_000)),
+                .layer(DefaultBodyLimit::max(MAX_VARIANT_IMAGE_JSON_BYTES)),
         )
         .route(
             "/api/catalog/barcodes/{barcode}",
@@ -578,8 +578,26 @@ async fn reject_unmounted_transaction_dates(
     if !is_json {
         return Ok(next.run(request).await);
     }
+    // The date gate must retain the upload routes' existing bounded limits.
+    // Otherwise buffering here rejects valid uploads before their route-local
+    // DefaultBodyLimit can inspect them.
+    let path: Vec<_> = request.uri().path().split('/').collect();
+    let body_limit = if matches!(
+        request.method(),
+        &axum::http::Method::POST | &axum::http::Method::PATCH
+    ) {
+        match path.as_slice() {
+            ["", "api", "brands"] | ["", "api", "brands", _] => MAX_BRAND_JSON_BYTES,
+            ["", "api", "variants", _, "images"] | ["", "api", "variants", _, "images", _] => {
+                MAX_VARIANT_IMAGE_JSON_BYTES
+            }
+            _ => MAX_BODY_BYTES,
+        }
+    } else {
+        MAX_BODY_BYTES
+    };
     let (parts, body) = request.into_parts();
-    let bytes = axum::body::to_bytes(body, MAX_BODY_BYTES)
+    let bytes = axum::body::to_bytes(body, body_limit)
         .await
         .map_err(|_| crate::error::AppError::validation("request body exceeds allowed size"))?;
     if let Ok(serde_json::Value::Object(fields)) = serde_json::from_slice(&bytes)

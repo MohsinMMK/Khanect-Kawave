@@ -214,7 +214,9 @@ async fn brand_and_variant_image_crud_on_postgres18() {
         .header("cookie", "khanect_session=media-token; khanect_csrf=media-csrf")
         .body(axum::body::Body::from(serde_json::json!({"name":"Route upload", "logo_base64": logo, "logo_mime": "image/png"}).to_string())).unwrap();
     let response = router.oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::CREATED);
+    let status = response.status();
+    let body = crate::test_support::json_body(response).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

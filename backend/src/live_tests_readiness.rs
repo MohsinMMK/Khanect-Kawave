@@ -80,6 +80,18 @@ async fn readiness_distinguishes_observed_facts_from_owner_review() {
             .fetch_one(&pool)
             .await
             .unwrap();
+    let mut fixture = pool.begin().await.unwrap();
+    crate::domain::transaction_date::admit(
+        &mut fixture,
+        &actor_id,
+        &crate::domain::transaction_date::DateInput {
+            transaction_date: Some(chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap()),
+            backdate_reason: Some("Unrelated historical readiness fixture".into()),
+        },
+        true,
+    )
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO documents (
            id, doc_type, status, doc_number, period_id, reversed_by_document_id,
@@ -92,10 +104,12 @@ async fn readiness_distinguishes_observed_facts_from_owner_review() {
            ('readiness-return','sale_return','posted','SR-READINESS',$1,'readiness-reversal',now(),$2,$2)",
     )
     .bind(old_period["id"].as_str().unwrap())
-    .bind(actor_id)
-    .execute(&pool)
+    .bind(&actor_id)
+    .execute(&mut *fixture)
     .await
     .unwrap();
+
+    fixture.commit().await.unwrap();
 
     let with_unrelated_history = local_readiness(&pool).await.unwrap();
     assert_eq!(step_status(&with_unrelated_history, "period"), "missing");

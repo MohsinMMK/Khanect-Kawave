@@ -172,6 +172,7 @@ async fn reorder_planning_is_explicit_authoritative_audited_and_non_posting() {
     .execute(&pool)
     .await
     .unwrap();
+    let mut fixture = crate::test_support::fixture_transaction(&pool).await;
     sqlx::query(
         "INSERT INTO stock_cost_events (
              id, occurred_at, variant_id, device_id, quantity, unit_cost, value_amount,
@@ -181,9 +182,11 @@ async fn reorder_planning_is_explicit_authoritative_audited_and_non_posting() {
     )
     .bind(&actor_id)
     .bind(&current_location_id)
-    .execute(&pool)
+    .execute(&mut *fixture)
     .await
     .unwrap();
+
+    fixture.commit().await.unwrap();
 
     for invalid in [
         policy("-1", "2", None),

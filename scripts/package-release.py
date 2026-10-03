@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Package only compiled application assets, with their source and file hashes."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+
+
+def package_release(repository: Path, destination: Path) -> None:
+    source_commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repository, text=True
+    ).strip()
+    if destination.exists():
+        raise FileExistsError(f"Release destination already exists: {destination}")
+    frontend = repository / "frontend" / "dist"
+    if not (frontend / "index.html").is_file():
+        raise FileNotFoundError("Build the frontend before packaging a release")
+    if frontend.is_symlink() or any(path.is_symlink() for path in frontend.rglob("*")):
+        raise ValueError("Frontend release assets must not be symlinks")
+    binaries = ["khanect-api", "khanect-bootstrap", "khanect-migrate-business"]
+    for binary in binaries:
+        if not (repository / "backend" / "target" / "release" / binary).is_file():
+            raise FileNotFoundError(f"Build the release binary first: {binary}")
+        if (repository / "backend" / "target" / "release" / binary).is_symlink():
+            raise ValueError(f"Release binary must not be a symlink: {binary}")
+    with tempfile.TemporaryDirectory(prefix="kawave-release-") as temporary:
+        staging = Path(temporary)
+        shutil.copytree(frontend, staging / "frontend")
+        (staging / "bin").mkdir()
+        for binary in binaries:
+            shutil.copy2(repository / "backend" / "target" / "release" / binary,
+                         staging / "bin" / binary)
+        files: dict[str, str] = {}
+        for path in sorted(staging.rglob("*")):
+            if path.is_symlink():
+                raise ValueError(f"Release assets must not be symlinks: {path.name}")
+            if path.is_file():
+                files[path.relative_to(staging).as_posix()] = hashlib.sha256(
+                    path.read_bytes()
+                ).hexdigest()
+        (staging / "manifest.json").write_text(
+            json.dumps({"source_commit": source_commit, "files": files}, indent=2)
+            + "\n", encoding="utf-8"
+        )
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("xb") as output:
+            with tarfile.open(fileobj=output, mode="w:gz") as archive:
+                for child in sorted(staging.iterdir()):
+                    archive.add(child, arcname=child.name)
+    print(f"Packaged {len(files)} application files from {source_commit}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    arguments = parser.parse_args()
+    package_release(Path(__file__).resolve().parents[1], arguments.destination)

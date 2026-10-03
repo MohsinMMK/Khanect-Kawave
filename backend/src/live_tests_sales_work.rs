@@ -157,7 +157,7 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
     sqlx::raw_sql(
         "INSERT INTO accounting_periods (
              id,name,starts_on,ends_on,status,created_by_user_id
-         ) VALUES ('sales-work-period','Sales work period','2026-09-01','2026-09-30','open',
+         ) VALUES ('sales-work-period','Sales work period','1900-01-01','2200-12-31','open',
                    (SELECT id FROM users WHERE username='sales_work_owner'));
          INSERT INTO parties (id,display_name,is_customer,is_supplier,is_active)
          VALUES ('sales-work-customer','Sales Work Customer',TRUE,FALSE,TRUE),
@@ -1230,7 +1230,7 @@ async fn promotion_acceptance_review_tokens_cover_keep_refresh_and_stale() {
     sqlx::raw_sql(
         "INSERT INTO accounting_periods (
              id,name,starts_on,ends_on,status,created_by_user_id
-         ) VALUES ('promo-token-period','Promo token period','2026-09-01','2026-09-30','open',
+         ) VALUES ('promo-token-period','Promo token period','1900-01-01','2200-12-31','open',
                    (SELECT id FROM users WHERE username='promo_token_owner'));
          INSERT INTO parties (id,display_name,is_customer,is_supplier,is_active)
          VALUES ('promo-token-customer','Promo Token Customer',TRUE,FALSE,TRUE),

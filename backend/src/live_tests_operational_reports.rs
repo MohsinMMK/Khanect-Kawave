@@ -162,6 +162,99 @@ async fn operational_reports_reconcile_filter_paginate_export_and_redact() {
     .await;
     let period_id = period["id"].as_str().unwrap();
     let variant_id = variant["id"].as_str().unwrap();
+    let location_id: String =
+        sqlx::query_scalar("SELECT current_location_id FROM shop_settings WHERE id=1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query(
+        "INSERT INTO devices
+          (id,variant_id,condition_at_acquisition,status,acquisition_cost,current_cost,
+           location_id,location_provenance)
+         VALUES
+          ('phase9-device-missing',$1,'new','available',10,10,$2,'legacy_current_shop_backfill'),
+          ('phase9-device-reversed-inbound',$1,'new','available',10,10,$2,'captured_current_shop')",
+    )
+    .bind(serialized_variant["id"].as_str().unwrap())
+    .bind(&location_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Admit each historical inbound before today's financial commands. The
+    // report uses immutable effective dates, not the observed insertion time.
+    for (document_id, document_type, number, days_ago, event_id) in [
+        (
+            "phase9-stock-old",
+            "opening_balance",
+            "OB-P9-OLD",
+            10_i32,
+            "phase9-stock-old-event",
+        ),
+        (
+            "phase9-stock-recent",
+            "sale_return",
+            "SR-P9-RECENT",
+            1_i32,
+            "phase9-stock-recent-event",
+        ),
+    ] {
+        let mut fixture = pool.begin().await.unwrap();
+        let transaction_date: chrono::NaiveDate = sqlx::query_scalar(
+            "SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date - $1::integer",
+        )
+        .bind(days_ago)
+        .fetch_one(&mut *fixture)
+        .await
+        .unwrap();
+        crate::domain::transaction_date::admit(
+            &mut fixture,
+            &owner_id,
+            &crate::domain::transaction_date::DateInput {
+                transaction_date: Some(transaction_date),
+                backdate_reason: Some("Historical inbound stock-age fixture".into()),
+            },
+            true,
+        )
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO documents
+              (id,doc_type,status,doc_number,period_id,posted_at,posted_by_user_id,created_by_user_id)
+             VALUES ($1,$2,'posted',$3,$4,now(),$5,$5)",
+        ).bind(document_id).bind(document_type).bind(number).bind(period_id)
+            .bind(&owner_id).execute(&mut *fixture).await.unwrap();
+        sqlx::query(
+            "INSERT INTO stock_cost_events
+              (id,occurred_at,variant_id,device_id,quantity,unit_cost,value_amount,event_kind,
+               document_id,created_by_user_id,location_id,location_provenance)
+             VALUES ($1,now()-make_interval(days => $2),$3,'phase9-device-reversed-inbound',
+                     1,10,10,'return_in',$4,$5,$6,'captured_current_shop')",
+        )
+        .bind(event_id)
+        .bind(days_ago)
+        .bind(serialized_variant["id"].as_str().unwrap())
+        .bind(document_id)
+        .bind(&owner_id)
+        .bind(&location_id)
+        .execute(&mut *fixture)
+        .await
+        .unwrap();
+        if days_ago == 1 {
+            sqlx::query(
+                "INSERT INTO documents
+                  (id,doc_type,status,doc_number,period_id,originating_document_id,posted_at,
+                   posted_by_user_id,created_by_user_id)
+                 VALUES ('phase9-stock-recent-reversal','reversal','posted','RV-P9-RECENT',
+                         $1,'phase9-stock-recent',now(),$2,$2)",
+            )
+            .bind(period_id)
+            .bind(&owner_id)
+            .execute(&mut *fixture)
+            .await
+            .unwrap();
+        }
+        fixture.commit().await.unwrap();
+    }
     let purchase = post(
         router.clone(),
         "/api/purchases",
@@ -269,68 +362,6 @@ async fn operational_reports_reconcile_filter_paginate_export_and_redact() {
     .await;
     assert_eq!(patch_product.status(), StatusCode::OK);
 
-    let location_id: String =
-        sqlx::query_scalar("SELECT current_location_id FROM shop_settings WHERE id=1")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    sqlx::query(
-        "INSERT INTO devices
-          (id,variant_id,condition_at_acquisition,status,acquisition_cost,current_cost,
-           location_id,location_provenance)
-         VALUES
-          ('phase9-device-missing',$1,'new','available',10,10,$2,'legacy_current_shop_backfill'),
-          ('phase9-device-reversed-inbound',$1,'new','available',10,10,$2,'captured_current_shop')",
-    )
-    .bind(serialized_variant["id"].as_str().unwrap())
-    .bind(&location_id)
-    .execute(&pool)
-    .await
-    .unwrap();
-    for (id, doc_type, number, originating) in [
-        ("phase9-stock-old", "opening_balance", "OB-P9-OLD", None),
-        ("phase9-stock-recent", "sale_return", "SR-P9-RECENT", None),
-        (
-            "phase9-stock-recent-reversal",
-            "reversal",
-            "RV-P9-RECENT",
-            Some("phase9-stock-recent"),
-        ),
-    ] {
-        sqlx::query(
-            "INSERT INTO documents
-              (id,doc_type,status,doc_number,period_id,originating_document_id,posted_at,
-               posted_by_user_id,created_by_user_id)
-             VALUES ($1,$2,'posted',$3,$4,$5,now(),$6,$6)",
-        )
-        .bind(id)
-        .bind(doc_type)
-        .bind(number)
-        .bind(period_id)
-        .bind(originating)
-        .bind(&owner_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-    sqlx::query(
-        "INSERT INTO stock_cost_events
-          (id,occurred_at,variant_id,device_id,quantity,unit_cost,value_amount,event_kind,
-           document_id,created_by_user_id,location_id,location_provenance)
-         VALUES
-          ('phase9-stock-old-event',now()-interval '10 days',$1,
-           'phase9-device-reversed-inbound',1,10,10,'return_in','phase9-stock-old',$2,$3,
-           'captured_current_shop'),
-          ('phase9-stock-recent-event',now()-interval '1 day',$1,
-           'phase9-device-reversed-inbound',1,10,10,'return_in','phase9-stock-recent',$2,$3,
-           'captured_current_shop')",
-    )
-    .bind(serialized_variant["id"].as_str().unwrap())
-    .bind(&owner_id)
-    .bind(&location_id)
-    .execute(&pool)
-    .await
-    .unwrap();
     let stock_age = json_body(
         get_authed(
             router.clone(),

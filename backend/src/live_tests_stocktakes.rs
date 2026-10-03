@@ -112,8 +112,8 @@ async fn stocktake_drafts_count_preview_rebase_without_posting() {
                 "/api/periods",
                 serde_json::json!({
                     "name": "2026-09",
-                    "starts_on": "2026-09-01",
-                    "ends_on": "2026-09-30"
+                    "starts_on": "1900-01-01",
+                    "ends_on": "2200-12-31"
                 }),
                 Some(&owner),
                 true,
@@ -535,8 +535,8 @@ async fn stocktake_review_regressions() {
             "/api/periods",
             serde_json::json!({
                 "name": "2026-09-reg",
-                "starts_on": "2026-09-01",
-                "ends_on": "2026-09-30"
+                "starts_on": "1900-01-01",
+                "ends_on": "2200-12-31"
             }),
             &owner,
         )
@@ -1136,8 +1136,8 @@ async fn stocktake_inactive_variants_stay_countable() {
             "/api/periods",
             serde_json::json!({
                 "name": "2026-09-inactive",
-                "starts_on": "2026-09-01",
-                "ends_on": "2026-09-30"
+                "starts_on": "1900-01-01",
+                "ends_on": "2200-12-31"
             }),
             &owner,
         )

@@ -51,7 +51,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
     sqlx::raw_sql(
         "INSERT INTO accounting_periods (
              id,name,starts_on,ends_on,status,created_by_user_id
-         ) VALUES ('conv-period','Conversion period','2026-09-01','2026-09-30','open',
+         ) VALUES ('conv-period','Conversion period','1900-01-01','2200-12-31','open',
                    (SELECT id FROM users WHERE username='conv_owner'));
          INSERT INTO parties (id,display_name,is_customer,is_supplier,is_active)
          VALUES ('conv-supplier','Conversion Supplier',FALSE,TRUE,TRUE),
@@ -145,6 +145,9 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
             .unwrap()
             .is_none()
         );
+        crate::domain::transaction_date::admit_today(&mut tx, &actor_id)
+            .await
+            .unwrap();
         let sale = post_sale_tx(
             &mut tx,
             &actor_id,

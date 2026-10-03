@@ -777,7 +777,13 @@ async fn transaction_date_migration_preserves_seals_and_new_issue_provenance() {
         Some(date.to_string().as_str())
     );
     assert_eq!(source, "server_today");
-    assert_eq!(ordinary.render_document.issued_at, ordinary.posted_at);
+    assert_eq!(
+        chrono::DateTime::parse_from_rfc3339(
+            ordinary.render_document.issued_at.as_deref().unwrap()
+        )
+        .unwrap(),
+        chrono::DateTime::parse_from_rfc3339(ordinary.posted_at.as_deref().unwrap()).unwrap()
+    );
 
     // Explicit today is admitted by both foundation and historical-enabled roots.
     // A June-vs-October case is provided by the pure fixture; historical HTTP
@@ -822,7 +828,13 @@ async fn transaction_date_migration_preserves_seals_and_new_issue_provenance() {
         explicit.render_document.transaction_date_source.as_deref(),
         Some("explicit")
     );
-    assert_eq!(explicit.render_document.issued_at, explicit.posted_at);
+    assert_eq!(
+        chrono::DateTime::parse_from_rfc3339(
+            explicit.render_document.issued_at.as_deref().unwrap()
+        )
+        .unwrap(),
+        chrono::DateTime::parse_from_rfc3339(explicit.posted_at.as_deref().unwrap()).unwrap()
+    );
     assert_eq!(
         explicit.render_document.amounts,
         ordinary.render_document.amounts

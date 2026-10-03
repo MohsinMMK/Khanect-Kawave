@@ -107,8 +107,8 @@ async fn make_period(router: axum::Router, owner: &SessionCookies, name: &str) -
             "/api/periods",
             serde_json::json!({
                 "name": name,
-                "starts_on": "2026-09-01",
-                "ends_on": "2026-09-30"
+                "starts_on": "1901-01-01",
+                "ends_on": "2200-12-31"
             }),
             owner,
         )
@@ -1907,9 +1907,9 @@ async fn zero_variance_approval_requires_open_period() {
             router.clone(),
             "/api/periods",
             serde_json::json!({
-                "name": "2026-08-fix7",
-                "starts_on": "2026-08-01",
-                "ends_on": "2026-08-31"
+                "name": "1900-closed-fixture",
+                "starts_on": "1900-01-01",
+                "ends_on": "1900-12-31"
             }),
             &owner,
         )

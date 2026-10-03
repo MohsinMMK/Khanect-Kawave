@@ -142,7 +142,7 @@ async fn purchase_order_partial_receiving_is_atomic_idempotent_and_concurrency_s
             id, name, starts_on, ends_on, status, closed_at, closed_by_user_id,
             created_by_user_id
          ) VALUES
-            ('receipt-open-period', 'Receipt open', '2026-09-01', '2026-09-30', 'open', NULL, NULL,
+            ('receipt-open-period', 'Receipt open', '1900-01-01','2200-12-31', 'open', NULL, NULL,
              (SELECT id FROM users WHERE username = 'receipt_owner')),
             ('receipt-closed-period', 'Receipt closed', '2026-08-01', '2026-08-31', 'closed', now(),
              (SELECT id FROM users WHERE username = 'receipt_owner'),
@@ -611,7 +611,7 @@ async fn legacy_po_receipt_keeps_null_precision_after_first_whole_configuration(
             .unwrap();
     sqlx::query(
         "INSERT INTO accounting_periods (id, name, starts_on, ends_on, status, created_by_user_id)
-         VALUES ('legacy-po-period', 'Legacy PO', '2026-09-01', '2026-09-30', 'open', $1)",
+         VALUES ('legacy-po-period', 'Legacy PO', '1900-01-01','2200-12-31', 'open', $1)",
     )
     .bind(&actor_id)
     .execute(&pool)
