@@ -1948,7 +1948,7 @@ function ReceiptFlow({
                       <div key={device.local_id} className="border-t pt-3">
                         <FieldGroup
                           density="compact"
-                          className="grid sm:grid-cols-3"
+                          className="grid xl:grid-cols-3"
                         >
                           <Field>
                             <FieldLabel

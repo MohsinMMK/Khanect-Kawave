@@ -33,6 +33,10 @@ Physical camera/barcode
 hardware acceptance remains pending. No dependencies, migrations or environment
 variables were added.
 
+A follow-up at 700px found receiving's per-unit action rows crowded inside the
+old three-column layout. Those fields now stack below 1280px; the confirmation
+review at 700px, 900px and 1280px kept full identifiers and actions readable.
+
 ## 3 October main consolidation
 
 The combined identity, business isolation, document, quote, payment/credit,
