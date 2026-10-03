@@ -30,7 +30,11 @@ browser-review artifacts are preserved locally under
 are disposable; local database data, configuration and backups are separate from
 source and are never packaged or pushed.
 
-Aggregate verification and release publication are in progress. The pre-update
+Local aggregate verification passed for application source
+`46a64cd646fc118264c7bdbe3771150ddef5cf3b`. Linux found a quote-expiry precision
+difference; the issue response now reads the stored expiry and a regression
+forces nanoseconds on every platform. The independent Linux verification and
+release publication are rerunning with that correction. The pre-update
 production release is `20261001-initial`; a fresh read-only inspection found zero
 users, parties and documents and business migration version 46. No data was
 deleted. Production registration and outbound email remain closed. Local business
@@ -47,8 +51,24 @@ A timestamp assertion compares instants rather than optional fractional-zero
 formatting. All 253 database/PDF integration checks passed after the concurrency
 repair. The subsequent frontend dependency audit found an unused generator's
 unpatched dependency; its package was removed while retaining the licensed shared
-CSS and installed components. The full release checks are rerunning with that
-dependency chain removed.
+CSS and installed components. All three built CSS assets are byte-identical to
+the preceding build. The final local full check passed 278 Rust library tests,
+one CLI test, 253 database/PDF integration tests, 622 frontend tests across 99
+files and 15 script tests (1,169 total), plus format, lint, type, build and both
+dependency audits.
+
+The exact local verification command was:
+
+```sh
+KHANECT_DOCUMENT_RENDERER_EXECUTABLE='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
+KHANECT_DOCUMENT_PDF_EVIDENCE_DIR=/tmp/kawave-consolidation-dependency-final-pdf-20261003 \
+./scripts/verify-local.sh full
+```
+
+No application environment-variable names were added. Production explicitly keeps
+the existing registration, email and delivery settings closed. Native PDF layout
+was reviewed separately; the dedicated production renderer isolation gate remains
+pending as described in [document delivery](document-delivery.md#production-linux-packaging-assessment).
 
 ## What the old branches contained
 
@@ -82,6 +102,13 @@ the exact correlation. Detached reviews were `foundation-check`,
 `migration-check`; their reachable commits were preserved before removing the
 folders. The remaining primary checkout is on `main`.
 
+These are connected parts of one application. Identity and membership select the
+business for staff actions; documents and quotes freeze the commercial facts;
+payments and credits post against those facts. Contact fields and transaction
+dates apply across those workflows. Artifact and delivery code uses the issued
+document snapshots and permission checks. Combining the source does not combine
+businesses or copy local business records into production.
+
 ## Release procedure
 
 1. Commit reviewed work to `main`; run the normal local checks and the full suite
@@ -98,6 +125,10 @@ folders. The remaining primary checkout is on `main`.
 5. Check trusted HTTPS, readiness, registration closure, unauthorized access,
    asset hashes, both migration ledgers and unchanged zero-business counts. Review
    desktop and phone account entry in the browser.
+6. Take an encrypted backup of the new release and restore it into an owned
+   temporary database. Compare table counts and row digests, then remove only that
+   temporary database. Record the release source, build run and recovery result
+   on this page.
 
 Deployment remains an explicit release operation; CI does not receive production
 credentials or automatically migrate the VPS. Applied database migrations cannot

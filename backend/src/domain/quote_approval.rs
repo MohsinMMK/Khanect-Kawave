@@ -947,9 +947,17 @@ pub async fn issue_quote_revision(
             "quotation expiry must be in the future",
         ));
     }
-    sqlx::query("INSERT INTO quote_revisions(id,work_item_id,business_id,revision_number,issued_work_version,snapshot_hash,public_snapshot,state,expires_at,issued_by_user_id,issued_at) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10)")
+    // Present the stored timestamp: PostgreSQL retains microseconds, while
+    // caller timestamps may contain nanoseconds. Reloaded artifacts must match
+    // the initial issue response exactly.
+    let expires_at: DateTime<Utc> = sqlx::query_scalar("INSERT INTO quote_revisions(id,work_item_id,business_id,revision_number,issued_work_version,snapshot_hash,public_snapshot,state,expires_at,issued_by_user_id,issued_at) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10) RETURNING expires_at")
         .bind(&revision_id).bind(quote_id).bind(scope.business_id).bind(revision_number).bind(version+1).bind(&snapshot_hash)
-        .bind(serde_json::to_value(&snapshot).map_err(|_|AppError::internal())?).bind(request.expires_at).bind(actor_id).bind(issued_at).execute(&mut *tx).await?;
+        .bind(serde_json::to_value(&snapshot).map_err(|_|AppError::internal())?).bind(request.expires_at).bind(actor_id).bind(issued_at).fetch_one(&mut *tx).await?;
+    if expires_at <= issued_at {
+        return Err(AppError::validation(
+            "quotation expiry must be in the future",
+        ));
+    }
     sqlx::query("UPDATE sales_work_items SET quote_revision_id=$2 WHERE id=$1")
         .bind(quote_id)
         .bind(&revision_id)
@@ -970,7 +978,7 @@ pub async fn issue_quote_revision(
         revision_number,
         version: version + 1,
         snapshot_hash,
-        expires_at: request.expires_at.to_rfc3339(),
+        expires_at: expires_at.to_rfc3339(),
         issued_at: issued_at.to_rfc3339(),
         state: QuoteRevisionState::Pending,
         snapshot,

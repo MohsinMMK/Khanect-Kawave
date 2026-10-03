@@ -463,6 +463,15 @@ pub(crate) async fn issued(
     actor: &str,
     key: &str,
 ) -> QuoteRevisionView {
+    issued_with_expiry(scope, actor, key, Utc::now() + Duration::hours(1)).await
+}
+
+pub(crate) async fn issued_with_expiry(
+    scope: &QuoteBusinessScope<'_>,
+    actor: &str,
+    key: &str,
+    expires_at: DateTime<Utc>,
+) -> QuoteRevisionView {
     let draft = create_sales_work(
         scope.pool,
         actor,
@@ -496,7 +505,7 @@ pub(crate) async fn issued(
             expected_version: draft.version,
             revalidation_token: draft.revalidation_token,
             price_action: "keep".into(),
-            expires_at: Utc::now() + Duration::hours(1),
+            expires_at,
             terms: Some(QUOTE_FIXTURE_OFFERED_TERMS.into()),
             customer_reference: Some("PO-100".into()),
         },

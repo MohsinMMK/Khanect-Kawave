@@ -1059,6 +1059,7 @@ mod tests {
         use crate::document_delivery::service::SnapshotSource;
         use crate::test_support::{self, LIVE_DB, OwnedTestPostgres};
         use axum::http::Method;
+        use chrono::Timelike;
         use std::sync::Arc;
 
         let _guard = LIVE_DB.lock().await;
@@ -1070,7 +1071,21 @@ mod tests {
             business_id: "legacy-public",
             pool: &pool,
         };
-        let revision = quotes::tests::issued(&scope, &actor, "staff-artifact").await;
+        // Force caller precision beyond PostgreSQL's stored microseconds on
+        // every platform, rather than relying on the local clock resolution.
+        let requested_expiry = (Utc::now() + chrono::Duration::hours(1))
+            .with_nanosecond(123_456_789)
+            .unwrap();
+        let revision =
+            quotes::tests::issued_with_expiry(&scope, &actor, "staff-artifact", requested_expiry)
+                .await;
+        assert_eq!(
+            DateTime::parse_from_rfc3339(&revision.expires_at)
+                .unwrap()
+                .timestamp_subsec_nanos(),
+            123_456_000,
+            "the issue response must use the persisted expiry"
+        );
         let foreign_work = quotes::tests::issued(&scope, &actor, "foreign-work").await;
         let renderer = Arc::new(CapturingFixtureRenderer::default());
         let source = QuoteRevisionSnapshotSource {
