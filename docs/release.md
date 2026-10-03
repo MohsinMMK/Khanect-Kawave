@@ -1,7 +1,7 @@
 # Official Kawave source and release status
 
 This is the current source-to-production entrypoint. Dated lane handoffs describe
-their individual checkpoints; this page records the consolidated release.
+their individual checkpoints; this page records the current application release.
 
 ## Official locations
 
@@ -14,7 +14,64 @@ their individual checkpoints; this page records the consolidated release.
 | Current local application | <http://localhost:15330> |
 | Verification and release artifacts | GitHub Actions → Verify and package main |
 
-## 3 October consolidation
+## 3 October IMEI intake release
+
+The current deployed application source is
+`e2787923dffaf7f2e63088f3b0f810106b925bfa`, built by successful [GitHub run
+37119875665](https://github.com/MohsinMMK/khanect-kawave/actions/runs/37119875665).
+Production selects `/opt/khanect-kawave/releases/20261003-main-e278792`.
+All 187 packaged file hashes passed before installation; the running API matches
+manifest SHA-256 `0cceb433657fa1dc77920e77f7cd2a748695958e5420fd1856f89ac3240a4c30`
+and runs as the unprivileged Kawave user. Trusted HTTPS, readiness, HTTP redirect,
+unauthorized business-route rejection, the live index and 40 entry assets passed.
+The four lazy purchase, receiving, device and camera-scanner assets also matched
+the exact release manifest. Production login and closed signup were reviewed in
+the browser without creating an account or business.
+
+Direct purchase and order receiving offer camera scan, paste and copy for device
+identifiers. An optional second IMEI stays on the same physical device; saved
+identifiers can be copied from Devices. Numbers retain leading zeros, scanner
+Enter cannot submit the form, and malformed or repeated draft IMEIs are rejected.
+Local browser acceptance posted both flows in an owned disposable shop, then
+reopened the saved records and copied the raw numbers. Phone copy targets and
+receiving at 700px, 900px and 1280px were reviewed. Physical camera and barcode
+hardware acceptance remains pending; the software capture callback is tested.
+
+Normal local verification passed **925 tests** plus formatting, lint, design
+lint, types and frontend build. The targeted owned database posting regression
+also passed. Independent Linux full verification on the exact deployed source
+passed 279 Rust library tests, one CLI test, 253 database/PDF integration tests,
+630 frontend tests across 100 files and 15 script tests (**1,178 total**), plus
+both dependency audits and locked release compilation. Commands were:
+
+```sh
+./scripts/verify-local.sh
+(cd backend && cargo test purchase_sale_payment_return_tradein_and_guards -- --ignored --test-threads=1)
+# GitHub, using its configured Chrome and owned PDF evidence directory:
+./scripts/verify-local.sh full
+cargo build --locked --release --manifest-path backend/Cargo.toml --bins
+```
+
+Production still contains zero businesses, identities, users, memberships,
+sessions, contacts, catalog items, devices, documents, journals, signup intents
+and email outbox records. The 63 business migrations and six control migrations
+are unchanged. Registration, email and outbound document delivery remain closed;
+no local business data was copied or production records deleted. All 12 unrelated
+containers retained their IDs, and the encrypted daily backup timer stays active.
+Pre-release backup `20261003T120814Z` and post-release backup `20261003T121038Z`
+each restored all 116 tables with matching counts and row digests; both owned
+restore databases were removed. No dependencies, migrations or environment
+variables were added. Evidence is retained locally under
+`verification/current/imei-intake-20261003/`.
+
+The release documentation commit changes no application files; runtime identity
+remains `e278792` above. The earlier consolidation inventory is historical:
+a separate unmerged `codex/ci-change-aware` branch and its worktree were created
+while this release was running. At the final release check there are two local
+branches and two worktrees, with only `main` on GitHub. Those CI changes are
+preserved for their own verification and consolidation.
+
+## 3 October consolidation checkpoint
 
 The 15 feature branches cover identity and business isolation, documents and
 numbering, customer quote approval, payments and credits, document artifacts,
@@ -35,10 +92,10 @@ one primary checkout**. GitHub also contains only `main`. All 16 original branch
 tips are ancestors of the final source, and recovery bundles preserve the earlier
 inventory before cleanup.
 
-The deployed application source is
+The application source deployed at consolidation was
 `7698a8aa15e559b6ef6f3db7642d866c45521530`, built by successful [GitHub run
 37112099902](https://github.com/MohsinMMK/khanect-kawave/actions/runs/37112099902).
-Production now selects `/opt/khanect-kawave/releases/20261003-main-7698a8a`.
+At that checkpoint, production selected `/opt/khanect-kawave/releases/20261003-main-7698a8a`.
 All 186 packaged file hashes were verified before installation; the actual
 running unprivileged API executable matches the release manifest. Trusted HTTPS,
 HTTP redirection, readiness, unauthorized business-route rejection and the live
@@ -117,7 +174,7 @@ cargo build --locked --release --manifest-path backend/Cargo.toml --bins
 ```
 
 The final documentation commit does not change the deployed runtime source;
-release identity remains the application SHA above.
+that checkpoint retained the application SHA above.
 
 No application environment-variable names were added. Production explicitly keeps
 the existing registration, email and delivery settings closed. Native PDF layout

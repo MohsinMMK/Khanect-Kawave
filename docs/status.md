@@ -2,6 +2,16 @@
 
 ## 3 October IMEI intake and copying
 
+Application `e2787923dffaf7f2e63088f3b0f810106b925bfa` is live from `main`.
+[GitHub run 37119875665](https://github.com/MohsinMMK/khanect-kawave/actions/runs/37119875665)
+passed all 1,178 full checks/tests, audits and Linux release compilation. Live
+binary, index, entry and feature-asset hashes, readiness, closed signup and an
+encrypted restore of all 116 tables passed. Production remains empty and local
+MOBITRON data is preserved. [Official release status](release.md) records the
+exact build and backups. A separate unmerged CI optimization branch/worktree
+was created during this release; the final local inventory is two of each, with
+only `main` on GitHub.
+
 Direct purchases and purchase-order receiving now provide camera scan, clipboard
 paste and copy controls for device identifiers. Receiving supports an optional
 second IMEI on the same unit; the direct-purchase draft shows copyable numbers,
