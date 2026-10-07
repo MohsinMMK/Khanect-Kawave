@@ -27,6 +27,7 @@ import {
 import { ApiRequestError } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
+import type { Variant } from "@/lib/types"
 
 function requestErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiRequestError) return error.message
@@ -39,7 +40,11 @@ export function LotsWorkspace() {
   const queryClient = useQueryClient()
   const [variantId, setVariantId] = useState("")
   const [variantSearch, setVariantSearch] = useState("")
-  const [activeVariant, setActiveVariant] = useState<string | null>(null)
+  const [loadedVariant, setLoadedVariant] = useState<Pick<
+    Variant,
+    "id" | "name" | "sku"
+  > | null>(null)
+  const activeVariant = loadedVariant?.id ?? null
   const [lotTracking, setLotTracking] = useState(true)
   const [expiryTracking, setExpiryTracking] = useState(false)
   const [alertWindow, setAlertWindow] = useState("30")
@@ -77,6 +82,10 @@ export function LotsWorkspace() {
   const draftedVariant = variantId
     ? quantityVariants.find((variant) => variant.id === variantId)
     : undefined
+  const currentLoadedVariant = quantityVariants.find(
+    (variant) => variant.id === activeVariant
+  )
+  const loadedIdentity = currentLoadedVariant ?? loadedVariant
   const visibleVariants =
     draftedVariant &&
     !matchingVariants.some((variant) => variant.id === draftedVariant.id)
@@ -198,7 +207,15 @@ export function LotsWorkspace() {
           setNotice(null)
           setProblem(null)
           // Load only an id that still exists in the current catalog.
-          setActiveVariant(draftedVariant?.id ?? null)
+          setLoadedVariant(
+            draftedVariant
+              ? {
+                  id: draftedVariant.id,
+                  name: draftedVariant.name,
+                  sku: draftedVariant.sku,
+                }
+              : null
+          )
         }}
       >
         <Field className="min-w-0 flex-1">
@@ -259,6 +276,36 @@ export function LotsWorkspace() {
           error={variants.error}
           onRetry={() => void variants.refetch()}
         />
+      ) : null}
+      {loadedIdentity ? (
+        <div role="status" className="min-w-0 space-y-1 text-sm break-words">
+          <p className="font-medium">
+            Loaded item:{" "}
+            <bdi>
+              {loadedIdentity.name.trim() || "Item name unavailable"} ·{" "}
+              {loadedIdentity.sku.trim() || "SKU unavailable"}
+            </bdi>
+            {!loadedIdentity.name.trim() || !loadedIdentity.sku.trim() ? (
+              <>
+                {" "}
+                (item ID: <bdi>{activeVariant}</bdi>)
+              </>
+            ) : null}
+          </p>
+          {!currentLoadedVariant ? (
+            <p className="text-muted-foreground">
+              This loaded item is not in the current choices. Settings and
+              attribution still apply to it. Choose an available item and use
+              Load to switch.
+            </p>
+          ) : null}
+          {draftedVariant && variantId !== activeVariant ? (
+            <p className="text-muted-foreground">
+              The selected item is not loaded. Choose Load to switch. Settings
+              and attribution still apply to the loaded item.
+            </p>
+          ) : null}
+        </div>
       ) : null}
       {activeVariant ? (
         <QueryGate

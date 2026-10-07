@@ -1,5 +1,27 @@
 # Current project status
 
+## 7 October local Batch B implementation
+
+Phases 6–10 are **implemented, reviewed, awaiting Gate B** on `main` at
+baseline `5395c3b`, with an uncommitted diff. Sale scans use the configured suffix;
+uncertain sale posting retains the exact command/key and frozen review for explicit
+retry. Planning parent actions lock while pending. Receiving retains identifiers
+through quantity corrections and reports invalid quantities; direct purchases retain
+unavailable selected identity after refresh. Returns use original recorded identity
+and explicit authoritative preview recovery. Stocktake rebase warns before unsaved
+count loss, cancelled transfers are terminal, draft dispatch shows full quantities,
+and Lots identify the loaded item separately from the selector draft.
+
+Targeted suites passed 173 tests including 54 new regressions; independent phase
+reviews passed. The normal gate failed on nine unchanged backend socket tests
+blocked by sandbox permissions (270 passed, 254 ignored). Separately, frontend
+checks/build and 876 tests across 107 files, 1 CLI test and 32 Python checks passed;
+[Batch B ledger](refinement/pos-source-refinement-evidence.md#batch-b--7-october-2026) records exact commands and limits.
+Supervisor full checks, audits, real DB/PDF and browser Gate B remain pending.
+Existing child-originated planning pending navigation/uncertain fulfillment recovery
+remain bounded risks. This is local implementation, not deployment or hardware,
+provider or owner/accountant acceptance.
+
 ## 7 October local source-refinement Gate A
 
 Phases 1–5 of the [source refinement plan](refinement/pos-source-refinement-plan.md) are

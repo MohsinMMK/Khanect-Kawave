@@ -14,6 +14,16 @@ import { AppSelect } from "@/components/app-select"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { RecordsTable } from "@/components/records-table"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -102,6 +112,12 @@ export function StocktakesWorkspace({
   )
   const [note, setNote] = useState("")
   const [counts, setCounts] = useState<Record<string, string>>({})
+  const [rebaseConfirmation, setRebaseConfirmation] =
+    useState<StocktakeSession | null>(null)
+  // Retain display identity while the dialog animates closed; only the
+  // actionable confirmation controls posting.
+  const [lastRebaseConfirmation, setLastRebaseConfirmation] =
+    useState<StocktakeSession | null>(null)
   const [recountConfirmed, setRecountConfirmed] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   useEffect(() => {
@@ -382,6 +398,7 @@ export function StocktakesWorkspace({
     if (id === selectedId) return
     selectedIdRef.current = id
     setSelectedId(id)
+    setRebaseConfirmation(null)
     setCounts({})
     setRecountConfirmed(false)
     setFormError(null)
@@ -460,6 +477,44 @@ export function StocktakesWorkspace({
           </div>
         }
       />
+
+      <AlertDialog
+        open={rebaseConfirmation !== null}
+        onOpenChange={(open) => {
+          if (!open) setRebaseConfirmation(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Discard unsaved counts and rebase?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Rebasing snapshot version {lastRebaseConfirmation?.version}{" "}
+              discards your unsaved count entries after a successful rebase.
+              Saved counts are retained, but you must review them and confirm
+              the recount before saving again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const confirmedSession = rebaseConfirmation
+                setRebaseConfirmation(null)
+                if (
+                  confirmedSession &&
+                  selectedIdRef.current === confirmedSession.id
+                ) {
+                  rebase.mutate(confirmedSession)
+                }
+              }}
+            >
+              Discard unsaved counts and rebase
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>
@@ -725,7 +780,14 @@ export function StocktakesWorkspace({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => rebase.mutate(session)}
+                  onClick={() => {
+                    if (Object.keys(counts).length > 0) {
+                      setLastRebaseConfirmation(session)
+                      setRebaseConfirmation(session)
+                    } else {
+                      rebase.mutate(session)
+                    }
+                  }}
                   disabled={
                     rebase.isPending ||
                     saveCounts.isPending ||

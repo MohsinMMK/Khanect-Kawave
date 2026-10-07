@@ -123,8 +123,9 @@ type MoneyAttemptReview = Readonly<{
 
 // Established AppError pairs used by Money's handlers/auth/posting path.
 // Shared HTTP defaults empty/non-JSON envelopes to "internal" and passes
-// unknown codes through. Status alone cannot release a command; every409
-// stays uncertain.
+// unknown codes through. Status alone cannot release a command. Initial 409
+// conflict/period_closed/version_conflict prove rollback after locked replay;
+// mismatch/unknown codes and every retry after an unknown retain the command.
 function isRecognizedMoneyRejection(error: unknown): boolean {
   if (!(error instanceof ApiRequestError)) return false
   switch (error.status) {
@@ -139,6 +140,12 @@ function isRecognizedMoneyRejection(error: unknown): boolean {
       return error.code === "forbidden" || error.code === "csrf_rejected"
     case 404:
       return error.code === "not_found"
+    case 409:
+      return (
+        error.code === "conflict" ||
+        error.code === "period_closed" ||
+        error.code === "version_conflict"
+      )
     default:
       return false
   }

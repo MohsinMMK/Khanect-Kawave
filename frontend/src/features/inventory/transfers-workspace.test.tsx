@@ -195,6 +195,22 @@ describe("TransfersWorkspace", () => {
     expect(await screen.findByText("restock")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Open" }))
+    expect(
+      await screen.findByText(
+        "Dispatch moves the full requested quantity of every line from source into transit."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByLabelText("Move quantity for variant-q")
+    ).not.toBeInTheDocument()
+    const dispatchQuantity = screen.getByText("4.0000", { exact: true })
+    expect(dispatchQuantity.tagName).toBe("BDI")
+    expect(dispatchQuantity).toHaveAttribute("dir", "ltr")
+    expect(
+      screen.getByText(
+        "requested 4.0000 · dispatched 0.0000 · received 0.0000 · returned 0.0000 · lost 0.0000"
+      )
+    ).toBeInTheDocument()
     await user.click(
       await screen.findByRole("button", { name: "Dispatch full draft" })
     )
@@ -204,7 +220,9 @@ describe("TransfersWorkspace", () => {
       )
     })
     const dispatch = posts.find((request) => request.url.endsWith("/dispatch"))
-    expect(typeof JSON.parse(dispatch!.body).idempotency_key).toBe("string")
+    expect(JSON.parse(dispatch!.body)).toEqual({
+      idempotency_key: expect.any(String),
+    })
     expect(await screen.findAllByText("dispatched")).toHaveLength(2)
   })
 
@@ -340,30 +358,166 @@ describe("TransfersWorkspace", () => {
     expect(posts).toHaveLength(0)
   })
 
-  it("received transfers hide movement actions and explain finality", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/variants")) return json(VARIANTS)
-        if (input.endsWith("/api/devices")) return json([])
-        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
-        if (input.endsWith("/api/inventory/transfers")) {
-          return json([{ ...draftTransfer(), status: "received" }])
-        }
-        if (input.endsWith("/api/inventory/transfers/tr-1")) {
-          return json({ ...draftTransfer(), status: "received" })
-        }
-        return json({ error: { code: "not_found", message: input } }, 404)
+  it.each(["accountant", "owner"] as const)(
+    "cancelled drafts have no movement controls or mutations for %s",
+    async (role) => {
+      authMock.user = { id: "u1", username: "books", role }
+      const mutations: string[] = []
+      const cancelled = { ...draftTransfer(), status: "cancelled" }
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string, init?: RequestInit) => {
+          if ((init?.method ?? "GET") !== "GET") mutations.push(input)
+          if (input.endsWith("/api/variants")) return json(VARIANTS)
+          if (input.endsWith("/api/devices")) return json([])
+          if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+          if (input.endsWith("/api/inventory/transfers"))
+            return json([cancelled])
+          if (input.endsWith("/api/inventory/transfers/tr-1"))
+            return json(cancelled)
+          return json({ error: { code: "not_found", message: input } }, 404)
+        })
+      )
+      const user = userEvent.setup()
+      renderWorkspace()
+      await user.click(await screen.findByRole("button", { name: "Open" }))
+      expect(
+        await screen.findByText("Cancelled draft. No stock was moved.")
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          "requested 4.0000 · dispatched 0.0000 · received 0.0000 · returned 0.0000 · lost 0.0000"
+        )
+      ).toBeInTheDocument()
+      expect(screen.queryByLabelText(/Move quantity/)).not.toBeInTheDocument()
+      for (const name of [
+        "Dispatch full draft",
+        "Cancel draft",
+        "Receive",
+        "Return remainder to source",
+        "Post transit loss",
+      ]) {
+        expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
+      }
+      expect(
+        screen.queryByRole("region", { name: "Transit loss" })
+      ).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Reason")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Note")).not.toBeInTheDocument()
+      expect(screen.queryByText(/reverse-direction/)).not.toBeInTheDocument()
+      expect(mutations).toEqual([])
+    }
+  )
+
+  it.each([
+    { status: "dispatched", role: "accountant" },
+    { status: "dispatched", role: "owner" },
+    { status: "partially_received", role: "accountant" },
+    { status: "partially_received", role: "owner" },
+  ] as const)(
+    "$status preserves partial receive and return controls for $role",
+    async ({ status, role }) => {
+      authMock.user = { id: "u1", username: "books", role }
+      const posts: { url: string; body: string }[] = []
+      const current: InventoryTransfer = {
+        ...draftTransfer(),
+        status,
+        lines: draftTransfer().lines.map((line) => ({
+          ...line,
+          dispatched_quantity: "4.0000",
+          received_quantity:
+            status === "partially_received" ? "2.7500" : "0.0000",
+        })),
+      }
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string, init?: RequestInit) => {
+          if (init?.method === "POST") {
+            posts.push({ url: input, body: (init.body as string) ?? "" })
+            return json(current)
+          }
+          if (input.endsWith("/api/variants")) return json(VARIANTS)
+          if (input.endsWith("/api/devices")) return json([])
+          if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+          if (input.endsWith("/api/inventory/transfers")) return json([current])
+          if (input.endsWith("/api/inventory/transfers/tr-1"))
+            return json(current)
+          if (input.endsWith("/api/periods")) return json([])
+          return json({ error: { code: "not_found", message: input } }, 404)
+        })
+      )
+      const user = userEvent.setup()
+      renderWorkspace()
+      await user.click(await screen.findByRole("button", { name: "Open" }))
+      const quantity = await screen.findByLabelText(
+        "Move quantity for variant-q"
+      )
+      expect(quantity).toHaveAttribute(
+        "placeholder",
+        status === "partially_received" ? "1.2500" : "4.0000"
+      )
+      expect(
+        screen.queryByRole("button", { name: "Dispatch full draft" })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Cancel draft" })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Post transit loss" }) !== null
+      ).toBe(role === "owner")
+      await user.type(quantity, "0.2500")
+      await user.click(screen.getByRole("button", { name: "Receive" }))
+      await waitFor(() => expect(posts).toHaveLength(1))
+      await waitFor(() => expect(quantity).toHaveValue(""))
+      await user.type(quantity, "0.1250")
+      await user.click(
+        screen.getByRole("button", { name: "Return remainder to source" })
+      )
+      await waitFor(() => expect(posts).toHaveLength(2))
+      expect(posts[0].url).toMatch(/\/tr-1\/receive$/)
+      expect(JSON.parse(posts[0].body)).toEqual({
+        idempotency_key: expect.any(String),
+        lines: [
+          { variant_id: "variant-q", device_id: null, quantity: "0.2500" },
+        ],
       })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    expect(
-      await screen.findByText(/reverse-direction transfer/)
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Receive" })
-    ).not.toBeInTheDocument()
-  })
+      expect(posts[1].url).toMatch(/\/tr-1\/return$/)
+      expect(JSON.parse(posts[1].body)).toEqual({
+        idempotency_key: expect.any(String),
+        lines: [
+          { variant_id: "variant-q", device_id: null, quantity: "0.1250" },
+        ],
+      })
+    }
+  )
+
+  it.each(["received", "closed"])(
+    "%s transfers hide movement actions and explain finality",
+    async (status) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string) => {
+          if (input.endsWith("/api/variants")) return json(VARIANTS)
+          if (input.endsWith("/api/devices")) return json([])
+          if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+          if (input.endsWith("/api/inventory/transfers")) {
+            return json([{ ...draftTransfer(), status }])
+          }
+          if (input.endsWith("/api/inventory/transfers/tr-1")) {
+            return json({ ...draftTransfer(), status })
+          }
+          return json({ error: { code: "not_found", message: input } }, 404)
+        })
+      )
+      const user = userEvent.setup()
+      renderWorkspace()
+      await user.click(await screen.findByRole("button", { name: "Open" }))
+      expect(
+        await screen.findByText(/reverse-direction transfer/)
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Receive" })
+      ).not.toBeInTheDocument()
+    }
+  )
 })

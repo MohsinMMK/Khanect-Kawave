@@ -291,7 +291,9 @@ export function TransfersWorkspace() {
   )
   const transfer = detail.data
   const settled =
-    transfer?.status === "received" || transfer?.status === "closed"
+    transfer?.status === "received" ||
+    transfer?.status === "closed" ||
+    transfer?.status === "cancelled"
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -609,13 +611,18 @@ export function TransfersWorkspace() {
                     },
                     {
                       id: "action",
-                      header: "Move qty",
+                      header:
+                        transfer.status === "draft"
+                          ? "Dispatch qty"
+                          : "Move qty",
                       width: "compact",
                       cell: (row) =>
                         settled ? (
                           <span className="text-xs text-muted-foreground">
                             final
                           </span>
+                        ) : transfer.status === "draft" ? (
+                          <bdi dir="ltr">{row.requested_quantity}</bdi>
                         ) : (
                           <Input
                             aria-label={`Move quantity for ${row.variant_id}`}
@@ -636,6 +643,12 @@ export function TransfersWorkspace() {
               </div>
               {!settled ? (
                 <div className="grid gap-3">
+                  {transfer.status === "draft" ? (
+                    <p className="text-xs text-muted-foreground">
+                      Dispatch moves the full requested quantity of every line
+                      from source into transit.
+                    </p>
+                  ) : null}
                   <div className="flex flex-wrap gap-2">
                     {transfer.status === "draft" ? (
                       <>
@@ -735,8 +748,9 @@ export function TransfersWorkspace() {
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Received legs are final. Move stock back with a new
-                  reverse-direction transfer.
+                  {transfer.status === "cancelled"
+                    ? "Cancelled draft. No stock was moved."
+                    : "Received legs are final. Move stock back with a new reverse-direction transfer."}
                 </p>
               )}
             </section>

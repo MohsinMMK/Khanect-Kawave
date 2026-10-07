@@ -7,7 +7,14 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -42,6 +49,14 @@ function json(data: unknown, status = 200) {
 
 function page(items: unknown[], nextCursor: string | null = null) {
   return json({ items, next_cursor: nextCursor })
+}
+
+function deferredResponse() {
+  let resolve!: (response: Response) => void
+  const promise = new Promise<Response>((complete) => {
+    resolve = complete
+  })
+  return { promise, resolve }
 }
 
 function plannedSale(): SalesWorkItem {
@@ -740,5 +755,325 @@ describe("SalesPlanningWorkspace", () => {
       screen.getByRole("button", { name: "Refresh current conditions" })
     )
     await waitFor(() => expect(detailFetches).toBe(2))
+  })
+  it.each(["issue", "accept", "cancel"] as const)(
+    "locks detail during %s and preserves the draft after rejection",
+    async (action) => {
+      const item: SalesWorkItem = {
+        ...plannedSale(),
+        kind: action === "accept" ? "sales_order" : "quotation",
+        status: "draft",
+      }
+      const response = deferredResponse()
+      const requests: { url: string; body: unknown }[] = []
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = input instanceof Request ? input.url : input.toString()
+          if (init?.method === "POST") {
+            requests.push({
+              url,
+              body:
+                typeof init.body === "string" ? JSON.parse(init.body) : null,
+            })
+            return response.promise
+          }
+          if (url.endsWith("/api/sales-work/work-1")) return json(item)
+          if (url.includes("/api/sales-work/page")) return page([item])
+          return json([])
+        })
+      )
+      renderWorkspace()
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole("button", { name: /QT-000001/ }))
+      const actionName =
+        action === "issue"
+          ? "Issue quotation"
+          : action === "accept"
+            ? "Accept captured prices"
+            : "Cancel"
+      await user.click(screen.getByRole("button", { name: actionName }))
+      await waitFor(() => expect(requests).toHaveLength(1))
+      for (const button of screen
+        .getAllByRole("button")
+        .filter(
+          (button) => button.getAttribute("aria-label") !== "Toggle Sidebar"
+        )) {
+        expect(button).toBeDisabled()
+        await user.click(button)
+      }
+      expect(
+        screen.getByRole("heading", { name: "QT-000001" })
+      ).toBeInTheDocument()
+      expect(requests).toEqual([
+        {
+          url: expect.stringMatching(
+            new RegExp(`/api/sales-work/work-1/${action}$`)
+          ),
+          body:
+            action === "accept"
+              ? {
+                  expected_version: 2,
+                  revalidation_token: "token-current",
+                  price_action: "keep",
+                }
+              : { expected_version: 2 },
+        },
+      ])
+      response.resolve(
+        json(
+          {
+            error: {
+              code: "conflict",
+              message: "Work changed; review it again",
+            },
+          },
+          409
+        )
+      )
+      expect(
+        await screen.findByText(/Work changed; review it again/)
+      ).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Back to list" })).toBeEnabled()
+      await user.click(screen.getByRole("button", { name: "Edit draft" }))
+      expect(
+        screen.getByRole("heading", { name: "Edit QT-000001" })
+      ).toBeInTheDocument()
+      expect(screen.getByLabelText("Quantity")).toHaveValue("2.0000")
+      expect(screen.getByLabelText("Unit price")).toHaveValue("10.00")
+      expect(screen.getByLabelText("Memo")).toHaveValue("September quote")
+      expect(requests).toHaveLength(1)
+    }
+  )
+
+  it.each(["double click", "same-event burst"] as const)(
+    "sends one acceptance for a %s until request and refresh settle",
+    async (clickMode) => {
+      const item = plannedSale()
+      const response = deferredResponse()
+      const refreshResponse = deferredResponse()
+      const requests: unknown[] = []
+      let pageReads = 0
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = input instanceof Request ? input.url : input.toString()
+          if (url.endsWith("/api/sales-work/work-1/accept")) {
+            requests.push(
+              typeof init?.body === "string" ? JSON.parse(init.body) : null
+            )
+            return response.promise
+          }
+          if (url.endsWith("/api/sales-work/work-1")) return json(item)
+          if (url.includes("/api/sales-work/page")) {
+            pageReads += 1
+            return pageReads > 1 ? refreshResponse.promise : page([item])
+          }
+          return json([])
+        })
+      )
+      renderWorkspace()
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole("button", { name: /QT-000001/ }))
+      const accept = screen.getByRole("button", {
+        name: "Accept captured prices",
+      })
+      if (clickMode === "double click") {
+        await user.dblClick(accept)
+      } else {
+        // Both events see the same render; the synchronous guard must own the claim.
+        act(() => {
+          fireEvent.click(accept)
+          fireEvent.click(accept)
+        })
+      }
+      await waitFor(() => expect(requests).toHaveLength(1))
+      expect(requests).toEqual([
+        {
+          expected_version: 2,
+          revalidation_token: "token-current",
+          price_action: "keep",
+        },
+      ])
+      response.resolve(
+        json({ ...item, kind: "sales_order", status: "accepted", version: 3 })
+      )
+      await waitFor(() => expect(pageReads).toBe(2))
+      expect(
+        screen.getByRole("button", { name: "Back to list" })
+      ).toBeDisabled()
+      await user.click(screen.getByRole("button", { name: "Cancel" }))
+      expect(requests).toHaveLength(1)
+      refreshResponse.resolve(
+        page([{ ...item, kind: "sales_order", status: "accepted", version: 3 }])
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Back to list" })
+        ).toBeEnabled()
+      )
+    }
+  )
+
+  it("locks detail through the awaited refresh after lifecycle success", async () => {
+    const item = plannedSale()
+    const refreshResponse = deferredResponse()
+    let pageReads = 0
+    const requests: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : input.toString()
+        if (init?.method === "POST") {
+          requests.push(url)
+          return json({
+            ...item,
+            kind: "sales_order",
+            status: "accepted",
+            version: 3,
+          })
+        }
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.includes("/api/sales-work/page")) {
+          pageReads += 1
+          return pageReads > 1 ? refreshResponse.promise : page([item])
+        }
+        return json([])
+      })
+    )
+    renderWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: /QT-000001/ }))
+    await user.click(
+      screen.getByRole("button", { name: "Accept captured prices" })
+    )
+    await waitFor(() => expect(pageReads).toBe(2))
+    expect(screen.getByRole("button", { name: "Back to list" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Back to list" }))
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(requests).toHaveLength(1)
+    refreshResponse.resolve(
+      page([{ ...item, kind: "sales_order", status: "accepted", version: 3 }])
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Back to list" })).toBeEnabled()
+    )
+    expect(screen.getByText("Sales order · Accepted")).toBeInTheDocument()
+  })
+
+  it("locks fulfillment, reservations and invoice navigation and retains exact work after rejection", async () => {
+    const item: SalesWorkItem = {
+      ...plannedSale(),
+      kind: "sales_order",
+      status: "partially_fulfilled",
+      work_number: "SO-000001",
+      version: 4,
+      has_price_changes: false,
+      fulfillments: [
+        {
+          id: "fulfillment-previous",
+          document_id: "invoice-original",
+          document_number: "INV-000001",
+          total: "10.00",
+          posted_at: "2026-09-20T10:05:00Z",
+        },
+      ],
+    }
+    const response = deferredResponse()
+    const requests: { url: string; body: unknown }[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : input.toString()
+        if (init?.method === "POST") {
+          requests.push({
+            url,
+            body: typeof init.body === "string" ? JSON.parse(init.body) : null,
+          })
+          return response.promise
+        }
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.includes("/api/sales-work/page")) return page([item])
+        if (url.endsWith("/api/periods/open"))
+          return json([
+            { id: "period-1", name: "September", starts_on: "2026-09-01" },
+          ])
+        return json([])
+      })
+    )
+    renderWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: /SO-000001/ }))
+    await user.type(screen.getByLabelText(/USB-C Cable · up to/), "1.0000")
+    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("option", { name: /September/ }))
+    await user.type(screen.getByLabelText("On account QAR"), "10.00")
+    const reservationQuantity = await screen.findByLabelText(
+      /USB-C Cable · remaining/
+    )
+    await user.type(reservationQuantity, "0.5000")
+    const invoice = screen.getByRole("link", { name: /INV-000001/ })
+    expect(invoice).toHaveAttribute("href", "/documents/invoice-original")
+    await user.click(screen.getByRole("button", { name: "Review fulfillment" }))
+    expect(screen.getByText("Ready to post QAR 10.00")).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Confirm and post fulfillment" })
+    )
+    await waitFor(() => expect(requests).toHaveLength(1))
+    expect(requests[0]).toEqual({
+      url: expect.stringMatching(/\/api\/sales-work\/work-1\/fulfillments$/),
+      body: {
+        idempotency_key: expect.any(String),
+        expected_version: 4,
+        period_id: "period-1",
+        memo: "Sales order fulfillment",
+        lines: [{ work_line_id: "line-1", quantity: "1.0000" }],
+        settlements: [{ method: "on_account", amount: "10.00" }],
+      },
+    })
+    for (const name of [
+      "Back to list",
+      "Back to payment",
+      "Cancel",
+      "Posting…",
+      "Reserve entered quantities",
+    ]) {
+      const button = screen.getByRole("button", { name })
+      expect(button).toBeDisabled()
+      await user.click(button)
+    }
+    expect(reservationQuantity).toBeDisabled()
+    await user.type(reservationQuantity, "9")
+    expect(reservationQuantity).toHaveValue("0.5000")
+    expect(invoice).toHaveAttribute("aria-disabled", "true")
+    expect(invoice).toHaveAttribute("tabindex", "-1")
+    await user.click(invoice)
+    expect(screen.queryByText("Invoice")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "SO-000001" })
+    ).toBeInTheDocument()
+    expect(requests).toHaveLength(1)
+    response.resolve(
+      json(
+        { error: { code: "conflict", message: "Order version changed" } },
+        409
+      )
+    )
+    expect(await screen.findByText(/Order version changed/)).toBeInTheDocument()
+    expect(screen.getByText("Ready to post QAR 10.00")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Confirm and post fulfillment" })
+    ).toBeEnabled()
+    expect(invoice).not.toHaveAttribute("aria-disabled")
+    expect(invoice).not.toHaveAttribute("tabindex")
+    await user.click(screen.getByRole("button", { name: "Back to payment" }))
+    expect(screen.getByLabelText(/USB-C Cable · up to/)).toHaveValue("1.0000")
+    expect(screen.getByLabelText("On account QAR")).toHaveValue("10.00")
+    expect(screen.getByRole("combobox", { name: "Period" })).toHaveTextContent(
+      "September"
+    )
+    expect(reservationQuantity).toHaveValue("0.5000")
+    expect(requests).toHaveLength(1)
   })
 })

@@ -16,7 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { PurchasesWorkspace } from "./purchases-workspace"
-import type { DocumentListRow } from "@/lib/types"
+import type { DocumentListRow, Variant } from "@/lib/types"
+import { keys } from "@/lib/query-keys"
 
 // jsdom has no panel geometry; browser checks exercise the actual resize handle.
 vi.mock("@/components/ui/resizable", () => ({
@@ -215,6 +216,231 @@ function renderPurchases(options?: {
 }
 
 describe("PurchasesWorkspace", () => {
+  it.each([
+    { viewportWidth: 1280, disappearance: "inactive" },
+    { viewportWidth: 390, disappearance: "omitted" },
+  ] as const)(
+    "C20 mounted refresh retains an $disappearance device at $viewportWidth and permits explicit replacement",
+    async ({ viewportWidth, disappearance }) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: viewportWidth,
+      })
+      const originalVariant: Variant = {
+        id: "phone-a",
+        product_id: "product-a",
+        trim_id: null,
+        trim_name: null,
+        sku: "PHONE-A",
+        barcode: null,
+        name: "Original phone",
+        tracking_mode: "serialized",
+        condition_default: "new",
+        required_identifier_kind: "imei",
+        base_selling_price: null,
+        is_active: true,
+      }
+      const replacementVariant: Variant = {
+        ...originalVariant,
+        id: "phone-b",
+        product_id: "product-b",
+        sku: "PHONE-B",
+        name: "Replacement phone",
+      }
+      let currentVariants: Variant[] = [originalVariant, replacementVariant]
+      const requests: { url: string; method: string }[] = []
+      const posts: unknown[] = []
+      const { queryClient } = renderPurchases({
+        fetchImpl: async (url, init) => {
+          requests.push({ url, method: init?.method ?? "GET" })
+          if (url.endsWith("/api/purchases") && init?.method === "POST") {
+            posts.push(
+              typeof init.body === "string" ? JSON.parse(init.body) : null
+            )
+            return json(purchase, 201)
+          }
+          if (url.endsWith("/api/transaction-date"))
+            return json(foundationDateReadiness("2026-01-15"))
+          if (url.endsWith("/api/variants")) return json(currentVariants)
+          if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+          if (url.endsWith("/api/parties"))
+            return json([
+              {
+                id: "supplier-1",
+                display_name: "Device supplier",
+                is_supplier: true,
+                is_customer: false,
+                is_active: true,
+                notes: "",
+              },
+            ])
+          if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
+            return json([
+              {
+                id: "per1",
+                name: "January",
+                status: "open",
+                starts_on: "2026-01-01",
+                ends_on: "2026-01-31",
+              },
+            ])
+          if (url.includes("/api/documents/page?"))
+            return json({ rows: [], has_more: false })
+          throw new Error(
+            `Unexpected C20 request: ${init?.method ?? "GET"} ${url}`
+          )
+        },
+      })
+      const user = userEvent.setup()
+      await user.click(
+        await screen.findByRole("button", { name: "New purchase" })
+      )
+      await user.click(screen.getByRole("combobox", { name: "Period" }))
+      await user.click(await screen.findByRole("option", { name: /January/ }))
+      await user.click(screen.getByRole("combobox", { name: "Supplier" }))
+      await user.click(
+        await screen.findByRole("option", { name: "Device supplier" })
+      )
+      await user.click(screen.getByRole("combobox", { name: "Device variant" }))
+      await user.click(
+        await screen.findByRole("option", { name: "PHONE-A Original phone" })
+      )
+      await user.type(
+        screen.getByRole("textbox", { name: "Unit cost" }),
+        "10.50"
+      )
+      await user.type(screen.getByLabelText("IMEI 1"), "001234567890123")
+      await user.type(screen.getByLabelText("IMEI 2"), "002234567890123")
+      await user.type(
+        screen.getByLabelText("Serial", { exact: true }),
+        "000-SERIAL-A"
+      )
+      await user.type(
+        screen.getByLabelText("Serial manufacturer scope"),
+        "Original maker"
+      )
+      await user.click(screen.getByRole("button", { name: "refurbished" }))
+      async function refreshVariants(nextVariants: Variant[]) {
+        const dataUpdateCount =
+          queryClient.getQueryState(keys.variants)?.dataUpdateCount ?? 0
+        const unitProfilesUpdateCount =
+          queryClient.getQueryState(keys.catalogUnitProfiles)
+            ?.dataUpdateCount ?? 0
+        currentVariants = nextVariants
+        await user.click(
+          screen.getByRole("button", { name: "Refresh item choices" })
+        )
+        await waitFor(() => {
+          for (const [queryKey, previousCount] of [
+            [keys.variants, dataUpdateCount],
+            [keys.catalogUnitProfiles, unitProfilesUpdateCount],
+          ] as const) {
+            const state = queryClient.getQueryState(queryKey)
+            expect(state?.dataUpdateCount).toBeGreaterThan(previousCount)
+            expect(state?.status).toBe("success")
+            expect(state?.fetchStatus).toBe("idle")
+          }
+        })
+      }
+      const unavailableVariants =
+        disappearance === "inactive"
+          ? [replacementVariant, { ...originalVariant, is_active: false }]
+          : [replacementVariant]
+      await refreshVariants(unavailableVariants)
+      expect(screen.getByLabelText("IMEI 1")).toHaveValue("001234567890123")
+      expect(screen.getByLabelText("IMEI 2")).toHaveValue("002234567890123")
+      expect(screen.getByLabelText("Serial", { exact: true })).toHaveValue(
+        "000-SERIAL-A"
+      )
+      expect(screen.getByLabelText("Serial manufacturer scope")).toHaveValue(
+        "Original maker"
+      )
+      expect(screen.getByRole("textbox", { name: "Unit cost" })).toHaveValue(
+        "10.50"
+      )
+      await waitFor(() => {
+        expect(
+          screen.getByRole("combobox", { name: "Device variant" })
+        ).toHaveTextContent("PHONE-A Original phone (unavailable)")
+      })
+      expect(
+        screen.getByRole("combobox", { name: "Device variant" })
+      ).toHaveAttribute("aria-invalid", "true")
+      expect(
+        screen.getByRole("combobox", { name: "Device variant" })
+      ).toHaveAccessibleDescription(
+        /This device variant is unavailable.*choose another active variant/
+      )
+      await user.click(
+        screen.getByRole("button", { name: "Add device to bill" })
+      )
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Serialized variant and positive QAR unit cost required"
+      )
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      expect(
+        screen.queryByRole("button", { name: "Post purchase" })
+      ).not.toBeInTheDocument()
+      expect(posts).toHaveLength(0)
+      expect(requests.every((request) => request.method === "GET")).toBe(true)
+      await refreshVariants([replacementVariant, originalVariant])
+      await waitFor(() =>
+        expect(
+          screen.getByRole("combobox", { name: "Device variant" })
+        ).toHaveTextContent("PHONE-A Original phone")
+      )
+      expect(
+        screen.getByRole("combobox", { name: "Device variant" })
+      ).not.toHaveTextContent("unavailable")
+      expect(
+        screen.getByRole("combobox", { name: "Device variant" })
+      ).toHaveAttribute("aria-invalid", "false")
+      await refreshVariants(unavailableVariants)
+      await user.click(screen.getByRole("combobox", { name: "Device variant" }))
+      await user.click(
+        await screen.findByRole("option", { name: "PHONE-B Replacement phone" })
+      )
+      expect(
+        screen.getByRole("combobox", { name: "Device variant" })
+      ).toHaveTextContent("PHONE-B Replacement phone")
+      expect(
+        screen.queryByText(/This device variant is unavailable/)
+      ).not.toBeInTheDocument()
+      await user.click(
+        screen.getByRole("button", { name: "Add device to bill" })
+      )
+      expect(screen.getByText("1 device")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.type(screen.getByLabelText("On account QAR"), "10.50")
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.click(screen.getByRole("button", { name: "Post purchase" }))
+      await waitFor(() => expect(posts).toHaveLength(1))
+      expect(posts[0]).toMatchObject({
+        devices: [
+          {
+            variant_id: "phone-b",
+            condition: "refurbished",
+            unit_cost: "10.50",
+            identifiers: [
+              { identifier_type: "imei", value: "001234567890123" },
+              { identifier_type: "imei", value: "002234567890123" },
+              {
+                identifier_type: "serial",
+                value: "000-SERIAL-A",
+                manufacturer_scope: "Original maker",
+              },
+            ],
+          },
+        ],
+        accessories: [],
+      })
+      expect(requests.filter((request) => request.method !== "GET")).toEqual([
+        { url: "/api/purchases", method: "POST" },
+      ])
+    }
+  )
+
   it("posts both IMEIs on one device, retains zeros and rejects repeated draft identifiers", async () => {
     const posts: unknown[] = []
     vi.stubGlobal(

@@ -245,7 +245,353 @@ function choiceResponse(input: string, method = "GET") {
   return null
 }
 
+function mockReceiptOrder(receiptOrder: PurchaseOrder) {
+  const receiptBodies: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET"
+      if (input.endsWith("/api/purchase-orders") && method === "GET")
+        return json([receiptOrder])
+      if (input.endsWith(`/api/purchase-orders/${receiptOrder.id}`))
+        return json(receiptOrder)
+      if (input.endsWith("/api/periods/open"))
+        return json([
+          {
+            id: "period-1",
+            name: "September 2026",
+            starts_on: "2026-09-01",
+            ends_on: "2026-09-30",
+          },
+        ])
+      if (
+        input.endsWith(`/api/purchase-orders/${receiptOrder.id}/receipts`) &&
+        method === "POST"
+      ) {
+        receiptBodies.push(
+          typeof init?.body === "string" ? JSON.parse(init.body) : null
+        )
+        return json(
+          {
+            receipt_id: "receipt-1",
+            document: receiptDocument(1),
+            order: receivedOrder(1, receiptOrder.version + 1),
+          },
+          201
+        )
+      }
+      return (
+        choiceResponse(input, method) ??
+        json({ error: { code: "not_found", message: input } }, 404)
+      )
+    })
+  )
+  return receiptBodies
+}
+
+async function reviewReceipt(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Continue" }))
+  await user.click(screen.getByRole("combobox", { name: "Period" }))
+  await user.click(
+    await screen.findByRole("option", { name: "September 2026 2026-09-01" })
+  )
+  await user.click(
+    screen.getByRole("button", { name: "Put full receipt on account" })
+  )
+  await user.click(screen.getByRole("button", { name: "Continue" }))
+}
+
 describe("PurchaseOrdersWorkspace", () => {
+  it("retains both device drafts through blank and smaller counts, validating and posting only active units", async () => {
+    const receiptBodies = mockReceiptOrder(order("confirmed", 2))
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open order" }))
+    await user.click(screen.getByRole("button", { name: "Receive items" }))
+    const quantityInput = screen.getByLabelText("Receive now")
+    await user.type(quantityInput, "2")
+    const firstImei = "001234567890123"
+    const firstSecondImei = "002234567890123"
+    const secondImei = "003234567890123"
+    const secondSecondImei = "004234567890123"
+    await user.type(
+      screen.getAllByLabelText("IMEI", { exact: true })[0],
+      firstImei
+    )
+    await user.type(
+      screen.getAllByLabelText("IMEI 2", { exact: true })[0],
+      firstSecondImei
+    )
+    await user.type(
+      screen.getAllByLabelText("IMEI", { exact: true })[1],
+      secondImei
+    )
+    await user.type(
+      screen.getAllByLabelText("IMEI 2", { exact: true })[1],
+      secondSecondImei
+    )
+    await user.click(screen.getByRole("combobox", { name: "Unit 2 condition" }))
+    await user.click(await screen.findByRole("option", { name: "Used" }))
+
+    await user.clear(quantityInput)
+    expect(
+      screen.queryByLabelText("IMEI", { exact: true })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.type(quantityInput, "2")
+    expect(
+      screen
+        .getAllByLabelText("IMEI", { exact: true })
+        .map((input) => (input as HTMLInputElement).value)
+    ).toEqual([firstImei, secondImei])
+    expect(
+      screen
+        .getAllByLabelText("IMEI 2", { exact: true })
+        .map((input) => (input as HTMLInputElement).value)
+    ).toEqual([firstSecondImei, secondSecondImei])
+    expect(
+      screen.getByRole("combobox", { name: "Unit 2 condition" })
+    ).toHaveTextContent("Used")
+    await user.clear(quantityInput)
+    await user.type(quantityInput, "1")
+    expect(screen.getAllByLabelText("IMEI", { exact: true })).toHaveLength(1)
+    await user.clear(quantityInput)
+    await user.type(quantityInput, "2")
+    expect(screen.getAllByLabelText("IMEI", { exact: true })[1]).toHaveValue(
+      secondImei
+    )
+    expect(screen.getAllByLabelText("IMEI 2", { exact: true })[1]).toHaveValue(
+      secondSecondImei
+    )
+    expect(
+      screen.getByRole("combobox", { name: "Unit 2 condition" })
+    ).toHaveTextContent("Used")
+    await user.clear(screen.getAllByLabelText("IMEI 2", { exact: true })[1])
+    await user.type(
+      screen.getAllByLabelText("IMEI 2", { exact: true })[1],
+      firstImei
+    )
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This IMEI is repeated in the receipt"
+    )
+    await user.clear(quantityInput)
+    await user.type(quantityInput, "1")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    await reviewReceipt(user)
+    expect(screen.getAllByText("QAR 10.00").length).toBeGreaterThan(0)
+    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await screen.findByText("PO-RECEIPT-1")
+    expect(receiptBodies).toHaveLength(1)
+    expect(receiptBodies[0]).toMatchObject({
+      expected_version: 2,
+      lines: [
+        {
+          order_line_id: "line-1",
+          quantity: "1",
+          devices: [
+            {
+              condition: "new",
+              identifiers: [
+                {
+                  identifier_type: "imei",
+                  value: firstImei,
+                  manufacturer_scope: null,
+                },
+                {
+                  identifier_type: "imei",
+                  value: firstSecondImei,
+                  manufacturer_scope: null,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      settlements: [{ method: "on_account", amount: "10.00" }],
+    })
+  })
+
+  it("retains serial manufacturer scope and condition when receiving quantity is corrected", async () => {
+    const receiptOrder = order("confirmed", 2)
+    receiptOrder.lines[0].required_identifier_kind = "serial"
+    mockReceiptOrder(receiptOrder)
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open order" }))
+    await user.click(screen.getByRole("button", { name: "Receive items" }))
+    const quantityInput = screen.getByLabelText("Receive now")
+    await user.type(quantityInput, "2")
+    await user.type(
+      screen.getAllByLabelText("Serial", { exact: true })[0],
+      "0000123"
+    )
+    await user.type(screen.getAllByLabelText("Manufacturer")[0], "Maker A")
+    await user.type(
+      screen.getAllByLabelText("Serial", { exact: true })[1],
+      "0000456"
+    )
+    await user.type(screen.getAllByLabelText("Manufacturer")[1], "Maker B")
+    await user.click(screen.getByRole("combobox", { name: "Unit 2 condition" }))
+    await user.click(await screen.findByRole("option", { name: "Refurbished" }))
+    await user.clear(quantityInput)
+    await user.type(quantityInput, "1")
+    await user.clear(quantityInput)
+    await user.type(quantityInput, "2.0000")
+    expect(screen.getAllByLabelText("Serial", { exact: true })[1]).toHaveValue(
+      "0000456"
+    )
+    expect(screen.getAllByLabelText("Manufacturer")[1]).toHaveValue("Maker B")
+    expect(
+      screen.getByRole("combobox", { name: "Unit 2 condition" })
+    ).toHaveTextContent("Refurbished")
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    await user.clear(screen.getAllByLabelText("Manufacturer")[1])
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.clear(quantityInput)
+    await user.type(quantityInput, "1")
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+  })
+
+  it("omits blank and valid zero receipt lines from the actual posting command", async () => {
+    const receiptOrder = order("confirmed", 2)
+    const quantityLine = {
+      ...receiptOrder.lines[0],
+      tracking_mode: "quantity" as const,
+      required_identifier_kind: null,
+    }
+    receiptOrder.lines.push(
+      { ...quantityLine, id: "line-2", line_no: 2, variant_id: "quantity-2" },
+      { ...quantityLine, id: "line-3", line_no: 3, variant_id: "quantity-3" }
+    )
+    const receiptBodies = mockReceiptOrder(receiptOrder)
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open order" }))
+    await user.click(screen.getByRole("button", { name: "Receive items" }))
+    const [firstQuantity, secondQuantity, thirdQuantity] =
+      screen.getAllByLabelText("Receive now")
+    await user.type(firstQuantity, "1")
+    await user.type(
+      screen.getByLabelText("IMEI", { exact: true }),
+      "001234567890123"
+    )
+    await user.type(secondQuantity, "0.0000")
+    expect(thirdQuantity).toHaveValue("")
+    expect(secondQuantity).toHaveAttribute("aria-invalid", "false")
+    expect(thirdQuantity).toHaveAttribute("aria-invalid", "false")
+    await reviewReceipt(user)
+    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await screen.findByText("PO-RECEIPT-1")
+    expect(receiptBodies).toHaveLength(1)
+    expect(receiptBodies[0]).toMatchObject({
+      lines: [
+        {
+          order_line_id: "line-1",
+          quantity: "1",
+          devices: [
+            {
+              identifiers: [
+                { identifier_type: "imei", value: "001234567890123" },
+              ],
+            },
+          ],
+        },
+      ],
+      settlements: [{ method: "on_account", amount: "10.00" }],
+    })
+  })
+
+  it.each([
+    { invalid: "wrong", remaining: "2.0000" },
+    { invalid: "-1", remaining: "2.0000" },
+    { invalid: "1.00001", remaining: "2.0000" },
+    { invalid: "2.0001", remaining: "2.0000" },
+    { invalid: "9007199254740992.0001", remaining: "9007199254740992.0000" },
+  ])(
+    "blocks a nonblank invalid second quantity $invalid despite another valid line, then posts exact frozen amounts after correction",
+    async ({ invalid, remaining }) => {
+      const receiptOrder = order("confirmed", 2)
+      receiptOrder.lines = [
+        {
+          ...receiptOrder.lines[0],
+          tracking_mode: "quantity",
+          required_identifier_kind: null,
+          quantity: "3.0000",
+          remaining_quantity: "3.0000",
+          unit_cost: "0.04",
+          line_amount: "0.04",
+          received_line_amount: "0.00",
+          pack_version_id: "frozen-pack-1",
+          pack_symbol: "box",
+          transaction_quantity: "1",
+          transaction_unit_cost: "0.04",
+        },
+        {
+          ...receiptOrder.lines[0],
+          id: "line-2",
+          line_no: 2,
+          tracking_mode: "quantity",
+          required_identifier_kind: null,
+          variant_id: "quantity-2",
+          product_name: "Cable",
+          quantity: remaining,
+          remaining_quantity: remaining,
+          unit_cost: "12.34",
+          line_amount: "24.68",
+        },
+      ]
+      const receiptBodies = mockReceiptOrder(receiptOrder)
+      const user = userEvent.setup()
+      renderWorkspace()
+      await user.click(
+        await screen.findByRole("button", { name: "Open order" })
+      )
+      await user.click(screen.getByRole("button", { name: "Receive items" }))
+      const [firstQuantity, secondQuantity] =
+        screen.getAllByLabelText("Receive now")
+      await user.type(firstQuantity, "1")
+      await user.type(secondQuantity, invalid)
+      expect(secondQuantity).toHaveAttribute("aria-invalid", "true")
+      expect(secondQuantity).toHaveAttribute(
+        "aria-describedby",
+        "receipt-quantity-help-line-2 receipt-quantity-error-line-2"
+      )
+      expect(screen.getByRole("alert")).toHaveAttribute(
+        "id",
+        "receipt-quantity-error-line-2"
+      )
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      expect(receiptBodies).toHaveLength(0)
+      await user.clear(secondQuantity)
+      expect(secondQuantity).toHaveAttribute("aria-invalid", "false")
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+      await user.type(secondQuantity, "0.0000")
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+      await user.clear(secondQuantity)
+      await user.type(secondQuantity, "0.5000")
+      expect(secondQuantity).toHaveAttribute(
+        "aria-describedby",
+        "receipt-quantity-help-line-2"
+      )
+      await reviewReceipt(user)
+      expect(screen.getAllByText("QAR 6.18").length).toBeGreaterThan(0)
+      await user.click(screen.getByRole("button", { name: "Post receipt" }))
+      await screen.findByText("PO-RECEIPT-1")
+      expect(receiptBodies).toHaveLength(1)
+      expect(receiptBodies[0]).toMatchObject({
+        expected_version: 2,
+        lines: [
+          { order_line_id: "line-1", quantity: "1" },
+          { order_line_id: "line-2", quantity: "0.5000" },
+        ],
+        settlements: [{ method: "on_account", amount: "6.18" }],
+      })
+    }
+  )
+
   it("filters orders and opens exact receiving history in the mobile drawer", async () => {
     const partiallyReceived = receivedOrder(1, 2)
     const summary = {

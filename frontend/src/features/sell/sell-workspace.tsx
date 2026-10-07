@@ -3,7 +3,8 @@ import {
   PostingDateNotice,
 } from "@/components/posting-date-fields"
 import { useTransactionDate } from "@/lib/use-transaction-date"
-import { businessQueryKey } from "@/lib/session-runtime"
+import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
+import type { TransactionDateInput } from "@/lib/transaction-date"
 import { cn } from "@/lib/utils"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
@@ -153,13 +154,55 @@ const transactionUnitPriceSource: ResolvedPrice = {
 }
 
 function isStalePromotionPreview(error: unknown): boolean {
-  const requestError = error as Partial<ApiRequestError> | null
-  return Boolean(
-    requestError &&
-    requestError.status === 409 &&
-    typeof requestError.message === "string" &&
-    requestError.message.includes("promotion preview changed")
+  return (
+    error instanceof ApiRequestError &&
+    error.status === 409 &&
+    error.code === "conflict" &&
+    error.message ===
+      "promotion preview changed; refresh promotion review and retry"
   )
+}
+
+// Only established application rejection pairs can release an initial attempt.
+// The rollback 409 codes follow locked idempotency replay before validation.
+// Any later rejection retains an earlier unknown outcome and its exact command.
+function isRecognizedSaleRejection(error: unknown): boolean {
+  if (!(error instanceof ApiRequestError)) return false
+  switch (error.status) {
+    case 400:
+      return (
+        error.code === "validation_failed" ||
+        error.code === "unbalanced_journal"
+      )
+    case 401:
+      return error.code === "unauthenticated"
+    case 403:
+      return error.code === "forbidden" || error.code === "csrf_rejected"
+    case 404:
+      return error.code === "not_found"
+    case 409:
+      return (
+        error.code === "conflict" ||
+        error.code === "period_closed" ||
+        error.code === "version_conflict"
+      )
+    default:
+      return false
+  }
+}
+
+type SaleCommand = TransactionDateInput & {
+  idempotency_key: string
+  period_id: string
+  party_id: string | null
+  memo: string | null
+  discount_amount: string
+  warranty_policy_id: string | null
+  promotion_preview_token: string | null
+  manual_discount_reason?: string
+  credit_override_reason?: string
+  lines: SaleLineInput[]
+  settlements: ReturnType<typeof buildSettlements>
 }
 
 function lineAmount(line: CartLine): string | null {
@@ -225,6 +268,7 @@ export function SellWorkspace({
   onCompleted,
   initialReplacementFor,
   returnFocusRef,
+  onGuardChange,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -232,6 +276,7 @@ export function SellWorkspace({
   onCompleted: () => void
   initialReplacementFor?: string
   returnFocusRef?: RefObject<HTMLElement | null>
+  onGuardChange?: (guarded: boolean) => void
 }) {
   const { user } = useAuth()
   const isMobile = useIsMobile()
@@ -239,6 +284,15 @@ export function SellWorkspace({
   const queryClient = useQueryClient()
   const [discardOpen, setDiscardOpen] = useState(false)
   const [postedSale, setPostedSale] = useState<DocumentView | null>(null)
+  const taskEpoch = useRef(sessionRuntime.getSnapshot().epoch)
+  const attemptedCommand = useRef<SaleCommand | null>(null)
+  const dispatchPending = useRef(false)
+  const outcomeUnknown = useRef(false)
+  const authoritativeSuccess = useRef(false)
+  const [uncertain, setUncertain] = useState(false)
+  const [attemptedReview, setAttemptedReview] = useState<
+    { label: string; value: ReactNode }[] | null
+  >(null)
   const itemEntryRef = useRef<HTMLElement | null>(null)
   const cartRef = useRef<HTMLHeadingElement | null>(null)
   const [quickCustomerOpen, setQuickCustomerOpen] = useState(false)
@@ -765,8 +819,35 @@ export function SellWorkspace({
   ])
 
   const saleMutation = useMutation({
-    mutationFn: postSale,
+    mutationFn: async (command: SaleCommand) => {
+      const document = await postSale(command)
+      if (
+        !document ||
+        typeof document.id !== "string" ||
+        !document.id ||
+        typeof document.doc_number !== "string" ||
+        !document.doc_number
+      ) {
+        throw new ApiRequestError(
+          "Posted sale response is unavailable. Retry the same sale.",
+          502
+        )
+      }
+      return document
+    },
     onError: (error) => {
+      if (
+        sessionRuntime.getSnapshot().epoch !== taskEpoch.current ||
+        authoritativeSuccess.current
+      )
+        return
+      const keepCommand =
+        outcomeUnknown.current || !isRecognizedSaleRejection(error)
+      outcomeUnknown.current = keepCommand
+      setUncertain(keepCommand)
+      if (keepCommand) return
+      attemptedCommand.current = null
+      setAttemptedReview(null)
       void transactionDate.refresh()
       if (isStalePromotionPreview(error)) {
         setPromotionReviewRequired(true)
@@ -776,7 +857,17 @@ export function SellWorkspace({
         })
       }
     },
+    onSettled: () => {
+      dispatchPending.current = false
+      if (sessionRuntime.getSnapshot().epoch === taskEpoch.current)
+        onGuardChange?.(attemptedCommand.current !== null)
+    },
     onSuccess: async (document) => {
+      authoritativeSuccess.current = true
+      attemptedCommand.current = null
+      outcomeUnknown.current = false
+      setUncertain(false)
+      setAttemptedReview(null)
       toast.success(`Posted ${document.doc_number}`)
       queryClient.setQueryData(keys.document(document.id), document)
       transactionDate.reset()
@@ -784,7 +875,7 @@ export function SellWorkspace({
       setPostedSale(document)
       onCompleted()
       // Refresh the page beneath the panel as well as stock, till and balances.
-      await Promise.all(
+      const refreshResults = await Promise.allSettled(
         [
           ["documents"],
           ["devices"],
@@ -801,6 +892,11 @@ export function SellWorkspace({
           keys.deviceWarranties,
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
       )
+      if (
+        sessionRuntime.getSnapshot().epoch === taskEpoch.current &&
+        refreshResults.some((result) => result.status === "rejected")
+      )
+        toast.error("Sale posted. Some displayed data could not refresh.")
     },
   })
 
@@ -1058,6 +1154,18 @@ export function SellWorkspace({
   }
 
   function submitSale() {
+    if (
+      dispatchPending.current ||
+      authoritativeSuccess.current ||
+      sessionRuntime.getSnapshot().epoch !== taskEpoch.current
+    )
+      return
+    if (attemptedCommand.current) {
+      dispatchPending.current = true
+      onGuardChange?.(true)
+      saleMutation.mutate(attemptedCommand.current)
+      return
+    }
     if (!canPost) {
       toast.error(
         "Complete required period, cart, tender match, and customer for on-account sale"
@@ -1094,8 +1202,19 @@ export function SellWorkspace({
       cash_session_id: settlement.cash_session_id || openSession?.id || "",
     }
     const settlements = buildSettlements(withSession, true)
-    saleMutation.mutate({
-      ...transactionDate.prepare(),
+    let preparedDate: TransactionDateInput
+    try {
+      preparedDate = transactionDate.prepare()
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not prepare transaction date"
+      )
+      return
+    }
+    const command: SaleCommand = {
+      ...preparedDate,
       idempotency_key: idempotencyKey,
       period_id: periodId,
       party_id: partyId || null,
@@ -1113,7 +1232,65 @@ export function SellWorkspace({
         : {}),
       lines: payloadLines,
       settlements,
-    })
+    }
+    command.lines.forEach(Object.freeze)
+    command.settlements.forEach(Object.freeze)
+    Object.freeze(command.lines)
+    Object.freeze(command.settlements)
+    Object.freeze(command)
+    setAttemptedReview([
+      {
+        label: "Transaction date",
+        value: command.transaction_date ?? transactionDate.reviewDate,
+      },
+      { label: "Recorded time", value: "Actual server time when posted" },
+      {
+        label: "Period",
+        value:
+          openPeriodOptions.find((period) => period.value === command.period_id)
+            ?.label ?? "Selected accounting period",
+      },
+      {
+        label: "Customer",
+        value:
+          customerOptions.find(
+            (customer) => customer.value === command.party_id
+          )?.label ?? "Walk-in customer",
+      },
+      ...lines.map((line, index) => ({
+        label: `Line ${index + 1} · ${line.label}`,
+        value: `${line.kind === "device" ? `${line.identifier} · ` : ""}${line.kind === "accessory" ? line.quantity : "1"} × QAR ${line.unit_price}${line.kind === "accessory" && line.conversion ? ` · ${line.conversion.stock_quantity} ${line.base_unit_symbol ?? "stock"}` : ""}`,
+      })),
+      { label: "Draft gross", value: <MoneyText value={draftGross!} /> },
+      { label: "Draft net", value: <MoneyText value={draftNet!} /> },
+      { label: "Tender", value: <MoneyText value={tenderTotal!} /> },
+      {
+        label: "Tender details",
+        value:
+          command.settlements
+            .map(
+              (entry) =>
+                `${entry.method.replaceAll("_", " ")} QAR ${entry.amount}${entry.terminal_reference ? ` · ${entry.terminal_reference}` : ""}`
+            )
+            .join("; ") || "No tender required",
+      },
+      {
+        label: "Manual discount",
+        value: <MoneyText value={command.discount_amount} />,
+      },
+      ...(command.memo ? [{ label: "Memo", value: command.memo }] : []),
+      ...(command.backdate_reason
+        ? [{ label: "Historical reason", value: command.backdate_reason }]
+        : []),
+      {
+        label: "Server truth",
+        value: "Posted document total governs stock and ledger.",
+      },
+    ])
+    attemptedCommand.current = command
+    dispatchPending.current = true
+    onGuardChange?.(true)
+    saleMutation.mutate(command)
   }
 
   const removeLine = useCallback(
@@ -1310,6 +1487,7 @@ export function SellWorkspace({
 
   const checkoutPending =
     saleMutation.isPending ||
+    uncertain ||
     pendingPartyId !== null ||
     deviceAddPending ||
     accessoryAddPending ||
@@ -1324,7 +1502,11 @@ export function SellWorkspace({
     settings.isPending
 
   function changeOpen(next: boolean) {
-    if (!next && checkoutPending) return
+    if (
+      !next &&
+      (checkoutPending || dispatchPending.current || attemptedCommand.current)
+    )
+      return
     if (!next) setCheckoutStep(0)
     onOpenChange(next)
   }
@@ -1419,7 +1601,7 @@ export function SellWorkspace({
         </Button>
       </FormSheet>
     )
-  if (loading)
+  if (loading && !attemptedReview)
     return statusPanel(<LoadingBlock label="Loading sell workspace" />)
   const loadError =
     periods.error ||
@@ -1428,7 +1610,7 @@ export function SellWorkspace({
     services.error ||
     cash.error ||
     settings.error
-  if (loadError) {
+  if (loadError && !attemptedReview) {
     return statusPanel(
       <ErrorAlert
         error={loadError}
@@ -1604,7 +1786,10 @@ export function SellWorkspace({
         </Button>
         <Button
           type="button"
-          disabled={checkoutPending || !canPost}
+          disabled={
+            saleMutation.isPending ||
+            (!uncertain && (checkoutPending || !canPost))
+          }
           onClick={submitSale}
         >
           {saleMutation.isPending ? (
@@ -1612,6 +1797,8 @@ export function SellWorkspace({
               <Spinner data-icon="inline-start" />
               Posting…
             </>
+          ) : uncertain ? (
+            "Retry same sale"
           ) : (
             "Post sale"
           )}
@@ -1836,6 +2023,24 @@ export function SellWorkspace({
                             }}
                             disabled={deviceAddPending}
                             autoComplete="off"
+                            onKeyDown={(event) => {
+                              if (
+                                !event.nativeEvent.isComposing &&
+                                !event.repeat &&
+                                shouldSubmitKeyboardWedge({
+                                  key: event.key,
+                                  suffix: readKeyboardWedgeConfig().suffix,
+                                  value: lookup,
+                                  shiftKey: event.shiftKey,
+                                  altKey: event.altKey,
+                                  ctrlKey: event.ctrlKey,
+                                  metaKey: event.metaKey,
+                                })
+                              ) {
+                                event.preventDefault()
+                                void addDevice()
+                              }
+                            }}
                           />
                           <InputGroupAddon align="inline-end">
                             <InputGroupButton
@@ -2582,80 +2787,97 @@ export function SellWorkspace({
             ) : null}
             {checkoutStep === 2 ? (
               <section className="flex flex-col gap-5">
-                <PostingDateNotice date={transactionDate} />
+                {!attemptedReview ? (
+                  <PostingDateNotice date={transactionDate} />
+                ) : null}
+                {uncertain ? (
+                  <Alert variant="warning">
+                    <AlertTitle>Sale outcome unknown</AlertTitle>
+                    <AlertDescription>
+                      The sale may already be posted. Keep this review open and
+                      retry the same sale to recover its receipt. Items, payment
+                      and the retry key stay locked until the server confirms
+                      the saved document.
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
                 <PostingReview
-                  items={[
-                    {
-                      label: "Transaction date",
-                      value: transactionDate.reviewDate,
-                    },
-                    {
-                      label: "Recorded time",
-                      value: "Actual server time when posted",
-                    },
-                    {
-                      label: "Customer",
-                      value:
-                        customerOptions.find(
-                          (customer) => customer.value === partyId
-                        )?.label ?? "Walk-in customer",
-                    },
-                    {
-                      label: "Lines",
-                      value:
-                        lines.length === 0
-                          ? "Empty cart"
-                          : `${lines.length} line${lines.length === 1 ? "" : "s"}`,
-                    },
-                    ...lines
-                      .filter(
-                        (
-                          line
-                        ): line is Extract<CartLine, { kind: "accessory" }> =>
-                          line.kind === "accessory" && Boolean(line.conversion)
-                      )
-                      .map((line) => ({
-                        label: `Conversion · ${line.label}`,
-                        value: `${line.conversion!.transaction_quantity} ${line.transaction_unit_symbol} → ${line.conversion!.stock_quantity} ${line.base_unit_symbol ?? "stock"}`,
-                      })),
-                    {
-                      label: "Draft gross",
-                      value: draftGross ? (
-                        <MoneyText value={draftGross} />
-                      ) : (
-                        "—"
-                      ),
-                    },
-                    {
-                      label: "Draft net",
-                      value: draftNet ? <MoneyText value={draftNet} /> : "—",
-                    },
-                    {
-                      label: "Tender",
-                      value: tenderTotal ? (
-                        <MoneyText value={tenderTotal} />
-                      ) : (
-                        "invalid"
-                      ),
-                    },
-                    {
-                      label: "Tender match",
-                      value:
-                        draftNet &&
-                        tenderTotal &&
-                        moneyEqual(draftNet, tenderTotal) ? (
-                          <Badge variant="secondary">Match</Badge>
+                  items={
+                    attemptedReview ?? [
+                      {
+                        label: "Transaction date",
+                        value: transactionDate.reviewDate,
+                      },
+                      {
+                        label: "Recorded time",
+                        value: "Actual server time when posted",
+                      },
+                      {
+                        label: "Customer",
+                        value:
+                          customerOptions.find(
+                            (customer) => customer.value === partyId
+                          )?.label ?? "Walk-in customer",
+                      },
+                      {
+                        label: "Lines",
+                        value:
+                          lines.length === 0
+                            ? "Empty cart"
+                            : `${lines.length} line${lines.length === 1 ? "" : "s"}`,
+                      },
+                      ...lines
+                        .filter(
+                          (
+                            line
+                          ): line is Extract<CartLine, { kind: "accessory" }> =>
+                            line.kind === "accessory" &&
+                            Boolean(line.conversion)
+                        )
+                        .map((line) => ({
+                          label: `Conversion · ${line.label}`,
+                          value: `${line.conversion!.transaction_quantity} ${line.transaction_unit_symbol} → ${line.conversion!.stock_quantity} ${line.base_unit_symbol ?? "stock"}`,
+                        })),
+                      {
+                        label: "Draft gross",
+                        value: draftGross ? (
+                          <MoneyText value={draftGross} />
                         ) : (
-                          <Badge variant="outline">Must match</Badge>
+                          "—"
                         ),
-                    },
-                    {
-                      label: "Server truth",
-                      value: "Posted document total governs stock and ledger.",
-                    },
-                  ]}
+                      },
+                      {
+                        label: "Draft net",
+                        value: draftNet ? <MoneyText value={draftNet} /> : "—",
+                      },
+                      {
+                        label: "Tender",
+                        value: tenderTotal ? (
+                          <MoneyText value={tenderTotal} />
+                        ) : (
+                          "invalid"
+                        ),
+                      },
+                      {
+                        label: "Tender match",
+                        value:
+                          draftNet &&
+                          tenderTotal &&
+                          moneyEqual(draftNet, tenderTotal) ? (
+                            <Badge variant="secondary">Match</Badge>
+                          ) : (
+                            <Badge variant="outline">Must match</Badge>
+                          ),
+                      },
+                      {
+                        label: "Server truth",
+                        value:
+                          "Posted document total governs stock and ledger.",
+                      },
+                    ]
+                  }
                   warning={
-                    !canPost ? (
+                    !attemptedReview && !canPost ? (
                       <p className="text-sm text-muted-foreground">
                         {!periodId
                           ? "Open period required before post. "
@@ -2675,7 +2897,9 @@ export function SellWorkspace({
                     ) : undefined
                   }
                 />
-                {!promotionReviewRequired && saleMutation.error ? (
+                {!uncertain &&
+                !promotionReviewRequired &&
+                saleMutation.error ? (
                   <ErrorAlert error={saleMutation.error} />
                 ) : null}
                 <p className="text-xs text-muted-foreground">
@@ -2702,6 +2926,7 @@ export function SellWorkspace({
               disabled={checkoutPending}
               onClick={() => {
                 setDiscardOpen(false)
+                if (dispatchPending.current || attemptedCommand.current) return
                 onStartAnother()
               }}
             >

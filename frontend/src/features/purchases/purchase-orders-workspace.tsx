@@ -46,6 +46,7 @@ import {
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
@@ -75,7 +76,10 @@ import {
   addMoney,
   allocateRemainingReceiptValue,
   multiplyMoneyByQuantity,
+  isQuantityString,
+  isWholeQuantity,
   parseStaffMoney,
+  quantityGreater,
   quantityPositive,
   subMoney,
 } from "@/lib/money"
@@ -1657,6 +1661,16 @@ function blankReceiptDevice(): ReceiptDeviceDraft {
   }
 }
 
+function receiptDeviceCount(value: string): number {
+  if (
+    !quantityPositive(value) ||
+    !isWholeQuantity(value) ||
+    quantityGreater(value, "200")
+  )
+    return 0
+  return Number(value)
+}
+
 function ReceiptFlow({
   order,
   onPosted,
@@ -1677,29 +1691,47 @@ function ReceiptFlow({
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
 
-  const selectedLines = order.lines.filter((line) =>
-    quantityPositive(quantities[line.id] ?? "")
+  const quantityErrors: Record<string, string | null> = {}
+  const activeDevices: Record<string, ReceiptDeviceDraft[]> = {}
+  for (const line of order.lines) {
+    const value = (quantities[line.id] ?? "").trim()
+    let error: string | null = null
+    if (value) {
+      if (!isQuantityString(value) || value.startsWith("-"))
+        error = "Enter a nonnegative quantity with up to 4 decimal places."
+      else if (quantityGreater(value, line.remaining_quantity))
+        error = `Cannot exceed the remaining quantity of ${line.remaining_quantity}.`
+      else if (line.tracking_mode === "serialized") {
+        if (!isWholeQuantity(value))
+          error = "Serialized units require a whole quantity."
+        else if (quantityGreater(value, "200"))
+          error = "Receive at most 200 serialized units at a time."
+      }
+    }
+    quantityErrors[line.id] = error
+    activeDevices[line.id] = (devices[line.id] ?? []).slice(
+      0,
+      error ? 0 : receiptDeviceCount(value)
+    )
+  }
+  const selectedLines = order.lines.filter(
+    (line) =>
+      !quantityErrors[line.id] && quantityPositive(quantities[line.id] ?? "")
   )
   const quantitiesValid =
     selectedLines.length > 0 &&
+    order.lines.every((line) => !quantityErrors[line.id]) &&
     selectedLines.every((line) => {
-      const value = quantities[line.id] ?? ""
-      const quantity = Number(value)
-      const remaining = Number(line.remaining_quantity)
-      if (
-        !/^\d+(?:\.\d{1,4})?$/.test(value.trim()) ||
-        !Number.isFinite(quantity) ||
-        quantity <= 0 ||
-        quantity > remaining
-      )
-        return false
       if (line.tracking_mode !== "serialized") return true
-      return Number.isInteger(quantity) && devices[line.id]?.length === quantity
+      return (
+        activeDevices[line.id].length ===
+        receiptDeviceCount(quantities[line.id] ?? "")
+      )
     })
   const receiptImeis = selectedLines.flatMap((line) =>
     line.tracking_mode === "serialized" &&
     (line.required_identifier_kind ?? "imei") === "imei"
-      ? (devices[line.id] ?? []).flatMap((device) =>
+      ? activeDevices[line.id].flatMap((device) =>
           [device.identifier.trim(), device.second_imei.trim()].filter(Boolean)
         )
       : []
@@ -1715,7 +1747,7 @@ function ReceiptFlow({
     selectedLines.every((line) => {
       if (line.tracking_mode !== "serialized") return true
       const kind = line.required_identifier_kind ?? "imei"
-      return (devices[line.id] ?? []).every(
+      return activeDevices[line.id].every(
         (device) =>
           device.identifier.trim().length > 0 &&
           (kind !== "serial" || device.manufacturer_scope.trim().length > 0)
@@ -1745,10 +1777,10 @@ function ReceiptFlow({
   const updateQuantity = (line: PurchaseOrderLine, value: string) => {
     setQuantities((current) => ({ ...current, [line.id]: value }))
     if (line.tracking_mode !== "serialized") return
-    const count = /^\d+$/.test(value.trim()) ? Number(value) : 0
+    const count = receiptDeviceCount(value)
     setDevices((current) => {
       const existing = current[line.id] ?? []
-      const next = existing.slice(0, count)
+      const next = [...existing]
       while (next.length < count && next.length < 200)
         next.push(blankReceiptDevice())
       return { ...current, [line.id]: next }
@@ -1781,7 +1813,7 @@ function ReceiptFlow({
           expiry_date: lotExpiries[line.id]?.trim() || null,
           devices:
             line.tracking_mode === "serialized"
-              ? (devices[line.id] ?? []).map((device) => {
+              ? activeDevices[line.id].map((device) => {
                   const kind = line.required_identifier_kind ?? "imei"
                   return {
                     condition: device.condition,
@@ -1878,13 +1910,18 @@ function ReceiptFlow({
                     {line.pack_symbol ? ` per ${line.pack_symbol}` : ""}
                   </p>
                 </div>
-                <Field className="max-w-xs">
+                <Field
+                  className="max-w-xs"
+                  data-invalid={Boolean(quantityErrors[line.id])}
+                >
                   <FieldLabel htmlFor={`receipt-quantity-${line.id}`}>
                     Receive now
                     {line.base_unit_symbol ? ` (${line.base_unit_symbol})` : ""}
                   </FieldLabel>
                   <Input
                     id={`receipt-quantity-${line.id}`}
+                    aria-invalid={Boolean(quantityErrors[line.id])}
+                    aria-describedby={`receipt-quantity-help-${line.id}${quantityErrors[line.id] ? ` receipt-quantity-error-${line.id}` : ""}`}
                     inputMode="decimal"
                     value={quantities[line.id] ?? ""}
                     onChange={(event) =>
@@ -1892,12 +1929,17 @@ function ReceiptFlow({
                     }
                     placeholder="0"
                   />
-                  <FieldDescription>
+                  <FieldDescription id={`receipt-quantity-help-${line.id}`}>
                     Cannot exceed {line.remaining_quantity}.{" "}
                     {line.pack_symbol
                       ? "Packed-order receipts allocate remaining confirmed line value by stock quantity; final receipt exhausts remaining cents."
                       : ""}
                   </FieldDescription>
+                  {quantityErrors[line.id] ? (
+                    <FieldError id={`receipt-quantity-error-${line.id}`}>
+                      {quantityErrors[line.id]}
+                    </FieldError>
+                  ) : null}
                 </Field>
                 {line.tracking_mode !== "serialized" ? (
                   <FieldGroup
@@ -1942,7 +1984,7 @@ function ReceiptFlow({
                   </FieldGroup>
                 ) : null}
                 {line.tracking_mode === "serialized" &&
-                  (devices[line.id] ?? []).map((device, index) => {
+                  activeDevices[line.id].map((device, index) => {
                     const kind = line.required_identifier_kind ?? "imei"
                     return (
                       <div key={device.local_id} className="border-t pt-3">

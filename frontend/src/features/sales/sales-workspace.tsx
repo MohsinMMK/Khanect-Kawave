@@ -62,6 +62,7 @@ import {
   quantityPositive,
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
+import type { LineIdentityView } from "@/lib/types"
 import {
   saleReturnNetPreview,
   selectedSaleReturnGross,
@@ -100,6 +101,14 @@ function accessoryQuantityError(
     return `${name}: Qty exceeds remaining ${line.remaining} for that accessory`
   }
   return null
+}
+
+function postedItemName(identity: LineIdentityView, unavailable: string) {
+  return (
+    [...new Set([identity.product_name, identity.variant_name])]
+      .filter(Boolean)
+      .join(" ") || unavailable
+  )
 }
 
 export function SalesWorkspace({
@@ -406,8 +415,15 @@ export function SalesWorkspace({
         Object.values(accQty).some((value) => quantityPositive(value.trim())))
     ),
   })
+  const returnPreviewReady =
+    !usesLineEntitlements ||
+    (returnPreview.isSuccess &&
+      !returnPreview.isFetching &&
+      !returnPreview.isError)
   const returnNet = usesLineEntitlements
-    ? (returnPreview.data?.net ?? null)
+    ? returnPreviewReady
+      ? (returnPreview.data?.net ?? null)
+      : null
     : original.data && returnGross
       ? saleReturnNetPreview(original.data, priorReturns, returnGross)
       : null
@@ -435,8 +451,7 @@ export function SalesWorkspace({
     !priorReturnsQuery.isPending &&
     !priorReturnsQuery.isError &&
     selectedCount > 0 &&
-    (!usesLineEntitlements ||
-      (!returnPreview.isPending && !returnPreview.isError)) &&
+    returnPreviewReady &&
     returnNet !== null &&
     (returnNet === "0.00" || hasValidSettlements(settlement, true)) &&
     moneyEqual(tenderTotal ?? "", returnNet)
@@ -528,6 +543,19 @@ export function SalesWorkspace({
         showMobileClose={false}
       >
         <div ref={returnPanel} className="flex min-h-full flex-col gap-5">
+          {usesLineEntitlements && selectedCount > 0 ? (
+            returnPreview.isFetching || returnPreview.isPending ? (
+              <LoadingBlock label="Checking return refund" />
+            ) : returnPreview.isError ? (
+              <ErrorAlert
+                error={returnPreview.error}
+                title="Could not check return refund"
+                recovery="Your invoice and items are retained. Retry the refund check before continuing."
+                retryLabel="Retry refund check"
+                onRetry={() => void returnPreview.refetch()}
+              />
+            ) : null
+          ) : null}
           <StepFlow
             pending={mutation.isPending}
             fill
@@ -558,7 +586,8 @@ export function SalesWorkspace({
                   periodId &&
                   originalId &&
                   selectedCount > 0 &&
-                  returnNet
+                  returnPreviewReady &&
+                  returnNet !== null
                 ),
                 hint: "Choose a period, an invoice, and valid return items.",
               },
@@ -654,6 +683,11 @@ export function SalesWorkspace({
                   </Empty>
                 ) : null}
                 {remainingDevices.map((line) => {
+                  const identity = original.data?.lines.find(
+                    (item) =>
+                      item.line_kind === "device" &&
+                      item.device_id === line.device_id
+                  )?.identity
                   const device = (devices.data ?? []).find(
                     (row) => row.id === line.device_id
                   )
@@ -663,10 +697,20 @@ export function SalesWorkspace({
                   const variant = (variants.data ?? []).find(
                     (row) => row.id === device?.variant_id
                   )
-                  const label =
-                    [variant ? `${variant.sku} ${variant.name}` : "", ident]
-                      .filter(Boolean)
-                      .join(" · ") || "Device"
+                  const label = identity?.recorded_at_posting
+                    ? [
+                        identity.sku || "SKU unavailable",
+                        postedItemName(identity, "Device name unavailable"),
+                        [
+                          ...(identity.imeis ?? []),
+                          identity.serial
+                            ? `${identity.serial}${identity.serial_manufacturer_scope ? ` (${identity.serial_manufacturer_scope})` : ""}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" / ") || "Identifiers unavailable",
+                      ].join(" · ")
+                    : `${[variant ? `${variant.sku} ${variant.name}` : "Device", ident].filter(Boolean).join(" · ")} · Current identity (not recorded at posting)`
                   const fieldId = `sr-dev-${line.device_id}`
                   const checked = selectedDevices.includes(line.device_id)
                   return (
@@ -687,12 +731,24 @@ export function SalesWorkspace({
                   )
                 })}
                 {remainingAccessories.map((line) => {
+                  const identity = original.data?.lines.find(
+                    (item) =>
+                      item.line_kind === "accessory" &&
+                      item.variant_id === line.variant_id
+                  )?.identity
                   const variant = (variants.data ?? []).find(
                     (row) => row.id === line.variant_id
                   )
-                  const name = variant
-                    ? `${variant.sku} ${variant.name}`
-                    : "Accessory"
+                  const name = identity?.recorded_at_posting
+                    ? `${identity.sku || "SKU unavailable"} ${postedItemName(identity, "Accessory name unavailable")}`
+                    : variant
+                      ? `${variant.sku} ${variant.name}`
+                      : "Accessory"
+                  const unit = identity?.recorded_at_posting
+                    ? identity.base_unit_symbol ||
+                      identity.base_unit_name ||
+                      "unit unavailable"
+                    : variant?.base_unit_symbol
                   const inputId = `sr-acc-${line.variant_id}`
                   const hintId = `${inputId}-hint`
                   const errorId = `${inputId}-error`
@@ -705,8 +761,9 @@ export function SalesWorkspace({
                     <Field key={line.variant_id}>
                       <FieldLabel htmlFor={inputId}>
                         {name} remaining {line.remaining}
-                        {variant?.base_unit_symbol
-                          ? ` ${variant.base_unit_symbol}`
+                        {unit ? ` ${unit}` : ""}
+                        {!identity?.recorded_at_posting
+                          ? " · Current identity (not recorded at posting)"
                           : ""}
                       </FieldLabel>
                       <Input
@@ -728,10 +785,7 @@ export function SalesWorkspace({
                       />
                       <FieldDescription id={hintId}>
                         Return qty cannot exceed remaining {line.remaining}
-                        {variant?.base_unit_symbol
-                          ? ` ${variant.base_unit_symbol}`
-                          : ""}
-                        .
+                        {unit ? ` ${unit}` : ""}.
                       </FieldDescription>
                       {error ? (
                         <FieldError id={errorId}>{error}</FieldError>
@@ -740,6 +794,11 @@ export function SalesWorkspace({
                   )
                 })}
                 {remainingServices.map((line) => {
+                  const identity = original.data?.lines.find(
+                    (item) =>
+                      item.line_kind === "service" &&
+                      item.service_id === line.service_id
+                  )?.identity
                   const service = (services.data ?? []).find(
                     (row) => row.id === line.service_id
                   )
@@ -759,7 +818,13 @@ export function SalesWorkspace({
                         }
                       />
                       <FieldLabel htmlFor={fieldId}>
-                        {service?.name ?? "Service"} remaining {line.remaining}
+                        {identity?.recorded_at_posting
+                          ? identity.service_name || "Service name unavailable"
+                          : (service?.name ?? "Service")}{" "}
+                        remaining {line.remaining}
+                        {!identity?.recorded_at_posting
+                          ? " · Current identity (not recorded at posting)"
+                          : ""}
                       </FieldLabel>
                     </Field>
                   )

@@ -1104,9 +1104,16 @@ describe("MoneyForm task-local outcome recovery", () => {
     }
   )
 
-  it.each([400, 403, 409])(
-    "keeps unknown historical bank command after subsequent %s rejection",
-    async (status) => {
+  it.each([
+    { status: 400, code: "validation_failed" },
+    { status: 403, code: "forbidden" },
+    { status: 409, code: "idempotency_mismatch" },
+    { status: 409, code: "conflict" },
+    { status: 409, code: "period_closed" },
+    { status: 409, code: "version_conflict" },
+  ])(
+    "keeps unknown historical bank command after subsequent $status/$code rejection",
+    async ({ status, code }) => {
       const { commands, queryClient, removePrerequisites } = renderRecovery(
         async (attempt) =>
           attempt === 1
@@ -1115,12 +1122,7 @@ describe("MoneyForm task-local outcome recovery", () => {
               ? json(
                   {
                     error: {
-                      code:
-                        status === 409
-                          ? "idempotency_mismatch"
-                          : status === 403
-                            ? "forbidden"
-                            : "validation_failed",
+                      code,
                       message: "Current attempt rejected",
                     },
                   },
@@ -1160,6 +1162,26 @@ describe("MoneyForm task-local outcome recovery", () => {
     }
   )
 
+  it.each(["idempotency_mismatch", "unexpected_conflict"])(
+    "retains initial 409 %s as an uncertain command",
+    async (code) => {
+      const { commands } = renderRecovery(async (attempt) =>
+        attempt === 1
+          ? json({ error: { code, message: "Uncertain conflict" } }, 409)
+          : json(postedDoc("CR-REPLAY", "cust1"))
+      )
+      const user = userEvent.setup()
+      await reviewExact(user)
+      await user.click(screen.getByRole("button", { name: "Post receipt" }))
+      await screen.findByText("Payment outcome unknown")
+      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+      await user.click(screen.getByRole("button", { name: "Post receipt" }))
+      await screen.findByText("Posted CR-REPLAY")
+      expect(commands).toHaveLength(2)
+      expect(commands[1]).toEqual(commands[0])
+    }
+  )
+
   it.each([
     { status: 400, code: "validation_failed" },
     { status: 400, code: "unbalanced_journal" },
@@ -1167,6 +1189,9 @@ describe("MoneyForm task-local outcome recovery", () => {
     { status: 403, code: "forbidden" },
     { status: 403, code: "csrf_rejected" },
     { status: 404, code: "not_found" },
+    { status: 409, code: "conflict" },
+    { status: 409, code: "period_closed" },
+    { status: 409, code: "version_conflict" },
   ])(
     "allows correction after initial recognized $status/$code rejection only",
     async ({ status, code }) => {

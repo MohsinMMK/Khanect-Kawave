@@ -131,13 +131,33 @@ describe("lots workspace", () => {
       is_active: true,
     },
   ]
-  function stubCatalog(requests: { url: string; method: string }[]) {
+  function stubCatalog(
+    requests: { url: string; method: string; body?: unknown }[],
+    getCatalog: () => typeof variantList = () => variantList
+  ) {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
-        requests.push({ url, method: init?.method ?? "GET" })
+        requests.push({
+          url,
+          method: init?.method ?? "GET",
+          body:
+            typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        })
         if (url.endsWith("/api/variants"))
-          return new Response(JSON.stringify(variantList), { status: 200 })
+          return new Response(JSON.stringify(getCatalog()), { status: 200 })
+        if (url.endsWith("/api/inventory/locations"))
+          return new Response(
+            JSON.stringify([{ id: "loc-1", code: "SHOP", name: "Shop" }]),
+            { status: 200 }
+          )
+        if (url.endsWith("/api/parties"))
+          return new Response(
+            JSON.stringify([
+              { id: "supplier-1", display_name: "Supplier", is_supplier: true },
+            ]),
+            { status: 200 }
+          )
         if (url.includes("/lot-settings")) {
           const variantId = url.split("/api/variants/")[1]?.split("/")[0]
           return new Response(
@@ -332,6 +352,12 @@ describe("lots workspace", () => {
     expect(screen.getByRole("combobox", { name: "Item" })).toHaveTextContent(
       "Widget · WDG-2"
     )
+    expect(screen.getByText(/Loaded item:/)).toHaveTextContent(
+      "Loaded item: Cable · CABLE"
+    )
+    expect(
+      screen.getByText(/The selected item is not loaded/)
+    ).toHaveTextContent("Choose Load to switch")
     // Explicit Load still applies the draft afterwards.
     await user.click(screen.getByRole("button", { name: "Load" }))
     await waitFor(() =>
@@ -343,6 +369,165 @@ describe("lots workspace", () => {
         )
       ).toBe(true)
     )
+    expect(screen.getByText(/Loaded item:/)).toHaveTextContent(
+      "Loaded item: Widget · WDG-2"
+    )
+    expect(screen.queryByText(/The selected item is not loaded/)).toBeNull()
+  })
+  it("names the loaded item and keeps settings and attribution on it until Load switches", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup()
+    const requests: { url: string; method: string; body?: unknown }[] = []
+    stubCatalog(requests)
+    render(
+      <QueryClientProvider client={client()}>
+        <SidebarProvider>
+          <LotsWorkspace />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Cable · CABLE" })
+    )
+    await user.click(screen.getByRole("button", { name: "Load" }))
+    await screen.findByRole("button", { name: "Save settings" })
+    await user.click(screen.getByRole("combobox", { name: "Item" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Widget · WDG-2" })
+    )
+
+    async function saveAndAttribute() {
+      await user.click(screen.getByRole("button", { name: "Save settings" }))
+      await screen.findByText("Lot settings saved.")
+      await user.click(screen.getByRole("combobox", { name: "Location" }))
+      await user.click(
+        await screen.findByRole("option", { name: "SHOP · Shop" })
+      )
+      await user.click(screen.getByRole("combobox", { name: "Supplier" }))
+      await user.click(await screen.findByRole("option", { name: "Supplier" }))
+      await user.type(screen.getByLabelText("Supplier lot code"), "REAL-LOT")
+      await user.type(screen.getByLabelText("Quantity"), "1.2500")
+      await user.type(screen.getByLabelText("Reason"), "Counted supplier stock")
+      await user.click(
+        screen.getByRole("button", { name: "Attribute legacy stock" })
+      )
+      await screen.findByText(
+        "Legacy stock attributed to the real lot. Aggregate stock unchanged."
+      )
+    }
+
+    expect(screen.getByText(/Loaded item:/)).toHaveTextContent("Cable · CABLE")
+    expect(screen.getByText(/The selected item is not loaded/)).toBeTruthy()
+    await saveAndAttribute()
+    expect(screen.getByText(/Loaded item:/)).toHaveTextContent("Cable · CABLE")
+    expect(requests.filter((request) => request.method !== "GET")).toEqual([
+      {
+        url: "/api/variants/v-1/lot-settings",
+        method: "PUT",
+        body: {
+          lot_tracking: true,
+          expiry_tracking: false,
+          alert_window_days: 30,
+        },
+      },
+      {
+        url: "/api/variants/v-1/lot-attribution",
+        method: "POST",
+        body: {
+          idempotency_key: expect.any(String),
+          location_id: "loc-1",
+          supplier_id: "supplier-1",
+          supplier_lot_code: "REAL-LOT",
+          expiry_date: null,
+          quantity: "1.2500",
+          reason: "Counted supplier stock",
+        },
+      },
+    ])
+    expect(
+      requests.some((request) => request.url.includes("/variants/v-2/"))
+    ).toBe(false)
+
+    await user.click(screen.getByRole("button", { name: "Load" }))
+    await screen.findByRole("button", { name: "Save settings" })
+    expect(screen.getByText(/Loaded item:/)).toHaveTextContent("Widget · WDG-2")
+    expect(screen.queryByText(/The selected item is not loaded/)).toBeNull()
+    expect(screen.getByLabelText("Quantity")).toHaveValue("")
+    await saveAndAttribute()
+    const mutations = requests.filter((request) => request.method !== "GET")
+    expect(mutations.map(({ url, method }) => ({ url, method }))).toEqual([
+      { url: "/api/variants/v-1/lot-settings", method: "PUT" },
+      { url: "/api/variants/v-1/lot-attribution", method: "POST" },
+      { url: "/api/variants/v-2/lot-settings", method: "PUT" },
+      { url: "/api/variants/v-2/lot-attribution", method: "POST" },
+    ])
+    expect(mutations[3]?.body).toEqual({
+      idempotency_key: expect.any(String),
+      location_id: "loc-1",
+      supplier_id: "supplier-1",
+      supplier_lot_code: "REAL-LOT",
+      expiry_date: null,
+      quantity: "1.2500",
+      reason: "Counted supplier stock",
+    })
+  })
+  it("remembers the loaded identity when refreshed choices omit it without substituting another item", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup()
+    const requests: { url: string; method: string; body?: unknown }[] = []
+    let catalog = variantList
+    stubCatalog(requests, () => catalog)
+    const queryClient = client()
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SidebarProvider>
+          <LotsWorkspace />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Cable · CABLE" })
+    )
+    await user.click(screen.getByRole("button", { name: "Load" }))
+    await screen.findByRole("button", { name: "Save settings" })
+    catalog = variantList.filter((variant) => variant.id !== "v-1")
+    await queryClient.invalidateQueries()
+    expect(
+      await screen.findByText(/This loaded item is not in the current choices/)
+    ).toHaveTextContent("Choose an available item and use Load to switch")
+    expect(screen.getByText(/Loaded item:/)).toHaveTextContent("Cable · CABLE")
+    expect(screen.getByText(/Loaded item:/)).not.toHaveTextContent("Widget")
+    expect(screen.getByRole("button", { name: "Load" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save settings" }))
+    await screen.findByText("Lot settings saved.")
+    expect(requests.filter((request) => request.method === "PUT")).toEqual([
+      {
+        url: "/api/variants/v-1/lot-settings",
+        method: "PUT",
+        body: expect.any(Object),
+      },
+    ])
+    expect(
+      requests.some((request) => request.url.includes("/variants/v-2/"))
+    ).toBe(false)
+  })
+  it("shows explicit missing name and SKU fallbacks with the loaded item ID", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup()
+    stubCatalog([], () => [{ ...variantList[0]!, name: "", sku: "" }])
+    render(
+      <QueryClientProvider client={client()}>
+        <SidebarProvider>
+          <LotsWorkspace />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await user.click(await screen.findByRole("option", { name: "·" }))
+    await user.click(screen.getByRole("button", { name: "Load" }))
+    expect(screen.getByText(/Loaded item:/)).toHaveTextContent(
+      "Loaded item: Item name unavailable · SKU unavailable (item ID: v-1)"
+    )
+    await screen.findByRole("button", { name: "Save settings" })
   })
   it("renders settings, attribution, and alert sections", async () => {
     vi.stubGlobal(

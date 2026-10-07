@@ -7,12 +7,17 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SalesWorkspace } from "./sales-workspace"
-import type { DocumentListRow } from "@/lib/types"
+import {
+  unrecordedLineIdentity,
+  type DocumentLineView,
+  type DocumentListRow,
+  type PricingSnapshot,
+} from "@/lib/types"
 
 const saleAction = vi.hoisted(() => ({ open: vi.fn() }))
 vi.mock("@/features/sell/use-new-sale", () => ({
@@ -166,10 +171,580 @@ function renderSales() {
     routeTree: rootRoute.addChildren([salesRoute, documentRoute]),
     history: createMemoryHistory({ initialEntries: ["/sales"] }),
   })
-  return render(<RouterProvider router={router} />)
+  return { ...render(<RouterProvider router={router} />), queryClient }
+}
+
+type ReturnTestSale = Omit<typeof sale, "lines" | "originating_document_id"> & {
+  originating_document_id: string | null
+  lines: DocumentLineView[]
+}
+
+type ReturnCommand = {
+  idempotency_key: string
+  period_id: string
+  original_sale_id: string
+  devices: { device_id: string }[]
+  accessories: { variant_id: string; quantity: string }[]
+  services: { service_id: string; quantity: string }[]
+  settlements: { method: string; amount: string }[]
+}
+
+function frozenReturnSale(): ReturnTestSale {
+  const pricing: PricingSnapshot = {
+    source_type: "base",
+    source_label: "Posted price",
+    price_group_id: null,
+    configured_price: null,
+    final_unit_price: "50.00",
+    overridden: false,
+    net_entitlement: "50.00",
+  }
+  return {
+    ...sale,
+    lines: [
+      {
+        ...sale.lines[0],
+        identity: {
+          ...unrecordedLineIdentity,
+          recorded_at_posting: true,
+          product_name: "Original phone",
+          variant_name: "128GB",
+          sku: "OLD-PHONE",
+          imeis: ["000123456789012", "000123456789013"],
+          serial: "OLD-SERIAL",
+          serial_manufacturer_scope: "Original maker",
+        },
+        pricing,
+      },
+      {
+        ...sale.lines[1],
+        identity: {
+          ...unrecordedLineIdentity,
+          recorded_at_posting: true,
+          service_name: "Original setup",
+        },
+        pricing,
+      },
+      {
+        ...sale.lines[1],
+        line_no: 3,
+        line_kind: "accessory",
+        variant_id: "v-case",
+        service_id: null,
+        quantity: "2.0000",
+        unit_price: "10.00",
+        line_amount: "20.00",
+        identity: {
+          ...unrecordedLineIdentity,
+          recorded_at_posting: true,
+          product_name: "Original case",
+          variant_name: "Clear",
+          sku: "OLD-CASE",
+          base_unit_symbol: "old-unit",
+          stock_precision_class: "measured",
+        },
+        pricing,
+      },
+    ],
+  }
+}
+
+function stubReturnFlow(
+  original: ReturnTestSale,
+  preview: () => Response | Promise<Response> = () =>
+    json({ gross: "50.00", net: "37.51", allocation_mode: "line" }),
+  post: () => Response = () =>
+    json({ ...sale, id: "sr1", doc_type: "sale_return", doc_number: "SR-1" }),
+  priorReturns: ReturnTestSale[] = []
+) {
+  const requests: { url: string; method: string; body: unknown }[] = []
+  const posts: ReturnCommand[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const body: unknown =
+        typeof init?.body === "string" ? JSON.parse(init.body) : null
+      requests.push({ url, method: init?.method ?? "GET", body })
+      if (url.endsWith("/api/sales/returns/preview")) return preview()
+      if (url.endsWith("/api/sales/returns") && init?.method === "POST") {
+        posts.push(body as ReturnCommand)
+        return post()
+      }
+      if (url.includes("/api/documents?doc_type=sale_return"))
+        return json(priorReturns)
+      if (url.includes("/api/documents?doc_type=sale")) return json([original])
+      if (url.endsWith(`/api/documents/${original.id}`)) return json(original)
+      if (url.endsWith("/api/parties")) return json([])
+      if (url.endsWith("/api/variants")) {
+        return json([
+          {
+            id: "v-current-phone",
+            sku: "LIVE-PHONE",
+            name: "Current phone",
+            base_unit_symbol: "live-phone-unit",
+          },
+          {
+            id: "v-case",
+            sku: "LIVE-CASE",
+            name: "Current case",
+            base_unit_symbol: "live-unit",
+            stock_precision_class: "whole",
+          },
+        ])
+      }
+      if (url.endsWith("/api/services"))
+        return json([{ id: "svc1", name: "Current setup", is_active: true }])
+      if (url.includes("/api/devices")) {
+        return json([
+          {
+            id: "dev1",
+            variant_id: "v-current-phone",
+            identifiers: [
+              { identifier_type: "imei", value: "999999999999999" },
+            ],
+          },
+        ])
+      }
+      if (url.endsWith("/api/periods/open")) {
+        return json([
+          {
+            id: "per1",
+            name: "QA September 2026",
+            starts_on: "2026-09-01",
+            ends_on: "2026-09-30",
+            status: "open",
+          },
+        ])
+      }
+      if (url.endsWith("/api/cash-sessions")) return json([])
+      return json({ error: { code: "not_found", message: url } }, 404)
+    })
+  )
+  return { requests, posts }
+}
+
+async function openReturn(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "View SI-1" }))
+  await user.click(await screen.findByRole("button", { name: "Start return" }))
+  await user.click(await screen.findByLabelText("Period"))
+  await user.click(await screen.findByRole("option", { name: /QA September/ }))
+}
+
+function assertOnlyPreviewPosts(
+  requests: { url: string; method: string; body: unknown }[]
+) {
+  expect(
+    requests.filter((request) => request.method === "POST").length
+  ).toBeGreaterThan(0)
+  expect(
+    requests
+      .filter((request) => request.method === "POST")
+      .every((request) => request.url.endsWith("/api/sales/returns/preview"))
+  ).toBe(true)
 }
 
 describe("SalesWorkspace", () => {
+  it("returns frozen device, accessory and service identities with original quantities and IDs after live corrections", async () => {
+    const original = frozenReturnSale()
+    const prior = {
+      ...original,
+      id: "prior-return",
+      doc_type: "sale_return",
+      originating_document_id: original.id,
+      lines: [
+        { ...original.lines[1], quantity: "0.2500" },
+        { ...original.lines[2], quantity: "0.5000" },
+      ],
+    }
+    const { requests, posts } = stubReturnFlow(original, undefined, undefined, [
+      prior,
+    ])
+    const user = userEvent.setup()
+    renderSales()
+    await openReturn(user)
+    const device = await screen.findByRole("checkbox", {
+      name: /OLD-PHONE · Original phone 128GB · 000123456789012 \/ 000123456789013 \/ OLD-SERIAL \(Original maker\)/,
+    })
+    const accessory = await screen.findByLabelText(
+      /OLD-CASE Original case Clear remaining 1.5000 old-unit/
+    )
+    const service = await screen.findByRole("checkbox", {
+      name: "Original setup remaining 0.7500",
+    })
+    expect(
+      screen.queryByLabelText(
+        /Current phone|Current case|Current setup|live-unit/
+      )
+    ).not.toBeInTheDocument()
+    await user.type(accessory, "1.5001")
+    expect(
+      await screen.findByText(/Qty exceeds remaining 1.5000/)
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.clear(accessory)
+    await user.type(accessory, "1.25")
+    await user.click(device)
+    await user.click(service)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(await screen.findByLabelText("Cash QAR"), "37.51")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(
+      await screen.findByRole("heading", { name: "Review return" })
+    ).toBeInTheDocument()
+    assertOnlyPreviewPosts(requests)
+    expect(posts).toHaveLength(0)
+    await user.click(screen.getByRole("button", { name: "Post return" }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({
+      period_id: "per1",
+      original_sale_id: original.id,
+      devices: [{ device_id: "dev1" }],
+      accessories: [{ variant_id: "v-case", quantity: "1.25" }],
+      services: [{ service_id: "svc1", quantity: "0.7500" }],
+      settlements: [{ method: "cash", amount: "37.51" }],
+    })
+  })
+
+  it("keeps partial recorded identities explicitly unavailable without substituting live facts", async () => {
+    const original = frozenReturnSale()
+    original.lines = original.lines.map((line) => ({
+      ...line,
+      identity: {
+        ...unrecordedLineIdentity,
+        recorded_at_posting: true,
+        sku: line.line_kind === "accessory" ? "OLD-CASE" : null,
+      },
+    }))
+    const { requests } = stubReturnFlow(original)
+    const user = userEvent.setup()
+    renderSales()
+    await openReturn(user)
+    expect(
+      await screen.findByRole("checkbox", {
+        name: "SKU unavailable · Device name unavailable · Identifiers unavailable",
+      })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByLabelText(
+        /OLD-CASE Accessory name unavailable remaining 2.0000 unit unavailable/
+      )
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("checkbox", {
+        name: "Service name unavailable remaining 1.0000",
+      })
+    ).toBeInTheDocument()
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Return for SI-1" })
+    )
+    expect(
+      dialog.queryByText(
+        /LIVE-PHONE|Current phone|999999999999999|LIVE-CASE|Current case|live-unit|Current setup/
+      )
+    ).not.toBeInTheDocument()
+    expect(dialog.queryByText(/Current identity/)).not.toBeInTheDocument()
+    expect(
+      requests.filter((request) => request.method === "POST")
+    ).toHaveLength(0)
+  })
+
+  it.each(["empty", "unrecorded"] as const)(
+    "labels %s original identity as a current fallback",
+    async (mode) => {
+      const original = frozenReturnSale()
+      original.lines = original.lines.map((line) => ({
+        ...line,
+        identity:
+          mode === "empty"
+            ? unrecordedLineIdentity
+            : { ...line.identity!, recorded_at_posting: false },
+        pricing: undefined,
+      }))
+      const { requests } = stubReturnFlow(original)
+      const user = userEvent.setup()
+      renderSales()
+      await openReturn(user)
+      expect(
+        await screen.findByRole("checkbox", {
+          name: "LIVE-PHONE Current phone · 999999999999999 · Current identity (not recorded at posting)",
+        })
+      ).toBeInTheDocument()
+      expect(
+        await screen.findByLabelText(
+          "LIVE-CASE Current case remaining 2.0000 live-unit · Current identity (not recorded at posting)"
+        )
+      ).toBeInTheDocument()
+      expect(
+        await screen.findByRole("checkbox", {
+          name: "Current setup remaining 1.0000 · Current identity (not recorded at posting)",
+        })
+      ).toBeInTheDocument()
+      expect(
+        requests.filter((request) => request.method === "POST")
+      ).toHaveLength(0)
+    }
+  )
+
+  it("explains initial preview failure and retries only the retained refund check before explicit posting", async () => {
+    let previewAttempts = 0
+    let completeRetry: ((response: Response) => void) | undefined
+    const retryResponse = new Promise<Response>((resolve) => {
+      completeRetry = resolve
+    })
+    let postAttempts = 0
+    const { requests, posts } = stubReturnFlow(
+      frozenReturnSale(),
+      () => {
+        previewAttempts += 1
+        return previewAttempts === 1
+          ? json(
+              { error: { code: "internal", message: "Preview failed" } },
+              500
+            )
+          : retryResponse
+      },
+      () => {
+        postAttempts += 1
+        return postAttempts === 1
+          ? json(
+              { error: { code: "validation_failed", message: "Try again" } },
+              400
+            )
+          : json({
+              ...sale,
+              id: "sr1",
+              doc_type: "sale_return",
+              doc_number: "SR-1",
+            })
+      }
+    )
+    const user = userEvent.setup()
+    renderSales()
+    await openReturn(user)
+    const service = await screen.findByRole("checkbox", {
+      name: "Original setup remaining 1.0000",
+    })
+    await user.click(service)
+    expect(
+      await screen.findByText("Could not check return refund")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Your invoice and items are retained/)
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(service).toBeChecked()
+    await user.click(screen.getByRole("button", { name: "Retry refund check" }))
+    expect(
+      await screen.findByLabelText("Checking return refund")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    assertOnlyPreviewPosts(requests)
+    await act(async () => {
+      completeRetry?.(
+        json({ gross: "50.00", net: "37.51", allocation_mode: "line" })
+      )
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    )
+    const previewRequests = requests.filter((request) =>
+      request.url.endsWith("/api/sales/returns/preview")
+    )
+    expect(previewRequests).toHaveLength(2)
+    expect(previewRequests[0].body).toEqual(previewRequests[1].body)
+    expect(previewRequests[1].body).toEqual({
+      original_sale_id: sale.id,
+      devices: [],
+      accessories: [],
+      services: [{ service_id: "svc1", quantity: "1.0000" }],
+    })
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(await screen.findByLabelText("Cash QAR"), "50")
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.clear(screen.getByLabelText("Cash QAR"))
+    await user.type(screen.getByLabelText("Cash QAR"), "37.51")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    assertOnlyPreviewPosts(requests)
+    const postButton = await screen.findByRole("button", {
+      name: "Post return",
+    })
+    await user.click(postButton)
+    expect(await screen.findByText("Request failed")).toBeInTheDocument()
+    await user.click(postButton)
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(posts[1]).toEqual(posts[0])
+    expect(posts[0].settlements).toEqual([
+      { method: "cash", amount: "37.51", cash_session_id: null },
+    ])
+    expect(await screen.findByText("Document page")).toBeInTheDocument()
+  })
+
+  it("blocks stale cached preview during failed refetch and accepts an exact zero server refund after retry", async () => {
+    let previewAttempts = 0
+    let completeRefetch: ((response: Response) => void) | undefined
+    const refetchResponse = new Promise<Response>((resolve) => {
+      completeRefetch = resolve
+    })
+    const { requests, posts } = stubReturnFlow(frozenReturnSale(), () => {
+      previewAttempts += 1
+      if (previewAttempts === 1)
+        return json({ gross: "50.00", net: "37.51", allocation_mode: "line" })
+      if (previewAttempts === 2) return refetchResponse
+      return json({ gross: "50.00", net: "0.00", allocation_mode: "line" })
+    })
+    const user = userEvent.setup()
+    const { queryClient } = renderSales()
+    await openReturn(user)
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: "Original setup remaining 1.0000",
+      })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(await screen.findByLabelText("Cash QAR"), "37.51")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(
+      await screen.findByRole("button", { name: "Post return" })
+    ).toBeEnabled()
+    assertOnlyPreviewPosts(requests)
+    await act(async () => {
+      void queryClient.invalidateQueries({
+        predicate: (query) => query.queryKey.includes("sale-return-preview"),
+      })
+    })
+    expect(
+      await screen.findByLabelText("Checking return refund")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Choose return items" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Post return" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await act(async () => {
+      completeRefetch?.(
+        json({ error: { code: "internal", message: "Refetch failed" } }, 500)
+      )
+    })
+    expect(
+      await screen.findByText("Could not check return refund")
+    ).toBeInTheDocument()
+    const cached = queryClient
+      .getQueryCache()
+      .findAll({
+        predicate: (query) => query.queryKey.includes("sale-return-preview"),
+      })
+      .find((query) => query.state.data)
+    expect(cached?.state.data).toMatchObject({ net: "37.51" })
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(
+      screen.getByRole("checkbox", { name: "Original setup remaining 1.0000" })
+    ).toBeChecked()
+    assertOnlyPreviewPosts(requests)
+    await user.click(screen.getByRole("button", { name: "Retry refund check" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(await screen.findByLabelText("Cash QAR")).toHaveValue("37.51")
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.clear(screen.getByLabelText("Cash QAR"))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    const previews = requests.filter((request) =>
+      request.url.endsWith("/api/sales/returns/preview")
+    )
+    expect(previews).toHaveLength(3)
+    expect(previews[1].body).toEqual(previews[0].body)
+    expect(previews[2].body).toEqual(previews[0].body)
+    assertOnlyPreviewPosts(requests)
+    await user.click(await screen.findByRole("button", { name: "Post return" }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({
+      original_sale_id: sale.id,
+      services: [{ service_id: "svc1", quantity: "1.0000" }],
+      settlements: [],
+    })
+  })
+
+  it.each(["refund", "review"] as const)(
+    "keeps refund-check recovery reachable after a failed refetch from the %s step",
+    async (step) => {
+      let previewAttempts = 0
+      const { requests, posts } = stubReturnFlow(frozenReturnSale(), () => {
+        previewAttempts += 1
+        return previewAttempts === 2
+          ? json(
+              { error: { code: "internal", message: "Preview unavailable" } },
+              500
+            )
+          : json({ gross: "50.00", net: "37.51", allocation_mode: "line" })
+      })
+      const user = userEvent.setup()
+      const { queryClient } = renderSales()
+      await openReturn(user)
+      await user.click(
+        await screen.findByRole("checkbox", {
+          name: "Original setup remaining 1.0000",
+        })
+      )
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+      )
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.type(await screen.findByLabelText("Cash QAR"), "37.51")
+      if (step === "review") {
+        await user.click(screen.getByRole("button", { name: "Continue" }))
+        expect(
+          await screen.findByRole("button", { name: "Post return" })
+        ).toBeEnabled()
+      } else {
+        expect(
+          screen.getByRole("heading", { name: "Refund details" })
+        ).toBeInTheDocument()
+      }
+      await act(async () => {
+        await queryClient.invalidateQueries({
+          predicate: (query) => query.queryKey.includes("sale-return-preview"),
+        })
+      })
+      const error = await screen.findByText("Could not check return refund")
+      // Recovery belongs to the whole flow, so no step panel can hide it.
+      const flow = screen
+        .getByRole("heading", { name: "Choose return items" })
+        .closest("section")
+      expect(flow).not.toContainElement(error)
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      assertOnlyPreviewPosts(requests)
+      expect(posts).toHaveLength(0)
+      await user.click(
+        screen.getByRole("button", { name: "Retry refund check" })
+      )
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+      )
+      expect(
+        screen.getByRole("checkbox", {
+          name: "Original setup remaining 1.0000",
+        })
+      ).toBeChecked()
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      expect(await screen.findByLabelText("Cash QAR")).toHaveValue("37.51")
+      assertOnlyPreviewPosts(requests)
+      expect(posts).toHaveLength(0)
+      expect(previewAttempts).toBe(3)
+    }
+  )
+
   it("loads invoices past the first document page", async () => {
     const invoices = Array.from({ length: 55 }, (_, index) => ({
       ...sale,

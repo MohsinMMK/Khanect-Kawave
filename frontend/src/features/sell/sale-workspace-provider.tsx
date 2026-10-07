@@ -50,6 +50,10 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     draftRef.current = draft
   }, [draft])
+  const saleGuard = useRef(false)
+  const handleGuardChange = useCallback((guarded: boolean) => {
+    saleGuard.current = guarded
+  }, [])
   const resetOnNextOpen = useRef(false)
   const returnFocusRef = useRef<HTMLElement | null>(null)
 
@@ -68,6 +72,7 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const openSale = useCallback(
     (replacementFor?: string) => {
+      if (saleGuard.current) return
       returnFocusRef.current =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -96,6 +101,7 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
   )
 
   function changeOpen(next: boolean) {
+    if (!next && saleGuard.current) return
     setOpen(next)
     if (!next && pathname === "/sell") void navigate({ to: "/", replace: true })
   }
@@ -163,10 +169,12 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
             onOpenChange={changeOpen}
             initialReplacementFor={draft.replacementFor}
             returnFocusRef={returnFocusRef}
+            onGuardChange={handleGuardChange}
             onCompleted={() => {
               resetOnNextOpen.current = true
             }}
             onStartAnother={() => {
+              if (saleGuard.current) return
               resetOnNextOpen.current = false
               setDraft((current) => ({
                 generation: (current?.generation ?? 0) + 1,
@@ -196,6 +204,7 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
             <AlertDialogCancel>Keep draft</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
+                if (saleGuard.current) return
                 const replacementFor = replacementRequest ?? undefined
                 setReplacementRequest(null)
                 resetOnNextOpen.current = false

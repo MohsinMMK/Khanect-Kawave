@@ -11,6 +11,7 @@ import {
   useNavigate,
 } from "@tanstack/react-router"
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -21,6 +22,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { keys } from "@/lib/query-keys"
+import { sessionRuntime } from "@/lib/session-runtime"
 import { SaleWorkspaceProvider } from "./sale-workspace-provider"
 import { useNewSale } from "./use-new-sale"
 
@@ -373,5 +375,83 @@ describe("global sale workspace", () => {
       "draft from link"
     )
     expect(history.location.pathname).toBe("/")
+  })
+  it("blocks external replacement and reopening during pending and unknown sale outcomes", async () => {
+    renderWorkspace()
+    const user = userEvent.setup()
+    let rejectPost!: (reason: Error) => void
+    holdPost = new Promise<Response>((_resolve, reject) => {
+      rejectPost = reject
+    })
+    await startService(user)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue to review" })
+      ).toBeEnabled()
+    )
+    const replacement = screen.getByText("Replacement sale", {
+      selector: "button",
+    })
+    const launch = screen.getByText("Launch sale", { selector: "button" })
+    await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    const post = screen.getByRole("button", { name: "Post sale" })
+    act(() => {
+      fireEvent.click(post)
+      fireEvent.click(replacement)
+      fireEvent.click(launch)
+    })
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    await waitFor(() => expect(postedKeys).toHaveLength(1))
+    await act(async () => {
+      rejectPost(new TypeError("Lost response"))
+    })
+    await screen.findByText("Sale outcome unknown")
+    fireEvent.click(replacement)
+    fireEvent.click(launch)
+    await user.keyboard("{Escape}")
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("dialog", { name: "Review sale" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    holdPost = null
+    await user.click(screen.getByRole("button", { name: "Retry same sale" }))
+    await screen.findByRole("heading", { name: "Sale posted" })
+    expect(postedKeys).toHaveLength(2)
+    expect(postedKeys[1]).toBe(postedKeys[0])
+  })
+
+  it("retires sale response callbacks after the business/session epoch changes", async () => {
+    const { client } = renderWorkspace()
+    const user = userEvent.setup()
+    let finishPost!: (response: Response) => void
+    holdPost = new Promise<Response>((resolve) => {
+      finishPost = resolve
+    })
+    await startService(user)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue to review" })
+      ).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    await user.click(screen.getByRole("button", { name: "Post sale" }))
+    await waitFor(() => expect(postedKeys).toHaveLength(1))
+    act(() => {
+      sessionRuntime.beginCheck()
+    })
+    await act(async () => {
+      finishPost(json({ id: "retired-sale", doc_number: "SI-RETIRED" }))
+      await holdPost
+    })
+    expect(
+      screen.queryByRole("heading", { name: "Sale posted" })
+    ).not.toBeInTheDocument()
+    expect(client.getQueryData(keys.document("retired-sale"))).toBeUndefined()
+    expect(screen.queryByText("Sale outcome unknown")).not.toBeInTheDocument()
+    expect(postedKeys).toHaveLength(1)
+    act(() => {
+      sessionRuntime.adopt(null)
+    })
   })
 })

@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -916,5 +916,350 @@ describe("StocktakesWorkspace", () => {
     expect(
       screen.getByRole("button", { name: "Rebase snapshot" })
     ).toBeInTheDocument()
+  })
+
+  it("cancels rebase without losing count entries or approval facts", async () => {
+    authMock.user = { id: "u1", username: "owner", role: "owner" }
+    const saved = detail({
+      stale: true,
+      lines: [
+        {
+          ...detail().lines[0],
+          counted_quantity: "8",
+          variance_quantity: "-2",
+        },
+        {
+          ...detail().lines[0],
+          id: "variant-other~",
+          variant_id: "variant-other",
+        },
+      ],
+    })
+    const rebases: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/rebase")) rebases.push(input)
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(saved)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open" }))
+    const count = await screen.findByLabelText(
+      "Counted quantity for variant-q~"
+    )
+    await user.clear(count)
+    await user.type(count, "9.375")
+    await user.type(
+      screen.getByLabelText("Counted quantity for variant-other~"),
+      "0"
+    )
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "Confirm recount after stock movement",
+      })
+    )
+    await user.type(screen.getByLabelText(/Approval note/), "Keep this review")
+    await user.type(
+      screen.getByLabelText(/Documented unit cost/),
+      "variant-q:4.00"
+    )
+    await user.click(screen.getByRole("button", { name: "Add lot allocation" }))
+    await user.type(screen.getByLabelText("Shortage variant-q quantity 1"), "2")
+
+    await user.click(screen.getByRole("button", { name: "Rebase snapshot" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(
+      within(dialog).getByText(/Saved counts are retained/)
+    ).toBeInTheDocument()
+    let finishExitAnimation!: () => void
+    const exitAnimation = new Promise<void>((resolve) => {
+      finishExitAnimation = resolve
+    })
+    // Base UI waits for Web Animations before unmounting the popup. Hold the
+    // installed primitive's exit lifecycle open to inspect its mounted text.
+    vi.stubGlobal("BASE_UI_ANIMATIONS_DISABLED", false)
+    Object.defineProperty(dialog, "getAnimations", {
+      configurable: true,
+      value: () => [{ finished: exitAnimation }],
+    })
+    const description = within(dialog).getByText(/Rebasing snapshot version/)
+    expect(description).toHaveTextContent("Rebasing snapshot version 1")
+    expect(rebases).toHaveLength(0)
+    await user.click(
+      within(dialog).getByRole("button", { name: "Keep editing" })
+    )
+    await waitFor(() => expect(dialog).toHaveAttribute("data-closed"))
+    expect(dialog).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(/Rebasing snapshot version/)
+    ).toHaveTextContent("Rebasing snapshot version 1")
+    await act(async () => finishExitAnimation())
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    )
+    expect(count).toHaveValue("9.375")
+    expect(
+      screen.getByLabelText("Counted quantity for variant-other~")
+    ).toHaveValue("0")
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Confirm recount after stock movement",
+      })
+    ).toBeChecked()
+    expect(screen.getByLabelText(/Approval note/)).toHaveValue(
+      "Keep this review"
+    )
+    expect(screen.getByLabelText(/Documented unit cost/)).toHaveValue(
+      "variant-q:4.00"
+    )
+    expect(screen.getByLabelText("Shortage variant-q quantity 1")).toHaveValue(
+      "2"
+    )
+    expect(rebases).toHaveLength(0)
+  })
+
+  it("confirms the captured version and keeps unsaved entries when rebase is rejected", async () => {
+    const rebases: { url: string; body: string }[] = []
+    let rejectRebase!: (response: Response) => void
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/rebase")) {
+          rebases.push({ url: input, body: init?.body as string })
+          return new Promise<Response>((resolve) => {
+            rejectRebase = resolve
+          })
+        }
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1"))
+          return json(detail({ version: 7, stale: true }))
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open" }))
+    const count = await screen.findByLabelText(
+      "Counted quantity for variant-q~"
+    )
+    await user.type(count, "9.375")
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "Confirm recount after stock movement",
+      })
+    )
+    await user.click(screen.getByRole("button", { name: "Rebase snapshot" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(within(dialog).getByText(/snapshot version 7/)).toBeInTheDocument()
+    expect(rebases).toHaveLength(0)
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Discard unsaved counts and rebase",
+      })
+    )
+    await waitFor(() => expect(rebases).toHaveLength(1))
+    expect(rebases[0].url).toMatch(/\/stocktake-1\/rebase$/)
+    expect(JSON.parse(rebases[0].body)).toEqual({ expected_version: 7 })
+    expect(screen.getByRole("button", { name: "Rebasing" })).toBeDisabled()
+    expect(count).toBeDisabled()
+    expect(count).toHaveValue("9.375")
+    rejectRebase(
+      json(
+        {
+          error: {
+            code: "conflict",
+            message: "Snapshot changed; review and try again.",
+          },
+        },
+        409
+      )
+    )
+    expect(
+      await screen.findByText("Snapshot changed; review and try again.")
+    ).toBeInTheDocument()
+    expect(count).toHaveValue("9.375")
+    expect(count).toBeEnabled()
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Confirm recount after stock movement",
+      })
+    ).toBeChecked()
+    expect(rebases).toHaveLength(1)
+  })
+
+  it("discards only unsaved counts after success and shows saved counts requiring recount", async () => {
+    authMock.user = { id: "u1", username: "owner", role: "owner" }
+    const saved = detail({
+      stale: true,
+      lines: [
+        {
+          ...detail().lines[0],
+          counted_quantity: "8.0000",
+          variance_quantity: "-2.0000",
+          recount_confirmed: true,
+        },
+        {
+          ...detail().lines[0],
+          id: "variant-other~",
+          variant_id: "variant-other",
+        },
+      ],
+    })
+    const refreshed = detail({
+      version: 2,
+      recount_required: true,
+      lines: saved.lines.map((line) => ({
+        ...line,
+        expected_quantity: "11.0000",
+        recount_confirmed: false,
+      })),
+    })
+    let current = saved
+    const mutations: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          mutations.push(input)
+          current = refreshed
+          return json(refreshed)
+        }
+        if (input.endsWith("/api/stocktakes"))
+          return json([summary({ version: current.version })])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(current)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open" }))
+    const count = await screen.findByLabelText(
+      "Counted quantity for variant-q~"
+    )
+    await user.clear(count)
+    await user.type(count, "9.375")
+    await user.type(
+      screen.getByLabelText("Counted quantity for variant-other~"),
+      "0"
+    )
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "Confirm recount after stock movement",
+      })
+    )
+    await user.type(screen.getByLabelText(/Approval note/), "Review facts")
+    await user.type(
+      screen.getByLabelText(/Documented unit cost/),
+      "variant-q:4.00"
+    )
+    await user.click(screen.getByRole("button", { name: "Rebase snapshot" }))
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Discard unsaved counts and rebase",
+      })
+    )
+    expect(
+      await screen.findByText("Recount confirmation required")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByLabelText("Counted quantity for variant-q~")
+    ).toHaveValue("8.0000")
+    expect(
+      screen.getByLabelText("Counted quantity for variant-other~")
+    ).toHaveValue("")
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Confirm recount after stock movement",
+      })
+    ).not.toBeChecked()
+    expect(screen.getByLabelText(/Approval note/)).toHaveValue("Review facts")
+    expect(screen.getByLabelText(/Documented unit cost/)).toHaveValue(
+      "variant-q:4.00"
+    )
+    expect(mutations).toHaveLength(1)
+    expect(mutations[0]).toMatch(/\/rebase$/)
+  })
+
+  it("does not silently replace the confirmation version after a remote refresh", async () => {
+    let current = detail({ stale: true })
+    const rebases: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/rebase")) {
+          rebases.push(init?.body as string)
+          return json(
+            {
+              error: { code: "conflict", message: "Snapshot version changed." },
+            },
+            409
+          )
+        }
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(current)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await user.type(
+      await screen.findByLabelText("Counted quantity for variant-q~"),
+      "9.375"
+    )
+    await user.click(screen.getByRole("button", { name: "Rebase snapshot" }))
+    const dialog = await screen.findByRole("alertdialog")
+    current = detail({ version: 2, stale: true })
+    window.dispatchEvent(new Event("offline"))
+    window.dispatchEvent(new Event("online"))
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("Counted quantity for variant-q~")
+      ).toHaveAttribute("data-session-version", "2")
+    )
+    expect(within(dialog).getByText(/snapshot version 1/)).toBeInTheDocument()
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Discard unsaved counts and rebase",
+      })
+    )
+    expect(
+      await screen.findByText("Snapshot version changed.")
+    ).toBeInTheDocument()
+    expect(rebases).toHaveLength(1)
+    expect(JSON.parse(rebases[0])).toEqual({ expected_version: 1 })
+    expect(
+      screen.getByLabelText("Counted quantity for variant-q~")
+    ).toHaveValue("9.375")
+  })
+
+  it("rebases directly when there are no unsaved count entries", async () => {
+    const rebases: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/rebase")) {
+          rebases.push(init?.body as string)
+          return json(detail({ version: 2 }))
+        }
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1"))
+          return json(detail({ stale: true }))
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Rebase snapshot" })
+    )
+    await waitFor(() => expect(rebases).toHaveLength(1))
+    expect(JSON.parse(rebases[0])).toEqual({ expected_version: 1 })
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
   })
 })

@@ -538,6 +538,10 @@ function PurchaseForm() {
   const [quickPartyOpen, setQuickPartyOpen] = useState(false)
   const [itemKind, setItemKind] = useState<"device" | "accessory">("device")
   const [variantId, setVariantId] = useState("")
+  const [selectedDeviceChoice, setSelectedDeviceChoice] = useState<{
+    value: string
+    label: string
+  } | null>(null)
   const [condition, setCondition] = useState("new")
   const [unitCost, setUnitCost] = useState("")
   const [imei1, setImei1] = useState("")
@@ -591,6 +595,19 @@ function PurchaseForm() {
       ),
     [variants.data]
   )
+  const deviceVariantUnavailable = Boolean(
+    variantId && !serialized.some((variant) => variant.id === variantId)
+  )
+  const deviceChoices = serialized.map((variant) => ({
+    value: variant.id,
+    label: `${variant.sku} ${variant.name}`,
+  }))
+  if (deviceVariantUnavailable && selectedDeviceChoice) {
+    deviceChoices.push({
+      ...selectedDeviceChoice,
+      label: `${selectedDeviceChoice.label} (unavailable)`,
+    })
+  }
   const selectedAccProfile = (unitProfiles.data ?? []).find(
     (profile) => profile.variant_id === accVariant
   )
@@ -947,20 +964,40 @@ function PurchaseForm() {
                     density="compact"
                     className="grid @2xl/page-frame:grid-cols-2"
                   >
-                    <Field>
+                    <Field data-invalid={deviceVariantUnavailable}>
                       <FieldLabel htmlFor="po-variant">
                         Device variant
                       </FieldLabel>
                       <AppSelect
                         id="po-variant"
                         value={variantId}
-                        onChange={setVariantId}
+                        onChange={(value) => {
+                          // Base UI may clear a value when refreshed options disappear.
+                          if (!value) return
+                          setVariantId(value)
+                          const choice = deviceChoices.find(
+                            (option) => option.value === value
+                          )
+                          if (choice && value !== selectedDeviceChoice?.value) {
+                            setSelectedDeviceChoice(choice)
+                          }
+                        }}
                         placeholder="Serialized variant"
-                        options={serialized.map((variant) => ({
-                          value: variant.id,
-                          label: `${variant.sku} ${variant.name}`,
-                        }))}
+                        options={deviceChoices}
+                        aria-invalid={deviceVariantUnavailable}
+                        aria-describedby={
+                          deviceVariantUnavailable
+                            ? "po-variant-unavailable"
+                            : undefined
+                        }
                       />
+                      {deviceVariantUnavailable ? (
+                        <FieldDescription id="po-variant-unavailable">
+                          This device variant is unavailable. Refresh item
+                          choices or choose another active variant before adding
+                          this device.
+                        </FieldDescription>
+                      ) : null}
                     </Field>
                     <Field>
                       <FieldLabel id="po-condition-label">Condition</FieldLabel>

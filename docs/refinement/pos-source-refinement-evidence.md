@@ -1,6 +1,6 @@
 # Source-led POS refinement — execution evidence
 
-Execution reference: [15-phase plan](pos-source-refinement-plan.md). Historical delivered work: [previous refinement](pos-refinement.md). This ledger records new evidence, not a new shipped-feature count.
+Execution reference: [15-phase plan](pos-source-refinement-plan.md). Historical delivered work: [previous refinement](pos-refinement.md). This ledger records new evidence, not a new shipped-feature count. The latest handoff is [Batch B below](#batch-b--7-october-2026); earlier pending statuses are chronological evidence.
 
 ## Phase 1 — 5 October 2026
 
@@ -86,21 +86,21 @@ Revision `51587319f26a0ffaa9dfccab1920373cb65689b7`.
 | C10 | 5 | Existing tender/allocation/return association; other form gaps unconfirmed. |
 | C11 | 5 | Accepted at Gate A; uncertain outcome retains an immutable original command/key and frozen review until authoritative success. Real commit/lost-response/retry/readback confirmed. Separate from C01 lifetime. |
 | C12 | 5 | Accepted bounded Money prerequisite recovery: failed customer/outstanding-document GETs retain choices and allow explicit targeted retry. Broader form coverage remains unconfirmed. |
-| C13 | 6 | Intake/scanner/leading-zero behavior baseline; sale-entry friction needs separate proof. |
-| C14 | 6 | Cart edit/override/promotion protections baseline; further stale-state explanation unconfirmed. |
-| C15 | 6 | Sale-specific post/receipt recovery investigation; cannot recount C11 Money outcome guidance. |
-| C16 | 7 | Lifecycle next-action clarity unconfirmed; investigate exact state/action trace. |
-| C17 | 7 | Frozen pricing/fulfillment/reservation guards exist; explanation gap unconfirmed. |
-| C18 | 7 | Origin/back context deferred previously; requires usable contract and concrete staff need. |
-| C19 | 8 | Dual-IMEI camera/copy/paste and correction baseline; further entry friction unconfirmed. |
-| C20 | 8 | Purchase/receiving draft-refresh loss unconfirmed; reproduce before writer. |
-| C21 | 8 | Exact packs/partial-receipt guards exist; prerequisite explanation gap unconfirmed. |
-| C22 | 9 | Return cap/history loading safeguards baseline; explanation delta unconfirmed. |
-| C23 | 9 | Frozen entitlements/quarantine policy established; UX explanation delta unconfirmed. |
-| C24 | 9 | Warranty coverage/paging/selection baseline; further claims require new evidence. |
-| C25 | 10 | Stocktake filters are baseline, not evidence that stale/rebase recovery UX is complete. |
-| C26 | 10 | Transfer state gates exist; guidance gaps unconfirmed; no reversal expansion. |
-| C27 | 10 | Lots search/explicit Load baseline; additional attribution-context gap unconfirmed. |
+| C13 | 6 | Implemented/reviewed, awaiting Gate B: configured device suffix uses existing exact lookup and guards. |
+| C14 | 6 | Already satisfied in sampled sale/cart scope; existing price/promotion/stock protections preserved. |
+| C15 | 6 | Implemented/reviewed, awaiting Gate B: immutable sale command/key and frozen review, sticky uncertainty, explicit identical retry and task dismissal/replacement locks. Sale-specific, not a recount of C11. |
+| C16 | 7 | Implemented/reviewed, awaiting Gate B: parent lifecycle/fulfillment pending locks through result refresh; child-originated pending and uncertain fulfillment recovery remain bounded risks. |
+| C17 | 7 | Already satisfied: frozen remaining entitlement, exact fulfillment and explicit reservations. |
+| C18 | 7 | Deferred: no concrete additional staff harm or originating-route contract proved; existing human invoice links retained. |
+| C19 | 8 | Implemented/reviewed, awaiting Gate B: quantity correction retains hidden device rows; active prefix alone renders/validates/posts. |
+| C20 | 8 | Implemented/reviewed, awaiting Gate B: mounted real refresh proved lost selected variant; explicit unavailable identity now retained and Add remains gated. |
+| C21 | 8 | Implemented/reviewed, awaiting Gate B: every nonblank receipt quantity validated; malformed lines cannot silently disappear. |
+| C22 | 9 | Implemented/reviewed, awaiting Gate B: original recorded return identity; labelled current fallback only for unrecorded legacy identity. |
+| C23 | 9 | Implemented/reviewed, awaiting Gate B: explicit authoritative return-preview loading/failure/retry; stale failed preview cannot progress. |
+| C24 | 9 | Already satisfied in sampled warranty search/paging/selection and rejection-retention scope. |
+| C25 | 10 | Implemented/reviewed, awaiting Gate B: unsaved-count loss confirmation captures original rebase session/version; stale count auto-carry rejected. |
+| C26 | 10 | Implemented/reviewed, awaiting Gate B: cancelled transfer finality and truthful full draft-dispatch quantities. |
+| C27 | 10 | Implemented/reviewed, awaiting Gate B: explicit loaded Lots identity, draft mismatch and omission fallback. |
 | C28 | 11 | Separate AR/AP/statement safeguards baseline; additional account-context gap unconfirmed. |
 | C29 | 11 | Allocation validation/caps baseline; further review/correction gap unconfirmed. |
 | C30 | 11 | Explicit multi-till choice baseline; lifecycle/reconciliation gaps unconfirmed. |
@@ -380,3 +380,99 @@ GateA follows Phase5 disposition/integration, not this packet. Normal full/type/
 This checkpoint supersedes the pending/blocked Gate A statuses in the earlier chronological records above. Phases 1–5 are accepted locally; phases 6–15 remain. The final twelve-file correction/format/security integration preserves the original index and unrelated source. The root normal gate passed (279 Rust unit + 1 CLI, 815 frontend / 107 files, 32 Python); matching unchanged backend evidence supplies all 254 owned database/PDF passes, and both audits pass. Browser acceptance includes real lost-response receipt replay/readback, all Money entry/payment/review breakpoints, pending/unknown/recognized rejection, dirty close/Keep editing/Discard focus, targeted customer GET retry, explicit selection disappearance and expanded bill recovery, no-match/clear, phone dark/RTL identifiers and real two-tab managed-business clearing. See [the dated Gate A report](pos-source-refinement-gate-a-20261007.md) for exact commands, failures, source seals, artifact paths and limits.
 
 Four distinct improvements are accepted: C01/C03 lifecycle, joint C05/C07 selection identity, C11 immutable uncertain-payment recovery and bounded C12 prerequisite recovery. No separate count for security, formatting, tests, documentation or existing safeguards. Phase 6 is unblocked and remains unimplemented; begin with the sale-specific C15 comparison. Gates B/C, physical hardware/providers, owner/accountant approvals and production acceptance remain pending. No commit/deployment/production mutation, new product environment variable or broad cleanup occurred.
+
+## Batch B — 7 October 2026
+
+Baseline: clean `main` at `5395c3b651f26eef5dd64b4b4810cd496e0db043`. Phases 1–5 were accepted and not redone. C15 comparison/implementation preceded C13; phases 6 → 7 → 8 → 9 → 10 each completed targeted checks and independent actual-diff review before the next phase. User authorized shared-checkout agents with disjoint ownership, overriding historical worktree instructions, and reserved full Gate B/browser for the supervisor. No commit, push, branch/worktree, runtime/database startup, dependency, environment, backend or migration change.
+
+Fresh pinned shallow fetches under `/tmp/kawave-upstream/` all failed `CONNECT tunnel failed, response 403` (exit 128): Twenty `85ac396369dbb37f83db7aa0d09804d65d129fec`, Meteroid `c72f3f05715a122c70e14b51e42fecd111b57e87`, Midday `51587319f26a0ffaa9dfccab1920373cb65689b7`. Fresh upstream source/licence/test evidence is **unavailable**; lenses below are research intent, not new source citations. Historical index above was not represented as fresh inspection. No upstream installs/execution/copying. Installed Base UI primitives were inspected; shadcn documentation retrieval was blocked.
+
+The temporary pre-implementation `batch-b-plan.md` is folded into this ledger and removed. `F/` means `frontend/src/features/`; writer ownership includes the named workspace/provider source and matching test only. Parent owns documentation. Acceptance listed below is automated; desktop/phone/keyboard/dark/RTL and real committed/lost-response/readback Gate B remain supervisor-owned.
+
+| ID | Staff problem / current reproduction and path | Upstream lens (unavailable) | Decision / smallest delta / ownership | Tests / acceptance |
+| --- | --- | --- | --- | --- |
+| C15 | Sale transport/unknown failure unlocks live command; Back/edit/discard or external replacement can alter payload/key after possible commit. `SellWorkspace.submitSale`, mutation handlers; `SaleWorkspaceProvider.openSale`. | Meteroid payment/document separation | Implemented first: exact attempted command and review facts, sticky uncertainty, explicit same-key retry, pending/unknown edit/dismiss/replacement guards. Sell workspace/provider and tests, one high-reasoning writer. | Lost response, repeated/recognized-after-unknown rejection, exact retry after refresh, pending double submit, terminal server document, business retirement; initial recognized stale promotion remains explicit re-review. |
+| C13 | Device identifier input lacks suffix handler while barcode uses keyboard-wedge helper. Leading-zero device scan required separate button. Sell device input/addDevice. | Midday line entry; no scanner specification | Implemented in same Sell writer: configured suffix calls existing exact lookup once, retains guards and identity. | Enter/Tab exact zeros, pending duplicate suppression, modifiers/composition/repeat ignored, no sale POST. |
+| C14 | Moved saved price, customer repricing, stock rejection and promotion re-review already guarded. `editedLinePrice`, cart edit/reprice handlers, stale-promotion handler. | Meteroid review | Already satisfied: no added change/count. | Existing cart/confirmation/reprice/promotion regressions; ensure C15 preserves them. |
+| C16 | Pending lifecycle/fulfillment allows conflicting actions/Back; late response replaces selected task. SalesPlanningWorkspace transition/fulfill. | Meteroid lifecycle | Implemented: pending navigation/action locks only, source + test. Unknown-outcome policy not broadened. | Deferred response accept/cancel/fulfill, no conflicting action or exit, rejection unlock with same work. |
+| C17 | Remaining/frozen fulfillment facts and explicit reservations already present. Planning + reservations panel. | Meteroid frozen lifecycle | Already satisfied; no change. | Existing exact final-cent/legacy/zero-cent/reservation role tests. |
+| C18 | Existing human invoice links/Back preserve planning context; originating-work route selection contract absent. DocumentDetail. | Twenty relations | Deferred: no concrete harm proved; no speculative routing. | Existing authoritative invoice links retained. |
+| C19 | Receive 2 units/enter identities → blank or 2→1→2 slices device draft irreversibly. ReceiptFlow.updateQuantity. | Twenty line correction | Implemented: retain all in-memory rows, active prefix alone rendered/validated/submitted. Purchase-orders workspace + test. | Blank/shrink/re-expand retains IMEI2/zeros/conditions; reduced receipt sends active rows only. |
+| C20 | Mounted direct-purchase selector lost A after actual refresh marks A inactive; reactivation still has no selection while identifiers/cost remain. PurchaseForm selector. | Twenty relation selection | Implemented (mounted loss proved): no-clear guard/remembered explicit unavailable identity, purchases workspace + test, disjoint from receipt writer. | Real refresh with retained draft and unavailable identity; no silent substitute; otherwise no change. |
+| C21 | Valid line plus malformed/negative/overprecision second Receive silently omitted second line via quantityPositive filter. ReceiptFlow quantitiesValid. | Meteroid preflight | Implemented: validate every nonblank quantity, valid zero/blank remain omissions; associated error. Same C19 writer. | Invalid forms/above remaining block Continue, correction review and exact frozen pack/cost payload. |
+| C22 | Sale return selectors use live catalog/device names rather than original frozen identity after rename/correction. SalesWorkspace return lines. | Twenty provenance | Implemented: recorded original identity first; current fallback only legacy absent snapshot. Sales workspace + test. | Divergent frozen/live accessory/device/service identity, unchanged original IDs/caps/payload. |
+| C23 | Failed read-only return preview blocks Continue without explanation/retry; cached failed preview can allow stale review. SalesWorkspace returnPreview. Exact entitlements/inspection already present. | Meteroid adjustments | Implemented: explicit preview loading/failure/targeted retry and consistent readiness; same C22 source/test owner. No calculation/policy change. | Initial/cached preview failure blocks progression, retry preserves original/items and uses exact server net, including zero. No financial POST until explicit confirmation. |
+| C24 | Coverage search/paging/retained selection already implemented; no further concrete harm. WarrantyWorkspace. | Twenty relationship detail | Already satisfied in sampled scope. | Existing warranty search/selection/role coverage; no recount. |
+| C25 | Rebase drops unsaved inputs without explicit loss warning; saved counts retained but require recount. StocktakesWorkspace rebase; backend rebase_session. | Twenty state actions | Implemented: confirm when unsaved entries exist, explain discarded entries/saved recount; source + test. Reject auto-preserving stale counts. | Cancel retains values, confirm same version, failed rebase retains values, success clears only unsaved draft. |
+| C26 | Cancelled transfer treated nonterminal exposes impossible receive/return/loss; draft qty input ignored by full Dispatch. TransfersWorkspace settled/legQty. | Twenty state actions | Implemented: cancelled terminal, draft quantity read-only/full-dispatch explanation; source + test. | Cancelled has no mutations; draft no misleading editable qty; dispatched partial actions and roles unchanged. |
+| C27 | Draft item B while panels still loaded A hides mutation target; generic headers. LotsWorkspace activeVariant. | Midday filter feedback | Implemented: explicit loaded identity + drafted mismatch/Load instruction; source + test. | Draft B never relabels A; mutation still A; Load B explicitly changes identity; disappearance recoverable. |
+
+### Phase review and targeted verification
+
+All test commands below ran in `frontend/` with suffix `--maxWorkers=1 --no-file-parallelism`. Each modified frontend source/test was formatted using `pnpm exec vp fmt <owned paths>`; parent ran `cargo fmt` in `backend/` with no backend diff. Scoped lint additionally passed for purchasing and stocktakes. Consolidated Impeccable detector returned `[]` (planning/direct purchases had their own earlier clean runs).
+
+| Phase | Writer(s) → independent reviewer | Exact command before the common suffix | Final result / added cases |
+| --- | --- | --- | --- |
+| 6 | `scout_sale` → `review_phase6` | `pnpm test src/features/sell/sell-workspace.test.tsx src/features/sell/sale-workspace-provider.test.tsx` | 60 passed / 2 files; 17 added; PASS |
+| 7 | `writer_phase7` → `review_phase7` | `pnpm test src/features/sales/sales-planning-workspace.test.tsx` | 16 passed; 5 added; OK with notes |
+| 8 | `writer_phase8_receipt`, `writer_phase8_purchase` → `review_phase8` | `pnpm test src/features/purchases/purchase-orders-workspace.test.tsx`; `pnpm test src/features/purchases/purchases-workspace.test.tsx` | 16 + 21 passed; 8 + 2 added; OK with notes |
+| 9 | `writer_phase9` → `review_phase9` | `pnpm test src/features/sales/sales-workspace.test.tsx` | 14 passed; 6 added; OK |
+| 10 | `writer_phase10_stocktake`, `writer_phase10_transfer`, `writer_phase10_lots` → `review_phase10` | `pnpm test src/features/inventory/stocktakes-workspace.test.tsx`; `pnpm test src/features/inventory/transfers-workspace.test.tsx`; `pnpm test src/features/inventory/lots-workspace.test.tsx` | 23 + 14 + 9 passed; 5 + 8 + 3 added; PASS |
+
+Total targeted final results: 173 passed across 9 existing test files, 54 new cases. Early failures are retained, not called passes: Phase 6 locator failures and an accidental unrelated test edit were corrected after reviewer BLOCK; original service double-click semantics were restored and actual repeated device Enter covered. C20 intentionally failed baseline reproduction (1 failed / 19 skipped), then its new test used the real button role. Receipt test removed an unsupported query option. Phase 9 corrected invalid missing-identity fixtures and the expected null cash-session field; no transport normalization helper remained. Phase 10 had no failed tests; Lots repeated its suite after strengthening the B payload assertion. Assertions were not weakened.
+
+Artifacts: `/tmp/kawave-batch-b-20261007/` contains baseline SHA-256 manifest, preserved temporary plan, per-phase actual patches and source-hash receipts. These temporary paths require rechecking before reuse. Normal gate receipt/log and final source seal are recorded below.
+
+### Remaining acceptance and owner scope
+
+Eleven candidates implemented, three already satisfied, C18 deferred; none of this is Gate B acceptance or deployment. Supervisor owns full verification, both dependency audits, all 254 real DB/PDF checks and browser checks including immutable sale lost-response retry/readback, pending navigation, receipt draft refresh/correction, preview recovery, rebase cancellation/stale version, transfer roles/states and loaded Lots target. Hardware scanner/camera, providers and owner/accountant business acceptance remain pending.
+
+Phase 7 review explicitly leaves pre-existing child-originated pending navigation and immutable uncertain-fulfillment payload recovery unresolved; parent pending locks do not certify those paths. No new financial retry policy was invented. C18 needs a concrete staff problem and agreed originating-route contract before expansion. Fresh upstream comparisons remain unavailable. These are supervisor scope decisions, not permission to expand this diff.
+
+### Normal gate
+
+The single root `./scripts/verify-local.sh` invocation **failed, exit 101** (7 October 16:42:41–16:42:44 UTC). Backend formatting and warning-denying clippy passed; Rust library result: **270 passed, 9 failed, 254 ignored**. All nine failures are unchanged-source sandbox `PermissionDenied: Operation not permitted` on loopback socket binding: five `email::transport` Resend fixture cases, three `test_support` host-protocol probes, and `live_tests::open_period_list_is_cashier_safe_and_full_list_stays_books_only`. No assertions or backend code were changed to bypass them. Root sequencing therefore did not reach CLI/frontend/Python. This is a failed normal gate, not a composed pass.
+
+Remaining normal checks were executed separately:
+
+| Exact command / cwd | Result |
+| --- | --- |
+| `cargo test --locked --bin khanect-migrate-business` / `backend/` | 1 CLI test passed, exit 0 |
+| `bash scripts/ci-checks.sh python` / repository | 32 passed, exit 0 |
+| `bash scripts/ci-checks.sh frontend` / repository | Interrupted at frozen install: `registry.npmjs.org` blocked by sandbox allowlist; process no longer present, exit code unavailable. Preliminary typecheck then lacked the removed compiler bin. |
+| `pnpm install --offline --frozen-lockfile` / `frontend/` | Restored exactly locked dependencies, exit 0; 351 reused, 0 downloaded; lockfile unchanged |
+| `pnpm run typecheck` / `frontend/` | Passed, exit 0 after cache restore |
+| `pnpm run lint` / `frontend/` | Initial two new fixture TS2322 failures; one bounded test-type repair then passed with zero warnings |
+| `pnpm run design:lint` / `frontend/` | Passed; 0 errors/0 warnings, tokens match |
+| `pnpm exec vp fmt --check` / `frontend/` | Passed, 408 files |
+| `pnpm exec vp test --run --maxWorkers=1 --no-file-parallelism` / `frontend/` | **876 passed / 107 files**, exit 0; 223.54s |
+| `pnpm run build` / `frontend/` | Passed, exit 0 |
+
+The lint repair changed only fixture types to canonical `DocumentLineView[]` and nullable/string originating ID; values/assertions and production bytes stayed identical. Scoped format/lint and 14 return tests passed; `review_phase9` independently returned OK on the exact extra diff. No second repair round was needed. Existing jsdom scrollTo diagnostics in the all-frontend test log are not lint failures.
+
+Receipts/logs: `verify-local{.log,-receipt.json}`, `normal-backend-cli{.log,-receipt.json}`, `normal-python{.log,-receipt.json}`, interrupted `normal-frontend{.log,-receipt.json}`, `normal-frontend-checks{.log,-receipt.json}`, final `normal-frontend-repair1{.log,-receipt.json}`, `phase9-type-repair1{.patch,-receipt.json}` under the artifact root. The interrupted install created a new 48 KB `.pnpm-store` with three index database files; parent inspected and preserved it as `generated-pnpm-store/` outside the diff. No cache or unrelated work was deleted.
+
+Final scope: **22 tracked files changed** (18 frontend source/test files, DESIGN and three status/refinement documents), no untracked/staged files, HEAD unchanged. Baseline hashes confirm tracked backend, environment templates, migrations, dependencies, generated files and unrelated source unchanged; no command edited `backend/.env`. `git diff --check` and local Markdown link/status checks passed; final patch/hash seal is in `batch-b-final.patch` / `final-source-manifest.json`.
+
+No focused comparison base is used. Full suite, dependency audits, all 254 ignored integration/PDF tests and Docker/browser Gate B were **not run**. Supervisor must repeat normal backend checks in a socket-capable environment and perform Gate B before acceptance/Phase 11. No production, physical hardware or financial-owner acceptance is claimed.
+
+### Supervisor corrections — 7 October 2026
+
+Supervisor authorized eight bounded corrections, no commit or Rust/socket/full gate. Three disjoint writers (`repair_sale_money` high; planning and inventory/returns medium) completed; independent high financial and medium UI reviewers returned PASS. Initial 409 rollback classification below supersedes earlier blanket-conflict uncertainty wording; Money retry-after-unknown remains the existing open owner decision.
+
+| Item | Correction / regression evidence |
+| --- | --- |
+| 1 | Sale/Money initial 409 `conflict`, `period_closed`, `version_conflict` release editing; advisory transaction key lock/replay precedes business validation. Mismatch/unknown codes and every later rejection after uncertainty remain locked. Initial accessory-stock rejection permits Back/cart correction; Money period rejection permits tender correction. |
+| 2 | Hide raw sale error while uncertain, including a later definite rejection; unknown guidance remains. |
+| 3 | Initial Post again waits for `checkoutPending`; uncertain exact retry stays available. Existing real deferred cart-edit regression asserts navigation blocked and zero sale POSTs. |
+| 4 | Shared synchronous ref claims Issue/Accept/Cancel/Fulfill before mutate and releases after awaited refresh/settlement. Real double-click and same-render burst each send one Accept. |
+| 5 | Original device `user.dblClick(add)` case restored byte-for-byte from HEAD; repeated pending Enter is a separate test. |
+| 6 | Separate last display session retains the rebase version through exit animation; actionable/session guards unchanged. Test holds installed Base UI animation and observes mounted closing description. |
+| 7 | Read-only draft dispatch quantity uses `<bdi dir="ltr">`; exact decimal text unchanged and asserted. |
+| 8 | One shared preview loading/error/retry block remains visible across item/refund/review steps. Refund/review-origin failures retain selection/tender, block financial POST and allow targeted retry; existing invalid-step rewind unchanged. |
+
+Combined final result: **181 passed / 7 files, 0 failed/0 skipped** — sale 59, provider 9, Money 42, planning 18, stocktakes 23, transfers 14, returns 16. Twenty new cases (sale 8, Money 8, planning 2, returns 2), plus strengthened existing cases. Regression probes deliberately failed original behavior: planning render-only guard 1 failed/17 skipped; original rebase description 1 failed/22 skipped. Final source was restored before passing runs; no assertions weakened.
+
+In `frontend/`, authors ran `pnpm exec vp fmt` on their owned source/tests. Parent ran the seven named suites using `pnpm test` with `--maxWorkers=1 --no-file-parallelism --reporter=json --outputFile=/tmp/kawave-batch-b-supervisor-fixes-20261007/affected-tests.json`, then `pnpm exec tsc -b`, `pnpm run lint` (zero warnings), `pnpm run design:lint` (zero errors/warnings), and scoped `pnpm exec vp fmt --check` (12 files): all exit 0. Exact expanded commands/PIDs/results are in `frontend-checks-receipt.json` and log; JSON test counts and final hashes/patch are preserved under `/tmp/kawave-batch-b-supervisor-fixes-20261007/`. Mechanical design detector returned `[]`.
+
+Repair-only scope: twelve frontend source/test files plus DESIGN/evidence; previous overlay preserved. No backend/environment/dependency/migration/shared primitive changes, staged/untracked files, commit/push/branch/worktree or runtime start. Prior failed normal-gate evidence remains historical; this frontend repair pass does not certify full-suite/browser Gate B. Supervisor owns that gate and remaining uncertainty decisions.
