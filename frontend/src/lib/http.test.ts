@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { apiRequest, apiText, readCsrfToken } from "./http"
+import { apiRequest, apiText, isDefiniteRejection, readCsrfToken } from "./http"
 import { BusinessScopeController } from "./business-scope"
 import { ApiRequestError } from "./http"
 
@@ -195,5 +195,92 @@ describe("HTTP revision and workspace recovery", () => {
     expect(
       (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].signal
     ).toBe(controller.signal)
+  })
+})
+
+describe("definite application rejection", () => {
+  const basePairs: readonly (readonly [number, string])[] = [
+    [400, "validation_failed"],
+    [401, "unauthenticated"],
+    [403, "forbidden"],
+    [403, "csrf_rejected"],
+    [404, "not_found"],
+    [409, "conflict"],
+    [409, "period_closed"],
+    [409, "version_conflict"],
+  ]
+
+  it.each(basePairs)("recognizes only %s %s", (status, code) => {
+    expect(
+      isDefiniteRejection(new ApiRequestError("rejected", status, code))
+    ).toBe(true)
+    for (const mismatchedStatus of [0, 400, 401, 403, 404, 409, 500, 503]) {
+      if (mismatchedStatus === status) continue
+      expect(
+        isDefiniteRejection(
+          new ApiRequestError("uncertain", mismatchedStatus, code),
+          { 400: [code], 401: [code], 403: [code], 404: [code], 409: [code] }
+        )
+      ).toBe(false)
+    }
+  })
+
+  it.each([400, 409, 500, 503])(
+    "keeps unknown codes and key mismatches uncertain at %s",
+    (status) => {
+      expect(
+        isDefiniteRejection(
+          new ApiRequestError("unknown", status, "unknown_code")
+        )
+      ).toBe(false)
+      expect(
+        isDefiniteRejection(
+          new ApiRequestError("mismatch", status, "idempotency_mismatch"),
+          { 400: ["idempotency_mismatch"], 409: ["idempotency_mismatch"] }
+        )
+      ).toBe(false)
+    }
+  )
+
+  it.each([0, 400, 409, 500, 503])(
+    "requires the explicit journal opt-in and HTTP 400 at %s",
+    (status) => {
+      const error = new ApiRequestError(
+        "unbalanced",
+        status,
+        "unbalanced_journal"
+      )
+      expect(isDefiniteRejection(error)).toBe(false)
+      expect(isDefiniteRejection(error, { 400: ["unbalanced_journal"] })).toBe(
+        status === 400
+      )
+    }
+  )
+
+  it.each([0, 400, 409, 500, 503])(
+    "requires the explicit team opt-in and HTTP 409 at %s",
+    (status) => {
+      const error = new ApiRequestError(
+        "last admin",
+        status,
+        "last_active_admin"
+      )
+      expect(isDefiniteRejection(error)).toBe(false)
+      expect(isDefiniteRejection(error, { 409: ["last_active_admin"] })).toBe(
+        status === 409
+      )
+      expect(isDefiniteRejection(error, { 400: ["unbalanced_journal"] })).toBe(
+        false
+      )
+    }
+  )
+
+  it.each([
+    new TypeError("Failed to fetch"),
+    { status: 400, code: "validation_failed" },
+    null,
+    undefined,
+  ])("keeps non-API errors uncertain", (error: unknown) => {
+    expect(isDefiniteRejection(error)).toBe(false)
   })
 })

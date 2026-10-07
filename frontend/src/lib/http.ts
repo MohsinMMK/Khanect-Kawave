@@ -28,6 +28,46 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** Exact application rejection pairs prove an initial command did not commit.
+ * Callers must retain any earlier uncertainty even after a definite rejection.
+ * Domain additions opt in by status; key mismatches always stay uncertain.
+ */
+export function isDefiniteRejection(
+  error: unknown,
+  extraCodes: Readonly<
+    Partial<Record<400 | 401 | 403 | 404 | 409, readonly string[]>>
+  > = {}
+): boolean {
+  if (!(error instanceof ApiRequestError)) return false
+  switch (error.code) {
+    case "validation_failed":
+      return error.status === 400
+    case "unauthenticated":
+      return error.status === 401
+    case "forbidden":
+    case "csrf_rejected":
+      return error.status === 403
+    case "not_found":
+      return error.status === 404
+    case "conflict":
+    case "period_closed":
+    case "version_conflict":
+      return error.status === 409
+    case "idempotency_mismatch":
+      return false
+    default:
+      if (
+        error.status !== 400 &&
+        error.status !== 401 &&
+        error.status !== 403 &&
+        error.status !== 404 &&
+        error.status !== 409
+      )
+        return false
+      return extraCodes[error.status]?.includes(error.code) ?? false
+  }
+}
+
 const CSRF_COOKIE = "khanect_csrf"
 
 export function readCsrfToken(

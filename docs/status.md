@@ -1,5 +1,38 @@
 # Current project status
 
+## 7 October local Batch C implementation
+
+Phases 11–14 are **implemented, reviewed, awaiting Gate C** on `main` baseline
+`761dd22`, with an uncommitted diff. Phase 15 delivered the readiness report and
+awaits Gate C. Till reconciliation, movement and close share
+an explicit retained session; close now requires a period. Unknown till/journal
+outcomes retain the exact command/key for explicit retry, while definite initial
+rejections release correction. Account prerequisites show targeted retry and dues
+results identify their applied receivable/payable side. Invited Full name errors
+focus the matching field. Managed Team changes retain unknown attempts, review
+refreshed versions explicitly and guard Settings navigation with correct focus
+restoration. Readiness states recorded stock activity rather than verified opening
+balances. No accounting/stock policy, migration or new environment variable.
+
+The 8 October supervisor corrections restore Open after verified till closure/removal,
+clear old till errors, name review periods/accounts and explain disabled Settings
+Close during a pending/unknown Team change. Focused frontend verification passed
+293 tests across 7 files, plus the repaired Accounting suite's 41-test rerun;
+formatting, `tsc -b`, zero-warning lint and design lint passed. No Rust/socket or
+browser gate was rerun.
+
+The 7 October pre-correction targeted checks passed 168 frontend tests (95 new)
+and two new Rust units. One
+existing ignored readiness DB regression was strengthened and compiled, not run.
+The sole normal gate failed (272 passed/9 failed/254 ignored) on unchanged
+sandbox socket tests. Separate 7 October frontend checks/build and 991 tests across
+108 files, 1 CLI test and 32 Python tests passed after one bounded lint repair. The
+[Batch C ledger](refinement/pos-source-refinement-evidence.md#batch-c--7-october-2026)
+records exact commands, failures and separated readiness layers. Full Gate C,
+audits, DB/PDF and browser acceptance belong to the supervisor; Gate B browser
+cases remain open. This is local implementation, not deployment, hardware or
+owner/accountant/legal acceptance. Earlier dated sections below remain historical.
+
 ## 7 October local Batch B implementation
 
 Phases 6–10 are **implemented, reviewed, awaiting Gate B** on `main` at

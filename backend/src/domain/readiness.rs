@@ -118,15 +118,7 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
         "Open accounting",
         "/accounting",
     );
-    push_step(
-        &mut steps,
-        "opening_stock",
-        "Record verified opening stock",
-        row.try_get::<i64, _>("stock_events")? > 0,
-        "Opening stock is optional when starting from a real purchase; never seed placeholder data.".into(),
-        "Review opening balance",
-        "/accounting",
-    );
+    steps.push(stock_activity_step(row.try_get::<i64, _>("stock_events")?));
     for (id, label, ready, description, action_label, action_href) in [
         (
             "purchase",
@@ -246,6 +238,17 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
     })
 }
 
+fn stock_activity_step(stock_events: i64) -> ReadinessStep {
+    ReadinessStep {
+        id: "opening_stock",
+        label: "Stock activity is recorded",
+        status: if stock_events > 0 { "observed" } else { "missing" },
+        description: "This fact counts stock activity from unreversed posted documents. Opening stock is optional when starting from a real purchase; this does not verify opening balances or their accuracy. Never seed placeholder data.".into(),
+        action_label: "Review accounting",
+        action_href: "/accounting",
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn push_step(
     steps: &mut Vec<ReadinessStep>,
@@ -288,4 +291,33 @@ fn push_optional_step(
         action_label,
         action_href,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stock_activity_step;
+
+    #[test]
+    fn stock_activity_requires_a_recorded_event() {
+        let step = stock_activity_step(0);
+        assert_eq!(step.id, "opening_stock");
+        assert_eq!(step.status, "missing");
+        assert_eq!(step.action_label, "Review accounting");
+        assert_eq!(step.action_href, "/accounting");
+    }
+
+    #[test]
+    fn recorded_stock_activity_does_not_certify_opening_balances() {
+        let step = stock_activity_step(1);
+        assert_eq!(step.id, "opening_stock");
+        assert_eq!(step.status, "observed");
+        assert_eq!(step.label, "Stock activity is recorded");
+        assert!(step.description.contains("real purchase"));
+        assert!(step.description.contains("Opening stock is optional"));
+        assert!(
+            step.description
+                .contains("does not verify opening balances or their accuracy")
+        );
+        assert!(step.description.contains("Never seed placeholder data"));
+    }
 }

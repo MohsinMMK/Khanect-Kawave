@@ -1,4 +1,5 @@
 import { SidebarProvider } from "@/components/ui/sidebar"
+import { useEffect, useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createMemoryHistory,
@@ -9,6 +10,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -21,6 +23,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { ThemeProvider } from "@/components/theme-provider"
 import { APPEARANCE_STORAGE_KEY } from "@/lib/appearance"
 import { keys } from "@/lib/query-keys"
+import { sessionRuntime } from "@/lib/session-runtime"
+import { SessionWorkspaceBoundary } from "@/lib/session-workspace"
+import type { BusinessMember, BusinessTeam } from "@/lib/business-access"
 import type {
   InventoryLocation,
   LocalReadiness,
@@ -30,31 +35,34 @@ import type {
 } from "@/lib/types"
 
 import { SettingsWorkspace } from "./settings-workspace"
+import type { SettingsSection } from "./settings-model"
 
-const authState = { role: "owner" as Role, managed: false }
+const authState = { role: "owner" as Role, managed: false, runtime: false }
 
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
-    user: {
-      id: "u-owner",
-      username: "owner",
-      role: authState.role,
-      ...(authState.managed
-        ? {
-            identity: {
-              kind: "managed",
-              email: "admin@example.test",
-              email_verified: true,
-              display_name: "Admin",
-            },
-            current_business: {
-              business_id: "business-test",
-              display_name: "Business test",
-            },
-            capabilities: ["member_manage"],
-          }
-        : {}),
-    },
+    user: authState.runtime
+      ? sessionRuntime.getSnapshot().user
+      : {
+          id: "u-owner",
+          username: "owner",
+          role: authState.role,
+          ...(authState.managed
+            ? {
+                identity: {
+                  kind: "managed",
+                  email: "admin@example.test",
+                  email_verified: true,
+                  display_name: "Admin",
+                },
+                current_business: {
+                  business_id: "business-test",
+                  display_name: "Business test",
+                },
+                capabilities: ["member_manage"],
+              }
+            : {}),
+        },
     isLoading: false,
     isError: false,
     login: vi.fn(),
@@ -67,11 +75,13 @@ afterEach(() => {
   window.localStorage.clear()
   document.documentElement.classList.remove("light", "dark")
   document.documentElement.dir = "ltr"
+  sessionRuntime.adopt(null, true)
 })
 
 beforeEach(() => {
   authState.role = "owner"
   authState.managed = false
+  authState.runtime = false
 })
 
 function json(data: unknown, status = 200) {
@@ -859,5 +869,876 @@ describe("SettingsWorkspace", () => {
     expect(
       screen.getByText("multi-location transfers, stocktakes, and expiry")
     ).toBeInTheDocument()
+  })
+})
+
+describe("Settings managed Team task ownership", () => {
+  type TeamRequestBody = {
+    role: string
+    status: string
+    expected_membership_version: number
+    idempotency_key: string
+    current_password: string
+  }
+  type TeamWrite = {
+    path: string
+    business: string | null
+    body: TeamRequestBody
+  }
+  const memberA: BusinessMember = {
+    identity_id: "member-a",
+    email: "member@example.test",
+    display_name: "Member A",
+    role: "cashier",
+    status: "active",
+    membership_version: 7,
+  }
+  const memberB: BusinessMember = {
+    ...memberA,
+    identity_id: "member-b",
+    display_name: "Member B",
+    membership_version: 12,
+  }
+  function responseGate() {
+    let resolve!: (response: Response) => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<Response>((yes, no) => {
+      resolve = yes
+      reject = no
+    })
+    return { promise, resolve, reject }
+  }
+  function teamLedger() {
+    const state = {
+      reads: [] as { path: string; business: string | null }[],
+      writes: [] as TeamWrite[],
+      gates: [] as ReturnType<typeof responseGate>[],
+      teams: {
+        "business-test": { members: [memberA], invitations: [] },
+        "team-business-a": { members: [memberA], invitations: [] },
+        "team-business-b": { members: [memberB], invitations: [] },
+      } as Record<string, BusinessTeam>,
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, options?: RequestInit) => {
+        const path = new URL(input, "http://localhost").pathname
+        const business = new Headers(options?.headers).get(
+          "X-Kawave-Expected-Business"
+        )
+        if (options?.method === "PATCH" || options?.method === "POST") {
+          if (typeof options.body !== "string")
+            throw new Error("Team requests must send a JSON string body.")
+          state.writes.push({
+            path,
+            business,
+            body: JSON.parse(options.body) as TeamRequestBody,
+          })
+          const gate = responseGate()
+          state.gates.push(gate)
+          return gate.promise
+        }
+        state.reads.push({ path, business })
+        if (path === "/api/settings") return json(baseSettings)
+        if (path === "/api/business/team")
+          return json(state.teams[business ?? "business-test"])
+        return json([])
+      })
+    )
+    return state
+  }
+  function renderGuardedSettings(boundary = false) {
+    let updateInitialSection: ((section: SettingsSection) => void) | undefined
+    function SettingsRoute() {
+      const [requestedSection, setRequestedSection] =
+        useState<SettingsSection>("team")
+      useEffect(() => {
+        updateInitialSection = setRequestedSection
+        return () => {
+          updateInitialSection = undefined
+        }
+      }, [])
+      return <SettingsWorkspace initialSection={requestedSection} />
+    }
+    let activeClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    const rootRoute = createRootRoute({
+      component: () =>
+        boundary ? (
+          <SessionWorkspaceBoundary>
+            {(client) => {
+              activeClient = client
+              return (
+                <ThemeProvider>
+                  <Outlet />
+                </ThemeProvider>
+              )
+            }}
+          </SessionWorkspaceBoundary>
+        ) : (
+          <ThemeProvider>
+            <QueryClientProvider client={activeClient}>
+              <Outlet />
+            </QueryClientProvider>
+          </ThemeProvider>
+        ),
+    })
+    const settingsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/settings",
+      component: SettingsRoute,
+    })
+    const homeRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/",
+      component: () => <p>Home after settings</p>,
+    })
+    const history = createMemoryHistory({ initialEntries: ["/settings"] })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([settingsRoute, homeRoute]),
+      history,
+    })
+    return {
+      history,
+      generationClient: () => activeClient,
+      requestInitialSection: (section: SettingsSection) => {
+        if (!updateInitialSection)
+          throw new Error("The Settings host has not mounted.")
+        updateInitialSection(section)
+      },
+      ...render(
+        <SidebarProvider>
+          <RouterProvider router={router} />
+        </SidebarProvider>
+      ),
+    }
+  }
+  async function editManagedMember(
+    user: ReturnType<typeof userEvent.setup>,
+    password = "initial-step-up"
+  ) {
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Change access for member@example.test",
+      })
+    )
+    await user.selectOptions(screen.getByLabelText("Role"), "accountant")
+    await user.selectOptions(
+      screen.getByLabelText("Access status"),
+      "suspended"
+    )
+    await user.type(screen.getByLabelText("Your current password"), password)
+  }
+  async function attemptSettingsDismissal(
+    user: ReturnType<typeof userEvent.setup>
+  ) {
+    const task = screen.getByRole("dialog", { name: "Settings" })
+    const titleClose = within(task).getByRole("button", { name: "Close" })
+    expect(titleClose).toBeDisabled()
+    expect(titleClose).toHaveAttribute(
+      "aria-describedby",
+      "settings-team-lock-reason"
+    )
+    const reason = screen.getByText(
+      /Settings stays open while this Team change/
+    )
+    expect(reason).toBeVisible()
+    expect(reason.closest('[aria-live="polite"]')).not.toBeNull()
+    await user.click(titleClose)
+    await user.keyboard("{Escape}")
+    expect(reason).toBeVisible()
+    const overlay = document.querySelector<HTMLElement>(
+      '[data-slot="dialog-overlay"]'
+    )
+    if (!overlay) throw new Error("Settings dialog overlay is unavailable.")
+    await user.click(overlay)
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBe(task)
+    expect(task).toBeVisible()
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  }
+  async function attemptSectionChange(
+    user: ReturnType<typeof userEvent.setup>,
+    mode: "desktop" | "phone"
+  ) {
+    if (mode === "desktop") {
+      const rail = screen.getByRole("navigation", { name: "Settings sections" })
+      expect(
+        within(rail).getByRole("button", { name: "Appearance" })
+      ).toBeDisabled()
+      fireEvent.click(within(rail).getByRole("button", { name: "Appearance" }))
+    } else {
+      const selector = screen.getByLabelText("Section")
+      expect(selector).toBeDisabled()
+      await user.click(selector)
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
+      expect(selector).toHaveTextContent("Team")
+    }
+  }
+
+  it("guards initialSection prop changes with retained dirty proposal and explicit Keep or Discard", async () => {
+    authState.managed = true
+    const state = teamLedger()
+    const user = userEvent.setup()
+    const { history, requestInitialSection } = renderGuardedSettings()
+    await editManagedMember(user)
+    const proposal = screen.getByRole("form", {
+      name: "Change access for member@example.test",
+    })
+    await act(async () => requestInitialSection("system"))
+    const discard = await screen.findByRole("alertdialog", {
+      name: "Discard team changes?",
+    })
+    expect(history.location.pathname).toBe("/settings")
+    expect(screen.getByLabelText("Role")).toHaveValue("accountant")
+    expect(screen.getByLabelText("Access status")).toHaveValue("suspended")
+    expect(screen.getByLabelText("Your current password")).toHaveValue(
+      "initial-step-up"
+    )
+    expect(state.writes).toEqual([])
+    await user.click(
+      within(discard).getByRole("button", { name: "Keep editing" })
+    )
+    expect(
+      screen.getByRole("form", {
+        name: "Change access for member@example.test",
+      })
+    ).toBe(proposal)
+    await act(async () => requestInitialSection("team"))
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Section")).toHaveTextContent("Team")
+    expect(
+      screen.getByRole("form", {
+        name: "Change access for member@example.test",
+      })
+    ).toBe(proposal)
+    await act(async () => requestInitialSection("system"))
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Discard team changes?",
+        })
+      ).getByRole("button", { name: "Discard changes" })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "System information" })
+    ).toBeVisible()
+    expect(screen.getByLabelText("Section")).toHaveTextContent("System")
+    expect(
+      screen.queryByRole("form", {
+        name: "Change access for member@example.test",
+      })
+    ).not.toBeInTheDocument()
+    expect(state.writes).toEqual([])
+    await act(async () => requestInitialSection("team"))
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Change access for member@example.test",
+      })
+    )
+    expect(screen.getByLabelText("Role")).toHaveValue("cashier")
+    expect(screen.getByLabelText("Access status")).toHaveValue("active")
+    expect(screen.getByLabelText("Your current password")).toHaveValue("")
+  })
+
+  it.each(["pending", "unknown"] as const)(
+    "%s command blocks initialSection prop navigation without abandoning the original request",
+    async (outcome) => {
+      authState.managed = true
+      const state = teamLedger()
+      const user = userEvent.setup()
+      const { history, requestInitialSection } = renderGuardedSettings()
+      await editManagedMember(user)
+      const proposal = screen.getByRole("form", {
+        name: "Change access for member@example.test",
+      })
+      await user.click(screen.getByRole("button", { name: "Confirm change" }))
+      await waitFor(() => expect(state.writes).toHaveLength(1))
+      if (outcome === "unknown") {
+        await act(async () =>
+          state.gates[0].reject(new TypeError("lost after dispatch"))
+        )
+        await screen.findByText(/Retry uses the same request/)
+      }
+      for (const section of ["system", "team", "appearance"] as const) {
+        await act(async () => requestInitialSection(section))
+        expect(history.location.pathname).toBe("/settings")
+        expect(
+          screen.getByRole("form", {
+            name: "Change access for member@example.test",
+          })
+        ).toBe(proposal)
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+        expect(screen.getByLabelText("Section")).toHaveTextContent("Team")
+        expect(screen.getByLabelText("Role")).toHaveValue("accountant")
+        expect(screen.getByLabelText("Role")).toBeDisabled()
+        expect(screen.getByLabelText("Access status")).toHaveValue("suspended")
+        expect(
+          screen.getByRole("button", { name: "Close review" })
+        ).toBeDisabled()
+        expect(state.writes).toHaveLength(1)
+      }
+      expect(state.writes[0]).toMatchObject({
+        path: "/api/business/members/member-a",
+        business: "business-test",
+        body: {
+          role: "accountant",
+          status: "suspended",
+          expected_membership_version: 7,
+          current_password: "initial-step-up",
+        },
+      })
+      if (outcome === "unknown") {
+        await user.type(
+          screen.getByLabelText("Your current password"),
+          "new-step-up"
+        )
+        await user.click(screen.getByRole("button", { name: "Retry change" }))
+        expect(state.writes[1]).toEqual({
+          ...state.writes[0],
+          body: { ...state.writes[0].body, current_password: "new-step-up" },
+        })
+        await act(async () =>
+          state.gates[1].resolve(
+            json({
+              ...memberA,
+              role: "accountant",
+              status: "suspended",
+              membership_version: 8,
+            })
+          )
+        )
+      } else
+        await act(async () =>
+          state.gates[0].resolve(
+            json({
+              ...memberA,
+              role: "accountant",
+              status: "suspended",
+              membership_version: 8,
+            })
+          )
+        )
+      expect(
+        await screen.findByText(
+          "Access change saved. Affected sessions are revoked."
+        )
+      ).toBeVisible()
+      expect(screen.getByLabelText("Section")).toHaveTextContent("Team")
+    }
+  )
+
+  it.each([
+    { mode: "desktop" as const, outcome: "pending" as const },
+    { mode: "phone" as const, outcome: "pending" as const },
+    { mode: "desktop" as const, outcome: "unknown" as const },
+    { mode: "phone" as const, outcome: "unknown" as const },
+  ])(
+    "$mode preserves $outcome Team command through actual section/title/Escape/backdrop dismissal",
+    async ({ mode, outcome }) => {
+      authState.managed = true
+      vi.stubGlobal("innerWidth", mode === "phone" ? 390 : 1440)
+      const state = teamLedger()
+      const user = userEvent.setup()
+      const { history } = renderGuardedSettings()
+      await editManagedMember(user)
+      const form = screen.getByRole("form", {
+        name: "Change access for member@example.test",
+      })
+      await user.click(screen.getByRole("button", { name: "Confirm change" }))
+      await waitFor(() => expect(state.writes).toHaveLength(1))
+      if (outcome === "unknown") {
+        await act(async () =>
+          state.gates[0].reject(new TypeError("lost after dispatch"))
+        )
+        expect(
+          await screen.findByText(/Retry uses the same request/)
+        ).toBeVisible()
+      }
+      expect(
+        screen.getByRole("button", { name: "Close review" })
+      ).toBeDisabled()
+      await user.click(screen.getByRole("button", { name: "Close review" }))
+      await attemptSectionChange(user, mode)
+      await attemptSettingsDismissal(user)
+      expect(history.location.pathname).toBe("/settings")
+      expect(
+        screen.getByRole("form", {
+          name: "Change access for member@example.test",
+        })
+      ).toBe(form)
+      expect(screen.getByLabelText("Role")).toHaveValue("accountant")
+      expect(screen.getByLabelText("Access status")).toHaveValue("suspended")
+      expect(state.writes).toHaveLength(1)
+      expect(state.writes[0]).toMatchObject({
+        path: "/api/business/members/member-a",
+        business: "business-test",
+        body: {
+          role: "accountant",
+          status: "suspended",
+          expected_membership_version: 7,
+        },
+      })
+      expect(state.reads.some((read) => read.path === "/api/users")).toBe(false)
+      if (outcome === "unknown") {
+        await user.type(
+          screen.getByLabelText("Your current password"),
+          "new-step-up"
+        )
+        await user.click(screen.getByRole("button", { name: "Retry change" }))
+        expect(state.writes[1]).toEqual({
+          ...state.writes[0],
+          body: { ...state.writes[0].body, current_password: "new-step-up" },
+        })
+        await act(async () =>
+          state.gates[1].resolve(
+            json({
+              ...memberA,
+              role: "accountant",
+              status: "suspended",
+              membership_version: 8,
+            })
+          )
+        )
+      } else
+        await act(async () =>
+          state.gates[0].resolve(
+            json({
+              ...memberA,
+              role: "accountant",
+              status: "suspended",
+              membership_version: 8,
+            })
+          )
+        )
+      expect(
+        await screen.findByText(
+          "Access change saved. Affected sessions are revoked."
+        )
+      ).toBeVisible()
+      expect(
+        screen.queryByText(/Settings stays open while this Team change/)
+      ).not.toBeInTheDocument()
+      expect(
+        within(screen.getByRole("dialog", { name: "Settings" })).getByRole(
+          "button",
+          { name: "Close" }
+        )
+      ).toBeEnabled()
+    }
+  )
+
+  it.each(["desktop", "phone"] as const)(
+    "%s stale navigation and Close handlers cannot escape a same-render Team dispatch",
+    async (mode) => {
+      authState.managed = true
+      vi.stubGlobal("innerWidth", mode === "phone" ? 390 : 1440)
+      const state = teamLedger()
+      const user = userEvent.setup()
+      const { history } = renderGuardedSettings()
+      await editManagedMember(user)
+      const confirmButton = screen.getByRole("button", {
+        name: "Confirm change",
+      })
+      const localClose = screen.getByRole("button", { name: "Close review" })
+      const settingsClose = screen.getByRole("button", {
+        name: "Close",
+      })
+      let navigation: HTMLElement
+      if (mode === "phone") {
+        await user.click(screen.getByLabelText("Section"))
+        navigation = await screen.findByRole("option", { name: "Appearance" })
+      } else
+        navigation = within(
+          screen.getByRole("navigation", { name: "Settings sections" })
+        ).getByRole("button", { name: "Appearance" })
+      act(() => {
+        fireEvent.click(confirmButton)
+        fireEvent.click(confirmButton)
+        fireEvent.click(navigation)
+        fireEvent.click(localClose)
+        fireEvent.click(settingsClose)
+      })
+      await waitFor(() => expect(state.writes).toHaveLength(1))
+      expect(history.location.pathname).toBe("/settings")
+      expect(
+        screen.getByRole("form", {
+          name: "Change access for member@example.test",
+        })
+      ).toBeVisible()
+      expect(screen.getByLabelText("Role")).toHaveValue("accountant")
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("heading", { name: "Appearance" })
+      ).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Section")).toHaveTextContent("Team")
+      await act(async () =>
+        state.gates[0].resolve(
+          json({
+            ...memberA,
+            role: "accountant",
+            status: "suspended",
+            membership_version: 8,
+          })
+        )
+      )
+      expect(
+        await screen.findByText(
+          "Access change saved. Affected sessions are revoked."
+        )
+      ).toBeVisible()
+      expect(
+        screen.queryByText(/Settings stays open while this Team change/)
+      ).not.toBeInTheDocument()
+      expect(
+        within(screen.getByRole("dialog", { name: "Settings" })).getByRole(
+          "button",
+          { name: "Close" }
+        )
+      ).toBeEnabled()
+    }
+  )
+
+  it.each(["desktop", "phone", "close"] as const)(
+    "%s dirty transition waits for Keep or explicit Discard and commits the intended destination",
+    async (mode) => {
+      authState.managed = true
+      vi.stubGlobal("innerWidth", mode === "phone" ? 390 : 1440)
+      const state = teamLedger()
+      const user = userEvent.setup()
+      const { history } = renderGuardedSettings()
+      await editManagedMember(user)
+      let trigger: HTMLElement
+      async function requestTransition() {
+        if (mode === "phone") {
+          trigger = screen.getByLabelText("Section")
+          await user.click(trigger)
+          await user.click(
+            await screen.findByRole("option", { name: "Appearance" })
+          )
+        } else {
+          trigger = screen.getByRole("button", {
+            name: mode === "close" ? "Close" : "Appearance",
+          })
+          await user.click(trigger)
+        }
+      }
+      await requestTransition()
+      const discard = await screen.findByRole("alertdialog", {
+        name: "Discard team changes?",
+      })
+      expect(history.location.pathname).toBe("/settings")
+      expect(screen.getByLabelText("Role")).toHaveValue("accountant")
+      expect(screen.getByLabelText("Access status")).toHaveValue("suspended")
+      await user.click(
+        within(discard).getByRole("button", { name: "Keep editing" })
+      )
+      await waitFor(() => expect(trigger).toHaveFocus())
+      expect(
+        screen.getByRole("form", {
+          name: "Change access for member@example.test",
+        })
+      ).toBeVisible()
+      expect(state.writes).toEqual([])
+      await requestTransition()
+      await user.click(
+        within(screen.getByRole("alertdialog")).getByRole("button", {
+          name: "Discard changes",
+        })
+      )
+      if (mode === "close") {
+        await waitFor(() => expect(history.location.pathname).toBe("/"))
+        expect(
+          screen.queryByRole("dialog", { name: "Settings" })
+        ).not.toBeInTheDocument()
+      } else {
+        expect(
+          await screen.findByRole("heading", { name: "Appearance" })
+        ).toBeVisible()
+        expect(
+          screen.queryByRole("form", {
+            name: "Change access for member@example.test",
+          })
+        ).not.toBeInTheDocument()
+        expect(state.writes).toEqual([])
+        await user.click(screen.getByRole("button", { name: "Team" }))
+        await user.click(
+          await screen.findByRole("button", {
+            name: "Change access for member@example.test",
+          })
+        )
+        expect(screen.getByLabelText("Role")).toHaveValue("cashier")
+        expect(screen.getByLabelText("Access status")).toHaveValue("active")
+        expect(screen.getByLabelText("Your current password")).toHaveValue("")
+      }
+    }
+  )
+
+  it.each([
+    { stage: "pending" as const, late: "success" as const },
+    { stage: "pending" as const, late: "rejection" as const },
+    { stage: "unknown" as const, late: "success" as const },
+    { stage: "unknown" as const, late: "rejection" as const },
+  ])(
+    "retires business-A $stage despite local guards and ignores late $late while B remains pending",
+    async ({ stage, late }) => {
+      authState.runtime = true
+      const ownerA = {
+        id: "admin-a",
+        username: "admin",
+        role: "owner" as const,
+        identity: {
+          kind: "managed" as const,
+          email: "admin@example.test",
+          email_verified: true,
+          display_name: "Admin",
+        },
+        current_business: {
+          business_id: "team-business-a",
+          display_name: "Business A",
+        },
+        capabilities: ["member_manage"],
+      }
+      const ownerB = {
+        ...ownerA,
+        id: "admin-b",
+        current_business: {
+          business_id: "team-business-b",
+          display_name: "Business B",
+        },
+      }
+      act(() => sessionRuntime.adopt(ownerA, true))
+      const state = teamLedger()
+      const user = userEvent.setup()
+      const { generationClient, history } = renderGuardedSettings(true)
+      await editManagedMember(user, "business-a-step-up")
+      const clientA = generationClient()
+      await user.click(screen.getByRole("button", { name: "Confirm change" }))
+      await waitFor(() => expect(state.writes).toHaveLength(1))
+      if (stage === "unknown") {
+        await act(async () =>
+          state.gates[0].reject(new TypeError("lost A response"))
+        )
+        await screen.findByText(/Retry uses the same request/)
+        await user.type(
+          screen.getByLabelText("Your current password"),
+          "retry-a-step-up"
+        )
+        await user.click(screen.getByRole("button", { name: "Retry change" }))
+        await waitFor(() => expect(state.writes).toHaveLength(2))
+      }
+      const lateIndex = state.writes.length - 1
+      act(() => sessionRuntime.adopt(ownerB, true))
+      expect(await screen.findByText("Member B")).toBeVisible()
+      const clientB = generationClient()
+      expect(clientB).not.toBe(clientA)
+      expect(
+        screen.queryByText(/Retry uses the same request/)
+      ).not.toBeInTheDocument()
+      await editManagedMember(user, "business-b-step-up")
+      expect(screen.getByLabelText("Your current password")).toHaveValue(
+        "business-b-step-up"
+      )
+      await user.click(screen.getByRole("button", { name: "Confirm change" }))
+      await waitFor(() => expect(state.writes).toHaveLength(lateIndex + 2))
+      const bIndex = lateIndex + 1
+      const readsBeforeLate = state.reads.length
+      await act(async () =>
+        state.gates[lateIndex].resolve(
+          late === "success"
+            ? json({
+                ...memberA,
+                role: "accountant",
+                status: "suspended",
+                membership_version: 8,
+              })
+            : json(
+                {
+                  error: {
+                    code: "version_conflict",
+                    message: "Retired A rejection",
+                  },
+                },
+                409
+              )
+        )
+      )
+      expect(history.location.pathname).toBe("/settings")
+      expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Close review" })
+      ).toBeDisabled()
+      expect(screen.getByLabelText("Role")).toHaveValue("accountant")
+      expect(screen.getByLabelText("Your current password")).toHaveValue(
+        "business-b-step-up"
+      )
+      expect(
+        screen.queryByText(
+          "Access change saved. Affected sessions are revoked."
+        )
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText("Retired A rejection")).not.toBeInTheDocument()
+      expect(state.reads).toHaveLength(readsBeforeLate)
+      expect(state.writes[bIndex]).toMatchObject({
+        path: "/api/business/members/member-b",
+        business: "team-business-b",
+        body: {
+          expected_membership_version: 12,
+          current_password: "business-b-step-up",
+        },
+      })
+      expect(
+        JSON.stringify(
+          clientB
+            .getQueryCache()
+            .getAll()
+            .map((query) => query.state.data)
+        )
+      ).not.toContain("member-a")
+      expect(clientA.getQueryCache().getAll()).toHaveLength(0)
+      await act(async () =>
+        state.gates[bIndex].resolve(
+          json({
+            ...memberB,
+            role: "accountant",
+            status: "suspended",
+            membership_version: 13,
+          })
+        )
+      )
+      expect(
+        await screen.findByText(
+          "Access change saved. Affected sessions are revoked."
+        )
+      ).toBeVisible()
+      expect(
+        screen.queryByText(/Settings stays open while this Team change/)
+      ).not.toBeInTheDocument()
+      expect(
+        within(screen.getByRole("dialog", { name: "Settings" })).getByRole(
+          "button",
+          { name: "Close" }
+        )
+      ).toBeEnabled()
+    }
+  )
+})
+
+describe("Settings Team same-business authority retirement", () => {
+  it("retires edited managed Team before same-turn stale confirm when role and capability change", async () => {
+    authState.runtime = true
+    const owner = {
+      id: "u-owner",
+      username: "owner",
+      role: "owner" as const,
+      identity: {
+        kind: "managed" as const,
+        email: "admin@example.test",
+        email_verified: true,
+        display_name: "Admin",
+      },
+      current_business: {
+        business_id: "business-test",
+        display_name: "Business test",
+      },
+      capabilities: ["member_manage"],
+    }
+    act(() => sessionRuntime.adopt(owner, true))
+    const requests: { path: string; method: string }[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const path = new URL(input, "http://localhost").pathname
+        requests.push({ path, method: init?.method ?? "GET" })
+        if (path === "/api/settings") return json(baseSettings)
+        if (path === "/api/business/team")
+          return json({
+            members: [
+              {
+                identity_id: "member-a",
+                email: "member@example.test",
+                display_name: "Member",
+                role: "cashier",
+                status: "active",
+                membership_version: 7,
+              },
+            ],
+            invitations: [],
+          })
+        return json([])
+      })
+    )
+    let activeClient!: QueryClient
+    const rootRoute = createRootRoute({
+      component: () => (
+        <SessionWorkspaceBoundary>
+          {(client) => {
+            activeClient = client
+            return (
+              <ThemeProvider>
+                <Outlet />
+              </ThemeProvider>
+            )
+          }}
+        </SessionWorkspaceBoundary>
+      ),
+    })
+    const settingsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/settings",
+      component: () => <SettingsWorkspace initialSection="team" />,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([settingsRoute]),
+      history: createMemoryHistory({ initialEntries: ["/settings"] }),
+    })
+    render(
+      <SidebarProvider>
+        <RouterProvider router={router} />
+      </SidebarProvider>
+    )
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Change access for member@example.test",
+      })
+    )
+    await user.selectOptions(screen.getByLabelText("Role"), "accountant")
+    await user.type(
+      screen.getByLabelText("Your current password"),
+      "retired-step-up"
+    )
+    const staleConfirm = screen.getByRole("button", { name: "Confirm change" })
+    const staleReload = screen.getByRole("button", { name: "Reload team" })
+    const clientA = activeClient
+    const readsBefore = requests.length
+    act(() => {
+      sessionRuntime.adopt({ ...owner, role: "accountant", capabilities: [] })
+      fireEvent.click(staleConfirm)
+      fireEvent.click(staleReload)
+    })
+    expect(
+      await screen.findByText(
+        "Only a business admin can view and manage this team."
+      )
+    ).toBeVisible()
+    expect(activeClient).not.toBe(clientA)
+    expect(clientA.getQueryCache().getAll()).toHaveLength(0)
+    expect(requests.filter((request) => request.method !== "GET")).toEqual([])
+    expect(requests.slice(readsBefore)).not.toContainEqual({
+      path: "/api/business/team",
+      method: "GET",
+    })
+    expect(
+      screen.queryByRole("form", {
+        name: "Change access for member@example.test",
+      })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByDisplayValue("retired-step-up")
+    ).not.toBeInTheDocument()
   })
 })

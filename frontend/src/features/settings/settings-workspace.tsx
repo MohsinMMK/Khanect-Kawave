@@ -13,7 +13,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { AppSelect } from "@/components/app-select"
 import { QueryGate } from "@/components/query-state"
@@ -32,6 +32,7 @@ import {
   fetchUsers,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { sessionRuntime } from "@/lib/session-runtime"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole, isOwner } from "@/lib/roles"
 import { cn } from "@/lib/utils"
@@ -50,7 +51,11 @@ import { ReadinessSection } from "./settings-readiness"
 import { SystemSection } from "./settings-system"
 import { DeviceInputSection } from "./settings-device-input"
 import { TeamSection } from "./settings-team"
-import { BusinessTeamSection } from "./settings-business-team"
+import {
+  BusinessTeamSection,
+  TeamDiscardDialog,
+  type TeamTaskState,
+} from "./settings-business-team"
 import { WarrantySection } from "./settings-warranty"
 
 const SECTION_OPTIONS: {
@@ -79,6 +84,19 @@ export function SettingsWorkspace({
   initialSection?: SettingsSection
 }) {
   const { user } = useAuth()
+  const [mountedEpoch] = useState(() => sessionRuntime.getSnapshot().epoch)
+  const mounted = useRef(true)
+  const isCurrent = useCallback(
+    () =>
+      mounted.current && sessionRuntime.getSnapshot().epoch === mountedEpoch,
+    [mountedEpoch]
+  )
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const navigate = useNavigate()
   const dialogBodyRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -90,16 +108,57 @@ export function SettingsWorkspace({
       ? (requested as SettingsSection)
       : "shop"
   })
+  const activeSectionRef = useRef(activeSection)
+  const transitionOrigin = useRef<HTMLElement | null>(null)
+  const teamTask = useRef<TeamTaskState>({ dirty: false, locked: false })
+  const [teamTaskState, setTeamTaskState] = useState<TeamTaskState>({
+    dirty: false,
+    locked: false,
+  })
+  const [discardAction, setDiscardAction] = useState<{
+    section?: SettingsSection
+  } | null>(null)
+  const reportTeamTask = useCallback(
+    (state: TeamTaskState) => {
+      if (!isCurrent()) return
+      teamTask.current = state
+      setTeamTaskState(state)
+    },
+    [isCurrent]
+  )
+  const requestDiscard = useCallback(
+    (action: { section?: SettingsSection }, origin?: HTMLElement | null) => {
+      if (!isCurrent()) return
+      transitionOrigin.current =
+        origin ??
+        (document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null)
+      setDiscardAction(action)
+    },
+    [isCurrent]
+  )
   useEffect(() => {
     if (!initialSection) return
     let active = true
     queueMicrotask(() => {
-      if (active) setActiveSection(initialSection)
+      if (
+        !active ||
+        !isCurrent() ||
+        initialSection === activeSectionRef.current ||
+        teamTask.current.locked
+      )
+        return
+      if (teamTask.current.dirty) requestDiscard({ section: initialSection })
+      else {
+        activeSectionRef.current = initialSection
+        setActiveSection(initialSection)
+      }
     })
     return () => {
       active = false
     }
-  }, [initialSection])
+  }, [initialSection, isCurrent, requestDiscard])
   const isOwnerUser = Boolean(user && isOwner(user.role))
   const managedBusiness =
     user?.identity?.kind === "managed" ? user.current_business : undefined
@@ -129,7 +188,25 @@ export function SettingsWorkspace({
     enabled: open && activeSection === "readiness" && isOwnerUser,
   })
 
-  function handleOpenChange(nextOpen: boolean) {
+  function handleOpenChange(nextOpen: boolean, origin?: EventTarget | null) {
+    if (!isCurrent()) return
+    if (!nextOpen) {
+      if (teamTask.current.locked) return
+      if (teamTask.current.dirty) {
+        requestDiscard(
+          {},
+          origin instanceof HTMLElement
+            ? (origin.closest<HTMLElement>('[data-slot="dialog-close"]') ??
+                origin)
+            : null
+        )
+        return
+      }
+    }
+    finishOpenChange(nextOpen)
+  }
+  function finishOpenChange(nextOpen: boolean) {
+    if (!isCurrent()) return
     if (onOpenChange) {
       onOpenChange(nextOpen)
     } else if (!nextOpen) {
@@ -137,15 +214,44 @@ export function SettingsWorkspace({
     }
   }
 
-  function selectSection(section: SettingsSection) {
+  function selectSection(
+    section: SettingsSection,
+    origin?: HTMLElement | null
+  ) {
+    if (!isCurrent()) return
+    if (teamTask.current.locked) return
+    if (section === activeSection) return
+    if (teamTask.current.dirty) {
+      requestDiscard({ section }, origin)
+      return
+    }
+    finishSectionChange(section)
+  }
+  function finishSectionChange(section: SettingsSection) {
+    if (!isCurrent()) return
+    activeSectionRef.current = section
     setActiveSection(section)
     if (dialogBodyRef.current) dialogBodyRef.current.scrollTop = 0
     if (contentRef.current) contentRef.current.scrollTop = 0
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent initialFocus={dialogTitleRef} variant="workspace">
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen, details) =>
+        handleOpenChange(nextOpen, details.event?.target)
+      }
+    >
+      <DialogContent
+        initialFocus={dialogTitleRef}
+        variant="workspace"
+        closeButtonProps={{
+          disabled: teamTaskState.locked,
+          "aria-describedby": teamTaskState.locked
+            ? "settings-team-lock-reason"
+            : undefined,
+        }}
+      >
         <DialogHeader variant="workspace">
           <DialogTitle ref={dialogTitleRef} tabIndex={-1} variant="workspace">
             Settings
@@ -177,8 +283,12 @@ export function SettingsWorkspace({
                     <AppSelect
                       id="settings-section"
                       value={activeSection}
+                      disabled={teamTaskState.locked}
                       onChange={(value) =>
-                        selectSection(value as SettingsSection)
+                        selectSection(
+                          value as SettingsSection,
+                          document.getElementById("settings-section")
+                        )
                       }
                       placeholder="Choose section"
                       options={visibleSections.map(({ value, label }) => ({
@@ -198,6 +308,7 @@ export function SettingsWorkspace({
                         <li key={section.value}>
                           <button
                             type="button"
+                            disabled={teamTaskState.locked}
                             aria-current={
                               activeSection === section.value
                                 ? "page"
@@ -209,7 +320,9 @@ export function SettingsWorkspace({
                                 ? "bg-muted font-semibold text-foreground"
                                 : "font-medium text-foreground/80"
                             )}
-                            onClick={() => selectSection(section.value)}
+                            onClick={(event) =>
+                              selectSection(section.value, event.currentTarget)
+                            }
                           >
                             <HugeiconsIcon
                               icon={section.icon}
@@ -228,6 +341,19 @@ export function SettingsWorkspace({
                     className="@container/settings min-w-0 p-4 md:overflow-y-auto md:p-5"
                     aria-live="polite"
                   >
+                    {activeSection === "team" &&
+                    managedBusiness &&
+                    teamTaskState.locked ? (
+                      <p
+                        id="settings-team-lock-reason"
+                        className="text-sm text-muted-foreground"
+                      >
+                        Settings stays open while this Team change is pending or
+                        its outcome is unknown. Finish the change or retry the
+                        same change before closing Settings or switching
+                        sections.
+                      </p>
+                    ) : null}
                     {activeSection === "shop" ? (
                       managedBusiness && isOwnerUser ? (
                         <BusinessProfileSection
@@ -255,6 +381,7 @@ export function SettingsWorkspace({
                       managedBusiness ? (
                         <BusinessTeamSection
                           key={`${managedBusiness.business_id}:${user!.id}`}
+                          onTaskStateChange={reportTeamTask}
                           businessId={managedBusiness.business_id}
                           staffId={user!.id}
                           currentEmail={user?.identity?.email ?? null}
@@ -290,6 +417,28 @@ export function SettingsWorkspace({
             ) : null}
           </QueryGate>
         </div>
+        <TeamDiscardDialog
+          open={discardAction !== null}
+          finalFocus={() => {
+            if (!isCurrent()) return false
+            return transitionOrigin.current?.isConnected
+              ? transitionOrigin.current
+              : dialogTitleRef.current
+          }}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDiscardAction(null)
+          }}
+          onDiscard={() => {
+            if (!isCurrent() || teamTask.current.locked || !discardAction)
+              return
+            const next = discardAction
+            teamTask.current = { dirty: false, locked: false }
+            setTeamTaskState({ dirty: false, locked: false })
+            setDiscardAction(null)
+            if (next.section) finishSectionChange(next.section)
+            else finishOpenChange(false)
+          }}
+        />
       </DialogContent>
     </Dialog>
   )

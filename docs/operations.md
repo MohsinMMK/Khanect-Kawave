@@ -4,7 +4,7 @@
 
 Owner-only Settings → Readiness reads existing profile, catalog, staff, period, stock, document, till and audit facts. It writes nothing and never creates sample business activity. There is no automatic `ready_for_local_pilot` certification.
 
-The profile check requires an active serialized variant for electronics or quantity variant for general retail. Period check requires an open period covering today. Document/stock facts exclude reversed sources. Till check requires a closed zero-variance session. Audit-row existence does not prove review; final linked-run review stays manual. Return history is optional: never fabricate a return to satisfy a checklist.
+The profile check requires an active serialized variant for electronics or quantity variant for general retail. Period check requires an open period covering today. Document/stock facts exclude reversed sources. The stock step observes recorded stock activity, which can start with a real purchase; it does not verify opening balances or their accuracy. Till check requires a closed zero-variance session. Audit-row existence does not prove review; final linked-run review stays manual. Return history is optional: never fabricate a return to satisfy a checklist.
 
 ## Clean-business rehearsal
 
@@ -13,11 +13,20 @@ Use a disposable database, not protected local or production data:
 1. Confirm profile/capability dependencies; create a separate cashier/accountant login.
 2. Open the applicable period and create a real representative catalog item.
 3. If cutover stock exists, enter verified counts/costs in one balanced opening document. Otherwise begin with a purchase; do not invent opening values.
-4. Post purchase → sale → partial receipt → linked return. Inspect document, journal, stock and party balances. A receipt is collection, not new revenue.
+4. Post purchase → sale → partial receipt, with a linked return only when the representative case requires one. Inspect document, journal, stock and party balances. A receipt is collection, not new revenue.
 5. Open the till before cash activity; count and close it against computed expected cash. Investigate variance rather than forcing a balance.
 6. Review audit and bounded report exports. Record the exact linked workflow, not unrelated historical facts.
 
 Catalog import is preview-first, atomic and nonstock/nonfinancial. Invalid opening data rolls back document, journal, stock, identity and subledger together. Inventory value comes from submitted inventory facts, not extra inventory-account GL lines.
+
+Save a linked-run receipt before calling the rehearsal accepted:
+
+- UTC date, source commit plus uncommitted source manifest, runtime identity, disposable business/profile and actor roles.
+- Exact purchase, sale, receipt, optional return and till IDs; journal/stock/subledger reconciliation and counted-versus-expected cash, using exact QAR values.
+- Applied report/export scope, artifact identity and saved-state readback; audit reviewer, review date and verdict.
+- Failed or skipped steps and reasons, with owner/accountant decisions still pending. Do not include passwords, tokens, payment-card data or unrelated shop data.
+
+Readiness observations cannot supply this receipt. [Release evidence](release.md) is dated; this procedure does not refresh production state. The [real-shop prerequisites below](#before-real-shop-use) remain separate, including authenticated owner workflows, provider delivery, hardware calibration, accounting/statutory approval, offsite/key-loss recovery and external backup-failure alert delivery.
 
 ## Restricted backup/restore scripts
 

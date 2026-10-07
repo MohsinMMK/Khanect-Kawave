@@ -81,7 +81,10 @@ import {
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { useIdempotencyKey } from "@/lib/idempotency"
+import { isDefiniteRejection } from "@/lib/http"
+import { sessionRuntime } from "@/lib/session-runtime"
 import { keys } from "@/lib/query-keys"
+import type { OpenPeriod } from "@/lib/types"
 import { addMoney, parseStaffMoney } from "@/lib/money"
 import { isBooksRole } from "@/lib/roles"
 import {
@@ -106,6 +109,14 @@ import {
   type MoneyCompletion,
   type MoneyTask,
 } from "./money-model"
+
+type TillCommand =
+  | { action: "move"; sessionId: string; body: Parameters<typeof moveCash>[1] }
+  | {
+      action: "close"
+      sessionId: string
+      body: Parameters<typeof closeCashSession>[1]
+    }
 
 export function MoneyWorkspace({
   initialTab,
@@ -133,13 +144,35 @@ export function MoneyWorkspace({
   }
   const [completion, setCompletion] = useState<MoneyCompletion | null>(null)
   const sessions = useQuery({ queryKey: keys.cash, queryFn: fetchCashSessions })
-  const openSession = (sessions.data ?? []).find(
+  const [selectedSessionId, setSelectedSessionId] = useState("")
+  const [hasSelectedSession, setHasSelectedSession] = useState(false)
+  const openSessions = (sessions.data ?? []).filter(
     (session) => session.status === "open"
   )
+  const onlyOpenSessionId = openSessions.length === 1 ? openSessions[0].id : ""
+  // Remember a verified singleton before committing this workspace. The empty
+  // identity guard makes this a one-time state adjustment, not a derived
+  // fallback that could retarget an existing selection after list changes.
+  if (
+    sessions.isSuccess &&
+    !sessions.isFetching &&
+    onlyOpenSessionId &&
+    !selectedSessionId &&
+    !hasSelectedSession
+  ) {
+    setSelectedSessionId(onlyOpenSessionId)
+    setHasSelectedSession(true)
+  }
+  // Failed or pending reads never authorize changing the selected identity.
+  const openSession = openSessions.find(
+    (session) => session.id === selectedSessionId
+  )
+  const selectedSessionVerified =
+    sessions.isSuccess && !sessions.isFetching && Boolean(openSession)
   const reconciliation = useQuery({
-    queryKey: keys.cashReconciliation(openSession?.id ?? "none"),
-    queryFn: () => fetchCashReconciliation(openSession!.id),
-    enabled: Boolean(openSession),
+    queryKey: keys.cashReconciliation(selectedSessionId || "none"),
+    queryFn: () => fetchCashReconciliation(selectedSessionId),
+    enabled: selectedSessionVerified,
   })
   const categories = useQuery({
     queryKey: keys.expenseCategories,
@@ -180,6 +213,160 @@ export function MoneyWorkspace({
   const cardKey = useIdempotencyKey("cs")
   const [movePending, setMovePending] = useState(false)
   const [closePending, setClosePending] = useState(false)
+  const lifecyclePendingRef = useRef(false)
+  const lifecycleEpoch = useRef(sessionRuntime.getSnapshot().epoch)
+  const attemptedTillCommand = useRef<TillCommand | null>(null)
+  const [lifecycleLocked, setLifecycleLocked] = useState(false)
+  const [lifecycleError, setLifecycleError] = useState<string | null>(null)
+  const [closeConfirmationOpen, setCloseConfirmationOpen] = useState(false)
+  const closeConfirmationRef = useRef(false)
+  const lifecycleGuarded = () =>
+    lifecyclePendingRef.current || Boolean(attemptedTillCommand.current)
+  const selectedSessionRemoved =
+    Boolean(selectedSessionId) &&
+    sessions.isSuccess &&
+    !sessions.isFetching &&
+    !openSession
+  useEffect(() => {
+    if (
+      selectedSessionRemoved &&
+      !lifecycleLocked &&
+      !movePending &&
+      !closePending &&
+      !lifecyclePendingRef.current &&
+      !attemptedTillCommand.current &&
+      sessionRuntime.getSnapshot().epoch === lifecycleEpoch.current
+    ) {
+      // An authoritative removal clears A without choosing a remaining till B.
+      setSelectedSessionId("")
+    }
+  }, [selectedSessionRemoved, lifecycleLocked, movePending, closePending])
+  const closePeriodName = queryClient
+    .getQueryData<OpenPeriod[]>(keys.openPeriods)
+    ?.find((period) => period.id === closePeriod)?.name
+  const validMoveAmount = parseStaffMoney(moveAmount.trim())
+  const validCountedCash = parseStaffMoney(counted.trim())
+  const canMove =
+    selectedSessionVerified &&
+    Boolean(movePeriod) &&
+    Boolean(validMoveAmount) &&
+    validMoveAmount !== "0.00" &&
+    !validMoveAmount?.startsWith("-")
+  const canClose =
+    selectedSessionVerified &&
+    Boolean(closePeriod) &&
+    Boolean(validCountedCash) &&
+    !validCountedCash?.startsWith("-")
+
+  const postTillCommand = async (action: TillCommand["action"]) => {
+    if (
+      lifecyclePendingRef.current ||
+      sessionRuntime.getSnapshot().epoch !== lifecycleEpoch.current
+    )
+      return
+    const previousCommand = attemptedTillCommand.current
+    if (previousCommand && previousCommand.action !== action) return
+    if (!previousCommand && !(action === "move" ? canMove : canClose)) return
+    const command: TillCommand =
+      previousCommand ??
+      (action === "move"
+        ? {
+            action,
+            sessionId: selectedSessionId,
+            body: {
+              idempotency_key: moveKey.key,
+              period_id: movePeriod,
+              kind: moveKind,
+              amount: validMoveAmount!,
+            },
+          }
+        : {
+            action,
+            sessionId: selectedSessionId,
+            body: {
+              idempotency_key: closeKey.key,
+              period_id: closePeriod,
+              counted_cash: validCountedCash!,
+            },
+          })
+    Object.freeze(command.body)
+    Object.freeze(command)
+    const dispatchEpoch = lifecycleEpoch.current
+    lifecyclePendingRef.current = true
+    attemptedTillCommand.current = command
+    setLifecycleLocked(true)
+    setLifecycleError(null)
+    if (action === "move") setMovePending(true)
+    else setClosePending(true)
+    let dispatched = false
+    let succeeded = false
+    try {
+      const result = await businessAction(() => {
+        dispatched = true
+        return command.action === "move"
+          ? moveCash(command.sessionId, command.body)
+          : closeCashSession(command.sessionId, command.body)
+      })
+      if (sessionRuntime.getSnapshot().epoch !== dispatchEpoch) return
+      if (
+        !result?.id ||
+        (command.action === "move"
+          ? !("doc_number" in result && result.doc_number)
+          : result.id !== command.sessionId ||
+            !("status" in result && result.status === "closed"))
+      )
+        throw new Error("Posted till response is unavailable.")
+      succeeded = true
+      attemptedTillCommand.current = null
+      setLifecycleLocked(false)
+      if (command.action === "move") {
+        moveKey.rotate()
+        setCompletion({
+          actionId: "cash-movement",
+          title: "Cash movement posted",
+          description: "The posted movement now governs expected till cash.",
+          document: result as Awaited<ReturnType<typeof moveCash>>,
+        })
+        toast.success("Movement posted")
+      } else {
+        closeKey.rotate()
+        closeConfirmationRef.current = false
+        setCloseConfirmationOpen(false)
+        setCompletion({
+          actionId: "cash-shift",
+          title: "Till closed",
+          description:
+            "The posted close locked the cash session with its recorded variance.",
+        })
+        toast.success("Till closed")
+      }
+      void queryClient.invalidateQueries({ queryKey: keys.cash })
+      void queryClient.invalidateQueries({
+        queryKey: keys.cashReconciliation(command.sessionId),
+      })
+    } catch (error) {
+      if (sessionRuntime.getSnapshot().epoch !== dispatchEpoch) return
+      const keepCommand =
+        !succeeded &&
+        dispatched &&
+        (Boolean(previousCommand) || !isDefiniteRejection(error))
+      if (!keepCommand) attemptedTillCommand.current = null
+      setLifecycleLocked(keepCommand)
+      const message = succeeded
+        ? "Till action posted. Some displayed data could not refresh."
+        : error instanceof Error
+          ? error.message
+          : "Till action failed"
+      setLifecycleError(message)
+      toast.error(message)
+    } finally {
+      lifecyclePendingRef.current = false
+      if (sessionRuntime.getSnapshot().epoch === dispatchEpoch) {
+        setMovePending(false)
+        setClosePending(false)
+      }
+    }
+  }
   const [expensePending, setExpensePending] = useState(false)
   const [cardPending, setCardPending] = useState(false)
   // Guided-task steps owned above FormSheet so a breakpoint remount of the
@@ -192,8 +379,12 @@ export function MoneyWorkspace({
       openCashSession({
         opening_cash: parseStaffMoney(opening) ?? opening,
       }),
-    onSuccess: async () => {
+    onSuccess: async (session) => {
       void queryClient.invalidateQueries({ queryKey: keys.cash })
+      if (session.id && session.status === "open") {
+        setSelectedSessionId(session.id)
+        setHasSelectedSession(true)
+      }
       setOpening("0.00")
       setCompletion({
         actionId: "cash-shift",
@@ -239,6 +430,7 @@ export function MoneyWorkspace({
   const actionDirty =
     !completion &&
     (moneyFormDirty ||
+      (selectedActionId === "cash-shift" && Boolean(counted || closePeriod)) ||
       (selectedActionId === "cash-movement" &&
         Boolean(moveAmount || movePeriod || moveKind !== "in")) ||
       (selectedActionId === "expense" &&
@@ -272,6 +464,7 @@ export function MoneyWorkspace({
   )
   const workspaceBusy =
     moneyFormPending ||
+    lifecycleLocked ||
     openMut.isPending ||
     movePending ||
     closePending ||
@@ -287,8 +480,16 @@ export function MoneyWorkspace({
   }, [selectedAction])
 
   const returnToActions = () => {
-    if (workspaceBusy || moneyFormGuardRef.current) return
+    if (
+      workspaceBusy ||
+      moneyFormGuardRef.current ||
+      lifecycleGuarded() ||
+      closeConfirmationRef.current
+    )
+      return
     if (selectedAction) returnFocusActionId.current = selectedAction.id
+    if (selectedSessionRemoved) setSelectedSessionId("")
+    setLifecycleError(null)
     setCompletion(null)
     setMoneyFormDirty(false)
     setExpenseStep(0)
@@ -297,7 +498,14 @@ export function MoneyWorkspace({
   }
 
   const startAnother = () => {
-    if (!selectedAction || moneyFormGuardRef.current) return
+    if (
+      !selectedAction ||
+      moneyFormGuardRef.current ||
+      lifecycleGuarded() ||
+      closeConfirmationRef.current
+    )
+      return
+    setLifecycleError(null)
     switch (selectedAction.id) {
       case "cash-shift":
         setOpening("0.00")
@@ -490,7 +698,8 @@ export function MoneyWorkspace({
                               onClick={() => {
                                 if (
                                   !workspaceBusy &&
-                                  !moneyFormGuardRef.current
+                                  !moneyFormGuardRef.current &&
+                                  !lifecycleGuarded()
                                 )
                                   setSelectedActionId(action.id)
                               }}
@@ -715,6 +924,102 @@ export function MoneyWorkspace({
                 ) : null}
                 {selectedAction.tab === "cash" ? (
                   <div className="flex flex-col gap-4">
+                    {openSessions.length > 0 || selectedSessionId ? (
+                      <Field>
+                        <FieldLabel htmlFor="lifecycle-session">
+                          Till for reconciliation and cash actions
+                        </FieldLabel>
+                        <NativeSelect
+                          id="lifecycle-session"
+                          className="w-full min-w-0"
+                          dir="ltr"
+                          value={selectedSessionId}
+                          disabled={
+                            lifecycleLocked ||
+                            closeConfirmationOpen ||
+                            !sessions.isSuccess ||
+                            sessions.isFetching
+                          }
+                          aria-describedby="lifecycle-session-hint"
+                          onChange={(event) => {
+                            if (
+                              lifecycleGuarded() ||
+                              closeConfirmationRef.current ||
+                              !sessions.isSuccess ||
+                              sessions.isFetching
+                            )
+                              return
+                            if (
+                              openSessions.some(
+                                (session) => session.id === event.target.value
+                              )
+                            ) {
+                              setSelectedSessionId(event.target.value)
+                              setHasSelectedSession(true)
+                            }
+                          }}
+                        >
+                          <NativeSelectOption value="" disabled>
+                            Choose an open till
+                          </NativeSelectOption>
+                          {selectedSessionId && !openSession ? (
+                            <NativeSelectOption value={selectedSessionId}>
+                              Unavailable till · {selectedSessionId}
+                            </NativeSelectOption>
+                          ) : null}
+                          {openSessions.map((session) => (
+                            <NativeSelectOption
+                              key={session.id}
+                              value={session.id}
+                            >
+                              Opened {session.opened_at} · Staff{" "}
+                              {session.opened_by_user_id} · Till {session.id}
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
+                        <p
+                          id="lifecycle-session-hint"
+                          className="text-sm text-muted-foreground"
+                        >
+                          {lifecycleLocked ? (
+                            <>
+                              Original cash action remains locked to till{" "}
+                              <bdi dir="ltr">{selectedSessionId}</bdi>. Only an
+                              identical retry is available after an unknown
+                              outcome.
+                            </>
+                          ) : sessions.isFetching ? (
+                            "Loading open tills. The selected identity is kept; wait before a new cash action."
+                          ) : !sessions.isSuccess ? (
+                            "Till list unavailable. The selected identity is kept; retry before a new cash action."
+                          ) : selectedSessionId && !openSession ? (
+                            "Selected till is no longer open. The selection is kept; choose another till before a new cash action."
+                          ) : !selectedSessionId ? (
+                            "Choose the till to reconcile, move cash or close."
+                          ) : (
+                            <>
+                              Reconciliation and cash actions use till{" "}
+                              <bdi dir="ltr">{selectedSessionId}</bdi>.
+                            </>
+                          )}
+                        </p>
+                      </Field>
+                    ) : null}
+                    {lifecycleError && !closeConfirmationOpen ? (
+                      <Alert variant="destructive">
+                        <AlertTitle>
+                          {lifecycleLocked
+                            ? "Till outcome unknown"
+                            : "Till action rejected"}
+                        </AlertTitle>
+                        <AlertDescription>
+                          {lifecycleError}
+                          {lifecycleLocked
+                            ? " Original till, amount, period and key are locked. Retry only the identical cash action, even if the till list changes."
+                            : " Review the retained details before trying again."}
+                        </AlertDescription>
+                      </Alert>
+                    ) : null}
                     {selectedAction.id !== "cash-shift" ||
                     !sessions.isSuccess ||
                     sessions.data.length > 0 ? (
@@ -728,6 +1033,8 @@ export function MoneyWorkspace({
                         <QueryGate
                           isPending={sessions.isPending}
                           error={sessions.error}
+                          onRetry={() => void sessions.refetch()}
+                          isRetrying={sessions.isFetching}
                         >
                           <RecordsTable
                             rows={sessions.data ?? []}
@@ -776,10 +1083,12 @@ export function MoneyWorkspace({
                         </QueryGate>
                       </div>
                     ) : null}
-                    {openSession ? (
+                    {selectedSessionVerified ? (
                       <QueryGate
                         isPending={reconciliation.isPending}
                         error={reconciliation.error}
+                        onRetry={() => void reconciliation.refetch()}
+                        isRetrying={reconciliation.isFetching}
                       >
                         {reconciliation.data ? (
                           <RecordPanel
@@ -1019,10 +1328,11 @@ export function MoneyWorkspace({
                         ) : null}
                       </QueryGate>
                     ) : null}
-                    {sessions.isSuccess ? (
-                      !sessions.data.some(
-                        (session) => session.status === "open"
-                      ) ? (
+                    {sessions.isSuccess || lifecycleLocked ? (
+                      !lifecycleLocked &&
+                      sessions.isSuccess &&
+                      !sessions.isFetching &&
+                      openSessions.length === 0 ? (
                         selectedAction.id === "cash-movement" ? (
                           <Alert>
                             <AlertTitle>Open the till first</AlertTitle>
@@ -1138,13 +1448,15 @@ export function MoneyWorkspace({
                               </FieldLabel>
                               <ToggleGroup
                                 variant="outline"
+                                disabled={lifecycleLocked}
                                 aria-labelledby="move-kind-label"
                                 value={[moveKind]}
                                 onValueChange={(next) => {
                                   const selected =
                                     next.find((value) => value !== moveKind) ??
                                     next[0]
-                                  if (selected) setMoveKind(selected)
+                                  if (selected && !lifecycleGuarded())
+                                    setMoveKind(selected)
                                 }}
                               >
                                 <ToggleGroupItem value="in">
@@ -1160,28 +1472,48 @@ export function MoneyWorkspace({
                               <Input
                                 id="move-amt"
                                 value={moveAmount}
-                                onChange={(event) =>
-                                  setMoveAmount(event.target.value)
-                                }
+                                disabled={lifecycleLocked}
+                                onChange={(event) => {
+                                  if (!lifecycleGuarded())
+                                    setMoveAmount(event.target.value)
+                                }}
                                 inputMode="decimal"
                                 autoComplete="off"
                               />
                             </Field>
-                            <PeriodField
-                              id="move-period"
-                              value={movePeriod}
-                              onChange={setMovePeriod}
-                            />
+                            <fieldset disabled={lifecycleLocked}>
+                              <PeriodField
+                                id="move-period"
+                                value={movePeriod}
+                                onChange={(period) => {
+                                  if (!lifecycleGuarded()) setMovePeriod(period)
+                                }}
+                              />
+                            </fieldset>
                           </FieldGroup>
                           <PostingReview
                             items={[
                               {
+                                label: "Till",
+                                value: selectedSessionId ? (
+                                  <bdi dir="ltr">{selectedSessionId}</bdi>
+                                ) : (
+                                  "Choose an open till"
+                                ),
+                              },
+                              {
                                 label: "Movement",
-                                value: `${moveKind === "in" ? "Cash in" : "Cash out"} · ${
-                                  parseStaffMoney(
-                                    moveAmount.trim() || "0.00"
-                                  ) ?? "invalid amount"
-                                }`,
+                                value: (
+                                  <span>
+                                    {moveKind === "in" ? "Cash in" : "Cash out"}{" "}
+                                    ·{" "}
+                                    <bdi dir="ltr">
+                                      {parseStaffMoney(
+                                        moveAmount.trim() || "0.00"
+                                      ) ?? "invalid amount"}
+                                    </bdi>
+                                  </span>
+                                ),
                               },
                               {
                                 label: "Server truth",
@@ -1205,48 +1537,10 @@ export function MoneyWorkspace({
                           <Button
                             type="button"
                             variant="outline"
-                            disabled={movePending}
-                            onClick={async () => {
-                              const open = (sessions.data ?? []).find(
-                                (session) => session.status === "open"
-                              )
-                              if (!open) {
-                                toast.error("No open session")
-                                return
-                              }
-                              setMovePending(true)
-                              try {
-                                const document = await businessAction(() =>
-                                  moveCash(open.id, {
-                                    idempotency_key: moveKey.key,
-                                    period_id: movePeriod,
-                                    kind: moveKind,
-                                    amount:
-                                      parseStaffMoney(moveAmount) ?? moveAmount,
-                                  })
-                                )
-                                moveKey.rotate()
-                                void queryClient.invalidateQueries({
-                                  queryKey: keys.cash,
-                                })
-                                setCompletion({
-                                  actionId: "cash-movement",
-                                  title: "Cash movement posted",
-                                  description:
-                                    "The posted movement now governs expected till cash.",
-                                  document,
-                                })
-                                toast.success("Movement posted")
-                              } catch (error) {
-                                toast.error(
-                                  error instanceof Error
-                                    ? error.message
-                                    : "Move failed"
-                                )
-                              } finally {
-                                setMovePending(false)
-                              }
-                            }}
+                            disabled={
+                              movePending || (!lifecycleLocked && !canMove)
+                            }
+                            onClick={() => void postTillCommand("move")}
                           >
                             {movePending ? (
                               <>
@@ -1284,16 +1578,48 @@ export function MoneyWorkspace({
                               <Input
                                 id="counted"
                                 value={counted}
-                                onChange={(event) =>
-                                  setCounted(event.target.value)
+                                disabled={
+                                  lifecycleLocked || closeConfirmationOpen
                                 }
+                                onChange={(event) => {
+                                  if (
+                                    !lifecycleGuarded() &&
+                                    !closeConfirmationRef.current
+                                  )
+                                    setCounted(event.target.value)
+                                }}
                                 inputMode="decimal"
                                 autoComplete="off"
                               />
                             </Field>
+                            <fieldset
+                              disabled={
+                                lifecycleLocked || closeConfirmationOpen
+                              }
+                            >
+                              <PeriodField
+                                id="close-period"
+                                value={closePeriod}
+                                onChange={(period) => {
+                                  if (
+                                    !lifecycleGuarded() &&
+                                    !closeConfirmationRef.current
+                                  )
+                                    setClosePeriod(period)
+                                }}
+                              />
+                            </fieldset>
                           </FieldGroup>
                           <PostingReview
                             items={[
+                              {
+                                label: "Till",
+                                value: selectedSessionId ? (
+                                  <bdi dir="ltr">{selectedSessionId}</bdi>
+                                ) : (
+                                  "Choose an open till"
+                                ),
+                              },
                               {
                                 label: "Counted",
                                 value: parseStaffMoney(
@@ -1328,16 +1654,22 @@ export function MoneyWorkspace({
                               ) : undefined
                             }
                           />
-                          <AlertDialog>
+                          <AlertDialog
+                            open={closeConfirmationOpen}
+                            onOpenChange={(open) => {
+                              if (lifecycleGuarded()) return
+                              closeConfirmationRef.current = open
+                              setCloseConfirmationOpen(open)
+                            }}
+                          >
                             <AlertDialogTrigger
                               render={
                                 <Button
                                   type="button"
                                   variant="destructive"
                                   disabled={
-                                    !(sessions.data ?? []).some(
-                                      (session) => session.status === "open"
-                                    )
+                                    closePending ||
+                                    (!lifecycleLocked && !canClose)
                                   }
                                 />
                               }
@@ -1347,7 +1679,8 @@ export function MoneyWorkspace({
                             <AlertDialogContent>
                               <AlertDialogHeader>
                                 <AlertDialogTitle>
-                                  Close the open till?
+                                  Close till{" "}
+                                  <bdi dir="ltr">{selectedSessionId}</bdi>?
                                 </AlertDialogTitle>
                                 <AlertDialogDescription>
                                   Counted cash locks the session with variance
@@ -1355,50 +1688,56 @@ export function MoneyWorkspace({
                                   corrections.
                                 </AlertDialogDescription>
                               </AlertDialogHeader>
+                              <PostingReview
+                                items={[
+                                  {
+                                    label: "Till",
+                                    value: (
+                                      <bdi dir="ltr">{selectedSessionId}</bdi>
+                                    ),
+                                  },
+                                  {
+                                    label: "Counted",
+                                    value: (
+                                      <MoneyText
+                                        value={validCountedCash ?? "0.00"}
+                                      />
+                                    ),
+                                  },
+                                  {
+                                    label: "Period",
+                                    value: closePeriodName ?? (
+                                      <bdi dir="ltr">{closePeriod}</bdi>
+                                    ),
+                                  },
+                                ]}
+                              />
+                              {lifecycleError ? (
+                                <Alert variant="destructive">
+                                  <AlertTitle>
+                                    {lifecycleLocked
+                                      ? "Till outcome unknown"
+                                      : "Till action rejected"}
+                                  </AlertTitle>
+                                  <AlertDescription>
+                                    {lifecycleError}
+                                    {lifecycleLocked
+                                      ? " Original till, amount, period and key are locked. Retry only the identical cash action, even if the till list changes."
+                                      : " Cancel to review the retained details before trying again."}
+                                  </AlertDescription>
+                                </Alert>
+                              ) : null}
                               <AlertDialogFooter>
-                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                <AlertDialogCancel disabled={lifecycleLocked}>
+                                  Cancel
+                                </AlertDialogCancel>
                                 <AlertDialogAction
                                   variant="destructive"
-                                  disabled={closePending}
-                                  onClick={async () => {
-                                    const open = (sessions.data ?? []).find(
-                                      (session) => session.status === "open"
-                                    )
-                                    if (!open) {
-                                      toast.error("No open session")
-                                      return
-                                    }
-                                    setClosePending(true)
-                                    try {
-                                      await businessAction(() =>
-                                        closeCashSession(open.id, {
-                                          idempotency_key: closeKey.key,
-                                          period_id: closePeriod,
-                                          counted_cash:
-                                            parseStaffMoney(counted) ?? counted,
-                                        })
-                                      )
-                                      closeKey.rotate()
-                                      void queryClient.invalidateQueries({
-                                        queryKey: keys.cash,
-                                      })
-                                      setCompletion({
-                                        actionId: "cash-shift",
-                                        title: "Till closed",
-                                        description:
-                                          "The posted close locked the cash session with its recorded variance.",
-                                      })
-                                      toast.success("Till closed")
-                                    } catch (error) {
-                                      toast.error(
-                                        error instanceof Error
-                                          ? error.message
-                                          : "Close failed"
-                                      )
-                                    } finally {
-                                      setClosePending(false)
-                                    }
-                                  }}
+                                  disabled={
+                                    closePending ||
+                                    (!lifecycleLocked && !canClose)
+                                  }
+                                  onClick={() => void postTillCommand("close")}
                                 >
                                   {closePending ? (
                                     <>

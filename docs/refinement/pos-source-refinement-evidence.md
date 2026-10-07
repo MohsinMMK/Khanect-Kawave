@@ -1,6 +1,6 @@
 # Source-led POS refinement — execution evidence
 
-Execution reference: [15-phase plan](pos-source-refinement-plan.md). Historical delivered work: [previous refinement](pos-refinement.md). This ledger records new evidence, not a new shipped-feature count. The latest handoff is [Batch B below](#batch-b--7-october-2026); earlier pending statuses are chronological evidence.
+Execution reference: [15-phase plan](pos-source-refinement-plan.md). Historical delivered work: [previous refinement](pos-refinement.md). This ledger records new evidence, not a new shipped-feature count. The latest handoff is [Batch C below](#batch-c--7-october-2026); earlier pending statuses are chronological evidence.
 
 ## Phase 1 — 5 October 2026
 
@@ -101,18 +101,18 @@ Revision `51587319f26a0ffaa9dfccab1920373cb65689b7`.
 | C25 | 10 | Implemented/reviewed, awaiting Gate B: unsaved-count loss confirmation captures original rebase session/version; stale count auto-carry rejected. |
 | C26 | 10 | Implemented/reviewed, awaiting Gate B: cancelled transfer finality and truthful full draft-dispatch quantities. |
 | C27 | 10 | Implemented/reviewed, awaiting Gate B: explicit loaded Lots identity, draft mismatch and omission fallback. |
-| C28 | 11 | Separate AR/AP/statement safeguards baseline; additional account-context gap unconfirmed. |
-| C29 | 11 | Allocation validation/caps baseline; further review/correction gap unconfirmed. |
-| C30 | 11 | Explicit multi-till choice baseline; lifecycle/reconciliation gaps unconfirmed. |
-| C31 | 12 | Period guards baseline; journal prerequisite/correction clarity requires current trace. |
-| C32 | 12 | Applied-scope/export copy baseline; other report gaps unconfirmed. |
-| C33 | 12 | BOM/UTF-8 baseline; actual CSV/PDF/print failure recovery requires separate proof. |
-| C34 | 13 | Managed lifecycle exists; expired-link/recovery announcements require current inspection. |
-| C35 | 13 | Team/settings conflicts/unsaved behavior not deeply sampled; no gap claimed yet. |
-| C36 | 13 | Business/query/mutation fences baseline; affected draft clearing must be verified, not assumed. |
-| C37 | 14 | Deferred pending concrete accessibility/device failure; existing bidi/dock fixes not recounted. |
+| C28 | 11 | Already satisfied in sampled separate AR/AP, statements and permission scope; Gate C dual-role workflow pending. |
+| C29 | 11 | Already satisfied in sampled exact caps/named-document correction; speculative residual-credit widget rejected. |
+| C30 | 11 | Implemented/reviewed, awaiting Gate C: explicit retained till lifecycle target, close period and immutable uncertain move/close recovery. |
+| C31 | 12 | Implemented/reviewed, awaiting Gate C: account prerequisite recovery and journal immutable attempt/navigation guards. Period action guards deferred. |
+| C32 | 12 | Implemented/reviewed, awaiting Gate C: dues results identify applied AR/AP side independently of draft selector. |
+| C33 | 12 | Already satisfied in sampled PDF identity/authority; late CSV failure scope/cleanup deferred, real downloads pending Gate C. |
+| C34 | 13 | Implemented/reviewed, awaiting Gate C: invited Full name gets its own associated error, correction and focus. |
+| C35 | 13 | Implemented/reviewed, awaiting Gate C: managed Team stale-version review, sticky uncertainty, synchronous task/navigation guards and focus restoration. |
+| C36 | 13 | Already satisfied shared business/session fencing; affected Team generation regressions added under C35, no architecture rewrite. |
+| C37 | 14 | Already satisfied in sampled source; changed-control browser/assistive coverage pending Gate C. No speculative cosmetic work. |
 | C38 | 14 | Deferred pending measurement; no speculative virtualization/index/dependency change. |
-| C39 | 14 | Readiness facts and manual guidance exist; remaining actionable gap unconfirmed. |
+| C39 | 14 | Implemented/reviewed, awaiting Gate C: recorded stock activity is no longer labelled verified opening stock; owner review remains required. |
 
 ### Batch-A ownership and acceptance dependencies
 
@@ -476,3 +476,94 @@ Combined final result: **181 passed / 7 files, 0 failed/0 skipped** — sale 59,
 In `frontend/`, authors ran `pnpm exec vp fmt` on their owned source/tests. Parent ran the seven named suites using `pnpm test` with `--maxWorkers=1 --no-file-parallelism --reporter=json --outputFile=/tmp/kawave-batch-b-supervisor-fixes-20261007/affected-tests.json`, then `pnpm exec tsc -b`, `pnpm run lint` (zero warnings), `pnpm run design:lint` (zero errors/warnings), and scoped `pnpm exec vp fmt --check` (12 files): all exit 0. Exact expanded commands/PIDs/results are in `frontend-checks-receipt.json` and log; JSON test counts and final hashes/patch are preserved under `/tmp/kawave-batch-b-supervisor-fixes-20261007/`. Mechanical design detector returned `[]`.
 
 Repair-only scope: twelve frontend source/test files plus DESIGN/evidence; previous overlay preserved. No backend/environment/dependency/migration/shared primitive changes, staged/untracked files, commit/push/branch/worktree or runtime start. Prior failed normal-gate evidence remains historical; this frontend repair pass does not certify full-suite/browser Gate B. Supervisor owns that gate and remaining uncertainty decisions.
+
+## Batch C — 7 October 2026
+
+Clean starting `main` at `761dd22ec7b4b22a071457154553578ec59c0a6f`; phases 1–10 retained. Phases 11 → 12 → 13 → 14 completed targeted tests and independent actual-diff reviews before the next phase. Phase 15 supplies this readiness report and supervisor handoff, not another product improvement. Owner instruction directed continuous Phases 6–15, permitting Batch C on **Gate B automated evidence only**; **Gate B/C browser acceptance remained open**. Disjoint shared-checkout subagents were authorized, with full Gate C, Docker/browser, commit and push reserved for the supervisor. No staging, commit/push/branch/worktree, runtime/database startup, dependency, environment or migration change.
+
+Pinned shallow fetches under `/tmp/kawave-upstream/` were blocked by the sandbox GitHub allowlist: Twenty `85ac396369dbb37f83db7aa0d09804d65d129fec`, Meteroid `c72f3f05715a122c70e14b51e42fecd111b57e87`, Midday `51587319f26a0ffaa9dfccab1920373cb65689b7`. Fresh source/test/licence inspection is **unavailable**. Upstream lenses below are investigation topics, not fabricated comparisons; independent local implementation only, no upstream execution/install/copy. The pre-implementation temporary plan is folded into this table and removed.
+
+| Phase / candidate | Staff problem and current path / reproduction | Upstream lens | Decision / smallest delta / owner files | Tests and acceptance |
+| --- | --- | --- | --- | --- |
+| 11 C28 | Dual-role party could mix AR/AP; `parties-workspace` account readers already separate sides, source links and books-only statements. | Midday party finance | Already satisfied in sampled source; no delta. | Preserve separate requests/balances/permissions; Gate C dual-role workflow pending. |
+| 11 C29 | Allocation correction needs exact caps and named document; `money-form` already validates tender/open caps, shows document number, and retains Review/Back. No additional concrete harm proved. | Meteroid reconciliation | Already satisfied in sampled correction scope; reject speculative residual-credit widget. No delta. | Existing cap/recovery tests; Gate C actual cents/readback pending. |
+| 11 C30 | `MoneyWorkspace` chooses first open till independently for reconciliation/movement/close; list reorder can silently change attribution. Close period state has no input. | Meteroid reconciliation | Adapt: retain explicit lifecycle session ID, preserve unavailable identity, use same target for all three paths; add close PeriodField. Retain original movement/close command on uncertainty so a new selector cannot retarget it. Owner: `money-workspace.tsx` and test. | Multiple tills require explicit pick; reorder/removal never substitutes; one-till compatibility, required close period, pending/rejection and exact retry payload identity. |
+| 12 C31 | `AccountField` turns GET failure into empty choices: journal/expense prerequisites have no retry. `JournalPanel` uses render-only pending and toast-only errors, allowing Back/edit/abandon after an unknown dispatched result. | Meteroid prerequisites/lifecycle | Adapt prerequisite error/retry, preserve chosen account/control filters (owner `components/account-field.tsx`, new test). Separate financial owner: `accounting-journal.tsx`, `accounting-workspace.tsx`, workspace test; synchronous claim, immutable journal attempt/key and visible error/retry; parent navigation ref. Period action guards remain a separately recorded risk. | Failed account GET/retry/retained choice; same-turn one journal dispatch; first known rejection editable, unknown/later rejection frozen, same-key exact retry, session retirement. No period/posting-policy change. |
+| 12 C32 | Operational dues results omit applied entry kind; apply supplier payables then draft customer receivables gives misleading selector context. | Midday report scope | Adapt applied balance-kind label. Owner: `operational-reports-workspace.tsx` and test. | Draft selector never relabels existing AP results; Apply changes AR scope/request; failed Apply preserves error semantics. |
+| 12 C33 | Document PDF delivery validates document/revision/checksum/snapshot/blob, session fences and customer cost redaction. Late CSV failure after changing reports is a separately unexecuted recovery edge. | Meteroid artifacts | Already satisfied in sampled artifact identity/authority; defer late CSV error-scope/cleanup edge pending reproduction. No delta. | Actual CSV/PDF/downloads reserved Gate C; preserve BOM/exact content/cost gates. |
+| 13 C34 | `CredentialForm`: empty invited Full name reports/focuses password; editing name does not clear error. | Midday account entry | Adapt field-specific error/ref and focus. Owner: `credential-form.tsx` and test. | Name-only error associated/focused correctly, correction dispatches once; preserve password clearing and token handling. |
+| 13 C35 | `TeamChangeForm` freezes stale version after Reload; pending/unknown command can be abandoned via Settings navigation; later rejection erases previous uncertainty. `change` accepts unvalidated JSON, so malformed success can also clear the attempt. | Twenty permissions/task ownership | Adapt coherent Team recovery/Settings dismissal seam and authoritative outcome check. Owner: `settings-business-team.tsx` and test, `settings-workspace.tsx` and test. | Definite rejection editable; explicit refreshed version review preserves proposal; sticky unknown same key; malformed success stays unknown; ref guards; dirty keep/discard; shell navigation locked; generation retirement still wins. |
+| 13 C36 | Business transitions could reuse authority; session/query/client epoch fencing and remount already implemented. | Twenty/Midday context | Already satisfied shared layer; add affected Team integration coverage under C35, no architecture rewrite. | Late A callbacks cannot mutate B; local task guards cannot prevent real authority retirement. |
+| 14 C37 | Keyboard/RTL/short-viewport failure required; inspected shared primitives/changed baseline have no new demonstrated failure. | Twenty/Midday interaction | Already satisfied in sampled source; browser/assistive technology coverage deferred to Gate C. No cosmetic delta. | Changed controls require supervisor desktop/phone/keyboard/RTL review. |
+| 14 C38 | No measured request/render bottleneck provided or found. | Midday measured loading | Deferred: no speculative virtualization/index/dependency change. | No performance improvement claim; large-list measurement remains open. |
+| 14 C39 | `local_readiness` labels any stock-cost event “verified opening stock”; purchase/sale can satisfy it without an opening document. | Meteroid operational truth | Adapt label/description to recorded stock activity; unchanged query/status. Owner: `backend/src/domain/readiness.rs` and `backend/src/live_tests_readiness.rs`; operations guidance parent-owned. | Two units assert truthful stock observation; real-purchase DB case authored/compiled, not run. Linked rehearsal/owner review explicit. No automatic certification. |
+
+### Review, ownership and targeted checks
+
+Disjoint phase writers inspected current contracts and installed primitives; parent integrated the changes and owned documentation/test execution. Independent reviews passed on frozen phase diffs; `phase15-review.md` records the final claim review. Artifact root `/tmp/kawave-batch-c-20261007/` holds baseline hashes, upstream failure record, scout/author/review reports, patches and source-hash test receipts. Check temporary artifact availability before reuse.
+
+Every frontend command below ran in `frontend/` with common suffix `--maxWorkers=1 --no-file-parallelism`. Authors formatted owned frontend source/tests with `pnpm exec vp fmt <owned paths>`; backend used `cargo fmt --all`. Installed shadcn/Base UI primitives were retained; documentation retrieval was blocked. Each owned source received one mechanical design-detector run, all `[]`; this is not browser acceptance.
+
+| Phase | Exact command before common suffix | Final targeted result / regressions |
+| --- | --- | --- |
+| 11 | `pnpm test src/features/money/money-workspace.test.tsx` | 52 passed / 1 file; 21 new cases; independent `review_phase11` PASS |
+| 12 | `pnpm test src/components/account-field.test.tsx src/features/accounting/accounting-workspace.test.tsx src/features/reports/operational-reports-workspace.test.tsx` | 50 passed / 3 files; 36 new cases; independent `review_phase12` PASS |
+| 13 | `pnpm test src/features/auth/credential-form.test.tsx src/features/settings/settings-business-team.test.tsx src/features/settings/settings-workspace.test.tsx src/lib/session-workspace.test.tsx` | 66 passed / 4 files; 38 new cases; independent Phase 13 review PASS (`phase13-review.md`) |
+| 14 | `cargo test --locked --lib domain::readiness::tests` / `backend/`, no frontend suffix | 2 passed, 533 filtered; two new production-helper units. Existing ignored readiness DB case strengthened and compiled, **not executed**; independent Phase 14 review PASS |
+
+Final targeted total: **168 frontend tests / 8 distinct files**, **95 new frontend cases**, **2 new Rust units**. Existing tests retained; invalid journal success fixtures were corrected to the actual canonical two-line server contract. One existing ignored readiness test now asserts that a real purchase can record stock without an opening-balance document; its execution belongs to supervisor Gate C, and ignored inventory remains 254.
+
+Failed runs remain evidence: Phase 11 initially 45 passed/7 failed (asynchronous query paint, normalized error and installed Sheet Close assumptions); one tests-only repair passed 52/52. Phase 12 initially 47 passed/3 failed (spinner accessible name and normalized 503 text); one tests-only repair passed 50/50. Phase 13 initially 62 passed/1 failed: actual phone Keep editing restored the wrong option focus. One bounded source repair pins installed dialog finalFocus to the real trigger/fallback, and tests also cover prop-driven section changes; final 66/66. Review found and corrected Team idempotency mismatch classification, malformed success validation and mounted epoch fences before first test. No assertions weakened. Existing jsdom scroll/navigation diagnostics are not rendered-browser/download proof.
+
+### Normal handoff gate — historical 7 October 2026 receipts
+
+These counts and scope attest the prior handoff, not the later supervisor corrections. The single root `./scripts/verify-local.sh` invocation **failed, exit 101** (7 October 18:20:30–18:20:52 UTC). Backend formatting and warning-denying clippy passed; Rust library: **272 passed, 9 failed, 254 ignored**. The nine unchanged failures are five Resend transport fixtures, three host-protocol probes and `live_tests::open_period_list_is_cashier_safe_and_full_list_stays_books_only`, all loopback bind `PermissionDenied: Operation not permitted`. No backend/assertion bypass. Root sequencing did not reach CLI/frontend/Python, and no second root gate was run.
+
+Separate `bash scripts/ci-checks.sh frontend` stopped at frozen installation: `registry.npmjs.org` blocked by the sandbox allowlist, final exit unavailable. Default offline cache restore failed for missing `react-is`; a copied-cache attempt made before its copy completed failed for `fault`. After copy completion, `pnpm install --offline --frozen-lockfile --store-dir /tmp/kawave-batch-c-20261007/pnpm-cache` passed: 351 reused, zero downloads, lockfile unchanged. The task-generated 8 KB `.pnpm-store` was inspected and preserved as `generated-pnpm-store/` under the artifact root. No user cache was edited or deleted.
+
+Direct remaining frontend checks initially passed types then failed lint on new React/ref/effect warnings and test query/body typing. One bounded normal repair round changed only Journal/Money source and Money/Team/Settings tests: readonly attempt status snapshots retain the same frozen command identity, verified singleton selection is remembered before commit, unsupported role-query options are removed, JSON bodies are narrowed to strings and the controlled-prop harness registers its updater in an effect. No suppression, case removal or assertion weakening. Fresh independent review found no blocker in the extra patch. Final full frontend checks cover these repaired bytes; earlier phase receipts attest their pre-normal versions.
+
+| Exact command / cwd | Actual result |
+| --- | --- |
+| `cargo test --locked --bin khanect-migrate-business` / `backend/` | 1 CLI test passed, exit 0 |
+| `bash scripts/ci-checks.sh python` / repository | 32 Python tests passed, exit 0 |
+| `pnpm run typecheck` / `frontend/` | Passed, exit 0 |
+| `pnpm run lint` / `frontend/` | Passed, zero warnings, exit 0 after round 1 |
+| `pnpm run design:lint` / `frontend/` | Passed, zero errors/warnings; tokens match |
+| `pnpm exec vp fmt --check` / `frontend/` | Passed, 409 files |
+| `pnpm exec vp test --run --maxWorkers=1 --no-file-parallelism` / `frontend/` | **991 passed / 108 files**, zero failed/skipped, exit 0 |
+| `pnpm run build` / `frontend/` | Passed, exit 0 |
+
+The six direct frontend commands ran sequentially via `/tmp/kawave-batch-c-20261007/frontend-checks.sh`. Receipts/logs: `verify-local`, interrupted `frontend-normal`, failed `frontend-cache-restore`/`frontend-cache-restore2`, successful `frontend-cache-restored`, failed `frontend-checks`, final `frontend-checks-repair1`, `cli-normal`, `python-normal` (each `{.log,-receipt.json}`). Extra repair patches/reports/manifests and original phase failures remain preserved. Final executed lanes changed no tracked/untracked source bytes during their runs. No focused base is used; **the root normal gate remains failed**, and full gate/audits/Docker/254 DB/PDF/browser acceptance are reserved for the supervisor.
+
+### Phase 15 readiness report
+
+| Evidence layer | Current evidence / limit | Next acceptance owner |
+| --- | --- | --- |
+| Code | Candidate decisions and owned paths are recorded above: six adapted, five bounded already satisfied, C38 deferred. Phase 15 delivers this report; no additional feature count. | Supervisor actual-diff and source/claim review |
+| Automated verification | Dated targeted and normal-handoff receipts above preserve all counts/failures. Strengthened DB regression unexecuted. Gate B automated checkpoint belongs to the baseline. | Supervisor full Gate C, both audits, all 254 DB/PDF checks and exact-source receipts |
+| Browser workflow | **Gate B browser cases remain open. No Batch C browser run.** Required: explicit multi-till attribution/removal/reconciliation, period close, exact journal/move/close lost-response retry/readback, applied dues side, account GET recovery, name error focus, Team stale reload/unknown guards/focus and two-profile session retirement, desktop/phone/dark/RTL/keyboard and actual CSV/PDF. | Supervisor disposable browser Gate B/C with saved-state/ledger readback |
+| Operations/security | Readiness label now states a stock activity fact, never verified opening balances. Operations guide specifies linked-workflow run receipts, audit review and prerequisites. No production/provider refresh or new restore/security rehearsal; earlier release evidence stays dated. | Operators verify deployed SHA/provider delivery, linked shop workflow, external encrypted restore/key-loss/offsite alert evidence and role boundaries |
+| Hardware | No scanner/camera/printer/device calibration performed in this batch. | Staff/owner physical workflow acceptance |
+| Owner/accountant/legal | No certification of real opening balances, accounting/tax/warranty/statutory Arabic policy or real-shop readiness. Optional owner opening action must reflect actual stock, never placeholder seed. | Owner/accountant/legal approve real balances, financial policies, language and business launch |
+
+Additional bounded risks: PeriodsPanel submission guards remain outside C31's journal delta; legacy BusinessProfile navigation/uncertainty is outside managed Team guards; C33 late CSV error-scope/object-URL cleanup edge is deferred pending reproduction; C38 has no measured performance result. Earlier child-originated planning pending/uncertain fulfillment and C18 origin-route contract remain open. Attempt retention is in-memory and task-local; global route unload/browser reload recovery is not certified. These need scope/acceptance decisions, not speculative additions to this diff.
+
+Historical 7 October handoff scope: **22 files** (15 frontend source/test, two Rust, five documentation); the temporary plan is removed and AccountField's new test is the sole untracked file. HEAD/main and index unchanged. Baseline hash comparison confirms dependencies, migrations, generated tracked files, templates, shared primitives and unrelated source unchanged; no command edited `backend/.env` or started API/bootstrap. `final-source-manifest.json` and `batch-c-final.patch` seal the final overlay, with the new test preserved separately. Markdown links and `git diff --check` are checked at handoff. No deployment, real-shop certification or Gate C acceptance claimed.
+
+### Supervisor correction — 8 October 2026
+
+Six supervisor fixes address verified dead-till cleanup, stale lifecycle errors, one status-scoped rejection helper, disabled Settings Close with a live-region reason, readable journal/till review labels and accurate Phase 15/Phase 13 handoff wording. Added **35 regression cases** (six Money, three journal, 26 HTTP helper); existing Settings guard cases were strengthened. Prior uncertain-command, exact-decimal and business/session guards remain intact.
+
+All commands below ran in `frontend/`, sequentially. Test, type and lint receipts confirm unchanged source during each run:
+
+| Exact command | Result |
+| --- | --- |
+| `pnpm exec vp fmt` | Passed, 409 files; repeated after the test-only lint repair |
+| `pnpm test src/lib/http.test.ts src/features/money/money-form.test.tsx src/features/money/money-workspace.test.tsx src/features/sell/sell-workspace.test.tsx src/features/accounting/accounting-workspace.test.tsx src/features/settings/settings-business-team.test.tsx src/features/settings/settings-workspace.test.tsx --maxWorkers=1 --no-file-parallelism` | **293 passed / 7 files**, zero failed/skipped |
+| `pnpm test src/features/accounting/accounting-workspace.test.tsx --maxWorkers=1 --no-file-parallelism` | **41 passed / 1 file** after typed URL extraction in its new request-count assertion; no assertion weakened |
+| `pnpm exec tsc -b` | Passed before and after repair |
+| `pnpm run lint` | Final passed, zero warnings; initial failure was three `no-base-to-string` warnings in the new Accounting test, repaired once |
+| `pnpm run design:lint` | Passed, zero errors/warnings; tokens match CSS |
+
+Receipts, incremental patches/preimages, source manifest and independent review: `/tmp/kawave-batch-c-supervisor-20261008/`. These corrections touch **16 files** relative to the prior Batch C overlay; no incremental backend, dependencies, environment or migration change. HEAD/main and index remain unchanged; no commit or runtime startup. Rust/socket/root/full/Docker/browser checks were skipped by instruction. Gate B/C browser acceptance and the dated normal-gate failure remain open; earlier counts attest only their historical source.

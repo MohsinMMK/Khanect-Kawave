@@ -5,7 +5,7 @@ import {
   EmptyTitle,
   EmptyContent,
 } from "@/components/ui/empty"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowLeft01Icon,
@@ -73,6 +73,11 @@ export function AccountingWorkspace({
   )
   const [search, setSearch] = useState("")
   const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
+  const updateBusy = useCallback((nextBusy: boolean) => {
+    busyRef.current = nextBusy
+    setBusy(nextBusy)
+  }, [])
   const previousAction = useRef<AccountingAction | null>(null)
   const title = groups
     .flatMap((group) => group.actions)
@@ -116,7 +121,7 @@ export function AccountingWorkspace({
               aria-label="Back to accounting actions"
               disabled={busy}
               onClick={() => {
-                if (busy) return
+                if (busyRef.current) return
                 previousAction.current = selected
                 setSelected(null)
               }}
@@ -139,17 +144,17 @@ export function AccountingWorkspace({
           {selected === "periods" ? (
             <PeriodsPanel
               initialCreating={newPeriodOpen}
-              onBusyChange={setBusy}
+              onBusyChange={updateBusy}
             />
           ) : null}
           {selected === "journal" ? (
-            <JournalPanel onBusyChange={setBusy} />
+            <JournalPanel onBusyChange={updateBusy} />
           ) : null}
           {selected === "opening" ? (
-            <OpeningPanel onBusyChange={setBusy} />
+            <OpeningPanel onBusyChange={updateBusy} />
           ) : null}
           {selected === "accounts" ? (
-            <AccountsPanel onBusyChange={setBusy} />
+            <AccountsPanel onBusyChange={updateBusy} />
           ) : null}
         </section>
       ) : (

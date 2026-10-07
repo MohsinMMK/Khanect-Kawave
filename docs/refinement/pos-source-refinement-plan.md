@@ -2,7 +2,7 @@
 
 ## Start here
 
-**Status: Phases 1–5 accepted locally; Gate A passed on 7 October 2026. Phases 6–10 implemented, reviewed, awaiting Gate B; phases 11–15 not started. Supervisor owns full Gate B/browser; Gates B/C and production/hardware acceptance remain pending.** See the [Gate A report](pos-source-refinement-gate-a-20261007.md).
+**Status: Phases 1–5 accepted locally; Gate A passed on 7 October 2026. Phases 6–10 implemented, reviewed, awaiting Gate B (automated checkpoint passed; browser remains open). Phases 11–14 implemented, reviewed, awaiting Gate C; Phase 15 readiness report delivered; awaiting Gate C. Supervisor owns final full Gate C and open Gate B/C browser acceptance; production/hardware/owner acceptance remains separate.** See the [Gate A report](pos-source-refinement-gate-a-20261007.md).
 
 Post-Gate A review (7 October, integrated on `main`): quantity-only cart edits adopt a moved saved price for confirmation instead of a silent override; failed cart edits restore focus; the periods panel releases workspace busy state on unmount; stocktake device lines show their device reference; lots Load requires a still-listed item; party counts are scoped to the current status tab; CSV import accepts a final bare CR; phone device/bill sheets no longer reopen when a dropped record returns; partial purchase-bill CSV export states its loaded scope; warranty search keeps prior rows inert while debouncing; late Money refresh failures no longer appear on the next payment. Normal gate only (279 Rust, 823 frontend, 32 Python); live DB tests and browser acceptance were not rerun. Open owner decision: whether a validation rejection of an exact uncertain retry may release the Money lock (currently kept by design).
 
@@ -388,7 +388,7 @@ No staging, commits, deployment, cleanup, unrelated dependency changes or child 
 
 ### Phase board
 
-Use statuses: `not-started`, `researching`, `ready`, `implementing`, `reviewed-awaiting-gate` (Batch B: `implemented, reviewed, awaiting Gate B`), `accepted`, `blocked`, `no-change-needed`. Do not use `complete` for code waiting on its gate.
+Use statuses: `not-started`, `researching`, `ready`, `implementing`, `reviewed-awaiting-gate` (Batch B: `implemented, reviewed, awaiting Gate B`; Batch C phases 11–14: `implemented, reviewed, awaiting Gate C`; Phase 15: `readiness report delivered; awaiting Gate C`), `accepted`, `blocked`, `no-change-needed`. Do not use `complete` for code waiting on its gate.
 
 | Phase | Topic | Candidate IDs | Status | Gate / evidence |
 | --- | --- | --- | --- | --- |
@@ -402,11 +402,11 @@ Use statuses: `not-started`, `researching`, `ready`, `implementing`, `reviewed-a
 | 08 | Purchasing/receiving | C19–C21 | implemented, reviewed, awaiting Gate B | Targeted tests and independent diff review passed; normal handoff gate below; supervisor owns B. |
 | 09 | Returns/warranty | C22–C24 | implemented, reviewed, awaiting Gate B | Targeted tests and independent diff review passed; normal handoff gate below; supervisor owns B. |
 | 10 | Inventory operations + Gate B | C25–C27 | implemented, reviewed, awaiting Gate B | Targeted tests and independent diff review passed; normal handoff gate below; supervisor owns B. |
-| 11 | Parties/payments/tills | C28–C30 | not-started | C |
-| 12 | Accounting/reports/artifacts | C31–C33 | not-started | C |
-| 13 | Auth/settings/team | C34–C36 | not-started | C |
-| 14 | Accessibility/performance/readiness | C37–C39 | not-started | C |
-| 15 | Final gate and handoff | — | not-started | C pending |
+| 11 | Parties/payments/tills | C28–C30 | implemented, reviewed, awaiting Gate C | Targeted tests and independent phase review; normal receipt/readiness limits in Batch C evidence. Supervisor owns full C and open B browser cases. |
+| 12 | Accounting/reports/artifacts | C31–C33 | implemented, reviewed, awaiting Gate C | Targeted tests and independent phase review; normal receipt/readiness limits in Batch C evidence. Supervisor owns full C and open B browser cases. |
+| 13 | Auth/settings/team | C34–C36 | implemented, reviewed, awaiting Gate C | Targeted tests and independent phase review; normal receipt/readiness limits in Batch C evidence. Supervisor owns full C and open B browser cases. |
+| 14 | Accessibility/performance/readiness | C37–C39 | implemented, reviewed, awaiting Gate C | Targeted tests and independent phase review; normal receipt/readiness limits in Batch C evidence. Supervisor owns full C and open B browser cases. |
+| 15 | Final gate and handoff | — | readiness report delivered; awaiting Gate C | Readiness report and prior handoff receipts in Batch C evidence; supervisor owns full C and open B/C browser acceptance. |
 
 ### Candidate ledger template
 
@@ -455,13 +455,15 @@ Next unlocked phase or blocking owner decision:
 6. Continue the current batch; do not execute the next gate early without a recorded exception. Stop at failed gates or decisions needing owner authority.
 7. Before yielding, update phase status, active run IDs, integration state, tests actually run, blockers and the next concrete action.
 
-### Current handoff — Batch B, 7 October 2026
+### Current handoff — Batch C, 7 October 2026
 
-- Clean starting `main`, HEAD `5395c3b651f26eef5dd64b4b4810cd496e0db043`; uncommitted Batch B diff only. No commit/push/branch/worktree or application/database startup. User authorized disjoint shared-checkout agents and reserved full Gate B/browser for the supervisor.
-- Phases 6–10: **implemented, reviewed, awaiting Gate B**. Implemented C13/C15, C16, C19–C21, C22/C23, C25–C27; already satisfied C14/C17/C24; C18 deferred for lack of proved staff harm/origin-route contract. C15 comparison began Phase 6; accepted phases 1–5 were not redone.
-- Final targeted suites: 173 passed across 9 files, 54 new cases. Fresh independent phase reviewers passed actual diffs (Phase 7/8 notes retained). Normal handoff gate failed on nine unchanged backend sandbox socket binds (270 passed/9 failed/254 ignored). Separate frontend checks passed 876/107 tests and build, CLI 1 and Python 32; exact commands/receipts are recorded in [Batch B evidence](pos-source-refinement-evidence.md#batch-b--7-october-2026); this is not full validation or Gate B acceptance.
-- Evidence root `/tmp/kawave-batch-b-20261007/` holds baseline, per-phase patches/hash receipts and final verification artifacts. Fresh pinned upstream fetches failed proxy CONNECT 403; comparisons are unavailable, not fabricated. No upstream copying/running or new dependencies/environment/migrations.
-- Next: supervisor reviews the integrated diff, runs full Gate B including audits/254 DB/PDF checks and browser acceptance, then commits/pushes if accepted. Do not start Phase 11 before Gate B. Pre-existing child-originated planning pending navigation/uncertain fulfillment recovery and C18 require owner scope decisions; hardware/provider/accountant acceptance is still separate.
+- Starting clean `main` at `761dd22ec7b4b22a071457154553578ec59c0a6f`; phases 1–10 retained. Batch C remains uncommitted/unstaged; no branch/worktree or application/database startup. Owner instruction directed continuous Phases 6–15, authorizing Batch C to proceed on **Gate B automated evidence only**. Disjoint shared-checkout agents were authorized; full Gate C/Docker/browser and commit/push were reserved for the supervisor.
+- Phases 11–14: **implemented, reviewed, awaiting Gate C**; Phase 15: **readiness report delivered; awaiting Gate C**. Six adapted candidates C30/C31/C32/C34/C35/C39; five bounded already satisfied C28/C29/C33/C36/C37; C38 deferred. Rejected speculative residual-credit/cosmetic proposals do not count as new improvements; performance remains deferred without measurement.
+- Prior handoff results (7 October 2026): 168 frontend tests across 8 files, 95 new cases; two new Rust units passed. Existing ignored readiness DB case strengthened/compiled, unexecuted. Per-phase independent reviews PASS. Root normal gate failed (272 passed/9 failed/254 ignored) on unchanged sandbox binds; separate final frontend 991/108, CLI 1 and Python 32 passed. Fresh final claim review and exact receipts are recorded in [Batch C evidence](pos-source-refinement-evidence.md#batch-c--7-october-2026).
+- Evidence root `/tmp/kawave-batch-c-20261007/` holds baseline, actual patches/hashes, author/review reports and exact test receipts. Fresh upstream fetches unavailable because GitHub is blocked; no copied code, dependency/environment/migration change.
+- Next: supervisor reviews integrated diff and runs full Gate C, both audits, all 254 real DB/PDF checks and linked-workflow browser/readback. **Gate B and Gate C browser acceptance remain open** despite the baseline's completed automated checkpoint. Period guards, broader BusinessProfile uncertainty, late CSV error scope, earlier planning child recovery/C18 and unmeasured performance remain bounded decisions. Hardware/provider/owner/accountant/legal approval is separate; no production acceptance claimed.
+
+- Supervisor correction (8 October 2026): six review fixes addressed; affected frontend tests **293 passed / 7 files**, Accounting rerun **41 passed / 1 file** after a test-only lint repair. Formatting, `tsc -b`, zero-warning lint and design lint passed. Rust/socket/root/full/browser checks were not rerun; exact commands and receipts are in the evidence ledger.
 
 ### Historical handoff chronology (superseded by checkpoints)
 
@@ -540,3 +542,7 @@ This supersedes the Gate A checkpoint’s then-current “Phase 6 unimplemented�
 ## 7 October 2026 — Gate B automated gate
 
 Supervisor review found one high defect (definite 409 `conflict`/`period_closed`/`version_conflict` rejections were treated as unknown outcomes, locking Sale/Money) and seven minor issues; all were fixed with regressions. `KHANECT_DOCUMENT_RENDERER_EXECUTABLE=<Chrome> ./scripts/verify-local.sh full` then exited 0: 279 Rust unit + 1 CLI, 254 owned database/PDF integrations, 896 frontend tests / 107 files, 32 Python checks, both audits. Gate B browser business cases (§3) were not run and remain the outstanding acceptance gap; C18 is deferred. Phase 11 may proceed on automated evidence only.
+
+## 8 October 2026 — Gate C automated gate
+
+Supervisor review found one high defect (a stale till selection hid Open till) plus five minor issues; all fixed with regressions, and the five rejection classifiers now share one helper. Full gate on the Batch C source: `./scripts/verify-local.sh full` exited 0 (281 Rust unit + 1 CLI, 254 owned database/PDF integrations, 991 frontend / 108 files, 32 Python, both audits). After the frontend/docs-only fixes, `./scripts/verify-local.sh` exited 0 (281 Rust unit, 1,026 frontend / 108 files, 32 Python); backend source was unchanged from the full run. Gate B/C browser business cases, clean-business rehearsal, hardware/providers and owner/accountant/legal approval remain open; no production acceptance is claimed.

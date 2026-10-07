@@ -1,26 +1,166 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { StepFlow, StepPanel } from "@/components/step-flow"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
+import { useQuery } from "@tanstack/react-query"
 
 import { AccountField } from "@/components/account-field"
 import { MoneyText } from "@/components/money-text"
 import { PeriodField } from "@/components/period-field"
 import { PostingReview } from "@/components/posting-review"
+import { ErrorAlert } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { postJournal } from "@/lib/api"
+import {
+  fetchAccounts,
+  fetchOpenPeriods,
+  fetchPeriods,
+  postJournal,
+} from "@/lib/api"
+import { keys } from "@/lib/query-keys"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { addMoney, moneyEqual, parseStaffMoney } from "@/lib/money"
+import { isDefiniteRejection } from "@/lib/http"
+import { BusinessScopeChangedError } from "@/lib/business-scope"
+import { sessionRuntime } from "@/lib/session-runtime"
+import {
+  addMoney,
+  isMoneyString,
+  moneyEqual,
+  parseStaffMoney,
+} from "@/lib/money"
 import { validJournalSide } from "./accounting-model"
+
+type JournalCommand = Readonly<{
+  idempotency_key: string
+  period_id: string
+  memo: string
+  lines: readonly Readonly<{
+    account_id: string
+    debit: string
+    credit: string
+  }>[]
+}>
+type JournalReviewIdentity = Readonly<{
+  periodName: string | undefined
+  accounts: readonly [
+    Readonly<{ code: string; name: string }> | undefined,
+    Readonly<{ code: string; name: string }> | undefined,
+  ]
+}>
+
+function journalIdentity(label: string | undefined, id: string, code?: string) {
+  return label ? (
+    <>
+      {code ? (
+        <>
+          <bdi dir="ltr">{code}</bdi>{" "}
+        </>
+      ) : null}
+      <bdi>{label}</bdi> (<bdi dir="ltr">{id}</bdi>)
+    </>
+  ) : (
+    <bdi dir="ltr">{id}</bdi>
+  )
+}
+
+type JournalAttempt = Readonly<{
+  command: JournalCommand
+  inFlight: boolean
+  uncertain: boolean
+  posted: boolean
+}>
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function assertPostedJournal(
+  value: unknown,
+  command: JournalCommand
+): asserts value is { id: string } {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    !value.id.trim() ||
+    value.id !== value.id.trim() ||
+    typeof value.document_id !== "string" ||
+    !value.document_id.trim() ||
+    value.document_id !== value.document_id.trim() ||
+    value.id === value.document_id ||
+    value.period_id !== command.period_id ||
+    value.memo !== command.memo ||
+    typeof value.posted_at !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
+      value.posted_at
+    ) ||
+    !Number.isFinite(Date.parse(value.posted_at)) ||
+    !Array.isArray(value.lines) ||
+    !value.lines.every((line: unknown, index: number) => {
+      const input = command.lines[index]
+      return (
+        isRecord(line) &&
+        input !== undefined &&
+        line.line_no === index + 1 &&
+        line.account_id === input.account_id &&
+        typeof line.debit === "string" &&
+        isMoneyString(line.debit) &&
+        moneyEqual(line.debit, input.debit) &&
+        typeof line.credit === "string" &&
+        isMoneyString(line.credit) &&
+        moneyEqual(line.credit, input.credit) &&
+        line.party_id === null &&
+        line.memo === ""
+      )
+    }) ||
+    value.lines.length !== command.lines.length
+  ) {
+    throw new Error(
+      "The journal response could not confirm the original posting."
+    )
+  }
+}
 
 export function JournalPanel({
   onBusyChange,
 }: { onBusyChange?: (busy: boolean) => void } = {}) {
   const businessAction = useBusinessAction()
+  // Observe the directories already loaded by the fields without issuing GETs.
+  const periods = useQuery({
+    queryKey: keys.periods,
+    queryFn: fetchPeriods,
+    enabled: false,
+  })
+  const openPeriods = useQuery({
+    queryKey: keys.openPeriods,
+    queryFn: fetchOpenPeriods,
+    enabled: false,
+  })
+  const accounts = useQuery({
+    queryKey: keys.accounts,
+    queryFn: fetchAccounts,
+    enabled: false,
+  })
+  const [mountedAuthority] = useState(() => sessionRuntime.capture(true))
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const isCurrent = useCallback(() => {
+    if (!mounted.current) return false
+    try {
+      mountedAuthority.assertCurrent()
+      return true
+    } catch (error) {
+      if (error instanceof BusinessScopeChangedError) return false
+      throw error
+    }
+  }, [mountedAuthority])
 
   const [periodId, setPeriodId] = useState("")
   const [memo, setMemo] = useState("")
@@ -32,15 +172,53 @@ export function JournalPanel({
   const [c2, setC2] = useState("0.00")
   const journalKey = useIdempotencyKey("je")
   const [pending, setPending] = useState(false)
-  useEffect(() => {
-    onBusyChange?.(pending)
-  }, [pending, onBusyChange])
+  const attemptRef = useRef<JournalAttempt | null>(null)
+  const [retainedCommand, setRetainedCommand] = useState<JournalCommand | null>(
+    null
+  )
+  const [retainedReviewIdentity, setRetainedReviewIdentity] =
+    useState<JournalReviewIdentity | null>(null)
+  const accountIdentity = (
+    accountId: string
+  ): Readonly<{ code: string; name: string }> | undefined => {
+    const account = accounts.data?.find((entry) => entry.id === accountId)
+    return account
+      ? Object.freeze({ code: account.code, name: account.name })
+      : undefined
+  }
+  const reviewIdentity: JournalReviewIdentity = retainedReviewIdentity ?? {
+    periodName:
+      openPeriods.data?.find((period) => period.id === periodId)?.name ??
+      periods.data?.find((period) => period.id === periodId)?.name,
+    accounts: [accountIdentity(a1), accountIdentity(a2)],
+  }
+  const [uncertain, setUncertain] = useState(false)
+  const [postingError, setPostingError] = useState<unknown>(null)
+  const [step, setStep] = useState(0)
+  const locked = pending || uncertain
+  const changeStep = useCallback(
+    (nextStep: number) => {
+      if (
+        !isCurrent() ||
+        attemptRef.current?.inFlight ||
+        attemptRef.current?.uncertain ||
+        attemptRef.current?.posted
+      )
+        return
+      setStep(nextStep)
+    },
+    [isCurrent]
+  )
   const [postedJournalId, setPostedJournalId] = useState<string | null>(null)
 
   const debitTotal = (() => {
     try {
-      const left = parseStaffMoney(d1.trim() || "0.00")
-      const right = parseStaffMoney(d2.trim() || "0.00")
+      const left = parseStaffMoney(
+        retainedCommand?.lines[0]?.debit ?? (d1.trim() || "0.00")
+      )
+      const right = parseStaffMoney(
+        retainedCommand?.lines[1]?.debit ?? (d2.trim() || "0.00")
+      )
       if (!left || !right) {
         return null
       }
@@ -51,8 +229,12 @@ export function JournalPanel({
   })()
   const creditTotal = (() => {
     try {
-      const left = parseStaffMoney(c1.trim() || "0.00")
-      const right = parseStaffMoney(c2.trim() || "0.00")
+      const left = parseStaffMoney(
+        retainedCommand?.lines[0]?.credit ?? (c1.trim() || "0.00")
+      )
+      const right = parseStaffMoney(
+        retainedCommand?.lines[1]?.credit ?? (c2.trim() || "0.00")
+      )
       if (!left || !right) {
         return null
       }
@@ -63,6 +245,98 @@ export function JournalPanel({
   })()
   const balanced =
     debitTotal && creditTotal ? moneyEqual(debitTotal, creditTotal) : false
+  const valid = Boolean(
+    periodId &&
+    a1 &&
+    a2 &&
+    balanced &&
+    debitTotal !== "0.00" &&
+    validJournalSide(d1, c1) &&
+    validJournalSide(d2, c2)
+  )
+
+  const submitJournal = async () => {
+    if (
+      !isCurrent() ||
+      attemptRef.current?.inFlight ||
+      attemptRef.current?.posted
+    )
+      return
+    let attempt = attemptRef.current
+    if (!attempt) {
+      if (!valid) return
+      const debit1 = parseStaffMoney(d1.trim() || "0.00")
+      const credit1 = parseStaffMoney(c1.trim() || "0.00")
+      const debit2 = parseStaffMoney(d2.trim() || "0.00")
+      const credit2 = parseStaffMoney(c2.trim() || "0.00")
+      if (!debit1 || !credit1 || !debit2 || !credit2) return
+      const command: JournalCommand = Object.freeze({
+        idempotency_key: journalKey.key,
+        period_id: periodId,
+        memo,
+        lines: Object.freeze([
+          Object.freeze({ account_id: a1, debit: debit1, credit: credit1 }),
+          Object.freeze({ account_id: a2, debit: debit2, credit: credit2 }),
+        ]),
+      })
+      attempt = { command, inFlight: false, uncertain: false, posted: false }
+      attemptRef.current = attempt
+      setRetainedCommand(command)
+      setRetainedReviewIdentity(
+        Object.freeze({
+          periodName: reviewIdentity.periodName,
+          accounts: Object.freeze([
+            reviewIdentity.accounts[0],
+            reviewIdentity.accounts[1],
+          ] as const),
+        })
+      )
+    }
+    const activeAttempt: JournalAttempt = { ...attempt, inFlight: true }
+    attemptRef.current = activeAttempt
+    onBusyChange?.(true)
+    setPending(true)
+    setPostingError(null)
+    try {
+      const journal = await businessAction(() =>
+        postJournal(activeAttempt.command)
+      )
+      if (!isCurrent() || attemptRef.current !== activeAttempt) return
+      assertPostedJournal(journal, activeAttempt.command)
+      attemptRef.current = { ...activeAttempt, posted: true, uncertain: false }
+      setUncertain(false)
+      journalKey.rotate()
+      setPostedJournalId(journal.id)
+      toast.success(`Journal ${journal.id}`)
+    } catch (error) {
+      if (!isCurrent() || attemptRef.current !== activeAttempt) return
+      if (
+        !activeAttempt.uncertain &&
+        isDefiniteRejection(error, { 400: ["unbalanced_journal"] })
+      ) {
+        attemptRef.current = null
+        setRetainedCommand(null)
+        setRetainedReviewIdentity(null)
+        setUncertain(false)
+      } else {
+        attemptRef.current = { ...activeAttempt, uncertain: true }
+        setUncertain(true)
+      }
+      setPostingError(error)
+    } finally {
+      if (
+        isCurrent() &&
+        (attemptRef.current?.command === activeAttempt.command ||
+          attemptRef.current === null)
+      ) {
+        if (attemptRef.current) {
+          attemptRef.current = { ...attemptRef.current, inFlight: false }
+        }
+        setPending(false)
+        onBusyChange?.(attemptRef.current?.uncertain ?? false)
+      }
+    }
+  }
 
   if (postedJournalId) {
     return (
@@ -70,10 +344,23 @@ export function JournalPanel({
         <header className="flex flex-col gap-1">
           <h2 className="font-heading text-lg font-semibold">Journal posted</h2>
           <p className="text-sm text-muted-foreground">
-            The ledger now uses journal {postedJournalId} as server truth.
+            The ledger now uses journal <bdi dir="ltr">{postedJournalId}</bdi>{" "}
+            as server truth.
           </p>
         </header>
-        <Button type="button" onClick={() => setPostedJournalId(null)}>
+        <Button
+          type="button"
+          onClick={() => {
+            if (!isCurrent() || attemptRef.current?.inFlight) return
+            attemptRef.current = null
+            setRetainedCommand(null)
+            setRetainedReviewIdentity(null)
+            setPostingError(null)
+            setUncertain(false)
+            setStep(0)
+            setPostedJournalId(null)
+          }}
+        >
           Post another journal
         </Button>
       </section>
@@ -82,61 +369,54 @@ export function JournalPanel({
 
   return (
     <section className="flex flex-col gap-5">
+      {postingError ? (
+        <ErrorAlert
+          error={postingError}
+          title={uncertain ? "Journal outcome unknown" : "Journal rejected"}
+        />
+      ) : null}
+      {uncertain ? (
+        <p
+          id="journal-retry-description"
+          className="text-sm text-muted-foreground"
+        >
+          Posting could have completed. Keep the original period, accounts and
+          amounts. Retry journal sends the identical journal and key; do not
+          post a replacement.
+        </p>
+      ) : null}
       <StepFlow
+        step={step}
+        onStepChange={changeStep}
         finalAction={
           <Button
             type="button"
             disabled={pending}
-            onClick={async () => {
-              setPending(true)
-              try {
-                const journal = await businessAction(() =>
-                  postJournal({
-                    idempotency_key: journalKey.key,
-                    period_id: periodId,
-                    memo,
-                    lines: [
-                      { account_id: a1, debit: d1, credit: c1 },
-                      { account_id: a2, debit: d2, credit: c2 },
-                    ],
-                  })
-                )
-                journalKey.rotate()
-                setPostedJournalId(journal.id)
-                toast.success(`Journal ${journal.id}`)
-              } catch (error) {
-                toast.error(error instanceof Error ? error.message : "Failed")
-              } finally {
-                setPending(false)
-              }
-            }}
+            onClick={submitJournal}
+            aria-describedby={
+              uncertain ? "journal-retry-description" : undefined
+            }
           >
             {pending ? (
               <>
                 <Spinner data-icon="inline-start" />
                 Posting…
               </>
+            ) : uncertain ? (
+              "Retry journal"
             ) : (
               "Post journal"
             )}
           </Button>
         }
         key={journalKey.key}
-        pending={pending}
+        pending={locked}
         steps={[
           {
             title: "Journal entries",
             description:
               "Choose the period and enter the balanced journal lines.",
-            valid: Boolean(
-              periodId &&
-              a1 &&
-              a2 &&
-              balanced &&
-              debitTotal !== "0.00" &&
-              validJournalSide(d1, c1) &&
-              validJournalSide(d2, c2)
-            ),
+            valid: retainedCommand !== null || valid,
             hint: "Choose a period and two accounts. Each line needs a positive debit or credit, and totals must balance.",
           },
           {
@@ -209,6 +489,30 @@ export function JournalPanel({
         <StepPanel step={1}>
           <PostingReview
             items={[
+              {
+                label: "Period",
+                value: journalIdentity(
+                  reviewIdentity.periodName,
+                  retainedCommand?.period_id ?? periodId
+                ),
+              },
+              { label: "Memo", value: (retainedCommand?.memo ?? memo) || "—" },
+              {
+                label: "Account 1",
+                value: journalIdentity(
+                  reviewIdentity.accounts[0]?.name,
+                  retainedCommand?.lines[0]?.account_id ?? a1,
+                  reviewIdentity.accounts[0]?.code
+                ),
+              },
+              {
+                label: "Account 2",
+                value: journalIdentity(
+                  reviewIdentity.accounts[1]?.name,
+                  retainedCommand?.lines[1]?.account_id ?? a2,
+                  reviewIdentity.accounts[1]?.code
+                ),
+              },
               {
                 label: "Debit total",
                 value: debitTotal ? <MoneyText value={debitTotal} /> : "—",

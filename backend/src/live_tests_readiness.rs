@@ -63,11 +63,12 @@ async fn readiness_distinguishes_observed_facts_from_owner_review() {
     assert_eq!(fresh.overall_status, "setup_required");
     assert_eq!(step_status(&fresh, "profile"), "observed");
     assert_eq!(step_status(&fresh, "period"), "missing");
+    assert_eq!(step_status(&fresh, "opening_stock"), "missing");
     assert_eq!(step_status(&fresh, "audit"), "review_required");
     assert_eq!(step_status(&fresh, "return"), "optional_not_recorded");
 
     let old_period = post(
-        router,
+        router.clone(),
         "/api/periods",
         serde_json::json!({
             "name":"Historical open period", "starts_on":"2025-01-01", "ends_on":"2025-12-31"
@@ -133,6 +134,87 @@ async fn readiness_distinguishes_observed_facts_from_owner_review() {
             .description
             .contains("audit row(s) are available")
     );
+
+    let today: chrono::NaiveDate = sqlx::query_scalar("SELECT CURRENT_DATE")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let period = post(
+        router.clone(),
+        "/api/periods",
+        serde_json::json!({
+            "name":"Stock fact purchase period",
+            "starts_on":(today - chrono::Duration::days(1)).to_string(),
+            "ends_on":(today + chrono::Duration::days(1)).to_string()
+        }),
+        &owner,
+    )
+    .await;
+    let product = post(
+        router.clone(),
+        "/api/products",
+        serde_json::json!({"name":"Stock fact purchase item","brand":"Acme"}),
+        &owner,
+    )
+    .await;
+    let variant = post(
+        router.clone(),
+        &format!("/api/products/{}/variants", product["id"].as_str().unwrap()),
+        serde_json::json!({
+            "sku":"STOCK-FACT-PURCHASE", "name":"Stock fact quantity variant",
+            "tracking_mode":"quantity", "condition_default":"new"
+        }),
+        &owner,
+    )
+    .await;
+    let supplier = post(
+        router.clone(),
+        "/api/parties",
+        serde_json::json!({
+            "display_name":"Stock fact supplier", "is_supplier":true, "is_customer":false
+        }),
+        &owner,
+    )
+    .await;
+    post(
+        router,
+        "/api/purchases",
+        serde_json::json!({
+            "idempotency_key":"readiness-stock-fact-purchase", "period_id":period["id"],
+            "party_id":supplier["id"], "source":"supplier", "devices":[],
+            "accessories":[{"variant_id":variant["id"], "quantity":"1", "unit_cost":"10.00"}],
+            "settlements":[{"method":"on_account", "amount":"10.00"}]
+        }),
+        &owner,
+    )
+    .await;
+    let opening_documents: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM documents WHERE doc_type='opening_balance'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(opening_documents, 0);
+    let counts_before_readiness = posting_counts(&pool).await;
+    let with_real_purchase = local_readiness(&pool).await.unwrap();
+    assert_eq!(posting_counts(&pool).await, counts_before_readiness);
+    let stock_step = with_real_purchase
+        .steps
+        .iter()
+        .find(|step| step.id == "opening_stock")
+        .unwrap();
+    assert_eq!(stock_step.status, "observed");
+    assert_eq!(stock_step.label, "Stock activity is recorded");
+    assert_eq!(stock_step.action_label, "Review accounting");
+    assert_eq!(stock_step.action_href, "/accounting");
+    assert!(stock_step.description.contains("real purchase"));
+    assert!(
+        stock_step
+            .description
+            .contains("does not verify opening balances or their accuracy")
+    );
+    assert_eq!(step_status(&with_real_purchase, "purchase"), "observed");
+    assert_eq!(step_status(&with_real_purchase, "audit"), "review_required");
+    assert_eq!(with_real_purchase.overall_status, "setup_required");
 }
 
 fn step_status<'a>(readiness: &'a crate::domain::readiness::LocalReadiness, id: &str) -> &'a str {

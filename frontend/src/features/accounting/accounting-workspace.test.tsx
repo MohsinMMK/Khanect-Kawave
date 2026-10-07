@@ -1,7 +1,9 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { useEffect } from "react"
 import {
   fireEvent,
+  act,
   render,
   screen,
   waitFor,
@@ -12,6 +14,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { AccountingWorkspace } from "./accounting-workspace"
+import { sessionRuntime } from "@/lib/session-runtime"
+import { SessionWorkspaceBoundary } from "@/lib/session-workspace"
+import { keys } from "@/lib/query-keys"
 
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
@@ -50,13 +55,14 @@ function renderAccounting(newPeriodOpen = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <SidebarProvider>
         <AccountingWorkspace newPeriodOpen={newPeriodOpen} />
       </SidebarProvider>
     </QueryClientProvider>
   )
+  return { ...view, queryClient }
 }
 
 function mockBooksApi(
@@ -429,7 +435,24 @@ describe("AccountingWorkspace", () => {
           period_id: "per1",
           memo: "",
           posted_at: "2026-01-01T00:00:00Z",
-          lines: [],
+          lines: [
+            {
+              line_no: 1,
+              account_id: "acc-opex",
+              debit: "100.00",
+              credit: "0.00",
+              party_id: null,
+              memo: "",
+            },
+            {
+              line_no: 2,
+              account_id: "acc-opex",
+              debit: "0.00",
+              credit: "100.00",
+              party_id: null,
+              memo: "",
+            },
+          ],
         })
       }
       return null
@@ -629,4 +652,580 @@ describe("AccountingWorkspace", () => {
       "acc-opex"
     )
   })
+})
+
+type JournalTestCommand = {
+  idempotency_key: string
+  period_id: string
+  memo: string
+  lines: { account_id: string; debit: string; credit: string }[]
+}
+
+function stubJournalAttempts() {
+  const posts: {
+    body: JournalTestCommand
+    rawBody: string
+    business: string | null
+  }[] = []
+  const gates: {
+    resolve: (response: Response) => void
+    reject: (error: Error) => void
+  }[] = []
+  mockBooksApi((url, init) => {
+    if (!url.endsWith("/api/journals") || init?.method !== "POST") return null
+    if (typeof init.body !== "string")
+      throw new Error("Journal POST body missing")
+    posts.push({
+      body: JSON.parse(init.body) as JournalTestCommand,
+      rawBody: init.body,
+      business: new Headers(init.headers).get("X-Kawave-Expected-Business"),
+    })
+    return new Promise<Response>((resolve, reject) =>
+      gates.push({ resolve, reject })
+    )
+  })
+  return { posts, gates }
+}
+
+function postedJournal(body: JournalTestCommand, id = "journal-confirmed") {
+  return {
+    id,
+    document_id: `${id}-document`,
+    period_id: body.period_id,
+    memo: body.memo,
+    posted_at: "2026-01-15T09:00:00Z",
+    lines: body.lines.map((line, index) => ({
+      ...line,
+      line_no: index + 1,
+      party_id: null,
+      memo: "",
+    })),
+  }
+}
+
+async function prepareJournal(
+  user: ReturnType<typeof userEvent.setup>,
+  amount = "100.01"
+) {
+  await user.click(
+    await screen.findByRole("button", { name: "Manual journal" })
+  )
+  await user.click(await screen.findByLabelText("Period"))
+  await user.click(await screen.findByRole("option", { name: /January/ }))
+  for (const label of ["Account 1", "Account 2"]) {
+    await user.click(screen.getByLabelText(label))
+    await user.click(
+      await screen.findByRole("option", { name: /6100 Operating expense/ })
+    )
+  }
+  fireEvent.change(screen.getByLabelText("Memo"), {
+    target: { value: "Kept journal" },
+  })
+  fireEvent.change(screen.getByLabelText("Debit 1"), {
+    target: { value: amount },
+  })
+  fireEvent.change(screen.getByLabelText("Credit 2"), {
+    target: { value: amount },
+  })
+  await user.click(screen.getByRole("button", { name: "Continue" }))
+  expect(screen.getByRole("heading", { name: "Review journal" })).toBeVisible()
+}
+
+function expectJournalLocked() {
+  expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+  expect(
+    screen.getByRole("button", { name: "Back to accounting actions" })
+  ).toBeDisabled()
+  expect(screen.getByRole("heading", { name: "Review journal" })).toBeVisible()
+  expect(screen.queryByLabelText("Debit 1")).not.toBeInTheDocument()
+}
+
+function JournalSessionObserver({
+  client,
+  onObserve,
+}: {
+  client: QueryClient
+  onObserve: (client: QueryClient) => void
+}) {
+  useEffect(() => onObserve(client), [client, onObserve])
+  return (
+    <SidebarProvider>
+      <AccountingWorkspace />
+    </SidebarProvider>
+  )
+}
+
+const journalRejections = [
+  { status: 400, code: "validation_failed" },
+  { status: 400, code: "unbalanced_journal" },
+  { status: 409, code: "conflict" },
+  { status: 409, code: "period_closed" },
+  { status: 409, code: "version_conflict" },
+]
+
+describe("Manual journal retained command recovery", () => {
+  it("reviews loaded period and account names without extra requests and freezes them with the exact retry payload", async () => {
+    const ledger = stubJournalAttempts()
+    const user = userEvent.setup()
+    const { queryClient } = renderAccounting()
+    await prepareJournal(user)
+    const review = screen.getByRole("region", { name: "Review before post" })
+    expect(within(review).getByText("January")).toBeVisible()
+    expect(within(review).getAllByText("Operating expense")).toHaveLength(2)
+    for (const code of within(review).getAllByText("6100")) {
+      expect(code).toHaveAttribute("dir", "ltr")
+    }
+    expect(within(review).getByText("per1")).toHaveAttribute("dir", "ltr")
+    for (const id of within(review).getAllByText("acc-opex")) {
+      expect(id).toHaveAttribute("dir", "ltr")
+    }
+    const directoryReads = () =>
+      vi.mocked(fetch).mock.calls.filter(([input]) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url
+        return (
+          url.endsWith("/api/accounts") ||
+          url.endsWith("/api/periods/open") ||
+          url.endsWith("/api/periods")
+        )
+      })
+    expect(directoryReads()).toHaveLength(2)
+    await user.click(screen.getByRole("button", { name: "Post journal" }))
+    await waitFor(() => expect(ledger.posts).toHaveLength(1))
+    expect(ledger.posts[0].body).toEqual({
+      idempotency_key: expect.any(String),
+      period_id: "per1",
+      memo: "Kept journal",
+      lines: [
+        { account_id: "acc-opex", debit: "100.01", credit: "0.00" },
+        { account_id: "acc-opex", debit: "0.00", credit: "100.01" },
+      ],
+    })
+    await act(async () =>
+      ledger.gates[0].reject(new TypeError("lost after dispatch"))
+    )
+    await screen.findByRole("button", { name: "Retry journal" })
+    act(() => {
+      queryClient.setQueryData(keys.openPeriods, [])
+      queryClient.setQueryData(keys.periods, [])
+      queryClient.setQueryData(keys.accounts, [])
+    })
+    expect(within(review).getByText("January")).toBeVisible()
+    expect(within(review).getAllByText("Operating expense")).toHaveLength(2)
+    await user.click(screen.getByRole("button", { name: "Retry journal" }))
+    await waitFor(() => expect(ledger.posts).toHaveLength(2))
+    expect(ledger.posts[1].rawBody).toBe(ledger.posts[0].rawBody)
+    expect(directoryReads()).toHaveLength(2)
+    await act(async () =>
+      ledger.gates[1].resolve(json(postedJournal(ledger.posts[1].body)))
+    )
+    expect(await screen.findByText("Journal posted")).toBeVisible()
+  })
+
+  it.each(["removed", "failed"] as const)(
+    "keeps canonical review IDs when the %s directory has no loaded names",
+    async (outcome) => {
+      const ledger = stubJournalAttempts()
+      const user = userEvent.setup()
+      const { queryClient } = renderAccounting()
+      await prepareJournal(user)
+      act(() => {
+        for (const queryKey of [keys.openPeriods, keys.accounts]) {
+          queryClient.setQueryData(queryKey, [])
+          if (outcome === "failed") {
+            queryClient
+              .getQueryCache()
+              .find({ queryKey })
+              ?.setState({
+                status: "error",
+                error: new Error("Directory unavailable"),
+              })
+          }
+        }
+      })
+      const review = screen.getByRole("region", { name: "Review before post" })
+      await waitFor(() => {
+        expect(within(review).queryByText("January")).not.toBeInTheDocument()
+        expect(
+          within(review).queryByText("Operating expense")
+        ).not.toBeInTheDocument()
+      })
+      expect(within(review).getByText("per1")).toHaveAttribute("dir", "ltr")
+      expect(within(review).getAllByText("acc-opex")).toHaveLength(2)
+      expect(ledger.posts).toHaveLength(0)
+    }
+  )
+
+  it("claims one same-turn dispatch and blocks stale root and step Back handlers", async () => {
+    const ledger = stubJournalAttempts()
+    const user = userEvent.setup()
+    renderAccounting()
+    await prepareJournal(user)
+    const post = screen.getByRole("button", { name: "Post journal" })
+    const stepBack = screen.getByRole("button", { name: "Back" })
+    const rootBack = screen.getByRole("button", {
+      name: "Back to accounting actions",
+    })
+    act(() => {
+      post.click()
+      stepBack.click()
+      rootBack.click()
+      post.click()
+    })
+    await waitFor(() => expect(ledger.posts).toHaveLength(1))
+    expectJournalLocked()
+    await act(async () =>
+      ledger.gates[0].resolve(json(postedJournal(ledger.posts[0].body)))
+    )
+    expect(await screen.findByText("Journal posted")).toBeVisible()
+    expect(rootBack).toBeEnabled()
+  })
+
+  it("retains exact large QAR amounts, review facts and serialized command through explicit retry", async () => {
+    const ledger = stubJournalAttempts()
+    const user = userEvent.setup()
+    renderAccounting()
+    await prepareJournal(user, "9007199254740993.1")
+    await user.click(screen.getByRole("button", { name: "Post journal" }))
+    await waitFor(() => expect(ledger.posts).toHaveLength(1))
+    expect(ledger.posts[0].body).toMatchObject({
+      period_id: "per1",
+      memo: "Kept journal",
+      lines: [
+        {
+          account_id: "acc-opex",
+          debit: "9007199254740993.10",
+          credit: "0.00",
+        },
+        {
+          account_id: "acc-opex",
+          debit: "0.00",
+          credit: "9007199254740993.10",
+        },
+      ],
+    })
+    await act(async () =>
+      ledger.gates[0].reject(new TypeError("Connection lost after dispatch"))
+    )
+    expect(await screen.findByText("Journal outcome unknown")).toBeVisible()
+    expectJournalLocked()
+    expect(screen.getByText("Kept journal")).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await user.click(
+      screen.getByRole("button", { name: "Back to accounting actions" })
+    )
+    expectJournalLocked()
+    const retry = screen.getByRole("button", { name: "Retry journal" })
+    act(() => {
+      retry.click()
+      retry.click()
+    })
+    await waitFor(() => expect(ledger.posts).toHaveLength(2))
+    expect(ledger.posts[1].rawBody).toBe(ledger.posts[0].rawBody)
+    expectJournalLocked()
+    await act(async () =>
+      ledger.gates[1].resolve(json(postedJournal(ledger.posts[1].body)))
+    )
+    expect(await screen.findByText("Journal posted")).toBeVisible()
+    await user.click(
+      screen.getByRole("button", { name: "Post another journal" })
+    )
+    expect(screen.getByLabelText("Debit 1")).toHaveValue("9007199254740993.1")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Post journal" }))
+    await waitFor(() => expect(ledger.posts).toHaveLength(3))
+    expect(ledger.posts[2].body.idempotency_key).not.toBe(
+      ledger.posts[0].body.idempotency_key
+    )
+    await act(async () =>
+      ledger.gates[2].resolve(
+        json(postedJournal(ledger.posts[2].body, "second-journal"))
+      )
+    )
+  })
+
+  it.each(journalRejections)(
+    "allows editing after an initial $status $code rejection",
+    async ({ status, code }) => {
+      const ledger = stubJournalAttempts()
+      const user = userEvent.setup()
+      renderAccounting()
+      await prepareJournal(user)
+      await user.click(screen.getByRole("button", { name: "Post journal" }))
+      await waitFor(() => expect(ledger.posts).toHaveLength(1))
+      await act(async () =>
+        ledger.gates[0].resolve(
+          json(
+            { error: { code, message: "Journal rejected by server" } },
+            status
+          )
+        )
+      )
+      expect(await screen.findByText("Journal rejected")).toBeVisible()
+      expect(
+        screen.getByText(new RegExp("Journal rejected by server"))
+      ).toBeVisible()
+      expect(
+        screen.getByRole("button", { name: "Back to accounting actions" })
+      ).toBeEnabled()
+      await user.click(screen.getByRole("button", { name: "Back" }))
+      expect(screen.getByLabelText("Memo")).toHaveValue("Kept journal")
+      fireEvent.change(screen.getByLabelText("Memo"), {
+        target: { value: "Corrected journal" },
+      })
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.click(screen.getByRole("button", { name: "Post journal" }))
+      await waitFor(() => expect(ledger.posts).toHaveLength(2))
+      expect(ledger.posts[1].body.memo).toBe("Corrected journal")
+      await act(async () =>
+        ledger.gates[1].resolve(json(postedJournal(ledger.posts[1].body)))
+      )
+      expect(await screen.findByText("Journal posted")).toBeVisible()
+    }
+  )
+
+  it.each(journalRejections)(
+    "keeps earlier uncertainty after a retry $status $code rejection",
+    async ({ status, code }) => {
+      const ledger = stubJournalAttempts()
+      const user = userEvent.setup()
+      renderAccounting()
+      await prepareJournal(user)
+      await user.click(screen.getByRole("button", { name: "Post journal" }))
+      await waitFor(() => expect(ledger.posts).toHaveLength(1))
+      await act(async () =>
+        ledger.gates[0].resolve(
+          json({ error: { code: "internal", message: "Lost result" } }, 500)
+        )
+      )
+      expect(await screen.findByText("Journal outcome unknown")).toBeVisible()
+      await user.click(screen.getByRole("button", { name: "Retry journal" }))
+      await waitFor(() => expect(ledger.posts).toHaveLength(2))
+      await act(async () =>
+        ledger.gates[1].resolve(
+          json({ error: { code, message: "Retry rejected" } }, status)
+        )
+      )
+      expect(await screen.findByText("Journal outcome unknown")).toBeVisible()
+      expectJournalLocked()
+      await user.click(screen.getByRole("button", { name: "Retry journal" }))
+      await waitFor(() => expect(ledger.posts).toHaveLength(3))
+      expect(ledger.posts.map((post) => post.rawBody)).toEqual(
+        Array(3).fill(ledger.posts[0].rawBody)
+      )
+      await act(async () =>
+        ledger.gates[2].resolve(json(postedJournal(ledger.posts[2].body)))
+      )
+    }
+  )
+
+  it.each([
+    {
+      name: "unknown conflict code",
+      status: 409,
+      response: { error: { code: "new_conflict", message: "Unknown" } },
+    },
+    {
+      name: "idempotency mismatch",
+      status: 409,
+      response: {
+        error: { code: "idempotency_mismatch", message: "Mismatch" },
+      },
+    },
+    { name: "missing error envelope", status: 400, response: {} },
+    {
+      name: "recognized code at wrong status",
+      status: 409,
+      response: { error: { code: "validation_failed", message: "Wrong pair" } },
+    },
+    {
+      name: "server failure",
+      status: 503,
+      response: { error: { code: "conflict", message: "Server failed" } },
+    },
+  ])("keeps a $name response unknown", async ({ status, response }) => {
+    const ledger = stubJournalAttempts()
+    const user = userEvent.setup()
+    renderAccounting()
+    await prepareJournal(user)
+    await user.click(screen.getByRole("button", { name: "Post journal" }))
+    await waitFor(() => expect(ledger.posts).toHaveLength(1))
+    await act(async () => ledger.gates[0].resolve(json(response, status)))
+    expect(await screen.findByText("Journal outcome unknown")).toBeVisible()
+    expectJournalLocked()
+    await user.click(screen.getByRole("button", { name: "Retry journal" }))
+    await waitFor(() => expect(ledger.posts).toHaveLength(2))
+    expect(ledger.posts[1].rawBody).toBe(ledger.posts[0].rawBody)
+    await act(async () =>
+      ledger.gates[1].resolve(json(postedJournal(ledger.posts[1].body)))
+    )
+  })
+
+  it.each([
+    "empty response",
+    "empty lines",
+    "wrong line",
+    "wrong account",
+    "wrong period",
+    "wrong memo",
+    "missing identity",
+    "duplicate identity",
+    "invalid timestamp",
+  ] as const)(
+    "keeps a malformed success with %s unknown",
+    async (malformation) => {
+      const ledger = stubJournalAttempts()
+      const user = userEvent.setup()
+      renderAccounting()
+      await prepareJournal(user)
+      await user.click(screen.getByRole("button", { name: "Post journal" }))
+      await waitFor(() => expect(ledger.posts).toHaveLength(1))
+      const response = postedJournal(ledger.posts[0].body)
+      switch (malformation) {
+        case "empty lines":
+          response.lines = []
+          break
+        case "wrong line":
+          response.lines[0].debit = "999.00"
+          break
+        case "wrong account":
+          response.lines[0].account_id = "another-account"
+          break
+        case "wrong period":
+          response.period_id = "another-period"
+          break
+        case "wrong memo":
+          response.memo = "another journal"
+          break
+        case "missing identity":
+          response.document_id = ""
+          break
+        case "duplicate identity":
+          response.document_id = response.id
+          break
+        case "invalid timestamp":
+          response.posted_at = "not-a-timestamp"
+          break
+        case "empty response":
+          break
+      }
+      await act(async () =>
+        ledger.gates[0].resolve(
+          json(malformation === "empty response" ? null : response)
+        )
+      )
+      expect(await screen.findByText("Journal outcome unknown")).toBeVisible()
+      expect(screen.queryByText("Journal posted")).not.toBeInTheDocument()
+      expectJournalLocked()
+      await user.click(screen.getByRole("button", { name: "Retry journal" }))
+      await waitFor(() => expect(ledger.posts).toHaveLength(2))
+      expect(ledger.posts[1].rawBody).toBe(ledger.posts[0].rawBody)
+      await act(async () =>
+        ledger.gates[1].resolve(json(postedJournal(ledger.posts[1].body)))
+      )
+      expect(await screen.findByText("Journal posted")).toBeVisible()
+    }
+  )
+
+  it.each(["success", "rejection"] as const)(
+    "retires late A %s without unlocking B pending work",
+    async (outcome) => {
+      const ownerA = {
+        id: "u1",
+        username: "books",
+        role: "accountant" as const,
+        current_business: {
+          business_id: "journal-biz-a",
+          display_name: "Journal A",
+        },
+      }
+      const ownerB = {
+        ...ownerA,
+        current_business: {
+          business_id: "journal-biz-b",
+          display_name: "Journal B",
+        },
+      }
+      const ledger = stubJournalAttempts()
+      const user = userEvent.setup()
+      act(() => sessionRuntime.adopt(ownerA, true))
+      const clients: QueryClient[] = []
+      const observeClient = (client: QueryClient) => {
+        if (!clients.includes(client)) clients.push(client)
+      }
+      const view = render(
+        <SessionWorkspaceBoundary>
+          {(client) => (
+            <JournalSessionObserver client={client} onObserve={observeClient} />
+          )}
+        </SessionWorkspaceBoundary>
+      )
+      try {
+        await prepareJournal(user, "11.01")
+        await user.click(screen.getByRole("button", { name: "Post journal" }))
+        await waitFor(() => expect(ledger.posts).toHaveLength(1))
+        act(() => sessionRuntime.adopt(ownerB, true))
+        expect(
+          await screen.findByRole("searchbox", {
+            name: "Search accounting actions",
+          })
+        ).toBeVisible()
+        await prepareJournal(user, "22.02")
+        await user.click(screen.getByRole("button", { name: "Post journal" }))
+        await waitFor(() => expect(ledger.posts).toHaveLength(2))
+        expect(ledger.posts[0].business).toBe("journal-biz-a")
+        expect(ledger.posts[1].business).toBe("journal-biz-b")
+        expect(ledger.posts[0].body.idempotency_key).not.toBe(
+          ledger.posts[1].body.idempotency_key
+        )
+        await act(async () =>
+          ledger.gates[0].resolve(
+            outcome === "success"
+              ? json(postedJournal(ledger.posts[0].body, "retired-a-journal"))
+              : json(
+                  {
+                    error: { code: "conflict", message: "Retired A rejection" },
+                  },
+                  409
+                )
+          )
+        )
+        expectJournalLocked()
+        expect(screen.getByRole("button", { name: /Posting…/ })).toBeDisabled()
+        expect(screen.queryByText("Journal posted")).not.toBeInTheDocument()
+        expect(screen.queryByText("Journal rejected")).not.toBeInTheDocument()
+        expect(
+          screen.queryByText("Journal outcome unknown")
+        ).not.toBeInTheDocument()
+        expect(clients).toHaveLength(2)
+        for (const client of clients)
+          expect(
+            JSON.stringify(
+              client
+                .getQueryCache()
+                .getAll()
+                .map((query) => query.state.data)
+            )
+          ).not.toContain("retired-a-journal")
+        await user.click(
+          screen.getByRole("button", { name: "Back to accounting actions" })
+        )
+        expectJournalLocked()
+        await act(async () =>
+          ledger.gates[1].resolve(
+            json(postedJournal(ledger.posts[1].body, "current-b-journal"))
+          )
+        )
+        expect(await screen.findByText("Journal posted")).toBeVisible()
+        expect(screen.getByText("current-b-journal")).toBeVisible()
+      } finally {
+        view.unmount()
+        act(() => sessionRuntime.adopt(null, true))
+      }
+    }
+  )
 })

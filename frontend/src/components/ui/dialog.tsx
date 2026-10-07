@@ -42,10 +42,15 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  closeButtonProps,
   variant = "default",
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  closeButtonProps?: Pick<
+    DialogPrimitive.Close.Props,
+    "disabled" | "aria-describedby"
+  >
   variant?: "default" | "workspace" | "print-preview" | "label-print"
 }) {
   return (
@@ -75,6 +80,7 @@ function DialogContent({
                 size="icon-sm"
               />
             }
+            {...closeButtonProps}
           >
             <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
             <span className="sr-only">Close</span>

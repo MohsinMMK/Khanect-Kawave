@@ -1,7 +1,25 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+} from "react"
 import { useQuery } from "@tanstack/react-query"
 import { AccountPasswordInput } from "@/components/account-fields"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from "@/components/ui/alert-dialog"
+import { Spinner } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -12,16 +30,21 @@ import {
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { BusinessScopeController } from "@/lib/business-scope"
+import {
+  BusinessScopeController,
+  BusinessScopeChangedError,
+} from "@/lib/business-scope"
 import {
   businessAccessClient,
+  type BusinessTeam,
   type BusinessMember,
   type BusinessInvitation,
   type BusinessRole,
   type MemberStatus,
   type TeamCommand,
 } from "@/lib/business-access"
-import { ApiRequestError } from "@/lib/http"
+import { sessionRuntime } from "@/lib/session-runtime"
+import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 
@@ -38,18 +61,146 @@ const roleLabels: Record<BusinessRole, string> = {
   cashier: "Cashier",
 }
 
+export type TeamTaskState = Readonly<{ dirty: boolean; locked: boolean }>
+const idleTask: TeamTaskState = { dirty: false, locked: false }
+
+export function TeamDiscardDialog({
+  open,
+  onOpenChange,
+  onDiscard,
+  finalFocus,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onDiscard: () => void
+  finalFocus?: ComponentProps<typeof AlertDialogContent>["finalFocus"]
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent finalFocus={finalFocus}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard team changes?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Your proposed team changes have not been saved.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onDiscard}>
+            Discard changes
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value))
+}
+function validVersion(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= 2147483647
+  )
+}
+function validIdentity(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    value === value.trim()
+  )
+}
+function validMember(value: unknown): value is BusinessMember {
+  return (
+    record(value) &&
+    validIdentity(value.identity_id) &&
+    typeof value.email === "string" &&
+    typeof value.display_name === "string" &&
+    roles.includes(value.role as BusinessRole) &&
+    ["active", "suspended", "revoked"].includes(String(value.status)) &&
+    validVersion(value.membership_version)
+  )
+}
+function validInvitation(value: unknown): value is BusinessInvitation {
+  return (
+    record(value) &&
+    validIdentity(value.invitation_id) &&
+    typeof value.email === "string" &&
+    roles.includes(value.role as BusinessRole) &&
+    typeof value.status === "string" &&
+    validVersion(value.version) &&
+    typeof value.expires_at === "string" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
+      value.expires_at
+    ) &&
+    Number.isFinite(Date.parse(value.expires_at))
+  )
+}
+function confirmedOutcome(
+  value: unknown,
+  command: TeamCommand,
+  selection: Selection
+): boolean {
+  if (command.kind === "member" || command.kind === "leave") {
+    if (!validMember(value)) return false
+    if (command.kind === "member")
+      return (
+        value.identity_id === command.identity_id &&
+        value.role === command.role &&
+        value.status === command.status &&
+        value.membership_version === command.expected_membership_version + 1
+      )
+    return (
+      selection.kind === "leave" &&
+      value.identity_id === selection.member.identity_id &&
+      value.role === selection.member.role &&
+      value.status === "revoked" &&
+      value.membership_version === command.expected_membership_version + 1
+    )
+  }
+  if (!validInvitation(value)) return false
+  if (command.kind === "invite")
+    return (
+      value.email.toLowerCase() === command.email.toLowerCase() &&
+      value.role === command.role &&
+      value.status === "pending" &&
+      value.version === 1
+    )
+  return (
+    (selection.kind === "resend" || selection.kind === "revoke") &&
+    value.invitation_id === command.invitation_id &&
+    value.email === selection.invitation.email &&
+    value.role === selection.invitation.role &&
+    value.version === command.expected_version + 1 &&
+    value.status === (command.kind === "resend" ? "pending" : "revoked")
+  )
+}
+
 /** Mounted with a business/staff key so changing authority discards the editor. */
 export function BusinessTeamSection({
   businessId,
   staffId,
   currentEmail,
   canManage,
+  onTaskStateChange,
 }: {
   businessId: string
   staffId: string
   currentEmail: string | null
   canManage: boolean
+  onTaskStateChange?: (state: TeamTaskState) => void
 }) {
+  const [mountedEpoch] = useState(() => sessionRuntime.getSnapshot().epoch)
+  const mounted = useRef(true)
+  const isCurrent = useCallback(
+    () =>
+      mounted.current && sessionRuntime.getSnapshot().epoch === mountedEpoch,
+    [mountedEpoch]
+  )
+  const [mountedAuthority] = useState(() => sessionRuntime.capture(true))
   const [controller] = useState(() => {
     const scope = new BusinessScopeController()
     scope.activate({ businessId, membershipId: staffId })
@@ -57,8 +208,12 @@ export function BusinessTeamSection({
   })
   const [client] = useState(() => businessAccessClient(controller.capture()))
   useEffect(() => {
+    mounted.current = true
     controller.setAvailable(true)
-    return () => controller.setAvailable(false)
+    return () => {
+      mounted.current = false
+      controller.setAvailable(false)
+    }
   }, [controller])
   const team = useQuery({
     queryKey: client.queryKey,
@@ -66,16 +221,34 @@ export function BusinessTeamSection({
     enabled: canManage,
     retry: false,
   })
+  const task = useRef<TeamTaskState>(idleTask)
+  const reloadReview = useRef<(() => Promise<void>) | null>(null)
+  const [taskState, setTaskState] = useState<TeamTaskState>(idleTask)
+  const reportTask = useCallback(
+    (next: TeamTaskState) => {
+      if (sessionRuntime.getSnapshot().epoch !== mountedEpoch) return
+      task.current = next
+      setTaskState(next)
+      onTaskStateChange?.(next)
+    },
+    [onTaskStateChange, mountedEpoch]
+  )
+  const registerReload = useCallback((reload: (() => Promise<void>) | null) => {
+    reloadReview.current = reload
+  }, [])
+  useEffect(() => () => onTaskStateChange?.(idleTask), [onTaskStateChange])
   const [selection, setSelection] = useState<Selection | null>(null)
   const [message, setMessage] = useState("")
   const lastTrigger = useRef<HTMLButtonElement | null>(null)
   const inviteTrigger = useRef<HTMLButtonElement | null>(null)
   function openReview(next: Selection, trigger: HTMLButtonElement) {
+    if (!isCurrent()) return
     lastTrigger.current = trigger
     setSelection(next)
   }
   function restoreFocus() {
     requestAnimationFrame(() => {
+      if (!isCurrent()) return
       const target = lastTrigger.current?.isConnected
         ? lastTrigger.current
         : inviteTrigger.current
@@ -83,6 +256,8 @@ export function BusinessTeamSection({
     })
   }
   function closeReview() {
+    if (!isCurrent() || task.current.locked) return
+    reportTask(idleTask)
     setSelection(null)
     restoreFocus()
   }
@@ -102,8 +277,12 @@ export function BusinessTeamSection({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void team.refetch()}
-                disabled={team.isFetching}
+                onClick={() => {
+                  if (!isCurrent() || task.current.locked) return
+                  if (reloadReview.current) void reloadReview.current()
+                  else void team.refetch()
+                }}
+                disabled={team.isFetching || taskState.locked}
               >
                 Reload team
               </Button>
@@ -137,8 +316,24 @@ export function BusinessTeamSection({
               key={JSON.stringify(selection)}
               selection={selection}
               change={client.change}
+              reload={async () => {
+                mountedAuthority.assertCurrent()
+                const result = await team.refetch()
+                mountedAuthority.assertCurrent()
+                if (!isCurrent()) throw new BusinessScopeChangedError()
+                if (result.error) throw result.error
+                if (!result.data)
+                  throw new Error(
+                    "The current team was not returned. Retry reload."
+                  )
+                return result.data
+              }}
+              onTaskStateChange={reportTask}
+              registerReload={registerReload}
               onCancel={closeReview}
               onSaved={async (kind) => {
+                if (!isCurrent()) return
+                reportTask(idleTask)
                 setSelection(null)
                 setMessage(
                   kind === "invite" || kind === "resend"
@@ -148,7 +343,7 @@ export function BusinessTeamSection({
                       : "Access change saved. Affected sessions are revoked."
                 )
                 await team.refetch()
-                restoreFocus()
+                if (isCurrent()) restoreFocus()
               }}
             />
           ) : null}
@@ -178,7 +373,7 @@ export function BusinessTeamSection({
                               {member.display_name || member.email}
                             </p>
                             <p className="break-all text-muted-foreground">
-                              {member.email}
+                              <bdi dir="ltr">{member.email}</bdi>
                             </p>
                             <p>
                               {roleLabels[member.role]} · {member.status}
@@ -237,7 +432,7 @@ export function BusinessTeamSection({
                         >
                           <div className="min-w-0 text-sm">
                             <p className="font-medium break-all">
-                              {invitation.email}
+                              <bdi dir="ltr">{invitation.email}</bdi>
                             </p>
                             <p>
                               {roleLabels[invitation.role]} ·{" "}
@@ -297,14 +492,22 @@ export function BusinessTeamSection({
 function TeamChangeForm({
   selection,
   change,
+  reload,
   onSaved,
   onCancel,
+  onTaskStateChange,
+  registerReload,
 }: {
   selection: Selection
   change: ReturnType<typeof businessAccessClient>["change"]
+  reload: () => Promise<BusinessTeam>
   onSaved: (kind: TeamCommand["kind"]) => Promise<void>
   onCancel: () => void
+  onTaskStateChange: (state: TeamTaskState) => void
+  registerReload: (reload: (() => Promise<void>) | null) => void
 }) {
+  const [mountedEpoch] = useState(() => sessionRuntime.getSnapshot().epoch)
+  const [currentSelection, setCurrentSelection] = useState(selection)
   const [email, setEmail] = useState("")
   const [role, setRole] = useState<BusinessRole>(
     selection.kind === "member" ? selection.member.role : "cashier"
@@ -315,11 +518,35 @@ function TeamChangeForm({
   const [password, setPassword] = useState("")
   const [visible, setVisible] = useState(false)
   const [pending, setPending] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [reviewRequired, setReviewRequired] = useState(false)
+  const [refreshFailed, setRefreshFailed] = useState(false)
+  const [reviewMessage, setReviewMessage] = useState("")
+  const [discardOpen, setDiscardOpen] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState<TeamCommand | null>(null)
+  const attemptRef = useRef<TeamCommand | null>(null)
+  const uncertain = useRef(false)
+  const dirty = useRef(false)
   const lock = useRef(false)
+  const reviewLock = useRef(false)
   const form = useRef<HTMLFormElement>(null)
   const active = useRef(true)
+  const isCurrent = useCallback(
+    () => active.current && sessionRuntime.getSnapshot().epoch === mountedEpoch,
+    [mountedEpoch]
+  )
+  function reportTask() {
+    if (!isCurrent()) return
+    onTaskStateChange({
+      dirty: dirty.current,
+      locked: lock.current || uncertain.current,
+    })
+  }
+  function markDirty() {
+    dirty.current = true
+    reportTask()
+  }
   useEffect(() => {
     active.current = true
     form.current?.querySelector<HTMLInputElement>("input")?.focus()
@@ -327,7 +554,80 @@ function TeamChangeForm({
       active.current = false
     }
   }, [])
-  const conflict = error instanceof ApiRequestError && error.status === 409
+  const refreshReview = useCallback(async () => {
+    if (!isCurrent() || lock.current || uncertain.current) return
+    lock.current = true
+    onTaskStateChange({ dirty: dirty.current, locked: true })
+    setRefreshing(true)
+    try {
+      const fresh = await reload()
+      if (!isCurrent()) return
+      if (
+        !record(fresh) ||
+        !Array.isArray(fresh.members) ||
+        !Array.isArray(fresh.invitations)
+      )
+        throw new Error("The current team response is invalid. Retry reload.")
+      let next: Selection = currentSelection
+      if (
+        currentSelection.kind === "member" ||
+        currentSelection.kind === "leave"
+      ) {
+        const member = fresh.members.find(
+          (row) =>
+            validMember(row) &&
+            row.identity_id === currentSelection.member.identity_id
+        )
+        if (
+          !member ||
+          (currentSelection.kind === "leave" && member.status !== "active")
+        )
+          throw new Error(
+            "This member is unavailable for the proposed change. Reload again or close this review."
+          )
+        next = { kind: currentSelection.kind, member }
+      } else if (
+        currentSelection.kind === "resend" ||
+        currentSelection.kind === "revoke"
+      ) {
+        const invitation = fresh.invitations.find(
+          (row) =>
+            validInvitation(row) &&
+            row.invitation_id === currentSelection.invitation.invitation_id
+        )
+        if (!invitation || invitation.status !== "pending")
+          throw new Error(
+            "This invitation is missing or is no longer pending. Reload again or close this review."
+          )
+        next = { kind: currentSelection.kind, invitation }
+      }
+      setCurrentSelection(next)
+      reviewLock.current = false
+      setReviewRequired(false)
+      setRefreshFailed(false)
+      setError(null)
+      setReviewMessage(
+        "Current access loaded. Review your retained proposal and confirm explicitly; no change has been sent."
+      )
+    } catch (failure) {
+      if (isCurrent()) {
+        setError(failure)
+        setRefreshFailed(true)
+        reviewLock.current = true
+        setReviewRequired(true)
+      }
+    } finally {
+      lock.current = false
+      if (isCurrent()) {
+        setRefreshing(false)
+        onTaskStateChange({ dirty: dirty.current, locked: uncertain.current })
+      }
+    }
+  }, [currentSelection, reload, onTaskStateChange, isCurrent])
+  useEffect(() => {
+    registerReload(refreshReview)
+    return () => registerReload(null)
+  }, [refreshReview, registerReload])
   const name =
     selection.kind === "invite"
       ? "Invite member"
@@ -338,75 +638,104 @@ function TeamChangeForm({
           : `${selection.kind === "resend" ? "Resend" : "Revoke"} invitation to ${selection.invitation.email}`
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (lock.current || conflict) return
+    if (!isCurrent() || lock.current || reviewLock.current) return
     if (
-      selection.kind === "member" &&
-      !attempt &&
-      role === selection.member.role &&
-      status === selection.member.status
+      currentSelection.kind === "member" &&
+      !attemptRef.current &&
+      role === currentSelection.member.role &&
+      status === currentSelection.member.status
     ) {
       setError(new Error("Choose a different role or access status."))
       return
     }
-    let command = attempt
+    let command = attemptRef.current
     if (!command) {
       const key = newIdempotencyKey("team")
-      if (selection.kind === "invite")
+      if (currentSelection.kind === "invite")
         command = {
           kind: "invite",
           email: email.trim(),
           role,
           idempotency_key: key,
         }
-      else if (selection.kind === "member")
+      else if (currentSelection.kind === "member")
         command = {
           kind: "member",
-          identity_id: selection.member.identity_id,
+          identity_id: currentSelection.member.identity_id,
           role,
           status,
-          expected_membership_version: selection.member.membership_version,
+          expected_membership_version:
+            currentSelection.member.membership_version,
           idempotency_key: key,
         }
-      else if (selection.kind === "leave")
+      else if (currentSelection.kind === "leave")
         command = {
           kind: "leave",
-          expected_membership_version: selection.member.membership_version,
+          expected_membership_version:
+            currentSelection.member.membership_version,
           idempotency_key: key,
         }
       else
         command = {
-          kind: selection.kind,
-          invitation_id: selection.invitation.invitation_id,
-          expected_version: selection.invitation.version,
+          kind: currentSelection.kind,
+          invitation_id: currentSelection.invitation.invitation_id,
+          expected_version: currentSelection.invitation.version,
           idempotency_key: key,
         }
     }
     lock.current = true
+    reportTask()
     setPending(true)
     setError(null)
+    setReviewMessage("")
+    command = Object.freeze(command)
+    attemptRef.current = command
     setAttempt(command)
     try {
-      await change(command, password)
-      if (active.current) await onSaved(command.kind)
+      const result: unknown = await change(command, password)
+      if (!isCurrent()) return
+      if (!confirmedOutcome(result, command, currentSelection))
+        throw new Error(
+          "The response did not confirm this team change. Retry the original request."
+        )
+      uncertain.current = false
+      dirty.current = false
+      await onSaved(command.kind)
     } catch (failure) {
-      if (active.current) {
+      if (isCurrent()) {
         setError(failure)
         if (
-          failure instanceof ApiRequestError &&
-          failure.status > 0 &&
-          failure.status < 500 &&
-          failure.status !== 409
-        )
+          !uncertain.current &&
+          isDefiniteRejection(failure, { 409: ["last_active_admin"] })
+        ) {
+          attemptRef.current = null
           setAttempt(null)
+          if (
+            failure instanceof ApiRequestError &&
+            (failure.code === "version_conflict" ||
+              failure.code === "not_found" ||
+              (failure.code === "conflict" &&
+                (command.kind === "resend" || command.kind === "revoke")))
+          ) {
+            reviewLock.current = true
+            setReviewRequired(true)
+          }
+        } else uncertain.current = true
       }
     } finally {
       lock.current = false
-      if (active.current) {
+      if (isCurrent()) {
         setPending(false)
         setPassword("")
         setVisible(false)
+        reportTask()
       }
     }
+  }
+  function closeReview() {
+    if (!isCurrent() || lock.current || uncertain.current) return
+    if (dirty.current) setDiscardOpen(true)
+    else onCancel()
   }
   return (
     <form
@@ -415,7 +744,20 @@ function TeamChangeForm({
       className="flex flex-col gap-4"
       aria-label={name}
     >
-      <h3 className="font-medium">{name}</h3>
+      <h3 className="font-medium">
+        {selection.kind === "member" ? (
+          <>
+            Change access for <bdi dir="ltr">{selection.member.email}</bdi>
+          </>
+        ) : selection.kind === "resend" || selection.kind === "revoke" ? (
+          <>
+            {selection.kind === "resend" ? "Resend" : "Revoke"} invitation to{" "}
+            <bdi dir="ltr">{selection.invitation.email}</bdi>
+          </>
+        ) : (
+          name
+        )}
+      </h3>
       <p className="text-sm text-muted-foreground">
         {selection.kind === "invite" || selection.kind === "resend"
           ? selection.kind === "invite"
@@ -436,8 +778,12 @@ function TeamChangeForm({
               required
               maxLength={254}
               value={email}
-              disabled={pending || Boolean(attempt)}
-              onChange={(event) => setEmail(event.target.value)}
+              disabled={pending || refreshing || Boolean(attempt)}
+              onChange={(event) => {
+                if (!isCurrent() || lock.current || attemptRef.current) return
+                markDirty()
+                setEmail(event.target.value)
+              }}
             />
           </Field>
         ) : null}
@@ -447,8 +793,10 @@ function TeamChangeForm({
             <NativeSelect
               id="member-role"
               value={role}
-              disabled={pending || Boolean(attempt)}
+              disabled={pending || refreshing || Boolean(attempt)}
               onChange={(event) => {
+                if (!isCurrent() || lock.current || attemptRef.current) return
+                markDirty()
                 const next = event.target.value
                 if (roles.includes(next as BusinessRole))
                   setRole(next as BusinessRole)
@@ -472,8 +820,10 @@ function TeamChangeForm({
             <NativeSelect
               id="member-status"
               value={status}
-              disabled={pending || Boolean(attempt)}
+              disabled={pending || refreshing || Boolean(attempt)}
               onChange={(event) => {
+                if (!isCurrent() || lock.current || attemptRef.current) return
+                markDirty()
                 const next = event.target.value
                 if (
                   next === "active" ||
@@ -501,10 +851,16 @@ function TeamChangeForm({
             required
             maxLength={200}
             value={password}
-            disabled={pending || conflict}
+            disabled={pending || refreshing || reviewRequired}
             visible={visible}
-            onVisibilityChange={setVisible}
-            onChange={(event) => setPassword(event.target.value)}
+            onVisibilityChange={(next) => {
+              if (isCurrent() && !lock.current) setVisible(next)
+            }}
+            onChange={(event) => {
+              if (!isCurrent() || lock.current) return
+              markDirty()
+              setPassword(event.target.value)
+            }}
           />
         </Field>
       </FieldGroup>
@@ -512,21 +868,43 @@ function TeamChangeForm({
         <ErrorAlert
           error={error}
           title="Team change was not confirmed"
+          onRetry={refreshFailed ? () => void refreshReview() : undefined}
+          isRetrying={refreshing}
+          retryLabel="Retry reload"
           recovery={
-            conflict
+            reviewRequired && !refreshFailed
               ? "Access changed or this operation conflicts with the current team. Reload the team and review the change again; your proposed fields remain here."
               : undefined
           }
         />
       ) : null}
-      {attempt && error && !conflict ? (
+      {attempt && error ? (
         <p role="status" className="text-sm">
           Retry uses the same request. Re-enter your password to confirm.
         </p>
       ) : null}
+      {reviewMessage ? (
+        <p role="status" className="text-sm">
+          {reviewMessage}
+        </p>
+      ) : null}
+      {reviewRequired && !refreshFailed ? (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={refreshing}
+          onClick={() => void refreshReview()}
+        >
+          {refreshing ? "Reloading team" : "Reload and review"}
+        </Button>
+      ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending || conflict}>
-          {conflict
+        <Button
+          type="submit"
+          disabled={pending || refreshing || reviewRequired}
+        >
+          {pending ? <Spinner data-icon="inline-start" /> : null}
+          {reviewRequired
             ? "Review required"
             : pending
               ? "Saving"
@@ -539,12 +917,22 @@ function TeamChangeForm({
         <Button
           type="button"
           variant="outline"
-          disabled={pending}
-          onClick={onCancel}
+          disabled={pending || refreshing || Boolean(attempt)}
+          onClick={closeReview}
         >
           Close review
         </Button>
       </div>
+      <TeamDiscardDialog
+        open={discardOpen}
+        onOpenChange={setDiscardOpen}
+        onDiscard={() => {
+          if (!isCurrent() || lock.current || uncertain.current) return
+          setDiscardOpen(false)
+          dirty.current = false
+          onCancel()
+        }}
+      />
     </form>
   )
 }

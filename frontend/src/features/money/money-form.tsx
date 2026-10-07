@@ -38,7 +38,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { fetchParties, fetchPartyOpenDocuments } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { ApiRequestError } from "@/lib/http"
+import { isDefiniteRejection } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
 import { moneyAtLeast, parseStaffMoney } from "@/lib/money"
 import type { OpenPartyDocument, OpenPeriod, Party } from "@/lib/types"
@@ -120,36 +120,6 @@ type MoneyAttemptReview = Readonly<{
   tenderTotal: string
   allocationSummary: string
 }>
-
-// Established AppError pairs used by Money's handlers/auth/posting path.
-// Shared HTTP defaults empty/non-JSON envelopes to "internal" and passes
-// unknown codes through. Status alone cannot release a command. Initial 409
-// conflict/period_closed/version_conflict prove rollback after locked replay;
-// mismatch/unknown codes and every retry after an unknown retain the command.
-function isRecognizedMoneyRejection(error: unknown): boolean {
-  if (!(error instanceof ApiRequestError)) return false
-  switch (error.status) {
-    case 400:
-      return (
-        error.code === "validation_failed" ||
-        error.code === "unbalanced_journal"
-      )
-    case 401:
-      return error.code === "unauthenticated"
-    case 403:
-      return error.code === "forbidden" || error.code === "csrf_rejected"
-    case 404:
-      return error.code === "not_found"
-    case 409:
-      return (
-        error.code === "conflict" ||
-        error.code === "period_closed" ||
-        error.code === "version_conflict"
-      )
-    default:
-      return false
-  }
-}
 
 export type MoneyFormProps = {
   title: string
@@ -510,7 +480,9 @@ function useMoneyFormTask({
         setError("Payment posted. Some displayed data could not refresh.")
       } else {
         const keepCommand =
-          dispatched && (retrying || !isRecognizedMoneyRejection(err))
+          dispatched &&
+          (retrying ||
+            !isDefiniteRejection(err, { 400: ["unbalanced_journal"] }))
         if (!keepCommand) {
           attemptedCommand.current = null
           setAttemptedReview(null)

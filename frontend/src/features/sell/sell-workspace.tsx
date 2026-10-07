@@ -104,7 +104,7 @@ import {
   validateCatalogConversion,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { ApiRequestError } from "@/lib/http"
+import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import {
   readKeyboardWedgeConfig,
@@ -161,34 +161,6 @@ function isStalePromotionPreview(error: unknown): boolean {
     error.message ===
       "promotion preview changed; refresh promotion review and retry"
   )
-}
-
-// Only established application rejection pairs can release an initial attempt.
-// The rollback 409 codes follow locked idempotency replay before validation.
-// Any later rejection retains an earlier unknown outcome and its exact command.
-function isRecognizedSaleRejection(error: unknown): boolean {
-  if (!(error instanceof ApiRequestError)) return false
-  switch (error.status) {
-    case 400:
-      return (
-        error.code === "validation_failed" ||
-        error.code === "unbalanced_journal"
-      )
-    case 401:
-      return error.code === "unauthenticated"
-    case 403:
-      return error.code === "forbidden" || error.code === "csrf_rejected"
-    case 404:
-      return error.code === "not_found"
-    case 409:
-      return (
-        error.code === "conflict" ||
-        error.code === "period_closed" ||
-        error.code === "version_conflict"
-      )
-    default:
-      return false
-  }
 }
 
 type SaleCommand = TransactionDateInput & {
@@ -842,7 +814,8 @@ export function SellWorkspace({
       )
         return
       const keepCommand =
-        outcomeUnknown.current || !isRecognizedSaleRejection(error)
+        outcomeUnknown.current ||
+        !isDefiniteRejection(error, { 400: ["unbalanced_journal"] })
       outcomeUnknown.current = keepCommand
       setUncertain(keepCommand)
       if (keepCommand) return

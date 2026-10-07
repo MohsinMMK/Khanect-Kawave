@@ -6,11 +6,12 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
+import type { OperationalReport } from "@/lib/types"
 
 import { OperationalReportsWorkspace } from "./operational-reports-workspace"
 
@@ -68,6 +69,42 @@ function report(nextCursor: string | null = "cursor-two", includeBooks = true) {
       },
     ],
     next_cursor: nextCursor,
+  }
+}
+
+function duesReport(
+  entryKind: "receivable" | "payable",
+  pageTwo = false
+): OperationalReport {
+  return {
+    kind: "dues",
+    definition: "Current open balances from posted source documents.",
+    availability: "available",
+    unavailable_fields: [],
+    filters: {
+      from_date: null,
+      to_date: null,
+      location_id: null,
+      entry_kind: entryKind,
+      limit: 50,
+    },
+    rows: [
+      {
+        id: `${entryKind}-${pageTwo ? "two" : "one"}`,
+        document_id: `${entryKind}-document`,
+        party_name:
+          entryKind === "payable"
+            ? pageTwo
+              ? "Supplier page two"
+              : "Supplier balance"
+            : "Customer balance",
+        entry_kind: entryKind,
+        due_status: "overdue",
+        due_on: "2026-10-01",
+        open_amount: "125.01",
+      },
+    ],
+    next_cursor: pageTwo ? null : "dues-page-two",
   }
 }
 
@@ -352,6 +389,169 @@ describe("OperationalReportsWorkspace", () => {
     expect(appliedCsv).toContain("location_id=loc-main")
     expect(appliedCsv).not.toContain("cursor=")
     expect(appliedCsv).not.toMatch(/[?&]limit=/)
+  })
+
+  it("labels applied dues across draft edits, paging and full filtered exports", async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.endsWith("/api/inventory/locations")) return json([])
+      if (input.includes("format=csv")) {
+        return new Response("party_name,open_amount\nBalance,125.01\n")
+      }
+      if (input.includes("/api/reports/operational/dues")) {
+        return json(
+          duesReport(
+            input.includes("entry_kind=payable") ? "payable" : "receivable",
+            input.includes("cursor=dues-page-two")
+          )
+        )
+      }
+      return json(report(null))
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: vi.fn(() => "blob:dues"),
+      revokeObjectURL: vi.fn(),
+    })
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    const requests = (csv: boolean) =>
+      fetchMock.mock.calls
+        .map(([input]) => input)
+        .filter(
+          (input) =>
+            input.includes("/api/reports/operational/dues") &&
+            input.includes("format=csv") === csv
+        )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    await user.click(await screen.findByRole("combobox", { name: "Report" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Due balances" })
+    )
+    expect(await screen.findByText("Customer balance")).toBeInTheDocument()
+    await user.click(screen.getByRole("combobox", { name: "Balance" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Supplier payables" })
+    )
+    await user.click(screen.getByRole("button", { name: "Apply filters" }))
+    expect(await screen.findByText("Supplier balance")).toBeInTheDocument()
+    expect(
+      within(
+        screen.getByRole("region", { name: "Operational report results" })
+      ).getByText(/Supplier payables · All dates · All locations/)
+    ).toBeInTheDocument()
+    expect(requests(false).at(-1)).toContain("entry_kind=payable")
+
+    await user.click(screen.getByRole("button", { name: "Next" }))
+    expect(await screen.findByText("Supplier page two")).toBeInTheDocument()
+    expect(requests(false).at(-1)).toContain("cursor=dues-page-two")
+    const rendersBeforeDraft = requests(false).length
+    await user.click(screen.getByRole("combobox", { name: "Balance" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Customer receivables" })
+    )
+    expect(screen.getByRole("combobox", { name: "Balance" })).toHaveTextContent(
+      "Customer receivables"
+    )
+    const results = within(
+      screen.getByRole("region", { name: "Operational report results" })
+    )
+    expect(results.getByText(/Supplier payables/)).toBeInTheDocument()
+    expect(results.queryByText(/Customer receivables/)).not.toBeInTheDocument()
+    expect(results.getByText("Supplier page two")).toBeInTheDocument()
+    expect(requests(false)).toHaveLength(rendersBeforeDraft)
+
+    await user.click(screen.getByRole("button", { name: "Export CSV" }))
+    await waitFor(() => expect(requests(true)).toHaveLength(1))
+    expect(requests(true)[0]).toContain("entry_kind=payable")
+    expect(requests(true)[0]).not.toMatch(/[?&](cursor|limit)=/)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Export CSV" })).toBeEnabled()
+    )
+
+    await user.click(screen.getByRole("button", { name: "Apply filters" }))
+    expect(await screen.findByText("Customer balance")).toBeInTheDocument()
+    const appliedResults = within(
+      screen.getByRole("region", { name: "Operational report results" })
+    )
+    expect(appliedResults.getByText(/Customer receivables/)).toBeInTheDocument()
+    expect(
+      appliedResults.queryByText(/Supplier payables/)
+    ).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(requests(false).at(-1)).toContain("entry_kind=receivable")
+    )
+    expect(requests(false).at(-1)).not.toContain("cursor=")
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Export CSV" }))
+    await waitFor(() => expect(requests(true)).toHaveLength(2))
+    expect(requests(true)[1]).toContain("entry_kind=receivable")
+    expect(requests(true)[1]).not.toMatch(/[?&](cursor|limit)=/)
+  })
+
+  it("shows a failed dues Apply as an error and retries the applied account side", async () => {
+    let rejectReceivables = false
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.endsWith("/api/inventory/locations")) return json([])
+      if (input.includes("/api/reports/operational/dues")) {
+        const entryKind = input.includes("entry_kind=payable")
+          ? "payable"
+          : "receivable"
+        if (entryKind === "receivable" && rejectReceivables) {
+          return json(
+            {
+              error: { code: "internal", message: "Due balances unavailable" },
+            },
+            503
+          )
+        }
+        return json(duesReport(entryKind))
+      }
+      return json(report(null))
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    renderWorkspace()
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole("combobox", { name: "Report" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Due balances" })
+    )
+    expect(await screen.findByText("Customer balance")).toBeInTheDocument()
+    await user.click(screen.getByRole("combobox", { name: "Balance" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Supplier payables" })
+    )
+    await user.click(screen.getByRole("button", { name: "Apply filters" }))
+    expect(await screen.findByText("Supplier balance")).toBeInTheDocument()
+    rejectReceivables = true
+    await user.click(screen.getByRole("combobox", { name: "Balance" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Customer receivables" })
+    )
+    await user.click(screen.getByRole("button", { name: "Apply filters" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Service unavailable. Check connection and retry."
+    )
+    expect(
+      screen.queryByRole("region", { name: "Operational report results" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("No matching records")).not.toBeInTheDocument()
+    expect(screen.queryByText("QAR 0.00")).not.toBeInTheDocument()
+
+    rejectReceivables = false
+    const requestsBeforeRetry = fetchMock.mock.calls.length
+    await user.click(screen.getByRole("button", { name: "Retry" }))
+    expect(await screen.findByText("Customer balance")).toBeInTheDocument()
+    expect(
+      within(
+        screen.getByRole("region", { name: "Operational report results" })
+      ).getByText(/Customer receivables/)
+    ).toBeInTheDocument()
+    expect(fetchMock.mock.calls.slice(requestsBeforeRetry)).toEqual([
+      [expect.stringContaining("entry_kind=receivable"), expect.anything()],
+    ])
   })
 
   it("never renders protected cost for a cashier on stock age", async () => {

@@ -519,6 +519,14 @@ export function OperationalReportsWorkspace() {
               {REPORT_OPTIONS.find((option) => option.value === kind)?.label}
             </h2>
             <p className="text-sm text-muted-foreground">
+              {kind === "dues" ? (
+                <>
+                  {applied.entryKind === "payable"
+                    ? "Supplier payables"
+                    : "Customer receivables"}
+                  {" · "}
+                </>
+              ) : null}
               {applied.from || applied.to
                 ? `${applied.from || "Beginning"} – ${applied.to || "No end date"}`
                 : "All dates"}

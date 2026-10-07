@@ -38,9 +38,13 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
   const [password, setPassword] = useState("")
   const [name, setName] = useState("")
   const [visible, setVisible] = useState(false)
-  const [validation, setValidation] = useState<string | null>(null)
+  const [nameValidation, setNameValidation] = useState<string | null>(null)
+  const [passwordValidation, setPasswordValidation] = useState<string | null>(
+    null
+  )
   const lock = useRef(false)
-  const input = useRef<HTMLInputElement>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
+  const passwordInput = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (!token) return
@@ -75,20 +79,25 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
     event.preventDefault()
     if (lock.current || !token || !inspection) return
     const existing = purpose === "invite" && inspection.password_ready === true
-    const invalid = existing
+    const invalidName =
+      purpose === "invite" && !existing && !name.trim()
+        ? "Enter your full name."
+        : null
+    const invalidPassword = existing
       ? !password
         ? "Enter your current password."
         : null
       : newPasswordError(password)
-    if (invalid || (purpose === "invite" && !existing && !name.trim())) {
-      setValidation(invalid ?? "Enter your full name.")
-      input.current?.focus()
+    setNameValidation(invalidName)
+    setPasswordValidation(invalidPassword)
+    if (invalidName || invalidPassword) {
+      if (invalidName) nameInput.current?.focus()
+      else passwordInput.current?.focus()
       return
     }
     lock.current = true
     setPending(true)
     setError(null)
-    setValidation(null)
     try {
       const result = await redeemCredential(purpose, {
         token,
@@ -194,24 +203,37 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
           />
         ) : null}
         {purpose === "invite" && !existing ? (
-          <Field>
+          <Field data-invalid={Boolean(nameValidation) || undefined}>
             <FieldLabel htmlFor="credential-name">Full name</FieldLabel>
             <Input
+              ref={nameInput}
               id="credential-name"
               autoComplete="name"
               maxLength={120}
               value={name}
               disabled={pending}
-              onChange={(event) => setName(event.target.value)}
+              aria-invalid={Boolean(nameValidation)}
+              aria-describedby={
+                nameValidation ? "credential-name-error" : undefined
+              }
+              onChange={(event) => {
+                setName(event.target.value)
+                setNameValidation(null)
+              }}
             />
+            {nameValidation ? (
+              <FieldError id="credential-name-error">
+                {nameValidation}
+              </FieldError>
+            ) : null}
           </Field>
         ) : null}
-        <Field data-invalid={Boolean(validation) || undefined}>
+        <Field data-invalid={Boolean(passwordValidation) || undefined}>
           <FieldLabel htmlFor="credential-password">
             {existing ? "Current password" : "New password"}
           </FieldLabel>
           <AccountPasswordInput
-            ref={input}
+            ref={passwordInput}
             id="credential-password"
             autoComplete={existing ? "current-password" : "new-password"}
             value={password}
@@ -219,19 +241,21 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
             disabled={pending}
             visible={visible}
             onVisibilityChange={setVisible}
-            aria-invalid={Boolean(validation)}
+            aria-invalid={Boolean(passwordValidation)}
             aria-describedby={
-              validation
+              passwordValidation
                 ? "credential-password-error"
                 : "credential-password-hint"
             }
             onChange={(event) => {
               setPassword(event.target.value)
-              setValidation(null)
+              setPasswordValidation(null)
             }}
           />
-          {validation ? (
-            <FieldError id="credential-password-error">{validation}</FieldError>
+          {passwordValidation ? (
+            <FieldError id="credential-password-error">
+              {passwordValidation}
+            </FieldError>
           ) : null}
           <FieldDescription id="credential-password-hint">
             {existing
