@@ -252,6 +252,9 @@ function useMoneyFormTask({
   const editsLocked = () =>
     pendingRef.current || attemptedCommand.current !== null
   const [posted, setPosted] = useState<DocumentView | null>(null)
+  // Identity of the posted result currently on screen. Late refresh failures
+  // report only while their own posted attempt is still displayed.
+  const postedDocumentId = useRef<string | null>(null)
   const partyLabel = partyMode === "customer" ? "Customer" : "Supplier"
   const fieldId = title.toLowerCase().replace(/[^a-z0-9]+/g, "-")
   const openDocs = useQuery({
@@ -395,8 +398,13 @@ function useMoneyFormTask({
     onBusyChange(true)
     const dispatchEpoch = taskEpoch.current
     const retrying = attemptedCommand.current !== null
+    let refreshOwnerId: string | null = null
     const reportRefreshFailure = () => {
-      if (sessionRuntime.getSnapshot().epoch === dispatchEpoch)
+      if (
+        sessionRuntime.getSnapshot().epoch === dispatchEpoch &&
+        refreshOwnerId !== null &&
+        postedDocumentId.current === refreshOwnerId
+      )
         setError("Payment posted. Some displayed data could not refresh.")
     }
     let dispatched = false
@@ -459,6 +467,8 @@ function useMoneyFormTask({
       attemptedCommand.current = null
       setAttemptedReview(null)
       setUncertain(false)
+      refreshOwnerId = document.id
+      postedDocumentId.current = document.id
       setPosted(document)
       transactionDate.reset()
       void transactionDate.refresh().catch(reportRefreshFailure)
@@ -517,6 +527,7 @@ function useMoneyFormTask({
       sessionRuntime.getSnapshot().epoch !== taskEpoch.current
     )
       return
+    postedDocumentId.current = null
     setPosted(null)
     setError(null)
     setStep(0)

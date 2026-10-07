@@ -568,6 +568,53 @@ describe("MoneyForm allocation", () => {
     })
   })
 
+  it("reports late refresh failures only on their own posted attempt", async () => {
+    stubFetch([])
+    const user = userEvent.setup()
+    const onSubmit = vi.fn(async () => postedDoc("CR-1", "cust1") as never)
+    const { queryClient } = renderForm(onSubmit)
+    await reachPaymentStep(user)
+    const rejectRefreshes: ((reason: Error) => void)[] = []
+    const invalidate = vi
+      .spyOn(queryClient, "invalidateQueries")
+      .mockImplementation(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectRefreshes.push(reject)
+          })
+      )
+
+    await user.type(screen.getByLabelText("Cash QAR"), "10")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Post receipt" })
+    )
+    await screen.findByText("Posted CR-1")
+    expect(rejectRefreshes.length).toBeGreaterThan(1)
+
+    await act(async () => {
+      rejectRefreshes.shift()?.(new Error("refresh failed"))
+    })
+    expect(
+      screen.getByText("Payment posted. Some displayed data could not refresh.")
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Start another" }))
+    expect(
+      screen.queryByText(/Some displayed data could not refresh/)
+    ).not.toBeInTheDocument()
+    await act(async () => {
+      for (const reject of rejectRefreshes.splice(0))
+        reject(new Error("refresh failed"))
+    })
+    expect(
+      screen.queryByText(/Some displayed data could not refresh/)
+    ).not.toBeInTheDocument()
+    expect(await screen.findByLabelText("Period")).toBeInTheDocument()
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    invalidate.mockRestore()
+  })
+
   it("keeps a genuine zero open cap as an exact known-cap overflow", async () => {
     stubFetch([
       {

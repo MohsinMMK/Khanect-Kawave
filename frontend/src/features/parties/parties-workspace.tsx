@@ -961,7 +961,16 @@ export function PartiesListPage() {
       ),
     [parties.data, tokens, roleFilter, statusFilter]
   )
-  const total = (parties.data ?? []).length
+  // Total is scoped to the current status tab, matching `filtered`, which
+  // only counts search and role as narrowing. Archived parties never inflate
+  // the active count (and vice versa).
+  const total = useMemo(
+    () =>
+      (parties.data ?? []).filter(
+        (party) => party.is_active === (statusFilter === "active")
+      ).length,
+    [parties.data, statusFilter]
+  )
   // An explicit selection resolves only that ID. When the selected party is
   // absent from the current results the reader stays unavailable instead of
   // falling back to another account. Only an untouched (null) selection

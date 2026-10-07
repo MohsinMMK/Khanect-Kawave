@@ -244,6 +244,45 @@ describe("lots workspace", () => {
       requests.filter((request) => request.url.includes("/lot-settings"))
     ).toHaveLength(1)
   })
+  it("drops a draft whose variant disappears on refetch so Load stays off", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup()
+    const requests: { url: string; method: string }[] = []
+    let catalog = variantList
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        requests.push({ url, method: init?.method ?? "GET" })
+        if (url.endsWith("/api/variants"))
+          return new Response(JSON.stringify(catalog), { status: 200 })
+        return new Response(JSON.stringify([]), { status: 200 })
+      })
+    )
+    const queryClient = client()
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SidebarProvider>
+          <LotsWorkspace />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Cable · CABLE" })
+    )
+    expect(screen.getByRole("button", { name: "Load" })).toBeEnabled()
+
+    catalog = variantList.filter((variant) => variant.id !== "v-1")
+    await queryClient.invalidateQueries()
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Load" })).toBeDisabled()
+    )
+    expect(
+      screen.getByRole("combobox", { name: "Item" })
+    ).not.toHaveTextContent("Cable · CABLE")
+    expect(
+      requests.some((request) => request.url.includes("/lot-settings"))
+    ).toBe(false)
+  })
   it("does not load on Enter inside Search items; only explicit Load applies", async () => {
     const user = (await import("@testing-library/user-event")).default.setup()
     const requests: { url: string; method: string }[] = []

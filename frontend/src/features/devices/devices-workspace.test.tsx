@@ -511,6 +511,55 @@ describe("DevicesWorkspace", () => {
     )
   })
 
+  it("keeps the mobile drawer closed when a refresh drops and later returns the selected device", async () => {
+    const live: (typeof device)[] = [device]
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        const catalog = catalogResponse(url)
+        if (catalog) return catalog
+        if (url.includes("/api/devices/page")) return devicePage(live)
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderPage(<DevicesListPage />, 390)
+    const refreshPages = async (): Promise<void> => {
+      await act(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: keys.devicePages("imei||"),
+        })
+      })
+    }
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: /Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111/,
+      })
+    )
+    expect(
+      await screen.findByRole("dialog", { name: "Device details" })
+    ).toBeInTheDocument()
+
+    live.splice(0, 1)
+    await refreshPages()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Device details" })
+      ).toBeNull()
+    )
+
+    live.push(device)
+    await refreshPages()
+    expect(
+      await screen.findByRole("button", {
+        name: /Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111/,
+      })
+    ).toHaveAttribute("aria-pressed", "false")
+    expect(screen.queryByRole("dialog", { name: "Device details" })).toBeNull()
+  })
+
   it("corrects the selected identifier id from a labeled picker", async () => {
     auth.role = "owner"
     const posted: { identifier_id?: string; new_value?: string }[] = []

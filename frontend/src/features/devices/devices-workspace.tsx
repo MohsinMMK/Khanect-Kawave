@@ -249,6 +249,17 @@ export function DevicesListPage() {
         : null
   const explicitDeviceMissing =
     hasDetailPane && selectedDeviceId !== null && selectedDevice === null
+  // Compact layouts have no unavailable pane, so a loaded result set without
+  // the selected record closes the sheet for good. A later refresh that
+  // returns the record must not reopen it without a fresh row tap.
+  if (
+    compactSelection &&
+    !hasDetailPane &&
+    devices.data !== undefined &&
+    selectedDevice === null
+  ) {
+    setCompactSelection(false)
+  }
   const selectedIdentity = selectedDevice
     ? catalogIdentity(selectedDevice, variantsById, productsById)
     : null

@@ -187,6 +187,14 @@ function LineReview({ session }: { session: StocktakeSession }) {
                 >
                   {line.sku}
                 </p>
+                {line.device_id ? (
+                  // Distinguishes units of one device-tracked SKU. The line
+                  // carries no IMEI/serial, so show the full device reference
+                  // verbatim (display only; it stays unsearchable).
+                  <p className="mt-0.5 text-xs break-all text-muted-foreground">
+                    <bdi dir="ltr">Device {line.device_id}</bdi>
+                  </p>
+                ) : null}
                 <dl className="mt-1 grid gap-0.5 text-xs tabular-nums">
                   <div className="flex flex-wrap gap-x-1">
                     <dt className="text-muted-foreground">

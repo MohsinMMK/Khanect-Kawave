@@ -221,6 +221,42 @@ describe("StocktakeBrowser line review", () => {
     expect(review().getByText(/SHELF-9/)).toBeInTheDocument()
   })
 
+  it("tells device units of one SKU apart by their full device reference", () => {
+    renderBrowser(
+      session({
+        lines: [
+          line({
+            id: "unit-a",
+            product_name: "Phone product",
+            variant_name: "Phone product",
+            sku: "PHONE-1",
+            tracking_mode: "serialized",
+            device_id: "0012ab34-0000-4000-8000-000000000001",
+          }),
+          line({
+            id: "unit-b",
+            product_name: "Phone product",
+            variant_name: "Phone product",
+            sku: "PHONE-1",
+            tracking_mode: "serialized",
+            device_id: "0012ab34-0000-4000-8000-000000000002",
+          }),
+          line({ id: "qty", sku: "QTY-1" }),
+        ],
+      })
+    )
+
+    const rows = reviewList()
+    expect(rows).toHaveLength(3)
+    expect(
+      within(rows[0]).getByText("Device 0012ab34-0000-4000-8000-000000000001")
+    ).toBeInTheDocument()
+    expect(
+      within(rows[1]).getByText("Device 0012ab34-0000-4000-8000-000000000002")
+    ).toBeInTheDocument()
+    expect(within(rows[2]).queryByText(/^Device /)).toBeNull()
+  })
+
   it("treats zero counts as counted and only exact non-zero variance as variance", async () => {
     const user = userEvent.setup()
     renderBrowser(session())

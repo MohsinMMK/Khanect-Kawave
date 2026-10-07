@@ -23,7 +23,13 @@ export function parseCsvRecords(text: string): CsvRecord[] {
         index += 1
       } else if (character === '"') {
         const next = source[index + 1]
-        if (next === "\r" && source[index + 2] !== "\n") {
+        // A lone CR is only allowed as the final character (EOF after a
+        // quoted last field); elsewhere it must be part of CRLF.
+        if (
+          next === "\r" &&
+          source[index + 2] !== "\n" &&
+          index + 2 < source.length
+        ) {
           throw new Error(
             `Unexpected content after closing quote on line ${physicalLine}`
           )

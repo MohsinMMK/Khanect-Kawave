@@ -999,12 +999,10 @@ describe("Party directory lookup", () => {
     renderPartiesList()
 
     const countHeading = await screen.findByRole("heading", {
-      name: "3 of 4 records",
+      name: "3 records",
     })
     expect(countHeading).toBeInTheDocument()
-    expect(countHeading.querySelector("bdi")?.textContent).toBe(
-      "3 of 4 records"
-    )
+    expect(countHeading.querySelector("bdi")?.textContent).toBe("3 records")
     const search = screen.getByLabelText("Search by name, contact, or address")
     expect(search).toHaveAttribute(
       "placeholder",
@@ -1013,7 +1011,7 @@ describe("Party directory lookup", () => {
 
     await user.type(search, "  MARIAM   purchasing  ")
     expect(
-      await screen.findByRole("heading", { name: "1 of 4 records" })
+      await screen.findByRole("heading", { name: "1 of 3 records" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", {
@@ -1025,7 +1023,7 @@ describe("Party directory lookup", () => {
     await user.clear(search)
     await user.type(search, "gulf legal")
     expect(
-      await screen.findByRole("heading", { name: "1 of 4 records" })
+      await screen.findByRole("heading", { name: "1 of 3 records" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "View Trading Alias — Both, Active" })
@@ -1034,31 +1032,31 @@ describe("Party directory lookup", () => {
     await user.clear(search)
     await user.type(search, "salwa doha")
     expect(
-      await screen.findByRole("heading", { name: "1 of 4 records" })
+      await screen.findByRole("heading", { name: "1 of 3 records" })
     ).toBeInTheDocument()
 
     await user.clear(search)
     await user.type(search, "5501")
     expect(
-      await screen.findByRole("heading", { name: "1 of 4 records" })
+      await screen.findByRole("heading", { name: "1 of 3 records" })
     ).toBeInTheDocument()
 
     await user.clear(search)
     await user.type(search, "primary@example.invalid")
     expect(
-      await screen.findByRole("heading", { name: "1 of 4 records" })
+      await screen.findByRole("heading", { name: "1 of 3 records" })
     ).toBeInTheDocument()
 
     await user.clear(search)
     await user.type(search, "mariam.buyer@example.invalid")
     expect(
-      await screen.findByRole("heading", { name: "1 of 4 records" })
+      await screen.findByRole("heading", { name: "1 of 3 records" })
     ).toBeInTheDocument()
 
     await user.clear(search)
     await user.type(search, "GULF devices")
     expect(
-      await screen.findByRole("heading", { name: "1 of 4 records" })
+      await screen.findByRole("heading", { name: "1 of 3 records" })
     ).toBeInTheDocument()
 
     await user.clear(search)
@@ -1071,7 +1069,7 @@ describe("Party directory lookup", () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(
-      await screen.findByRole("heading", { name: "3 of 4 records" })
+      await screen.findByRole("heading", { name: "3 records" })
     ).toBeInTheDocument()
   })
 
@@ -1079,7 +1077,7 @@ describe("Party directory lookup", () => {
     stubLookup()
     const user = userEvent.setup()
     renderPartiesList()
-    await screen.findByRole("heading", { name: "3 of 4 records" })
+    await screen.findByRole("heading", { name: "3 records" })
     const search = screen.getByLabelText("Search by name, contact, or address")
 
     await user.type(search, "dual")
@@ -1088,7 +1086,7 @@ describe("Party directory lookup", () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole("tab", { name: "Inactive" }))
     expect(
-      await screen.findByRole("heading", { name: "1 of 4 records" })
+      await screen.findByRole("heading", { name: "1 record" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", {
@@ -1100,7 +1098,7 @@ describe("Party directory lookup", () => {
     await user.click(screen.getByRole("tab", { name: "Active" }))
     await user.click(screen.getByRole("tab", { name: "Customer" }))
     expect(
-      await screen.findByRole("heading", { name: "2 of 4 records" })
+      await screen.findByRole("heading", { name: "2 of 3 records" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "View Trading Alias — Both, Active" })
@@ -1113,7 +1111,7 @@ describe("Party directory lookup", () => {
 
     await user.click(screen.getByRole("tab", { name: "All" }))
     expect(
-      await screen.findByRole("heading", { name: "3 of 4 records" })
+      await screen.findByRole("heading", { name: "3 records" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "View Trading Alias — Both, Active" })
@@ -1124,12 +1122,12 @@ describe("Party directory lookup", () => {
     stubLookup()
     const user = userEvent.setup()
     renderPartiesList()
-    await screen.findByRole("heading", { name: "3 of 4 records" })
+    await screen.findByRole("heading", { name: "3 records" })
     const search = screen.getByLabelText("Search by name, contact, or address")
 
     await user.type(search, "MARIAM purchasing")
     expect(
-      await screen.findByRole("heading", { name: "1 of 4 records" })
+      await screen.findByRole("heading", { name: "1 of 3 records" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", {
@@ -1149,7 +1147,7 @@ describe("Party directory lookup", () => {
 
     await user.click(screen.getByRole("tab", { name: "Supplier" }))
     expect(
-      await screen.findByRole("heading", { name: "1 of 4 records" })
+      await screen.findByRole("heading", { name: "1 of 3 records" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", {

@@ -197,7 +197,8 @@ export function LotsWorkspace() {
           event.preventDefault()
           setNotice(null)
           setProblem(null)
-          setActiveVariant(variantId.trim() || null)
+          // Load only an id that still exists in the current catalog.
+          setActiveVariant(draftedVariant?.id ?? null)
         }}
       >
         <Field className="min-w-0 flex-1">
@@ -225,8 +226,10 @@ export function LotsWorkspace() {
               // No clear affordance is offered, so an empty callback is
               // never a user clear: only the select primitive emits it
               // (e.g. the drafted option unmounting). Ignore it to keep
-              // the retained draft; pass real picks through.
-              if (!next && variantId) return
+              // the retained draft; pass real picks through. If a refetch
+              // removed the drafted variant, accept the clear so Load never
+              // targets a nonexistent id.
+              if (!next && draftedVariant) return
               setVariantId(next)
             }}
             placeholder={
@@ -239,7 +242,7 @@ export function LotsWorkspace() {
             }))}
           />
         </Field>
-        <Button className="shrink-0" type="submit" disabled={!variantId}>
+        <Button className="shrink-0" type="submit" disabled={!draftedVariant}>
           Load
         </Button>
       </form>

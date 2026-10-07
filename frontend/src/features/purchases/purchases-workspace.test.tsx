@@ -11,6 +11,7 @@ import {
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
+import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
@@ -403,6 +404,79 @@ describe("PurchasesWorkspace", () => {
     expect(
       await screen.findByRole("button", { name: "View PO-001" })
     ).toBeInTheDocument()
+  })
+
+  it("labels a CSV download as loaded bills when more pages remain", async () => {
+    const bills = Array.from({ length: 55 }, (_, index) => ({
+      ...purchase,
+      id: `po-${index + 1}`,
+      doc_number: `PO-${String(index + 1).padStart(3, "0")}`,
+      posted_at: new Date(Date.UTC(2026, 0, 1, 0, 0, index + 1)).toISOString(),
+    }))
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
+        const url = String(input)
+        if (url.includes("/api/documents?doc_type=supplier_purchase"))
+          return json(bills)
+        if (url.includes("/api/documents?doc_type=")) return json([])
+        return json([])
+      })
+    )
+    // jsdom has no object URLs; restore whatever the environment provides.
+    const objectUrlDescriptors = {
+      createObjectURL: Object.getOwnPropertyDescriptor(URL, "createObjectURL"),
+      revokeObjectURL: Object.getOwnPropertyDescriptor(URL, "revokeObjectURL"),
+    }
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:bills"),
+    })
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    })
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined)
+    const notice = vi.spyOn(toast, "message")
+    const user = userEvent.setup()
+    try {
+      renderPurchases()
+      await screen.findByRole("button", { name: "View PO-055" })
+      await user.click(
+        screen.getByRole("button", { name: "More purchase actions" })
+      )
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Download CSV" })
+      )
+      expect(anchorClick).toHaveBeenCalledTimes(1)
+      expect(notice).toHaveBeenCalledWith("Downloaded 50 loaded bills", {
+        description:
+          "More bills exist. Load more before downloading to include them.",
+      })
+
+      await user.click(screen.getByRole("button", { name: "Load more" }))
+      await screen.findByRole("button", { name: "View PO-001" })
+      notice.mockClear()
+      await user.click(
+        screen.getByRole("button", { name: "More purchase actions" })
+      )
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Download CSV" })
+      )
+      expect(anchorClick).toHaveBeenCalledTimes(2)
+      expect(notice).not.toHaveBeenCalled()
+    } finally {
+      notice.mockRestore()
+      anchorClick.mockRestore()
+      for (const [name, descriptor] of Object.entries(objectUrlDescriptors)) {
+        if (descriptor) Object.defineProperty(URL, name, descriptor)
+        else Reflect.deleteProperty(URL, name)
+      }
+    }
   })
 
   it("keeps the filtered bill actions in the header menu", async () => {
@@ -1903,6 +1977,16 @@ describe("PurchasesWorkspace", () => {
       expect(
         screen.getByRole("button", { name: "View PO-G3-C" })
       ).toBeInTheDocument()
+      // The bill returning on a later refresh must not reopen the sheet
+      // without a fresh tap.
+      phase = 0
+      await queryClient.invalidateQueries({
+        queryKey: pageKey as readonly unknown[],
+      })
+      expect(
+        await screen.findByRole("button", { name: "View PO-G3-A" })
+      ).toBeInTheDocument()
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       expect(requests.every((entry) => entry.method === "GET")).toBe(true)
     } finally {
       Object.defineProperty(window, "innerWidth", {

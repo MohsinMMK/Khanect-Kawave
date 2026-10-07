@@ -50,6 +50,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -740,6 +741,7 @@ function DeviceWarranties({
   isFiltered,
   onClearFilters,
   isPending,
+  searchSettling,
   error,
   isRetrying,
   onRetry,
@@ -752,6 +754,10 @@ function DeviceWarranties({
   isFiltered: boolean
   onClearFilters: () => void
   isPending: boolean
+  // The typed search has not settled yet: keep the previous results on
+  // screen, but mark them busy and inert so they are not read or opened as
+  // matches for the new search.
+  searchSettling: boolean
   error: unknown
   isRetrying: boolean
   onRetry: () => void
@@ -769,53 +775,70 @@ function DeviceWarranties({
         isRetrying={isRetrying}
         recovery="Device warranty snapshots or device identifiers could not be loaded. Retry the request."
       >
+        {searchSettling ? (
+          <p
+            className="flex items-center gap-2 text-sm text-muted-foreground"
+            role="status"
+          >
+            <Spinner aria-hidden="true" role="presentation" />
+            Searching device warranties…
+          </p>
+        ) : null}
         {rows.length ? (
           <>
-            <p className="text-sm text-muted-foreground" role="status">
-              {`${rows.length} loaded device warranties${hasMore ? " · more warranties may remain" : ""}`}
-            </p>
-            <RecordPanel divided>
-              {rows.map(({ snapshot, device }) => (
-                <article
-                  key={snapshot.id}
-                  className="flex flex-col gap-4 p-4 sm:p-5"
-                >
-                  <header className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="font-heading font-semibold break-words">
-                        <bdi>{deviceLabel(device)}</bdi>
-                      </h2>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        Saved device warranty snapshot
-                      </p>
-                    </div>
-                    <WarrantyStatusBadge value={snapshot.status} />
-                  </header>
-                  <dl className="grid gap-3 text-sm sm:grid-cols-3">
-                    <div>
-                      <dt className="text-muted-foreground">Starts</dt>
-                      <dd className="font-medium">
-                        {formatDate(snapshot.starts_on)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Ends</dt>
-                      <dd className="font-medium">
-                        {formatDate(snapshot.ends_on)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Coverage</dt>
-                      <dd className="font-medium">
-                        {snapshot.coverage_text.trim() ||
-                          "No saved coverage text"}
-                      </dd>
-                    </div>
-                  </dl>
-                  <SnapshotLinks snapshot={snapshot} device={device} />
-                </article>
-              ))}
-            </RecordPanel>
+            {searchSettling ? null : (
+              <p className="text-sm text-muted-foreground" role="status">
+                {`${rows.length} loaded device warranties${hasMore ? " · more warranties may remain" : ""}`}
+              </p>
+            )}
+            <div
+              aria-busy={searchSettling || undefined}
+              inert={searchSettling}
+              className={cn(searchSettling && "opacity-60")}
+            >
+              <RecordPanel divided>
+                {rows.map(({ snapshot, device }) => (
+                  <article
+                    key={snapshot.id}
+                    className="flex flex-col gap-4 p-4 sm:p-5"
+                  >
+                    <header className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h2 className="font-heading font-semibold break-words">
+                          <bdi>{deviceLabel(device)}</bdi>
+                        </h2>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          Saved device warranty snapshot
+                        </p>
+                      </div>
+                      <WarrantyStatusBadge value={snapshot.status} />
+                    </header>
+                    <dl className="grid gap-3 text-sm sm:grid-cols-3">
+                      <div>
+                        <dt className="text-muted-foreground">Starts</dt>
+                        <dd className="font-medium">
+                          {formatDate(snapshot.starts_on)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Ends</dt>
+                        <dd className="font-medium">
+                          {formatDate(snapshot.ends_on)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Coverage</dt>
+                        <dd className="font-medium">
+                          {snapshot.coverage_text.trim() ||
+                            "No saved coverage text"}
+                        </dd>
+                      </div>
+                    </dl>
+                    <SnapshotLinks snapshot={snapshot} device={device} />
+                  </article>
+                ))}
+              </RecordPanel>
+            </div>
           </>
         ) : (
           <EmptyPanel
@@ -1224,9 +1247,8 @@ export function WarrantyWorkspace() {
           rows={warrantyRows}
           isFiltered={settledDeviceSearch !== "" || status !== "all"}
           onClearFilters={clearFilters}
-          isPending={
-            warrantyPages.isPending || search.trim() !== settledDeviceSearch
-          }
+          isPending={warrantyPages.isPending}
+          searchSettling={search.trim() !== settledDeviceSearch}
           error={
             warrantyPages.isFetchNextPageError ? null : warrantyPages.error
           }

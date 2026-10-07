@@ -89,7 +89,6 @@ describe("CSV parser hardening", () => {
     expect(() => parseCsvRecords('a,b\n"ok"\rjunk,2\n')).toThrow(
       /closing quote/
     )
-    expect(() => parseCsvRecords('a,b\n"ok"\r')).toThrow(/closing quote/)
     expect(parseCsvRecords('a,b\r\n"ok",2\r\n')).toEqual([
       { values: ["a", "b"], line: 1 },
       { values: ["ok", "2"], line: 2 },
@@ -116,6 +115,17 @@ describe("CSV parser hardening", () => {
       { values: ["a", "b"], line: 1 },
       { values: ["x, y", "00123"], line: 2 },
     ])
+  })
+
+  it("accepts a quoted final field followed by a lone CR at EOF", () => {
+    expect(parseCsvRecords('name,code\r\n"Ali","007"\r')).toEqual([
+      { values: ["name", "code"], line: 1 },
+      { values: ["Ali", "007"], line: 2 },
+    ])
+    expect(parseCsvRecords('"x"\r')).toEqual([{ values: ["x"], line: 1 }])
+    expect(() => parseCsvRecords('"x"\ry')).toThrow(
+      "Unexpected content after closing quote on line 1"
+    )
   })
 
   it("enforces the 500 data-row cap while parsing", () => {

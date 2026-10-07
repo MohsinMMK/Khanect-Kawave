@@ -30,6 +30,7 @@ import {
   PrinterIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { DocumentDetail } from "@/components/document-detail"
@@ -774,6 +775,12 @@ export function PurchaseBillBrowser({
       : visible.find((document) => document.id === selectedId)
   const explicitSelectionUnavailable =
     selectedId !== null && !selected && visible.length > 0 && !pending && !error
+  // Phones have no unavailable reader, so once loaded results resolve without
+  // the selected bill the sheet stays closed. A later refresh that returns the
+  // bill must not reopen it without a fresh row tap.
+  if (previewOpen && !isDesktopReader && !pending && !error && !selected) {
+    setPreviewOpen(false)
+  }
   const selectedOriginId =
     selected?.doc_type === "purchase_return"
       ? (selected.originating_document_id ?? "")
@@ -830,6 +837,17 @@ export function PurchaseBillBrowser({
     anchor.download = `${kind}-${qatarDay(new Date().toISOString())}.csv`
     anchor.click()
     URL.revokeObjectURL(url)
+    // The CSV covers only bills already loaded in this browser. Say so when
+    // the server reports more, so staff do not mistake it for the full list.
+    if (hasMore) {
+      toast.message(
+        `Downloaded ${visible.length} loaded ${visible.length === 1 ? "bill" : "bills"}`,
+        {
+          description:
+            "More bills exist. Load more before downloading to include them.",
+        }
+      )
+    }
   }
   const receipt = receiptDocument ? (
     <BillReceipt

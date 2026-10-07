@@ -735,6 +735,11 @@ describe("WarrantyWorkspace", () => {
       screen.getByLabelText("Search device warranties"),
       "111111111111111"
     )
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Searching device warranties…")
+      ).not.toBeInTheDocument()
+    )
     expect(
       await screen.findByText("Older expired snapshot for the same device.")
     ).toBeInTheDocument()
@@ -786,6 +791,39 @@ describe("WarrantyWorkspace", () => {
     expect(screen.queryByText("1199.00")).not.toBeInTheDocument()
   })
 
+  it("keeps previous device warranties visible but inert while a search settles", async () => {
+    installFetch({})
+    const user = userEvent.setup()
+    renderWarrantyWorkspace()
+
+    await screen.findByRole("button", { name: /111111111111111.*Open/ })
+    await user.click(screen.getByRole("tab", { name: "Device warranties" }))
+    const previous = await screen.findByText(
+      "Saved snapshot: screen and battery cover."
+    )
+
+    await user.type(screen.getByLabelText("Search device warranties"), "O")
+    expect(
+      screen.getByText("Saved snapshot: screen and battery cover.")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Searching device warranties…")).toHaveAttribute(
+      "role",
+      "status"
+    )
+    expect(
+      screen.queryByText(/loaded device warranties/)
+    ).not.toBeInTheDocument()
+    const stalePanel = previous.closest("[aria-busy]")
+    expect(stalePanel).toHaveAttribute("aria-busy", "true")
+    expect(stalePanel).toHaveAttribute("inert")
+
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Searching device warranties…")
+      ).not.toBeInTheDocument()
+    )
+  })
+
   it("resets the cursor when filters change after paging", async () => {
     const { snapshotPageCalls } = installFetch({ snapshotPageSize: 2 })
     const user = userEvent.setup()
@@ -809,6 +847,11 @@ describe("WarrantyWorkspace", () => {
     await user.type(
       screen.getByLabelText("Search device warranties"),
       "expired"
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Searching device warranties…")
+      ).not.toBeInTheDocument()
     )
     expect(
       await screen.findByText("Older expired snapshot for the same device.")
