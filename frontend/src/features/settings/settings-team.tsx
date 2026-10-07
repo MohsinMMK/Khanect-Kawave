@@ -87,6 +87,7 @@ export function TeamSection({
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all")
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
   const [createOpen, setCreateOpen] = useState(false)
+  const [createUserSession, setCreateUserSession] = useState(0)
   const [accessUser, setAccessUser] = useState<UserRecord | null>(null)
   const filteredUsers = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase()
@@ -119,7 +120,13 @@ export function TeamSection({
         description="Manage staff accounts and access."
         action={
           canManage ? (
-            <Button type="button" onClick={() => setCreateOpen(true)}>
+            <Button
+              type="button"
+              onClick={() => {
+                setCreateUserSession((session) => session + 1)
+                setCreateOpen(true)
+              }}
+            >
               <HugeiconsIcon
                 icon={Add01Icon}
                 data-icon="inline-start"
@@ -346,7 +353,11 @@ export function TeamSection({
               </div>
             </RecordPanel>
           ) : null}
-          <CreateUserSheet open={createOpen} onOpenChange={setCreateOpen} />
+          <CreateUserSheet
+            key={createUserSession}
+            open={createOpen}
+            onOpenChange={setCreateOpen}
+          />
         </>
       )}
     </section>

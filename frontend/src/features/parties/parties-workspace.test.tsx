@@ -37,6 +37,7 @@ vi.mock("@/lib/auth", () => ({
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 function json(data: unknown, status = 200) {
@@ -320,6 +321,7 @@ describe("PartiesListPage", () => {
   })
 
   it("filters the directory and keeps the desktop account panel in sync", async () => {
+    const consoleError = vi.spyOn(console, "error")
     const requestedUrls: string[] = []
     vi.stubGlobal(
       "fetch",
@@ -427,6 +429,13 @@ describe("PartiesListPage", () => {
         name: "View Fatima Al-Sabah — Customer, Active",
       })
     ).not.toBeInTheDocument()
+    expect(
+      consoleError.mock.calls.filter(
+        ([message]) =>
+          typeof message === "string" &&
+          message.includes("Encountered two children with the same key")
+      )
+    ).toHaveLength(0)
   })
 
   it("announces mobile row context and validates at least one create role", async () => {

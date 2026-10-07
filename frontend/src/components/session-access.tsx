@@ -31,7 +31,12 @@ export function SessionAccessGate({
             ? "Check your connection, then sign in to confirm access."
             : "Sign in to reopen your workspace."}
         {!isLoading ? (
-          <Button variant="outline" render={<Link to="/login" />}>
+          <Button
+            role="link"
+            nativeButton={false}
+            variant="outline"
+            render={<Link to="/login" />}
+          >
             Sign in
           </Button>
         ) : null}

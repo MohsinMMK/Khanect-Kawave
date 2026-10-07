@@ -179,6 +179,31 @@ function reviewList() {
 }
 
 describe("StocktakeBrowser line review", () => {
+  it("keeps zero-variance approval posted when later stock moves", () => {
+    renderBrowser(
+      session({
+        approval_reason: "count_correction",
+        posted_at: "2026-09-20T11:00:00Z",
+        posted_document_id: null,
+        stale: true,
+      }),
+      [summary({ approval_reason: "count_correction", stale: true })]
+    )
+
+    expect(screen.getAllByText("Posted")).toHaveLength(3)
+    expect(
+      screen.getByText("Approved and posted. This session is read-only.")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "View stocktake" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Continue counting" })
+    ).toBeNull()
+    expect(screen.queryByText("Stale")).toBeNull()
+    expect(screen.queryByText(/Rebase and confirm the recount/)).toBeNull()
+  })
+
   it("shows filtered lines against session totals with exact quantities", async () => {
     const user = userEvent.setup()
     renderBrowser(session())

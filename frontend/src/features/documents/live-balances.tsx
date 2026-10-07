@@ -111,6 +111,8 @@ export function LiveBalances({
             </Button>
             {partyId ? (
               <Button
+                role="link"
+                nativeButton={false}
                 variant="outline"
                 render={
                   <Link

@@ -52,6 +52,7 @@ import { keys } from "@/lib/query-keys"
 import type { StocktakeSession } from "@/lib/types"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
 import { StocktakeBrowser } from "./stocktake-browser"
+import { isStocktakeApproved } from "./stocktake-state"
 
 function requestErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiRequestError) return error.message
@@ -423,6 +424,7 @@ export function StocktakesWorkspace({
   }
 
   const session = detail.data
+  const approved = session ? isStocktakeApproved(session) : false
 
   // A remotely updated snapshot revokes pending confirmation. Dirty counts
   // stay visible for review but cannot save until reconciled. Derived during
@@ -628,16 +630,19 @@ export function StocktakesWorkspace({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-semibold">
-                  Draft at {session.location_code} · {session.location_name}
+                  {approved ? "Posted" : "Draft"} at {session.location_code} ·{" "}
+                  {session.location_name}
                 </h2>
                 <Badge variant="outline">version {session.version}</Badge>
-                {session.stale ? (
+                {approved ? (
+                  <Badge variant="outline">Posted</Badge>
+                ) : session.stale ? (
                   <Badge variant="destructive">Stale snapshot</Badge>
                 ) : (
                   <Badge variant="secondary">Snapshot current</Badge>
                 )}
               </div>
-              {session.stale ? (
+              {session.stale && !approved ? (
                 <Alert variant="destructive">
                   <AlertTitle>Stock moved since this snapshot</AlertTitle>
                   <AlertDescription>
@@ -647,7 +652,7 @@ export function StocktakesWorkspace({
                   </AlertDescription>
                 </Alert>
               ) : null}
-              {versionMismatch ? (
+              {versionMismatch && !approved ? (
                 <Alert variant="destructive">
                   <AlertTitle>Draft updated while editing</AlertTitle>
                   <AlertDescription>
@@ -657,7 +662,7 @@ export function StocktakesWorkspace({
                   </AlertDescription>
                 </Alert>
               ) : null}
-              {session.recount_required ? (
+              {session.recount_required && !approved ? (
                 <Alert>
                   <AlertTitle>Recount confirmation required</AlertTitle>
                   <AlertDescription>
@@ -721,9 +726,7 @@ export function StocktakesWorkspace({
                             disabled={
                               saveCounts.isPending ||
                               rebase.isPending ||
-                              Boolean(
-                                session.posted_at || session.posted_document_id
-                              )
+                              approved
                             }
                             onChange={updateCount}
                           />
@@ -753,9 +756,7 @@ export function StocktakesWorkspace({
                 <Checkbox
                   id="confirm-recount"
                   checked={effectiveConfirmed}
-                  disabled={Boolean(
-                    session.posted_at || session.posted_document_id
-                  )}
+                  disabled={approved}
                   onCheckedChange={(checked) => {
                     stampEditVersion()
                     setRecountConfirmed(checked)
@@ -770,9 +771,7 @@ export function StocktakesWorkspace({
                   type="button"
                   onClick={() => saveCounts.mutate(session)}
                   disabled={
-                    saveCounts.isPending ||
-                    rebase.isPending ||
-                    Boolean(session.posted_at || session.posted_document_id)
+                    saveCounts.isPending || rebase.isPending || approved
                   }
                 >
                   {saveCounts.isPending ? "Saving" : "Save counts (no posting)"}
@@ -789,15 +788,13 @@ export function StocktakesWorkspace({
                     }
                   }}
                   disabled={
-                    rebase.isPending ||
-                    saveCounts.isPending ||
-                    Boolean(session.posted_at || session.posted_document_id)
+                    rebase.isPending || saveCounts.isPending || approved
                   }
                 >
                   {rebase.isPending ? "Rebasing" : "Rebase snapshot"}
                 </Button>
               </div>
-              {session.posted_at || session.posted_document_id ? (
+              {approved ? (
                 <Alert>
                   <AlertTitle>
                     Posted

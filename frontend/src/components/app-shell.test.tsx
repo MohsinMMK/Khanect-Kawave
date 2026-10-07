@@ -10,27 +10,40 @@ import {
 } from "@tanstack/react-router"
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { useSyncExternalStore } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ThemeProvider } from "@/components/theme-provider"
 import { APPEARANCE_STORAGE_KEY } from "@/lib/appearance"
 import { AppDirectionProvider } from "@/lib/direction-context"
 import type { AuthUser, RetailCapabilities, Role } from "@/lib/types"
+import { useNewSale } from "@/features/sell/use-new-sale"
 
 import { AppShell } from "./app-shell"
+import { SidebarTrigger } from "./ui/sidebar"
 
-const authMock = vi.hoisted(() => ({
-  user: {
-    id: "1",
-    username: "till",
-    role: "cashier",
-  } as AuthUser | null,
-  logout: vi.fn().mockResolvedValue(undefined),
-}))
+const authMock = vi.hoisted(() => {
+  const listeners = new Set<() => void>()
+  return {
+    user: {
+      id: "1",
+      username: "till",
+      role: "cashier",
+    } as AuthUser | null,
+    logout: vi.fn().mockResolvedValue(undefined),
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    notify: () => listeners.forEach((listener) => listener()),
+  }
+})
 
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
-    user: authMock.user,
+    user: useSyncExternalStore(authMock.subscribe, () => authMock.user),
     isLoading: false,
     isError: false,
     login: vi.fn(),
@@ -115,16 +128,34 @@ function setViewport(width: number) {
   }) as typeof window.matchMedia
 }
 
+function PrivateWorkspaceControls() {
+  const { openSale } = useNewSale()
+  return (
+    <>
+      <SidebarTrigger aria-label="Money sidebar control" />
+      <button type="button" onClick={() => openSale()}>
+        Private sale control
+      </button>
+    </>
+  )
+}
+
 function renderShell({
   role = "cashier",
   path = "/",
   user = true,
   username,
+  moneySidebar = false,
+  loginBeforeLoad,
+  moneyBeforeLoad,
 }: {
   role?: Role
   path?: string
   user?: boolean
   username?: string
+  moneySidebar?: boolean
+  loginBeforeLoad?: () => Promise<void>
+  moneyBeforeLoad?: () => Promise<void>
 } = {}) {
   authMock.user = user
     ? {
@@ -199,7 +230,13 @@ function renderShell({
   const moneyRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/money",
-    component: page("Money body"),
+    beforeLoad: moneyBeforeLoad,
+    component: () => (
+      <>
+        <p>Money body</p>
+        {moneySidebar ? <PrivateWorkspaceControls /> : null}
+      </>
+    ),
   })
   const accountingRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -306,6 +343,7 @@ function renderShell({
   const loginRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/login",
+    beforeLoad: loginBeforeLoad,
     component: page("Login body"),
   })
   const settingsRoute = createRoute({
@@ -341,7 +379,7 @@ function renderShell({
     ]),
     history,
   })
-  return { ...render(<RouterProvider router={router} />), history }
+  return { ...render(<RouterProvider router={router} />), history, router }
 }
 
 afterEach(() => {
@@ -1475,6 +1513,116 @@ describe("AppShell Inventory mobile dock", () => {
 })
 
 describe("AppShell unauth layout", () => {
+  it("keeps the rendered workspace providers while a public route is loading", async () => {
+    let resolveLogin!: () => void
+    const loginReady = new Promise<void>((resolve) => {
+      resolveLogin = resolve
+    })
+    const { router, history } = renderShell({
+      role: "owner",
+      path: "/money",
+      moneySidebar: true,
+      loginBeforeLoad: () => loginReady,
+    })
+    await screen.findByRole("button", { name: "Money sidebar control" })
+
+    let navigation!: Promise<void>
+    await act(async () => {
+      navigation = router.navigate({ to: "/login" })
+    })
+    expect(history.location.pathname).toBe("/login")
+    expect(screen.getByText("Money body")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Money sidebar control" })
+    ).toBeInTheDocument()
+
+    await act(async () => {
+      resolveLogin()
+      await navigation
+    })
+    expect(await screen.findByText("Login body")).toBeInTheDocument()
+    expect(screen.queryByText("Money body")).toBeNull()
+    expect(document.querySelector('[data-slot="sidebar-wrapper"]')).toBeNull()
+  })
+
+  it("unmounts the private workspace after sign out before login finishes loading", async () => {
+    let resolveLogin!: () => void
+    const loginReady = new Promise<void>((resolve) => {
+      resolveLogin = resolve
+    })
+    authMock.logout.mockImplementationOnce(async () => {
+      authMock.user = null
+      authMock.notify()
+    })
+    const { history } = renderShell({
+      role: "owner",
+      path: "/money",
+      moneySidebar: true,
+      loginBeforeLoad: () => loginReady,
+    })
+    const user = userEvent.setup()
+    await screen.findByRole("button", { name: "Money sidebar control" })
+    await user.click(
+      screen.getByRole("button", { name: "Account menu for owner" })
+    )
+    await user.click(screen.getByRole("button", { name: "Sign out" }))
+
+    await waitFor(() => expect(history.location.pathname).toBe("/login"))
+    expect(screen.queryByText("Money body")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Money sidebar control" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Private sale control" })
+    ).toBeNull()
+    expect(screen.getByText("Session ended")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/login"
+    )
+
+    await act(async () => resolveLogin())
+    expect(await screen.findByText("Login body")).toBeInTheDocument()
+    expect(screen.queryByText("Session ended")).toBeNull()
+    expect(document.querySelector('[data-slot="sidebar-wrapper"]')).toBeNull()
+  })
+
+  it("mounts sidebar providers with the private route after public entry", async () => {
+    let resolveMoney!: () => void
+    const moneyReady = new Promise<void>((resolve) => {
+      resolveMoney = resolve
+    })
+    const { router, history } = renderShell({
+      role: "owner",
+      path: "/login",
+      moneySidebar: true,
+      moneyBeforeLoad: () => moneyReady,
+    })
+    await screen.findByText("Login body")
+    let navigation!: Promise<void>
+    await act(async () => {
+      navigation = router.navigate({
+        to: "/money",
+        search: { task: undefined, party: undefined },
+      })
+    })
+    expect(history.location.pathname).toBe("/money")
+    expect(screen.getByText("Login body")).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="sidebar-wrapper"]')).toBeNull()
+
+    await act(async () => {
+      resolveMoney()
+      await navigation
+    })
+    expect(
+      await screen.findByRole("button", { name: "Money sidebar control" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Login body")).toBeNull()
+    expect(
+      document.querySelector('[data-slot="sidebar-wrapper"]')
+    ).not.toBeNull()
+  })
+
   it("does not reserve sidebar space on login", async () => {
     setViewport(1024)
     renderShell({ user: false, path: "/login" })

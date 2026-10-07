@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { readCurrentSession } from "./session-api"
 import { sessionRuntime } from "./session-runtime"
-import { BusinessScopeChangedError } from "./business-scope"
+import { ApiRequestError } from "./http"
 afterEach(() => {
   sessionRuntime.adopt(null, true)
   vi.unstubAllGlobals()
@@ -35,29 +35,65 @@ describe("authoritative session adoption", () => {
     expect(await readCurrentSession()).toBeNull()
     expect(sessionRuntime.getSnapshot().phase).toBe("signed_out")
   })
-  it("cannot reopen an editor from a delayed me response after a cross-tab change", async () => {
-    let resolve!: (value: Response) => void
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        () =>
-          new Promise<Response>((accept) => {
-            resolve = accept
-          })
+  it.each([200, 401])(
+    "discards a retired %s response and awaits fresh authority",
+    async (status) => {
+      const responses: ((value: Response) => void)[] = []
+      const fetch = vi.fn(
+        () => new Promise<Response>((resolve) => responses.push(resolve))
       )
+      vi.stubGlobal("fetch", fetch)
+      const result = readCurrentSession()
+      sessionRuntime.beginCheck()
+      responses[0](
+        new Response('{"id":"old","username":"old","role":"owner"}', { status })
+      )
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+      expect(sessionRuntime.getSnapshot().user).toBeNull()
+      expect(sessionRuntime.getSnapshot().phase).toBe("checking")
+      responses[1](
+        new Response('{"id":"current","username":"current","role":"cashier"}', {
+          status: 200,
+        })
+      )
+      expect(await result).toMatchObject({ id: "current" })
+      expect(sessionRuntime.getSnapshot().user?.id).toBe("current")
+    }
+  )
+  it("re-reads again if another epoch retires the replacement read", async () => {
+    const responses: ((value: Response) => void)[] = []
+    const fetch = vi.fn(
+      () => new Promise<Response>((resolve) => responses.push(resolve))
     )
+    vi.stubGlobal("fetch", fetch)
     const result = readCurrentSession()
-    const outcome = expect(result).rejects.toBeInstanceOf(
-      BusinessScopeChangedError
-    )
-    sessionRuntime.beginCheck()
-    resolve(
-      new Response('{"id":"old","username":"old","role":"owner"}', {
-        status: 200,
-      })
-    )
-    await outcome
-    expect(sessionRuntime.getSnapshot().user).toBeNull()
-    expect(sessionRuntime.getSnapshot().phase).toBe("checking")
+    for (const index of [0, 1]) {
+      sessionRuntime.beginCheck()
+      responses[index](
+        new Response('{"id":"old","username":"old","role":"owner"}', {
+          status: 200,
+        })
+      )
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(index + 2))
+      expect(sessionRuntime.getSnapshot().user).toBeNull()
+      expect(sessionRuntime.getSnapshot().phase).toBe("checking")
+    }
+    responses[2](new Response("{}", { status: 401 }))
+    expect(await result).toBeNull()
+    expect(sessionRuntime.getSnapshot().phase).toBe("signed_out")
   })
+  it.each([503, null])(
+    "propagates current-epoch %s failure without retry or signed-out adoption",
+    async (status) => {
+      sessionRuntime.beginCheck()
+      const fetch = vi.fn(async () => {
+        if (status === null) throw new TypeError("Network unavailable")
+        return new Response("{}", { status })
+      })
+      vi.stubGlobal("fetch", fetch)
+      await expect(readCurrentSession()).rejects.toBeInstanceOf(ApiRequestError)
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(sessionRuntime.getSnapshot().phase).toBe("checking")
+    }
+  )
 })

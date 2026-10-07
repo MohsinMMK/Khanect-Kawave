@@ -20,6 +20,7 @@ import {
 import { Progress } from "@/components/ui/progress"
 import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { isStocktakeApproved } from "./stocktake-state"
 
 function formatUtc(value: string) {
   const formatted = new Intl.DateTimeFormat("en-GB", {
@@ -34,7 +35,7 @@ function formatUtc(value: string) {
 }
 
 function sessionState(session: StocktakeSummary | StocktakeSession) {
-  if (session.posted_document_id) return "Posted"
+  if (isStocktakeApproved(session)) return "Posted"
   if (session.stale) return "Stale"
   return session.status === "draft" ? "Draft" : session.status
 }
@@ -272,7 +273,7 @@ function SessionPreview({
   const countedPercent = totalLines
     ? Math.round((countedLines.length / totalLines) * 100)
     : 0
-  const posted = Boolean(session.posted_document_id)
+  const posted = isStocktakeApproved(session)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -338,7 +339,7 @@ function SessionPreview({
           ) : null}
         </div>
 
-        <Alert variant={session.stale ? "destructive" : "default"}>
+        <Alert variant={session.stale && !posted ? "destructive" : "default"}>
           <AlertDescription>
             {" "}
             {posted

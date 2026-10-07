@@ -314,7 +314,7 @@ function mockSettingsApi(
               })
             : { username: "", role: "cashier" as const }
         const created: UserRecord = {
-          id: "u-new",
+          id: `u-new-${users.length}`,
           username: body.username,
           role: body.role,
           is_active: true,
@@ -771,6 +771,49 @@ describe("SettingsWorkspace", () => {
       await screen.findByRole("heading", { name: "Staff user created" })
     ).toBeInTheDocument()
     expect(screen.queryByText("safe-password-2026")).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Done" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "Staff user created" })
+      ).toBeNull()
+    )
+    await user.click(screen.getByRole("button", { name: "Add user" }))
+    expect(
+      await screen.findByRole("heading", { name: "Create staff user" })
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Username")).toHaveValue("")
+    expect(screen.getByLabelText("Password")).toHaveValue("")
+    expect(
+      screen.getByLabelText("Role", { selector: "#new-role" })
+    ).toHaveTextContent("Cashier")
+    expect(screen.getByRole("button", { name: "Review user" })).toBeDisabled()
+    expect(screen.queryByText(/mohamed can sign in/)).toBeNull()
+
+    await user.type(screen.getByLabelText("Username"), "second_cashier")
+    await user.type(
+      screen.getByLabelText("Password"),
+      "fictional-password-2026"
+    )
+    await user.click(screen.getByRole("button", { name: "Review user" }))
+    await user.click(screen.getByRole("button", { name: "Create user" }))
+    await waitFor(() =>
+      expect(posts).toEqual([
+        {
+          username: "mohamed",
+          password: "safe-password-2026",
+          role: "accountant",
+        },
+        {
+          username: "second_cashier",
+          password: "fictional-password-2026",
+          role: "cashier",
+        },
+      ])
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Staff user created" })
+    ).toBeInTheDocument()
   })
 
   it("protects the owner and supports staff access, reset and disable actions", async () => {

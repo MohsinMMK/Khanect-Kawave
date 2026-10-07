@@ -173,7 +173,12 @@ export function LoginForm() {
           )}
         </form.Subscribe>
       </FieldGroup>
-      <Button variant="link" render={<Link to="/forgot-password" />}>
+      <Button
+        role="link"
+        nativeButton={false}
+        variant="link"
+        render={<Link to="/forgot-password" />}
+      >
         Forgot password?
       </Button>
     </form>

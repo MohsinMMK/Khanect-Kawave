@@ -35,7 +35,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Textarea } from "@/components/ui/textarea"
@@ -43,6 +48,7 @@ import {
   acceptSalesWork,
   cancelSalesWork,
   createSalesWork,
+  fetchCatalogBaseUnits,
   fetchDevices,
   fetchParties,
   fetchSalesWorkPage,
@@ -206,6 +212,11 @@ export function SalesPlanningWorkspace() {
   const unitProfiles = useQuery({
     queryKey: keys.catalogUnitProfiles,
     queryFn: fetchVariantUnitProfiles,
+  })
+  const baseUnits = useQuery({
+    queryKey: keys.catalogBaseUnits,
+    queryFn: fetchCatalogBaseUnits,
+    enabled: view === "draft",
   })
   const devices = useQuery({
     queryKey: keys.devices("available"),
@@ -437,6 +448,31 @@ export function SalesPlanningWorkspace() {
     }
   }
 
+  function stockItemPrerequisite(line: DraftLine): string | null {
+    if (line.kind !== "accessory" || !line.variant_id) return null
+    const variant = variantById.get(line.variant_id)
+    if (!variant)
+      return "This item is unavailable. Refresh catalog choices or choose another item."
+    if (
+      !variant.base_unit_id ||
+      (baseUnits.isSuccess &&
+        !baseUnits.data.some(
+          (unit) => unit.id === variant.base_unit_id && unit.is_active
+        ))
+    ) {
+      return "This item needs an active base unit before it can be planned. In Catalog, assign its base unit if editing is available, then refresh catalog choices; otherwise choose a configured item."
+    }
+    return null
+  }
+
+  function refreshCatalogChoices() {
+    void Promise.all([
+      variants.refetch(),
+      baseUnits.refetch(),
+      unitProfiles.refetch(),
+    ])
+  }
+
   const draftValid =
     lines.length > 0 &&
     lines.every((line) => {
@@ -447,7 +483,11 @@ export function SalesPlanningWorkspace() {
             ? line.service_id
             : line.variant_id
       return Boolean(
-        itemId && Number(line.quantity) > 0 && Number(line.unit_price) > 0
+        itemId &&
+        Number(line.quantity) > 0 &&
+        Number(line.unit_price) > 0 &&
+        !stockItemPrerequisite(line) &&
+        (line.kind !== "accessory" || baseUnits.isSuccess)
       )
     })
   const fulfillmentTotal =
@@ -517,7 +557,7 @@ export function SalesPlanningWorkspace() {
             </Button>
           }
         />
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"
             variant="outline"
@@ -536,9 +576,29 @@ export function SalesPlanningWorkspace() {
           <h2 className="font-heading text-xl font-semibold">
             {editing ? `Edit ${editing.work_number}` : "Plan a sale"}
           </h2>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={refreshCatalogChoices}
+            disabled={
+              save.isPending ||
+              variants.isFetching ||
+              baseUnits.isFetching ||
+              unitProfiles.isFetching
+            }
+          >
+            Refresh catalog choices
+          </Button>
         </div>
         {actionError ? (
           <ErrorAlert error={actionError} title="Could not save draft" />
+        ) : null}
+        {variants.error || baseUnits.error || unitProfiles.error ? (
+          <ErrorAlert
+            error={variants.error || baseUnits.error || unitProfiles.error}
+            title="Catalog choices unavailable"
+            onRetry={refreshCatalogChoices}
+          />
         ) : null}
         <Card className="@container">
           <CardContent>
@@ -621,6 +681,7 @@ export function SalesPlanningWorkspace() {
                 : line.kind === "service"
                   ? (line.service_id ?? "")
                   : (line.variant_id ?? "")
+            const prerequisite = stockItemPrerequisite(line)
             return (
               <Card key={line.local_id} className="@container">
                 <CardHeader className="items-center">
@@ -668,7 +729,10 @@ export function SalesPlanningWorkspace() {
                         placeholder="Item type"
                       />
                     </Field>
-                    <Field className="@4xl:col-span-2">
+                    <Field
+                      className="@4xl:col-span-2"
+                      data-invalid={Boolean(prerequisite)}
+                    >
                       <FieldLabel htmlFor={`line-item-${line.local_id}`}>
                         Item
                       </FieldLabel>
@@ -678,7 +742,18 @@ export function SalesPlanningWorkspace() {
                         onChange={(next) => selectItem(line, next)}
                         placeholder="Choose item"
                         options={options}
+                        aria-invalid={Boolean(prerequisite)}
+                        aria-describedby={
+                          prerequisite
+                            ? `line-item-error-${line.local_id}`
+                            : undefined
+                        }
                       />
+                      {prerequisite ? (
+                        <FieldError id={`line-item-error-${line.local_id}`}>
+                          {prerequisite}
+                        </FieldError>
+                      ) : null}
                     </Field>
                     <Field>
                       <FieldLabel htmlFor={`line-quantity-${line.local_id}`}>

@@ -127,6 +127,64 @@ function renderWorkspace() {
 }
 
 describe("StocktakesWorkspace", () => {
+  it("opens approved zero-variance sessions as read-only despite raw draft and stale flags", async () => {
+    authMock.user.role = "owner"
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/stocktakes"))
+          return json([
+            summary({
+              approval_reason: "count_correction",
+              stale: true,
+            }),
+          ])
+        if (input.endsWith("/api/stocktakes/stocktake-1"))
+          return json(
+            detail({
+              approval_reason: "count_correction",
+              posted_at: "2026-09-20T11:00:00Z",
+              stale: true,
+              recount_required: true,
+            })
+          )
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", {
+        name: "View session details for Counter check · MAIN",
+      })
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "View stocktake" })
+    )
+    expect(
+      await screen.findByText("Posted at MAIN · Current shop")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByLabelText("Counted quantity for variant-q~")
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Save counts (no posting)" })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Rebase snapshot" })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Confirm recount after stock movement",
+      })
+    ).toHaveAttribute("aria-disabled", "true")
+    expect(screen.queryByText("Stock moved since this snapshot")).toBeNull()
+    expect(screen.queryByText("Recount confirmation required")).toBeNull()
+    expect(
+      screen.queryByRole("region", { name: "Approve and post" })
+    ).toBeNull()
+  })
+
   it("opens session details in a bottom drawer and continues to counting", async () => {
     vi.stubGlobal(
       "fetch",

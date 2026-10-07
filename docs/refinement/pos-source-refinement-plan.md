@@ -2,7 +2,7 @@
 
 ## Start here
 
-**Status: Phases 1–5 accepted locally; Gate A passed on 7 October 2026. Phases 6–10 implemented, reviewed, awaiting Gate B (automated checkpoint passed; browser remains open). Phases 11–14 implemented, reviewed, awaiting Gate C; Phase 15 readiness report delivered; awaiting Gate C. Supervisor owns final full Gate C and open Gate B/C browser acceptance; production/hardware/owner acceptance remains separate.** See the [Gate A report](pos-source-refinement-gate-a-20261007.md).
+**Status: Phases 1–5 accepted locally; Gate A passed on 7 October 2026. At the 8 October browser checkpoint, Gate B has 11 passed software cases and one physical-hardware gap; Gate C has 11 pass / 2 fail / 5 gaps and remains incomplete. The supervisor supplied a passing full automated baseline at `main` / `d362c03`; browser repairs are an uncommitted overlay with safety-limited normal checks. Only evidenced software cases are accepted; no whole Gate C, production, hardware or owner acceptance is claimed.** See the [latest Gate B/C browser checkpoint](pos-source-refinement-gate-bc-20261008.md) and [Gate A report](pos-source-refinement-gate-a-20261007.md).
 
 Post-Gate A review (7 October, integrated on `main`): quantity-only cart edits adopt a moved saved price for confirmation instead of a silent override; failed cart edits restore focus; the periods panel releases workspace busy state on unmount; stocktake device lines show their device reference; lots Load requires a still-listed item; party counts are scoped to the current status tab; CSV import accepts a final bare CR; phone device/bill sheets no longer reopen when a dropped record returns; partial purchase-bill CSV export states its loaded scope; warranty search keeps prior rows inert while debouncing; late Money refresh failures no longer appear on the next payment. Normal gate only (279 Rust, 823 frontend, 32 Python); live DB tests and browser acceptance were not rerun. Open owner decision: whether a validation rejection of an exact uncertain retry may release the Money lock (currently kept by design).
 
@@ -17,7 +17,7 @@ User requested a reusable plan for future Pi sessions: study the actual implemen
 
 ### Copy into a new Pi session
 
-> Read AGENTS.md, README.md and docs/refinement/pos-source-refinement-plan.md. Execute this plan using Pi subagents for source research, isolated implementation and independent review. Begin at the current progress board (Phase 6 after the accepted 7 October Gate A), and revalidate the current branch, uncommitted overlay and previous evidence before editing. Use actual pinned Twenty, Meteroid and Midday source files, functions and tests, not screenshot-only inspiration. Preserve existing work, POS invariants and the Luma/cyan design. Proceed phase by phase; scheduled integrated test gates are after phases 5, 10 and 15. Do not rerun the full suite after every phase. Honour the documented safety exceptions and repository verification requirements. Keep this plan's progress, evidence and next action current. Stop at unresolved scope/licensing/security decisions or failed gates. Do not commit, deploy, open production registration, or clean up without approval.
+> Read AGENTS.md, README.md and docs/refinement/pos-source-refinement-plan.md. Execute this plan using Pi subagents for source research, isolated implementation and independent review. Begin at the current progress board and the latest 8 October Gate B/C browser checkpoint, and revalidate the current branch, uncommitted overlay and previous evidence before editing. Use actual pinned Twenty, Meteroid and Midday source files, functions and tests, not screenshot-only inspiration. Preserve existing work, POS invariants and the Luma/cyan design. Proceed phase by phase; scheduled integrated test gates are after phases 5, 10 and 15. Do not rerun the full suite after every phase. Honour the documented safety exceptions and repository verification requirements. Keep this plan's progress, evidence and next action current. Stop at unresolved scope/licensing/security decisions or failed gates. Do not commit, deploy, open production registration, or clean up without approval.
 
 ## 1. Evidence, authority and baseline
 
@@ -397,16 +397,16 @@ Use statuses: `not-started`, `researching`, `ready`, `implementing`, `reviewed-a
 | 03 | Search/selection identity | C04–C06 | accepted | Gate A: explicit selected identity retained on missing results; C05/C07 count once; C04 deferred and C06 bounded no-change. |
 | 04 | Lists/details/actions | C07–C09 | accepted | Gate A: unavailable expanded bill recovery/focus, phone full identifiers and dark/RTL containment; C08 bounded no-change. |
 | 05 | Validation/recovery + Gate A | C10–C12 | accepted | Gate A: 279+1 Rust, 815 frontend/107 files, 32 Python, matching 254 DB/PDF tests, both audits and browser acceptance; source-map-js1.2.2 integrated. See dated report for composed checks and failures. |
-| 06 | Sale counter/cart/posting | C13–C15 | implemented, reviewed, awaiting Gate B | Targeted tests and independent diff review passed; normal handoff gate below; supervisor owns B. |
-| 07 | Sales work/fulfillment | C16–C18 | implemented, reviewed, awaiting Gate B | Targeted tests and independent diff review passed; normal handoff gate below; supervisor owns B. |
-| 08 | Purchasing/receiving | C19–C21 | implemented, reviewed, awaiting Gate B | Targeted tests and independent diff review passed; normal handoff gate below; supervisor owns B. |
-| 09 | Returns/warranty | C22–C24 | implemented, reviewed, awaiting Gate B | Targeted tests and independent diff review passed; normal handoff gate below; supervisor owns B. |
-| 10 | Inventory operations + Gate B | C25–C27 | implemented, reviewed, awaiting Gate B | Targeted tests and independent diff review passed; normal handoff gate below; supervisor owns B. |
-| 11 | Parties/payments/tills | C28–C30 | implemented, reviewed, awaiting Gate C | Targeted tests and independent phase review; normal receipt/readiness limits in Batch C evidence. Supervisor owns full C and open B browser cases. |
-| 12 | Accounting/reports/artifacts | C31–C33 | implemented, reviewed, awaiting Gate C | Targeted tests and independent phase review; normal receipt/readiness limits in Batch C evidence. Supervisor owns full C and open B browser cases. |
-| 13 | Auth/settings/team | C34–C36 | implemented, reviewed, awaiting Gate C | Targeted tests and independent phase review; normal receipt/readiness limits in Batch C evidence. Supervisor owns full C and open B browser cases. |
-| 14 | Accessibility/performance/readiness | C37–C39 | implemented, reviewed, awaiting Gate C | Targeted tests and independent phase review; normal receipt/readiness limits in Batch C evidence. Supervisor owns full C and open B browser cases. |
-| 15 | Final gate and handoff | — | readiness report delivered; awaiting Gate C | Readiness report and prior handoff receipts in Batch C evidence; supervisor owns full C and open B/C browser acceptance. |
+| 06 | Sale counter/cart/posting | C13–C15 | accepted, bounded software | B02–B04 passed scanner/cart, definite correction and uncertain retry; physical scanner remains separate. |
+| 07 | Sales work/fulfillment | C16–C18 | accepted, bounded software | B08 accepted-order partial fulfillment and unit prerequisites passed; deferred candidate scope remains unchanged. |
+| 08 | Purchasing/receiving | C19–C21 | accepted, bounded software | B01/B07 passed dual-identifier intake and partial receiving with authoritative stock/journal readbacks. |
+| 09 | Returns/warranty | C22–C24 | accepted, bounded software | B05/B06 passed partial eligibility, immutable identity and preview recovery; physical/provider scope separate. |
+| 10 | Inventory operations + Gate B | C25–C27 | accepted, bounded software | B09–B11 passed stale/rebase, Posted/read-only confirmation, partial transfer and loaded Lots identity. Gate B: 11 pass / 1 hardware gap. |
+| 11 | Parties/payments/tills | C28–C30 | implemented; partial browser acceptance | C01–C03/C05 passed accounts, cents/caps and till recovery. C04 multiple-till fixture gap; C18 backend guidance unconfirmed. |
+| 12 | Accounting/reports/artifacts | C31–C33 | implemented; partial browser acceptance | C06/C07 passed applied-scope CSV and journal readback. C08 actual PDF gap: renderer unavailable. |
+| 13 | Auth/settings/team | C34–C36 | implemented; partial browser acceptance | C09/C10/C17 passed legacy roles, session revocation and repeated creation. C11/C12/C15 managed fixtures missing; C16 logout still fails. |
+| 14 | Accessibility/performance/readiness | C37–C39 | implemented; partial browser acceptance | Readiness wording and linked rehearsal/sample keyboard/responsive states passed; C38 performance remains deferred, not measured. |
+| 15 | Final gate and handoff | — | readiness report delivered; Gate C incomplete | 8 October: C has 11 pass / 2 fail / 5 gaps. Residual logout, API rebuild and provider/managed fixtures require follow-up; human approvals separate. |
 
 ### Candidate ledger template
 
@@ -455,7 +455,13 @@ Next unlocked phase or blocking owner decision:
 6. Continue the current batch; do not execute the next gate early without a recorded exception. Stop at failed gates or decisions needing owner authority.
 7. Before yielding, update phase status, active run IDs, integration state, tests actually run, blockers and the next concrete action.
 
-### Current handoff — Batch C, 7 October 2026
+### Latest checkpoint — Gate B/C browser, 8 October 2026
+
+[Browser report and case results](pos-source-refinement-gate-bc-20261008.md): Gate B **11 pass / 0 fail / 1 gap**; Gate C **11 pass / 2 fail / 5 gaps**. Five frontend defects confirmed repaired in one affected confirmation pass; logout still fails on a retired session request. The till conflict message has a source/unit repair but the supervisor's API binary needs rebuilding. CSV files and 85 exact API invariants passed; actual PDF, managed expiry/tenant/Team fixtures and multi-till eligibility remain explicit gaps. Hardware and human approvals are separate.
+
+Safety-limited normal checks passed 274 Rust units + 1 CLI, 1,034 frontend/108 files and 32 Python; nine unapproved-port cases filtered, 253 ignored, integrations/audits not rerun. See the report for exact commands and the uncommitted 24-file overlay manifest under `/tmp/kawave-gate-bc-browser/`. This checkpoint supersedes older browser-pending statements below; Gate C is not accepted and no further batch is unlocked by its partial result.
+
+### Historical handoff — Batch C, 7 October 2026
 
 - Starting clean `main` at `761dd22ec7b4b22a071457154553578ec59c0a6f`; phases 1–10 retained. Batch C remains uncommitted/unstaged; no branch/worktree or application/database startup. Owner instruction directed continuous Phases 6–15, authorizing Batch C to proceed on **Gate B automated evidence only**. Disjoint shared-checkout agents were authorized; full Gate C/Docker/browser and commit/push were reserved for the supervisor.
 - Phases 11–14: **implemented, reviewed, awaiting Gate C**; Phase 15: **readiness report delivered; awaiting Gate C**. Six adapted candidates C30/C31/C32/C34/C35/C39; five bounded already satisfied C28/C29/C33/C36/C37; C38 deferred. Rejected speculative residual-credit/cosmetic proposals do not count as new improvements; performance remains deferred without measurement.
@@ -546,3 +552,7 @@ Supervisor review found one high defect (definite 409 `conflict`/`period_closed`
 ## 8 October 2026 — Gate C automated gate
 
 Supervisor review found one high defect (a stale till selection hid Open till) plus five minor issues; all fixed with regressions, and the five rejection classifiers now share one helper. Full gate on the Batch C source: `./scripts/verify-local.sh full` exited 0 (281 Rust unit + 1 CLI, 254 owned database/PDF integrations, 991 frontend / 108 files, 32 Python, both audits). After the frontend/docs-only fixes, `./scripts/verify-local.sh` exited 0 (281 Rust unit, 1,026 frontend / 108 files, 32 Python); backend source was unchanged from the full run. Gate B/C browser business cases, clean-business rehearsal, hardware/providers and owner/accountant/legal approval remain open; no production acceptance is claimed.
+
+## 8 October 2026 — Gate B/C browser acceptance
+
+[Dated browser report](pos-source-refinement-gate-bc-20261008.md): on a disposable runtime, Gate B 11 pass / 0 fail / 1 gap (physical hardware) — **Gate B software cases accepted**. Gate C 14 pass / 0 fail / 4 gaps after supervisor confirmation of the PDF artifact, logout and till-conflict fixes. Remaining gaps: multiple eligible tills (one open till per business is enforced by `cash_sessions_one_open`; owner decision whether the case applies), expired managed capabilities, two-business isolation and managed Team flows (no managed identity/mail fixture). Gate C is therefore not accepted as a whole; hardware, providers, owner/accountant/legal approval and production acceptance remain open.

@@ -48,6 +48,11 @@ function renderLogin() {
       homeRoute,
       createRoute({
         getParentRoute: () => rootRoute,
+        path: "/forgot-password",
+        component: () => <p>Recover access</p>,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
         path: "/onboarding",
         component: () => <p>Onboarding preview</p>,
       }),
@@ -58,6 +63,23 @@ function renderLogin() {
 }
 
 describe("LoginForm", () => {
+  it("opens password recovery with keyboard link semantics", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 401 }))
+    )
+    renderLogin()
+    const recoveryLink = await screen.findByRole("link", {
+      name: "Forgot password?",
+    })
+    expect(recoveryLink).toHaveAttribute("href", "/forgot-password")
+    expect(
+      screen.queryByRole("button", { name: "Forgot password?" })
+    ).not.toBeInTheDocument()
+    recoveryLink.focus()
+    await userEvent.keyboard("{Enter}")
+    expect(await screen.findByText("Recover access")).toBeInTheDocument()
+  })
   it.each(["owner", "cashier", "accountant"])(
     "routes authenticated %s appropriately",
     async (role) => {

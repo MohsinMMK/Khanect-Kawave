@@ -174,7 +174,7 @@ impl From<sqlx::Error> for AppError {
     fn from(error: sqlx::Error) -> Self {
         match &error {
             sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
-                Self::conflict("duplicate value")
+                Self::conflict(unique_conflict_message(db.constraint()))
             }
             sqlx::Error::Database(db)
                 if db.constraint() == Some("variants_base_unit_history_lock")
@@ -228,6 +228,33 @@ impl From<sqlx::Error> for AppError {
                 tracing::error!(error = %error, "database operation failed");
                 Self::internal()
             }
+        }
+    }
+}
+
+fn unique_conflict_message(constraint: Option<&str>) -> &'static str {
+    match constraint {
+        Some("cash_sessions_one_open") => {
+            "A till is already open. Ask the owner or accountant to review and close it before opening another."
+        }
+        _ => "duplicate value",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppError, unique_conflict_message};
+    use axum::http::StatusCode;
+
+    #[test]
+    fn existing_open_till_conflict_has_scoped_recovery_guidance() {
+        let error = AppError::conflict(unique_conflict_message(Some("cash_sessions_one_open")));
+        assert_eq!(error.status, StatusCode::CONFLICT);
+        assert_eq!(error.code, "conflict");
+        assert!(error.message.contains("owner or accountant"));
+        assert!(error.message.contains("before opening another"));
+        for other_constraint in [None, Some("users_username_key"), Some("other_unique_key")] {
+            assert_eq!(unique_conflict_message(other_constraint), "duplicate value");
         }
     }
 }

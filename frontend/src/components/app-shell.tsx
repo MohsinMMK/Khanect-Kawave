@@ -1283,7 +1283,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   })
   const navigate = useNavigate()
   const pathname = useRouterState({
-    select: (state) => state.location.pathname,
+    // The destination URL can change before its loader replaces the Outlet.
+    // Keep workspace providers with the route that is still being rendered.
+    select: (state) =>
+      state.matches.at(-1)?.pathname ?? state.location.pathname,
   })
   const [settingsDialog, setSettingsDialog] = useState<{
     section: SettingsSection

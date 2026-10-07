@@ -18,7 +18,12 @@ import {
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import type { AuthUser, SalesWorkItem, SalesWorkSummary } from "@/lib/types"
+import type {
+  AuthUser,
+  SalesWorkItem,
+  SalesWorkSummary,
+  Variant,
+} from "@/lib/types"
 import { SalesPlanningWorkspace } from "./sales-planning-workspace"
 
 const authMock = vi.hoisted(() => ({
@@ -137,6 +142,98 @@ function renderWorkspace() {
 }
 
 describe("SalesPlanningWorkspace", () => {
+  it.each(["missing", "inactive"] as const)(
+    "blocks a quantity item with a %s base unit and refreshes choices without losing its draft",
+    async (prerequisite) => {
+      let configured = false
+      const writes: string[] = []
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string, init?: RequestInit) => {
+          if (input.endsWith("/api/variants")) {
+            const variant: Variant = {
+              id: "variant-legacy",
+              product_id: "product-legacy",
+              trim_id: null,
+              trim_name: null,
+              sku: "LEGACY-CABLE",
+              barcode: null,
+              name: "Legacy cable",
+              tracking_mode: "quantity",
+              condition_default: "new",
+              required_identifier_kind: null,
+              base_unit_id:
+                configured || prerequisite === "inactive" ? "unit-each" : null,
+              base_selling_price: "15.00",
+              is_active: true,
+            }
+            return json([variant])
+          }
+          if (input.endsWith("/api/catalog/base-units"))
+            return json([
+              {
+                id: "unit-each",
+                name: "Each",
+                symbol: "ea",
+                is_active: configured,
+              },
+            ])
+          if (input.includes("/api/sales-work/page")) return page([])
+          if (input.endsWith("/api/sales-work") && init?.method === "POST") {
+            if (typeof init.body === "string") writes.push(init.body)
+            return json({
+              ...plannedSale(),
+              kind: "held_cart",
+              status: "draft",
+            })
+          }
+          return json([])
+        })
+      )
+      const user = userEvent.setup()
+      renderWorkspace()
+      await user.click(
+        await screen.findByRole("button", { name: "New planned sale" })
+      )
+      await user.click(screen.getByRole("combobox", { name: "Item" }))
+      await user.click(
+        await screen.findByRole("option", {
+          name: "Legacy cable · LEGACY-CABLE",
+        })
+      )
+      const quantity = screen.getByRole("textbox", { name: "Quantity" })
+      await user.clear(quantity)
+      await user.type(quantity, "3")
+      expect(
+        await screen.findByText(/This item needs an active base unit/)
+      ).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled()
+      expect(writes).toHaveLength(0)
+
+      configured = true
+      await user.click(
+        screen.getByRole("button", { name: "Refresh catalog choices" })
+      )
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled()
+      )
+      expect(
+        screen.queryByText(/This item needs an active base unit/)
+      ).toBeNull()
+      expect(quantity).toHaveValue("3")
+      expect(screen.getByRole("textbox", { name: "Unit price" })).toHaveValue(
+        "15.00"
+      )
+      await user.click(screen.getByRole("button", { name: "Save draft" }))
+      await waitFor(() => expect(writes).toHaveLength(1))
+      expect(JSON.parse(writes[0]).lines[0]).toMatchObject({
+        variant_id: "variant-legacy",
+        quantity: "3",
+        unit_price: "15.00",
+      })
+    }
+  )
+
   it("finds an older plan by server search and loads the next page", async () => {
     const newer: SalesWorkSummary = {
       id: "newer",

@@ -863,13 +863,13 @@ function PartyAccountPanel({
       </div>
       <div className="flex min-w-0 flex-col gap-6">
         <PartyActivity
-          key={party.id}
+          key={`${party.id}:activity`}
           partyId={party.id}
           headingLevel={presentation === "page" ? 2 : 3}
         />
         {books ? (
           <PartyStatementAccounts
-            key={party.id}
+            key={`${party.id}:accounts`}
             customerRows={customerRows}
             supplierRows={supplierRows}
             showCustomerAccount={showCustomerAccount}

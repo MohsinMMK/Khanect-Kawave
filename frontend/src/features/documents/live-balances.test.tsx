@@ -1,26 +1,49 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, within } from "@testing-library/react"
-import type { ReactNode } from "react"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
+import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { LiveBalances } from "./live-balances"
-vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
-}))
 afterEach(() => vi.unstubAllGlobals())
 function show(customerSide = true) {
-  return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <Outlet />
+      </QueryClientProvider>
+    ),
+  })
+  const balanceRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/",
+    component: () => (
       <LiveBalances
         documentId="invoice"
         partyId="party"
         customerSide={customerSide}
       />
-    </QueryClientProvider>
-  )
+    ),
+  })
+  const moneyRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/money",
+    component: () => <p>Payment workspace</p>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([balanceRoute, moneyRoute]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  return { ...render(<RouterProvider router={router} />), router }
 }
 describe("live residual balance", () => {
   it("shows exact original, allocated and remaining amounts separately without inferring paid status", async () => {
@@ -60,7 +83,23 @@ describe("live residual balance", () => {
         "Some allocation details are unavailable for your access."
       )
     ).toBeInTheDocument()
-    expect(screen.getByText("Record customer payment")).toBeInTheDocument()
+    const paymentLink = screen.getByRole("link", {
+      name: "Record customer payment",
+    })
+    expect(paymentLink).toHaveAttribute(
+      "href",
+      "/money?task=customer-payment&party=party"
+    )
+    expect(
+      screen.queryByRole("button", { name: "Record customer payment" })
+    ).not.toBeInTheDocument()
+    paymentLink.focus()
+    await userEvent.keyboard("{Enter}")
+    expect(await screen.findByText("Payment workspace")).toBeInTheDocument()
+    expect(view.router.state.location.search).toEqual({
+      task: "customer-payment",
+      party: "party",
+    })
   })
   it("keeps supplier payment actions separate even when the same party has both roles", async () => {
     vi.stubGlobal(
@@ -85,7 +124,9 @@ describe("live residual balance", () => {
       )
     ).toBeInTheDocument()
     expect(screen.getByText("Current supplier balance")).toBeInTheDocument()
-    expect(screen.getByText("Record supplier payment")).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Record supplier payment" })
+    ).toHaveAttribute("href", "/money?task=supplier-payment&party=party")
     expect(
       screen.queryByText("Record customer payment")
     ).not.toBeInTheDocument()

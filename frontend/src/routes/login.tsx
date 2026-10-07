@@ -30,7 +30,12 @@ function LoginPage() {
       title="Welcome back"
       description="Sign in to your workspace. New owners complete saved business settings before starting work."
       navigation={
-        <Button variant="ghost" render={<Link to="/signup" />}>
+        <Button
+          role="link"
+          nativeButton={false}
+          variant="ghost"
+          render={<Link to="/signup" />}
+        >
           Sign up
         </Button>
       }

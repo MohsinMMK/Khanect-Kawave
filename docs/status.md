@@ -1,5 +1,13 @@
 # Current project status
 
+## 8 October Gate B/C browser acceptance
+
+On `main` baseline `d362c03`, the supervisor-owned disposable runtime recorded **Gate B: 11 pass / 0 fail / 1 hardware gap** and **Gate C: 11 pass / 2 fail / 5 gaps**. Gate B's exercised software cases are accepted; Gate C remains incomplete. One discovery/fix/confirmation batch repaired party keys, navigation semantics, planning unit prerequisites, posted stocktake state and repeated staff creation. Logout's provider repair passed its seam, but session-request retirement still causes an error page. Till conflict guidance is source/unit-tested and needs a supervisor API rebuild before browser confirmation.
+
+Actual CSVs and 85 authoritative exact-decimal invariants passed; PDF rendering, managed expiry/two-business/Team fixtures and multiple eligible tills remain gaps. Physical hardware and human owner/accountant approval remain separate. Post-fix safety-limited normal checks passed 274 Rust units + 1 CLI, 1,034 frontend tests/108 files and 32 Python, plus format/type/lint/design/build checks; nine unapproved-port cases were filtered, 253 ignored, integrations/audits not rerun. No runtime restart, migration, commit, push or production action. No new product environment variables.
+
+The [dated case report](refinement/pos-source-refinement-gate-bc-20261008.md) records evidence, repairs, limits and supervisor actions. Earlier dated implementation/browser-pending statements below are historical.
+
 ## 7 October local Batch C implementation
 
 Phases 11–14 are **implemented, reviewed, awaiting Gate C** on `main` baseline
@@ -50,7 +58,7 @@ reviews passed. The normal gate failed on nine unchanged backend socket tests
 blocked by sandbox permissions (270 passed, 254 ignored). Separately, frontend
 checks/build and 876 tests across 107 files, 1 CLI test and 32 Python checks passed;
 [Batch B ledger](refinement/pos-source-refinement-evidence.md#batch-b--7-october-2026) records exact commands and limits.
-Supervisor full checks, audits, real DB/PDF and browser Gate B remain pending.
+Supervisor full checks, audits and real DB/PDF passed; Gate B browser cases passed on 8 October (see the [Gate B/C report](refinement/pos-source-refinement-gate-bc-20261008.md)).
 Existing child-originated planning pending navigation/uncertain fulfillment recovery
 remain bounded risks. This is local implementation, not deployment or hardware,
 provider or owner/accountant acceptance.
