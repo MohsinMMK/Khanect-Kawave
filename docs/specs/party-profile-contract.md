@@ -71,7 +71,7 @@ S1/coordinator reserved **0070 exclusively to S2** in registry commit
 `e0c01a3c696d0ca370eb5c8496099bbde5da490b`; reservation evidence is
 `/Users/mohsinkhan/Documents/Codex/2026-10-01/task/kawave-baseline-evidence/party-profile-migration-reservation.json`.
 S2 verified the registry before authoring
-[0070_party_commercial_profile.sql](../backend/migrations/0070_party_commercial_profile.sql).
+[0070_party_commercial_profile.sql](../../backend/migrations/0070_party_commercial_profile.sql).
 It adds only the three nullable columns and independent character-length checks;
 old profile values remain null. Earlier migrations and stored snapshots are unchanged.
 

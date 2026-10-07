@@ -11,7 +11,7 @@ Execution reference: [15-phase plan](pos-source-refinement-plan.md). Historical 
 - Owned temporary evidence root: `/var/folders/x7/9mg5rs6x1bqg971bch0m8fhm0000gn/T/kawave-source-refinement-s7s6z0i3` (`E/` below). Recovery: `baseline-manifest.json`, `tracked-overlay.patch`, `overlay-files/`, `status-before.z`, `worktrees-before.txt`.
 - Parent rehashed all 899 historical full-gate manifest entries: only `docs/pos-refinement.md` differs (its final evidence update). Historical receipt exited 0 on 5 October at 06:29:20 UTC; unchanged product source supports baseline reuse, not Gate A or future acceptance. Details: `E/baseline-verification-comparison.json`.
 - Incumbent refinement runtime and other worktrees were inventoried, not reused or stopped. Phase-1 research ran no tests and installed no upstream platforms. Later narrow Phase-2 safety reproduction failed as recorded below; production remains untouched.
-- Documented deployed application source remains `e2787923dffaf7f2e63088f3b0f810106b925bfa` in [release status](release.md). This local overlay is not deployed acceptance; production was not rechecked.
+- Documented deployed application source remains `e2787923dffaf7f2e63088f3b0f810106b925bfa` in [release status](../release.md). This local overlay is not deployed acceptance; production was not rechecked.
 
 ### Managed research and independent review
 

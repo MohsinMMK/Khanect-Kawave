@@ -161,7 +161,7 @@ Credentials must be supplied through private runtime environment configuration, 
 
 ## Upgrade integration checkpoint (2026-10-02)
 
-S1 imported the retained lifecycle/backend foundation into isolated branch `codex/kawave-upgrade/identity`, commit `400c0083390615c84bb9d6fb4ae7d57848f31e0e`, based on baseline `20d1fe1c284214a435875c5f7eeef5293a59d8d5`. [Foundation provenance](identity-foundation-provenance.json) pins source pre/post/import hashes; business migrations 0001–0046 remain unchanged. Historical C2 results above remain bounded evidence, not a fresh combined acceptance run.
+S1 imported the retained lifecycle/backend foundation into isolated branch `codex/kawave-upgrade/identity`, commit `400c0083390615c84bb9d6fb4ae7d57848f31e0e`, based on baseline `20d1fe1c284214a435875c5f7eeef5293a59d8d5`. [Foundation provenance](../identity-foundation-provenance.json) pins source pre/post/import hashes; business migrations 0001–0046 remain unchanged. Historical C2 results above remain bounded evidence, not a fresh combined acceptance run.
 
 The current S1 feature work implements canonical invitations/member commands with control migration 0006, coequal admin operations, serialized last-usable-admin checks, prompt session revocation and managed local-user bypass containment. Credential change prepares bounded KDF proofs before opening an authority transaction and revalidates the presenter session plus credential version/hash under locks. Authenticated saturation remains 503. Shared capabilities and a registered-business resolver preserve pinned tenant leases; a separate authenticated quote-mail envelope binds immutable business/document/revision/snapshot/grant/delivery/recipient/expiry for S3/S5. No upstream licensed source is copied.
 

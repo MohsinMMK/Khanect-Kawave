@@ -31,7 +31,7 @@ without rereading party policy. The existing actual invoice date anchors due_on.
 No S4 file was changed by S2. Parent must propagate S4's `ad7e29a` implementation.
 
 S2 supplies the optional `RenderDocument.accepted_offer` contract documented in
-[document-contract.md](document-contract.md). serde default plus omit-if-None
+[document-contract.md](specs/document-contract.md). serde default plus omit-if-None
 preserves old fixture bytes. The typed checksum covers offered text/reference
 when present. Metadata is captured once in the immutable issue header and sealed
 into the stored canonical snapshot with the existing deferred trigger/outbox.

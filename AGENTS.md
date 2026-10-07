@@ -16,6 +16,8 @@ Use the existing documentation before searching broadly or changing behavior:
 | Implemented features, acceptance evidence and remaining gaps | [docs/status.md](docs/status.md) |
 | Recovery, hardware and operational readiness | [docs/operations.md](docs/operations.md) |
 | UI conventions and current workspace directions | [DESIGN.md](DESIGN.md) |
+| Feature contracts (documents, parties, payments, dates, quotes, identity) | [docs/specs/](docs/specs/) |
+| Active POS refinement plan, evidence and next phase | [docs/refinement/pos-source-refinement-plan.md](docs/refinement/pos-source-refinement-plan.md) |
 
 ## Runtime and navigation
 

@@ -20,6 +20,9 @@ Official source and release entrypoint: [Release status](docs/release.md). All f
 | [Operations](docs/operations.md) | Readiness, recovery rehearsal and hardware checks |
 | [Product](docs/product.md) | Users, scope and product constraints |
 | [Design](DESIGN.md) | Current visual system and interaction rules |
+| [Release](docs/release.md) and [CI verification](docs/ci-verification.md) | Deployed source identity, CI routing and release policy |
+| [Specifications](docs/specs/) | Feature contracts: documents, parties, payments, dates, quotes, identity and upgrades |
+| [Refinement plan](docs/refinement/pos-source-refinement-plan.md) | Active 15-phase POS refinement plan, evidence and gate reports |
 
 ## What is present
 
@@ -39,6 +42,8 @@ backend/          Rust API, domain logic, business and control-plane migrations,
 frontend/         React staff UI, feature tests, Vite+ configuration
 scripts/          Restricted backup/restore rehearsal tools and tests
 docs/             Current product, architecture, API, policy, setup, operation, status and release guides
+docs/specs/       Feature contracts and design records
+docs/refinement/  Active POS refinement plan, evidence and gate reports
 verification/     Latest local verification only; not application runtime
 local-backups/    Ignored safety copies and existing database backup; never seed data
 ```

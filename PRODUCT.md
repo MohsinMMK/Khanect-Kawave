@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Current delivery serves owner, accountant and cashiers of one Qatar shop. Confirmed future direction: independent businesses, each with its own owner and restricted staff accounts.
+Owner, accountant and cashiers of independent Qatar shops. Each business has its own owner/admin and restricted staff accounts.
 
 ## Product Purpose
 
@@ -16,7 +16,7 @@ Khanect Kawave provides browser-based POS, inventory and accounting. Main Khanec
 
 ## Capabilities and Constraints
 
-Current API is single-business. Public registration, tenant isolation, business memberships and invitation acceptance are not implemented. This task is a design preview of signup, sign-in and the onboarding entry; it must not create accounts or imply isolation. Existing authenticated workflows and server authorization stay intact. Future onboarding requirements remain open.
+Source implements managed identities, business memberships, invitations and schema-pinned business sessions; the deployed release keeps registration, email and outbound document delivery closed. Server authorization, not client-selected business IDs, grants access. Existing authenticated workflows and server authorization stay intact.
 
 See docs/product.md, docs/architecture.md and docs/policies.md for current implemented scope and business constraints.
 

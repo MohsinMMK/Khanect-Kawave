@@ -4,7 +4,7 @@
 `20d1fe1c284214a435875c5f7eeef5293a59d8d5`. This is preliminary lane evidence,
 before S1 foundation and the other lanes are integrated. Source hashes are in
 [document-source-manifest.json](document-source-manifest.json); the public DTO,
-checksum fixture and consumer boundaries are in [document-contract.md](document-contract.md).
+checksum fixture and consumer boundaries are in [document-contract.md](specs/document-contract.md).
 
 New documents freeze issuer/customer and public financial facts at the existing
 posting boundary, allocate locked business-schema/type number series, and append

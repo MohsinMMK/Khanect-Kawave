@@ -401,7 +401,7 @@ meaning and the reviewed sales-only visibility policy remain unchanged.
 Controlled integration prerequisites: import the pinned S2 DTO and its reserved
 builder migration, S4 approved writer/read sources and the S2 quote DocumentIdentity/
 RenderDocument companion. S3/coordinator also applies
-[delivery-transaction-date-quote.patch](integration-patches/delivery-transaction-date-quote.patch)
+[delivery-transaction-date-quote.patch](../integration-patches/delivery-transaction-date-quote.patch)
 to its owned HTTP `RenderSnapshot` initializer, adding two None fields only.
 S5 generated this reviewable companion against observed combined source and did
 not apply it or edit a shared handler. The patch passes `git apply --check` on

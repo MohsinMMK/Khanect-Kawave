@@ -186,7 +186,7 @@ and credit-limit checks remain intact. For fully paid invoices, recorded agreed
 days and offered text/reference still survive without creating an AR row.
 
 **Combined validation is pending.** S1 assigned migration 0069, now installed as
-[0069_accepted_quote_invoice_snapshots.sql](../backend/migrations/0069_accepted_quote_invoice_snapshots.sql).
+[0069_accepted_quote_invoice_snapshots.sql](../../backend/migrations/0069_accepted_quote_invoice_snapshots.sql).
 It adds a nullable accepted-offer header column and extends the SQL projection;
 reviewed 0049–0052 are unchanged. S4 separately owns migration 0058 widening due
 provenance. S3 `1dccab6` initializes `accepted_offer:None` in its quotation DTO literal;

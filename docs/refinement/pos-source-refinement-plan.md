@@ -4,6 +4,8 @@
 
 **Status: Phases 1–5 accepted locally; Gate A passed on 7 October 2026 through composed full validation and disposable browser acceptance. Ten phases remain (6–15). Phase 6 is unblocked; Gates B/C and production/hardware acceptance remain pending.** See the [Gate A report](pos-source-refinement-gate-a-20261007.md).
 
+Post-Gate A review (7 October, integrated on `main`): quantity-only cart edits adopt a moved saved price for confirmation instead of a silent override; failed cart edits restore focus; the periods panel releases workspace busy state on unmount; stocktake device lines show their device reference; lots Load requires a still-listed item; party counts are scoped to the current status tab; CSV import accepts a final bare CR; phone device/bill sheets no longer reopen when a dropped record returns; partial purchase-bill CSV export states its loaded scope; warranty search keeps prior rows inert while debouncing; late Money refresh failures no longer appear on the next payment. Normal gate only (279 Rust, 823 frontend, 32 Python); live DB tests and browser acceptance were not rerun. Open owner decision: whether a validation rejection of an exact uncertain retry may release the Money lock (currently kept by design).
+
 User requested a reusable plan for future Pi sessions: study the actual implementations in **Twenty, Meteroid and Midday**, then improve Khanect Kawave in bounded phases using Pi subagents. This document is the execution reference; [the previous refinement record](pos-refinement.md) remains historical evidence, not a fresh backlog.
 
 - **15 phases**, grouped into three batches of five.
@@ -15,15 +17,15 @@ User requested a reusable plan for future Pi sessions: study the actual implemen
 
 ### Copy into a new Pi session
 
-> Read AGENTS.md, README.md and docs/pos-source-refinement-plan.md. Execute this plan using Pi subagents for source research, isolated implementation and independent review. Begin at the current progress board (Phase 6 after the accepted 7 October Gate A), and revalidate the current branch, uncommitted overlay and previous evidence before editing. Use actual pinned Twenty, Meteroid and Midday source files, functions and tests, not screenshot-only inspiration. Preserve existing work, POS invariants and the Luma/cyan design. Proceed phase by phase; scheduled integrated test gates are after phases 5, 10 and 15. Do not rerun the full suite after every phase. Honour the documented safety exceptions and repository verification requirements. Keep this plan's progress, evidence and next action current. Stop at unresolved scope/licensing/security decisions or failed gates. Do not commit, deploy, open production registration, or clean up without approval.
+> Read AGENTS.md, README.md and docs/refinement/pos-source-refinement-plan.md. Execute this plan using Pi subagents for source research, isolated implementation and independent review. Begin at the current progress board (Phase 6 after the accepted 7 October Gate A), and revalidate the current branch, uncommitted overlay and previous evidence before editing. Use actual pinned Twenty, Meteroid and Midday source files, functions and tests, not screenshot-only inspiration. Preserve existing work, POS invariants and the Luma/cyan design. Proceed phase by phase; scheduled integrated test gates are after phases 5, 10 and 15. Do not rerun the full suite after every phase. Honour the documented safety exceptions and repository verification requirements. Keep this plan's progress, evidence and next action current. Stop at unresolved scope/licensing/security decisions or failed gates. Do not commit, deploy, open production registration, or clean up without approval.
 
 ## 1. Evidence, authority and baseline
 
 Read before implementation:
 
-1. [README](../README.md), [product](product.md), [architecture](architecture.md), [API](api.md), [policies](policies.md).
-2. [DESIGN.md](../DESIGN.md), the affected workspace direction, `frontend/components.json`, and the installed shared primitive before UI edits.
-3. [Development](development.md), [CI verification](ci-verification.md), [operations](operations.md), [status](status.md), [release status](release.md).
+1. [README](../../README.md), [product](../product.md), [architecture](../architecture.md), [API](../api.md), [policies](../policies.md).
+2. [DESIGN.md](../../DESIGN.md), the affected workspace direction, `frontend/components.json`, and the installed shared primitive before UI edits.
+3. [Development](../development.md), [CI verification](../ci-verification.md), [operations](../operations.md), [status](../status.md), [release status](../release.md).
 4. [Previous refinement](pos-refinement.md), especially already-delivered features and acceptance limits.
 
 ### Planning-time local observation
@@ -309,7 +311,7 @@ At each scheduled gate:
 6. Capture artifact paths, verifiable downloads/screenshots, exact counts, failures/skips and source identity. Run at most one visual defect-discovery pass and one confirmation pass per affected surface; fix the found batch together, not an open-ended polish loop.
 7. Record gate verdict. `reviewed-awaiting-gate` becomes `accepted` only when required evidence passes. A failed or incomplete gate blocks the next batch.
 
-Use the renderer/environment and isolated runtime procedures in [development](development.md), not copied stale process IDs. Existing test variables are `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` and optional `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR`. Do not add production environment variables as a side effect of a test setup.
+Use the renderer/environment and isolated runtime procedures in [development](../development.md), not copied stale process IDs. Existing test variables are `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` and optional `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR`. Do not add production environment variables as a side effect of a test setup.
 
 ### What happens between gates
 
@@ -335,7 +337,7 @@ Use the renderer/environment and isolated runtime procedures in [development](de
 
 **Gate B:** disposable purchase → quantity and dual-identifier device intake → sale/cart adjustment → permitted tender/credit review → posted document readback → partial return and remaining eligibility. Also exercise partial receiving, accepted-order fulfillment, stocktake stale/rebase and transfer partial receipt where changed. Verify document/journal/stock/subledger invariants through existing authoritative APIs/tests, not displayed totals alone.
 
-**Gate C:** customer/supplier account separation, allocation cents/open caps, multiple eligible till choices, report draft-versus-applied scope, actual CSV/PDF downloads, auth/team role matrix, expired capabilities and two-business isolation of affected flows. Run a clean-business rehearsal from [operations](operations.md) with fictional data. Protected or production data must never serve as fixtures. If a capability cannot safely be exercised, explicitly mark the acceptance gap; do not fabricate a pass.
+**Gate C:** customer/supplier account separation, allocation cents/open caps, multiple eligible till choices, report draft-versus-applied scope, actual CSV/PDF downloads, auth/team role matrix, expired capabilities and two-business isolation of affected flows. Run a clean-business rehearsal from [operations](../operations.md) with fictional data. Protected or production data must never serve as fixtures. If a capability cannot safely be exercised, explicitly mark the acceptance gap; do not fabricate a pass.
 
 The final production-readiness report separates **code**, **automated verification**, **browser workflow**, **operations/security**, **physical hardware**, and **owner/accountant/legal approval**. Required external hardware/provider/accountant work is an owner decision, not a hidden promise inside these 15 phases.
 
@@ -367,7 +369,7 @@ Discover executable agents/capabilities through Pi before launch. Use one top-le
 Phase / candidate IDs:
 Objective and staff problem:
 Repository / cwd / branch / reviewed HEAD + overlay manifest:
-Read: AGENTS.md, README.md, docs/pos-source-refinement-plan.md, relevant local docs.
+Read: AGENTS.md, README.md, docs/refinement/pos-source-refinement-plan.md, relevant local docs.
 Pinned upstream evidence: repository, commit, exact paths/symbols/tests, licence disposition.
 Local evidence: paths/symbols, current behaviour, reproduction and existing safeguards.
 Exclusive owned files / forbidden paths:

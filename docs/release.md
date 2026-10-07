@@ -185,7 +185,7 @@ that checkpoint retained the application SHA above.
 No application environment-variable names were added. Production explicitly keeps
 the existing registration, email and delivery settings closed. Native PDF layout
 was reviewed separately; the dedicated production renderer isolation gate remains
-pending as described in [document delivery](document-delivery.md#production-linux-packaging-assessment).
+pending as described in [document delivery](specs/document-delivery.md#production-linux-packaging-assessment).
 
 ## What the old branches contained
 
@@ -257,4 +257,4 @@ exports require an explicitly configured renderer; outbound delivery requires
 its separate enable flag and accepted provider configuration. Shipping the code
 does not establish email receipt, physical hardware certification or accounting
 acceptance. See [operations](operations.md), [status](status.md) and
-[document delivery](document-delivery.md) for those boundaries.
+[document delivery](specs/document-delivery.md) for those boundaries.
