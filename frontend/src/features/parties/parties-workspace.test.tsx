@@ -1,4 +1,9 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query"
+import { act } from "react"
 import {
   createMemoryHistory,
   createRootRoute,
@@ -16,6 +21,7 @@ import type { Role } from "@/lib/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 
 import { PartiesListPage, PartyDetailView } from "./parties-workspace"
+import { keys } from "@/lib/query-keys"
 
 const authState = { role: "accountant" as Role }
 
@@ -111,7 +117,8 @@ function renderPartiesList() {
     routeTree: rootRoute.addChildren([homeRoute, partiesRoute, documentRoute]),
     history: createMemoryHistory({ initialEntries: ["/parties"] }),
   })
-  return render(<RouterProvider router={router} />)
+  const view = render(<RouterProvider router={router} />)
+  return Object.assign(view, { queryClient })
 }
 
 describe("PartyDetailView", () => {
@@ -526,6 +533,146 @@ describe("PartiesListPage", () => {
     )
     expect(customerGroup).toHaveTextContent("Default or base price")
   })
+
+  it("keeps the explicit selection unavailable instead of swapping to another account after a same-filter refresh", async () => {
+    const liveParties: typeof parties = [...parties]
+    const requestedUrls: string[] = []
+    const methods: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        requestedUrls.push(input)
+        methods.push(init?.method ?? "GET")
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/customer-groups")) return json([])
+        if (input.endsWith("/api/parties")) return json(liveParties)
+        const statementMatch = input.match(
+          /\/api\/parties\/([^/]+)\/statement$/
+        )
+        if (statementMatch) {
+          const partyId = statementMatch[1] as keyof typeof statementByParty
+          return json(statementByParty[partyId] ?? [])
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderPartiesList()
+    const refreshParties = async (): Promise<void> => {
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: keys.parties })
+      })
+    }
+
+    expect(
+      await screen.findByRole("heading", { name: "Gulf Devices W.L.L." })
+    ).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "View Al Noor Mobile Trading — Supplier, Active",
+      })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Al Noor Mobile Trading" })
+    ).toBeInTheDocument()
+
+    liveParties.splice(
+      liveParties.findIndex((party) => party.id === "al-noor"),
+      1
+    )
+    const collectionUrlsBefore: string[] = requestedUrls.filter((url) =>
+      url.endsWith("/api/parties")
+    )
+    expect(collectionUrlsBefore.length).toBeGreaterThan(0)
+    await refreshParties()
+    const collectionUrls: string[] = requestedUrls.filter((url) =>
+      url.endsWith("/api/parties")
+    )
+    expect(collectionUrls.length).toBeGreaterThan(collectionUrlsBefore.length)
+    expect(collectionUrls.at(-1)).toBe(collectionUrlsBefore[0])
+
+    expect(
+      await screen.findByText("Selected account unavailable")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/no longer in the current results/)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: "Gulf Devices W.L.L." })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: "Al Noor Mobile Trading" })
+    ).not.toBeInTheDocument()
+    expect(document.querySelector('button[aria-pressed="true"]')).toBeNull()
+    expect(methods.every((method) => method === "GET")).toBe(true)
+
+    liveParties.splice(1, 0, parties[1])
+    await refreshParties()
+    expect(
+      await screen.findByRole("heading", { name: "Al Noor Mobile Trading" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Selected account unavailable")
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "View Gulf Devices W.L.L. — Both, Active",
+      })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Gulf Devices W.L.L." })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps the explicit account selection when its row reorders within a same-filter refresh", async () => {
+    const liveParties: typeof parties = [...parties]
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/customer-groups")) return json([])
+        if (input.endsWith("/api/parties")) return json(liveParties)
+        const statementMatch = input.match(
+          /\/api\/parties\/([^/]+)\/statement$/
+        )
+        if (statementMatch) {
+          const partyId = statementMatch[1] as keyof typeof statementByParty
+          return json(statementByParty[partyId] ?? [])
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderPartiesList()
+    await user.click(
+      await screen.findByRole("button", {
+        name: "View Al Noor Mobile Trading — Supplier, Active",
+      })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Al Noor Mobile Trading" })
+    ).toBeInTheDocument()
+
+    liveParties.reverse()
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: keys.parties })
+    })
+    expect(
+      await screen.findByRole("button", {
+        name: "View Gulf Devices W.L.L. — Both, Active",
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Al Noor Mobile Trading" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Selected account unavailable")
+    ).not.toBeInTheDocument()
+  })
 })
 
 describe("saved commercial party profile", () => {
@@ -754,5 +901,676 @@ it("backfills optional contact facts without extracting or rewriting existing no
     contact_role: null,
     email: "accounts@example.invalid",
     notes,
+  })
+})
+
+describe("Party directory lookup", () => {
+  const lookupParties = [
+    {
+      id: "phone-party",
+      display_name: "Phone Holder",
+      phone: "+974 5501 2345",
+      email: "",
+      legal_name: null,
+      address: null,
+      contact_name: null,
+      contact_email: null,
+      contact_role: null,
+      entity_type: "unknown",
+      is_customer: true,
+      is_supplier: false,
+      notes: "",
+      is_active: true,
+    },
+    {
+      id: "legal-party",
+      display_name: "Trading Alias",
+      phone: "",
+      email: "",
+      legal_name: "Gulf Devices W.L.L. Legal",
+      address: "Building 10, Salwa Road, Doha",
+      contact_name: null,
+      contact_email: null,
+      contact_role: null,
+      entity_type: "company",
+      is_customer: true,
+      is_supplier: true,
+      notes: "",
+      is_active: true,
+    },
+    {
+      id: "contact-party",
+      display_name: "Someone Else",
+      phone: "",
+      email: "primary@example.invalid",
+      legal_name: null,
+      address: null,
+      contact_name: "Mariam Buyer",
+      contact_email: "mariam.buyer@example.invalid",
+      contact_role: "Purchasing Manager",
+      entity_type: "company",
+      is_customer: false,
+      is_supplier: true,
+      notes: "",
+      is_active: true,
+    },
+    {
+      id: "archived-dual",
+      display_name: "Archived Dual",
+      phone: "",
+      email: "",
+      legal_name: null,
+      address: null,
+      contact_name: null,
+      contact_email: null,
+      contact_role: null,
+      entity_type: "unknown",
+      is_customer: true,
+      is_supplier: true,
+      notes: "",
+      is_active: false,
+    },
+  ]
+
+  function stubLookup() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/parties")) return json(lookupParties)
+        if (input.includes("/statement")) return json([])
+        return json([])
+      })
+    )
+  }
+
+  beforeEach(() => {
+    authState.role = "accountant"
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 1280,
+    })
+  })
+
+  it("finds every supported field with normalized multi-token search and truthful counts", async () => {
+    stubLookup()
+    const user = userEvent.setup()
+    renderPartiesList()
+
+    const countHeading = await screen.findByRole("heading", {
+      name: "3 of 4 records",
+    })
+    expect(countHeading).toBeInTheDocument()
+    expect(countHeading.querySelector("bdi")?.textContent).toBe(
+      "3 of 4 records"
+    )
+    const search = screen.getByLabelText("Search by name, contact, or address")
+    expect(search).toHaveAttribute(
+      "placeholder",
+      "Search names, contacts, addresses"
+    )
+
+    await user.type(search, "  MARIAM   purchasing  ")
+    expect(
+      await screen.findByRole("heading", { name: "1 of 4 records" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: "View Someone Else — Supplier, Active",
+      })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Phone Holder")).toBeNull()
+
+    await user.clear(search)
+    await user.type(search, "gulf legal")
+    expect(
+      await screen.findByRole("heading", { name: "1 of 4 records" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "View Trading Alias — Both, Active" })
+    ).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, "salwa doha")
+    expect(
+      await screen.findByRole("heading", { name: "1 of 4 records" })
+    ).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, "5501")
+    expect(
+      await screen.findByRole("heading", { name: "1 of 4 records" })
+    ).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, "primary@example.invalid")
+    expect(
+      await screen.findByRole("heading", { name: "1 of 4 records" })
+    ).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, "mariam.buyer@example.invalid")
+    expect(
+      await screen.findByRole("heading", { name: "1 of 4 records" })
+    ).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, "GULF devices")
+    expect(
+      await screen.findByRole("heading", { name: "1 of 4 records" })
+    ).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, "no-such-party-zz")
+    expect(
+      await screen.findByText("No active parties found")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Try another name, contact, address, role, or status.")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(
+      await screen.findByRole("heading", { name: "3 of 4 records" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps search, role, and status intersection with dual and inactive records", async () => {
+    stubLookup()
+    const user = userEvent.setup()
+    renderPartiesList()
+    await screen.findByRole("heading", { name: "3 of 4 records" })
+    const search = screen.getByLabelText("Search by name, contact, or address")
+
+    await user.type(search, "dual")
+    expect(
+      await screen.findByText("No active parties found")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Inactive" }))
+    expect(
+      await screen.findByRole("heading", { name: "1 of 4 records" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: "View Archived Dual — Both, Inactive",
+      })
+    ).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.click(screen.getByRole("tab", { name: "Active" }))
+    await user.click(screen.getByRole("tab", { name: "Customer" }))
+    expect(
+      await screen.findByRole("heading", { name: "2 of 4 records" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "View Trading Alias — Both, Active" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", {
+        name: "View Someone Else — Supplier, Active",
+      })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: "All" }))
+    expect(
+      await screen.findByRole("heading", { name: "3 of 4 records" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "View Trading Alias — Both, Active" })
+    ).toBeInTheDocument()
+  })
+
+  it("intersects a nonempty multi-token search with role and status", async () => {
+    stubLookup()
+    const user = userEvent.setup()
+    renderPartiesList()
+    await screen.findByRole("heading", { name: "3 of 4 records" })
+    const search = screen.getByLabelText("Search by name, contact, or address")
+
+    await user.type(search, "MARIAM purchasing")
+    expect(
+      await screen.findByRole("heading", { name: "1 of 4 records" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: "View Someone Else — Supplier, Active",
+      })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: "Customer" }))
+    expect(
+      await screen.findByText("No active parties found")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", {
+        name: "View Someone Else — Supplier, Active",
+      })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: "Supplier" }))
+    expect(
+      await screen.findByRole("heading", { name: "1 of 4 records" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: "View Someone Else — Supplier, Active",
+      })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: "Inactive" }))
+    expect(
+      await screen.findByText("No inactive parties found")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", {
+        name: "View Someone Else — Supplier, Active",
+      })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: "Active" }))
+    await user.clear(search)
+    await user.type(search, "MARIAM nonexistent")
+    expect(
+      await screen.findByText("No active parties found")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", {
+        name: "View Someone Else — Supplier, Active",
+      })
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe("Party statement document lookup", () => {
+  const statementParty = {
+    id: "stmt-1",
+    display_name: "Statement Fixtures Co",
+    entity_type: "company",
+    is_customer: true,
+    is_supplier: true,
+    notes: "",
+    is_active: true,
+  }
+  const customerLines = [
+    {
+      document_id: "sale-1",
+      doc_type: "sale",
+      doc_number: "INV-1042",
+      posted_at: "2026-09-10T10:00:00Z",
+      entry_kind: "receivable",
+      amount: "2300.00",
+      open_amount: "800.00",
+    },
+    {
+      document_id: "dep-1",
+      doc_type: "customer_receipt",
+      doc_number: "DEP-021",
+      posted_at: "2026-09-11T10:00:00Z",
+      entry_kind: "customer_deposit",
+      amount: "500.00",
+      open_amount: "0.00",
+    },
+    {
+      document_id: "zero-1",
+      doc_type: "sale",
+      doc_number: "INV-0007",
+      posted_at: "2026-09-12T10:00:00Z",
+      entry_kind: "receivable",
+      amount: "150.00",
+      open_amount: "150.00",
+    },
+  ]
+  const supplierLines = [
+    {
+      document_id: "bill-1",
+      doc_type: "supplier_purchase",
+      doc_number: "BILL-087",
+      posted_at: "2026-09-08T10:00:00Z",
+      entry_kind: "payable",
+      amount: "4100.00",
+      open_amount: "1200.00",
+    },
+    {
+      document_id: "adv-1",
+      doc_type: "supplier_payment",
+      doc_number: "ADV-009",
+      posted_at: "2026-09-07T10:00:00Z",
+      entry_kind: "supplier_advance",
+      amount: "350.00",
+      open_amount: "350.00",
+    },
+  ]
+
+  function renderStatementDetail(partyId: string) {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const rootRoute = createRootRoute({
+      component: () => (
+        <QueryClientProvider client={queryClient}>
+          <SidebarProvider>
+            <Outlet />
+          </SidebarProvider>
+        </QueryClientProvider>
+      ),
+    })
+    const homeRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/",
+      component: () => <p>Home page</p>,
+    })
+    const partiesRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/parties",
+      component: () => <PartyDetailView partyId={partyId} />,
+    })
+    const documentRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/documents/$documentId",
+      component: () => <p>Document</p>,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([
+        homeRoute,
+        partiesRoute,
+        documentRoute,
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/parties"] }),
+    })
+    return render(<RouterProvider router={router} />)
+  }
+
+  function stubStatementDetail(
+    party: unknown,
+    lines: unknown[],
+    seen: string[]
+  ) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        seen.push(input)
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/customer-groups")) return json([])
+        if (input.includes("/statement")) return json(lines)
+        if (input.endsWith("/api/parties/stmt-1")) return json(party)
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+  }
+
+  beforeEach(() => {
+    authState.role = "accountant"
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 1280,
+    })
+  })
+
+  it("filters each account by number, human type, and entry kind with AND tokens", async () => {
+    stubStatementDetail(
+      statementParty,
+      [...customerLines, ...supplierLines],
+      []
+    )
+    const user = userEvent.setup()
+    renderStatementDetail("stmt-1")
+
+    expect(await screen.findByText("3 lines")).toBeInTheDocument()
+    expect(screen.getByText("2 lines")).toBeInTheDocument()
+    const search = screen.getByLabelText("Search customer documents")
+
+    await user.type(search, "1042 receivable")
+    expect(await screen.findByText("1 of 3 lines")).toBeInTheDocument()
+    expect(screen.getAllByText("INV-1042")).toHaveLength(2)
+    expect(screen.queryAllByText("DEP-021")).toHaveLength(0)
+    expect(screen.getByText("2 lines")).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, "1042 deposit")
+    expect(
+      await screen.findByText("No matching documents.")
+    ).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, "deposit")
+    expect(await screen.findByText("1 of 3 lines")).toBeInTheDocument()
+    expect(screen.getAllByText("DEP-021")).toHaveLength(2)
+
+    await user.clear(search)
+    await user.type(search, "0007")
+    expect(await screen.findByText("1 of 3 lines")).toBeInTheDocument()
+    expect(screen.getAllByText("INV-0007")).toHaveLength(2)
+    expect(screen.queryAllByText("INV-1042")).toHaveLength(0)
+
+    await user.clear(search)
+    await user.type(search, "invoice")
+    expect(await screen.findByText("2 of 3 lines")).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, "zero-1")
+    expect(
+      await screen.findByText("No matching documents.")
+    ).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, "2300")
+    expect(
+      await screen.findByText("No matching documents.")
+    ).toBeInTheDocument()
+  })
+
+  it("recovers from no match through keyboard clear and keeps money exact", async () => {
+    stubStatementDetail(
+      statementParty,
+      [...customerLines, ...supplierLines],
+      []
+    )
+    const user = userEvent.setup()
+    renderStatementDetail("stmt-1")
+
+    await screen.findByText("3 lines")
+    const search = screen.getByLabelText("Search customer documents")
+    await user.type(search, "zzz-no-match")
+    expect(
+      await screen.findByText("No matching documents.")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Clear search" }))
+    expect(await screen.findByText("3 lines")).toBeInTheDocument()
+    expect(screen.getAllByText("INV-1042")).toHaveLength(2)
+
+    const again = screen.getByLabelText("Search customer documents")
+    await user.type(again, "zzz-no-match")
+    expect(
+      await screen.findByText("No matching documents.")
+    ).toBeInTheDocument()
+    await user.tab()
+    expect(
+      screen.getByRole("button", { name: "Clear customer document search" })
+    ).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(await screen.findByText("3 lines")).toBeInTheDocument()
+    expect(again).toHaveValue("")
+    expect(again).toHaveFocus()
+    expect(screen.getAllByText("QAR 2,300.00")).toHaveLength(2)
+    expect(screen.getAllByText("QAR 800.00")).toHaveLength(2)
+  })
+
+  it("keeps the draft on statement refetch for the same party", async () => {
+    const live = [...customerLines, ...supplierLines]
+    stubStatementDetail(statementParty, live, [])
+    const user = userEvent.setup()
+    renderStatementDetail("stmt-1")
+
+    await screen.findByText("3 lines")
+    const search = screen.getByLabelText("Search customer documents")
+    await user.type(search, "dep")
+    expect(await screen.findByText("1 of 3 lines")).toBeInTheDocument()
+
+    live.push({
+      document_id: "dep-2",
+      doc_type: "customer_receipt",
+      doc_number: "DEP-077",
+      posted_at: "2026-09-13T10:00:00Z",
+      entry_kind: "customer_deposit",
+      amount: "75.00",
+      open_amount: "75.00",
+    })
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    expect(await screen.findByText("2 of 4 lines")).toBeInTheDocument()
+    focusManager.setFocused(true)
+    expect(search).toHaveValue("dep")
+    expect(screen.getAllByText("DEP-077")).toHaveLength(2)
+  })
+
+  it("resets section filters when the selected party changes", async () => {
+    const parties = [
+      {
+        id: "stmt-a",
+        display_name: "Alpha Fixtures Co",
+        entity_type: "company",
+        is_customer: true,
+        is_supplier: true,
+        notes: "",
+        is_active: true,
+      },
+      {
+        id: "stmt-b",
+        display_name: "Beta Fixtures Co",
+        entity_type: "company",
+        is_customer: true,
+        is_supplier: true,
+        notes: "",
+        is_active: true,
+      },
+    ]
+    const linesByParty: Record<string, unknown[]> = {
+      "stmt-a": [customerLines[1], customerLines[2], supplierLines[0]],
+      "stmt-b": [customerLines[0], supplierLines[1]],
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/customer-groups")) return json([])
+        if (input.endsWith("/api/parties")) return json(parties)
+        const match = input.match(/\/api\/parties\/([^/]+)\/statement$/)
+        if (match) return json(linesByParty[match[1]] ?? [])
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderPartiesList()
+
+    expect(await screen.findAllByText("Alpha Fixtures Co")).toHaveLength(2)
+    expect(await screen.findByText("2 lines")).toBeInTheDocument()
+    const search = await screen.findByLabelText("Search customer documents")
+    await user.type(search, "dep")
+    expect(await screen.findByText("1 of 2 lines")).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "View Beta Fixtures Co — Both, Active",
+      })
+    )
+    const next = await screen.findByLabelText("Search customer documents")
+    expect(next).toHaveValue("")
+    expect(await screen.findAllByText("1 line")).toHaveLength(2)
+    expect(screen.getAllByText("INV-1042")).toHaveLength(2)
+    expect(screen.queryAllByText("DEP-021")).toHaveLength(0)
+  })
+
+  it("issues no statement request for cashiers", async () => {
+    authState.role = "cashier"
+    const seen: string[] = []
+    stubStatementDetail(
+      statementParty,
+      [...customerLines, ...supplierLines],
+      seen
+    )
+    renderStatementDetail("stmt-1")
+
+    expect(
+      await screen.findByText(/Account documents are books-only/i)
+    ).toBeInTheDocument()
+    expect(seen.some((url) => url.includes("/statement"))).toBe(false)
+    expect(screen.queryByLabelText("Search customer documents")).toBeNull()
+    expect(screen.queryByLabelText("Search supplier documents")).toBeNull()
+  })
+
+  it("retains typed queries across a failed refetch and successful retry", async () => {
+    let statementMode: "ok" | "fail" = "ok"
+    const lines = [...customerLines, ...supplierLines]
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/customer-groups")) return json([])
+        if (input.includes("/statement")) {
+          if (statementMode === "fail") {
+            return json(
+              { error: { code: "unavailable", message: "boom" } },
+              500
+            )
+          }
+          return json(lines)
+        }
+        if (input.endsWith("/api/parties/stmt-1")) return json(statementParty)
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderStatementDetail("stmt-1")
+
+    expect(await screen.findByText("3 lines")).toBeInTheDocument()
+    const customerSearch = screen.getByLabelText("Search customer documents")
+    await user.type(customerSearch, "dep")
+    expect(await screen.findByText("1 of 3 lines")).toBeInTheDocument()
+    const supplierSearch = screen.getByLabelText("Search supplier documents")
+    await user.type(supplierSearch, "adv")
+    expect(await screen.findByText("1 of 2 lines")).toBeInTheDocument()
+
+    statementMode = "fail"
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    expect(
+      await screen.findByText(
+        "Account activity could not be loaded. Check the connection and retry. (service_unavailable)"
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText("Search customer documents")).toBeNull()
+
+    statementMode = "ok"
+    await user.click(screen.getByRole("button", { name: "Retry" }))
+    expect(await screen.findByText("1 of 3 lines")).toBeInTheDocument()
+    expect(screen.getByLabelText("Search customer documents")).toHaveValue(
+      "dep"
+    )
+    expect(screen.getAllByText("DEP-021")).toHaveLength(2)
+    expect(screen.getByLabelText("Search supplier documents")).toHaveValue(
+      "adv"
+    )
+    expect(screen.getByText("1 of 2 lines")).toBeInTheDocument()
+    expect(screen.getAllByText("ADV-009")).toHaveLength(2)
+    focusManager.setFocused(true)
+  })
+
+  it("isolates the complete statement date in both layouts", async () => {
+    stubStatementDetail(
+      statementParty,
+      [...customerLines, ...supplierLines],
+      []
+    )
+    renderStatementDetail("stmt-1")
+    const dates = await screen.findAllByText("10 September 2026")
+    expect(dates).toHaveLength(2)
+    for (const date of dates) {
+      const isolate = date.closest("bdi")
+      expect(isolate?.getAttribute("dir")).toBe("ltr")
+      expect(isolate?.textContent).toBe("10 September 2026")
+    }
   })
 })

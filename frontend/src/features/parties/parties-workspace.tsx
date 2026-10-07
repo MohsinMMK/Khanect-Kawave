@@ -106,6 +106,7 @@ import { cn } from "@/lib/utils"
 import { CustomerGroupsSheet } from "./customer-groups-sheet"
 import { PartyActivity } from "./party-activity"
 import { PartyArchiveDialog } from "./party-archive-dialog"
+import { matchesPartySearch, tokenizeSearch } from "./party-search"
 
 type PartyRoleFilter = "all" | "customer" | "supplier"
 type PartyStatusFilter = "active" | "inactive"
@@ -269,20 +270,26 @@ function PartyDirectoryRow({
 
 function PartyDirectory({
   rows,
+  total,
   selectedPartyId,
   splitView,
   onSelect,
 }: {
   rows: Party[]
+  total: number
   selectedPartyId: string | null
   splitView: boolean
   onSelect: (partyId: string) => void
 }) {
+  const countLabel =
+    rows.length === total
+      ? `${rows.length} ${rows.length === 1 ? "record" : "records"}`
+      : `${rows.length} of ${total} ${total === 1 ? "record" : "records"}`
   return (
     <section aria-label="Party directory" className="min-w-0">
       <header className="flex min-h-14 items-center border-b px-4">
         <h2 className="font-heading text-base font-semibold">
-          {rows.length} {rows.length === 1 ? "record" : "records"}
+          <bdi>{countLabel}</bdi>
         </h2>
       </header>
       <ul className="divide-y">
@@ -309,20 +316,68 @@ function statementKindLabel(entryKind: string): string {
   return staffLabel(entryKind)
 }
 
+/** Books-only document lookup over saved statement lines. No UUID or amount search. */
+function statementRowSearchFields(row: PartyStatementLine): string[] {
+  const fields: string[] = []
+  for (const value of [
+    row.doc_number,
+    staffLabel(row.doc_type),
+    statementKindLabel(row.entry_kind),
+  ]) {
+    const normalized = value.toLocaleLowerCase()
+    if (normalized.trim() !== "") fields.push(normalized)
+  }
+  return fields
+}
+
+function tokenizeStatementQuery(query: string): string[] {
+  return query
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .map((token) => token.trim())
+    .filter((token) => token !== "")
+}
+
+function matchesStatementRow(
+  row: PartyStatementLine,
+  tokens: readonly string[]
+): boolean {
+  if (tokens.length === 0) return true
+  const fields = statementRowSearchFields(row)
+  return tokens.every((token) => fields.some((field) => field.includes(token)))
+}
+
 function PartyStatementSection({
+  kind,
   title,
   description,
   rows,
   emptyDescription,
+  query,
+  onQueryChange,
   headingLevel = 3,
 }: {
+  kind: "customer" | "supplier"
   title: string
   description: string
   rows: PartyStatementLine[]
   emptyDescription: string
+  query: string
+  onQueryChange: (value: string) => void
   headingLevel?: 2 | 3
 }) {
   const Heading = headingLevel === 2 ? "h2" : "h3"
+  const tokens = useMemo(() => tokenizeStatementQuery(query), [query])
+  const visibleRows = useMemo(
+    () => rows.filter((row) => matchesStatementRow(row, tokens)),
+    [rows, tokens]
+  )
+  const searchId = `${kind}-statement-search`
+  const searchLabel = `Search ${kind} documents`
+  const countLabel =
+    visibleRows.length === rows.length
+      ? `${rows.length} ${rows.length === 1 ? "line" : "lines"}`
+      : `${visibleRows.length} of ${rows.length} ${rows.length === 1 ? "line" : "lines"}`
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <div>
@@ -335,97 +390,131 @@ function PartyStatementSection({
       </div>
       {rows.length ? (
         <>
-          <RecordPanel className="hidden md:block">
-            <Table className="w-full">
-              <TableHeader variant="muted">
-                <TableRow>
-                  <TableHead>Document</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead variant="records" numeric>
-                    Amount
-                  </TableHead>
-                  <TableHead variant="records" numeric>
-                    Outstanding
-                  </TableHead>
-                  <TableHead className="w-10">
-                    <span className="sr-only">Open</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row) => (
-                  <TableRow key={`${row.document_id}:${row.entry_kind}`}>
-                    <TableCell wrap>
-                      <Link
-                        to="/documents/$documentId"
-                        params={{ documentId: row.document_id }}
-                        className="font-medium underline-offset-4 hover:underline"
-                      >
-                        <bdi>{row.doc_number}</bdi>
-                      </Link>
-                      <span className="mt-0.5 block text-xs text-foreground/60">
-                        {formatPostedOn(row.posted_at)}
+          <Field className="min-w-0">
+            <FieldLabel htmlFor={searchId} className="sr-only">
+              {searchLabel}
+            </FieldLabel>
+            <SearchField
+              id={searchId}
+              value={query}
+              onValueChange={onQueryChange}
+              placeholder="Search document number or type"
+              clearLabel={`Clear ${kind} document search`}
+            />
+          </Field>
+          <p className="text-sm text-foreground/65">
+            <bdi>{countLabel}</bdi>
+          </p>
+          {visibleRows.length ? (
+            <>
+              <RecordPanel className="hidden md:block">
+                <Table className="w-full">
+                  <TableHeader variant="muted">
+                    <TableRow>
+                      <TableHead>Document</TableHead>
+                      <TableHead>Type</TableHead>
+                      <TableHead variant="records" numeric>
+                        Amount
+                      </TableHead>
+                      <TableHead variant="records" numeric>
+                        Outstanding
+                      </TableHead>
+                      <TableHead className="w-10">
+                        <span className="sr-only">Open</span>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visibleRows.map((row) => (
+                      <TableRow key={`${row.document_id}:${row.entry_kind}`}>
+                        <TableCell wrap>
+                          <Link
+                            to="/documents/$documentId"
+                            params={{ documentId: row.document_id }}
+                            className="font-medium underline-offset-4 hover:underline"
+                          >
+                            <bdi>{row.doc_number}</bdi>
+                          </Link>
+                          <span className="mt-0.5 block text-xs text-foreground/60">
+                            <bdi dir="ltr">{formatPostedOn(row.posted_at)}</bdi>
+                          </span>
+                        </TableCell>
+                        <TableCell wrap>
+                          <span>{staffLabel(row.doc_type)}</span>
+                          <span className="mt-0.5 block text-xs text-foreground/60">
+                            {statementKindLabel(row.entry_kind)}
+                          </span>
+                        </TableCell>
+                        <TableCell variant="records" numeric wrap>
+                          <MoneyText value={row.amount} />
+                        </TableCell>
+                        <TableCell variant="records" numeric wrap>
+                          <MoneyText value={row.open_amount} />
+                        </TableCell>
+                        <TableCell variant="records" numeric wrap>
+                          <HugeiconsIcon
+                            icon={ArrowRight01Icon}
+                            size={17}
+                            strokeWidth={1.8}
+                            className="ms-auto rtl:rotate-180"
+                            aria-hidden="true"
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </RecordPanel>
+              <RecordPanel render={<ul />} divided className="md:hidden">
+                {visibleRows.map((row) => (
+                  <li key={`${row.document_id}:${row.entry_kind}`}>
+                    <Link
+                      to="/documents/$documentId"
+                      params={{ documentId: row.document_id }}
+                      aria-label={`Open ${row.doc_number}`}
+                      className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-medium">
+                          <bdi>{row.doc_number}</bdi>
+                        </span>
+                        <span className="mt-1 block text-xs text-foreground/65">
+                          {staffLabel(row.doc_type)} ·{" "}
+                          {statementKindLabel(row.entry_kind)}
+                        </span>
+                        <span className="mt-1 block text-xs text-foreground/60">
+                          <bdi dir="ltr">{formatPostedOn(row.posted_at)}</bdi>
+                        </span>
                       </span>
-                    </TableCell>
-                    <TableCell wrap>
-                      <span>{staffLabel(row.doc_type)}</span>
-                      <span className="mt-0.5 block text-xs text-foreground/60">
-                        {statementKindLabel(row.entry_kind)}
+                      <span className="text-end tabular-nums">
+                        <span className="block font-medium">
+                          <MoneyText value={row.amount} />
+                        </span>
+                        <span className="mt-1 block text-xs text-foreground/65">
+                          Open <MoneyText value={row.open_amount} />
+                        </span>
                       </span>
-                    </TableCell>
-                    <TableCell variant="records" numeric wrap>
-                      <MoneyText value={row.amount} />
-                    </TableCell>
-                    <TableCell variant="records" numeric wrap>
-                      <MoneyText value={row.open_amount} />
-                    </TableCell>
-                    <TableCell variant="records" numeric wrap>
-                      <HugeiconsIcon
-                        icon={ArrowRight01Icon}
-                        size={17}
-                        strokeWidth={1.8}
-                        className="ms-auto rtl:rotate-180"
-                        aria-hidden="true"
-                      />
-                    </TableCell>
-                  </TableRow>
+                    </Link>
+                  </li>
                 ))}
-              </TableBody>
-            </Table>
-          </RecordPanel>
-          <RecordPanel render={<ul />} divided className="md:hidden">
-            {rows.map((row) => (
-              <li key={`${row.document_id}:${row.entry_kind}`}>
-                <Link
-                  to="/documents/$documentId"
-                  params={{ documentId: row.document_id }}
-                  aria-label={`Open ${row.doc_number}`}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+              </RecordPanel>
+            </>
+          ) : (
+            <Empty variant="compact">
+              <EmptyHeader>
+                <EmptyDescription>No matching documents.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onQueryChange("")}
                 >
-                  <span className="min-w-0">
-                    <span className="block font-medium">
-                      <bdi>{row.doc_number}</bdi>
-                    </span>
-                    <span className="mt-1 block text-xs text-foreground/65">
-                      {staffLabel(row.doc_type)} ·{" "}
-                      {statementKindLabel(row.entry_kind)}
-                    </span>
-                    <span className="mt-1 block text-xs text-foreground/60">
-                      {formatPostedOn(row.posted_at)}
-                    </span>
-                  </span>
-                  <span className="text-end tabular-nums">
-                    <span className="block font-medium">
-                      <MoneyText value={row.amount} />
-                    </span>
-                    <span className="mt-1 block text-xs text-foreground/65">
-                      Open <MoneyText value={row.open_amount} />
-                    </span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </RecordPanel>
+                  Clear search
+                </Button>
+              </EmptyContent>
+            </Empty>
+          )}
         </>
       ) : (
         <Empty variant="compact">
@@ -435,6 +524,70 @@ function PartyStatementSection({
         </Empty>
       )}
     </section>
+  )
+}
+
+/**
+ * Party-scoped statement lookup. Independent per-side drafts live above the
+ * statement gate so a failed refetch and Retry keeps the same-party queries.
+ * Callers key by party id, so a different party resets both drafts.
+ */
+function PartyStatementAccounts({
+  customerRows,
+  supplierRows,
+  showCustomerAccount,
+  showSupplierAccount,
+  statementPending,
+  statementError,
+  statementFetching,
+  onRetryStatement,
+  headingLevel = 3,
+}: {
+  customerRows: PartyStatementLine[]
+  supplierRows: PartyStatementLine[]
+  showCustomerAccount: boolean
+  showSupplierAccount: boolean
+  statementPending: boolean
+  statementError: unknown
+  statementFetching: boolean
+  onRetryStatement: () => void
+  headingLevel?: 2 | 3
+}) {
+  const [customerQuery, setCustomerQuery] = useState("")
+  const [supplierQuery, setSupplierQuery] = useState("")
+  return (
+    <QueryGate
+      isPending={statementPending}
+      error={statementError}
+      onRetry={onRetryStatement}
+      isRetrying={statementFetching}
+      recovery="Account activity could not be loaded. Check the connection and retry."
+    >
+      {showCustomerAccount ? (
+        <PartyStatementSection
+          kind="customer"
+          title="Customer account"
+          headingLevel={headingLevel}
+          description="Receivable documents and customer deposits stay separate."
+          rows={customerRows}
+          emptyDescription="No customer account activity has been posted."
+          query={customerQuery}
+          onQueryChange={setCustomerQuery}
+        />
+      ) : null}
+      {showSupplierAccount ? (
+        <PartyStatementSection
+          kind="supplier"
+          title="Supplier account"
+          headingLevel={headingLevel}
+          description="Payable documents and supplier advances stay separate."
+          rows={supplierRows}
+          emptyDescription="No supplier account activity has been posted."
+          query={supplierQuery}
+          onQueryChange={setSupplierQuery}
+        />
+      ) : null}
+    </QueryGate>
   )
 }
 
@@ -715,32 +868,18 @@ function PartyAccountPanel({
           headingLevel={presentation === "page" ? 2 : 3}
         />
         {books ? (
-          <QueryGate
-            isPending={statement.isPending}
-            error={statement.error}
-            onRetry={() => void statement.refetch()}
-            isRetrying={statement.isFetching}
-            recovery="Account activity could not be loaded. Check the connection and retry."
-          >
-            {showCustomerAccount ? (
-              <PartyStatementSection
-                title="Customer account"
-                headingLevel={presentation === "page" ? 2 : 3}
-                description="Receivable documents and customer deposits stay separate."
-                rows={customerRows}
-                emptyDescription="No customer account activity has been posted."
-              />
-            ) : null}
-            {showSupplierAccount ? (
-              <PartyStatementSection
-                title="Supplier account"
-                headingLevel={presentation === "page" ? 2 : 3}
-                description="Payable documents and supplier advances stay separate."
-                rows={supplierRows}
-                emptyDescription="No supplier account activity has been posted."
-              />
-            ) : null}
-          </QueryGate>
+          <PartyStatementAccounts
+            key={party.id}
+            customerRows={customerRows}
+            supplierRows={supplierRows}
+            showCustomerAccount={showCustomerAccount}
+            showSupplierAccount={showSupplierAccount}
+            statementPending={statement.isPending}
+            statementError={statement.error}
+            statementFetching={statement.isFetching}
+            onRetryStatement={() => void statement.refetch()}
+            headingLevel={presentation === "page" ? 2 : 3}
+          />
         ) : (
           <Alert>
             <AlertTitle>Account activity</AlertTitle>
@@ -811,22 +950,30 @@ export function PartiesListPage() {
   const [customerGroupsOpen, setCustomerGroupsOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [formKey, setFormKey] = useState(0)
-  const query = search.trim().toLocaleLowerCase()
+  const tokens = useMemo(() => tokenizeSearch(search), [search])
   const rows = useMemo(
     () =>
       (parties.data ?? []).filter(
         (party) =>
-          [party.display_name, party.phone ?? "", party.email ?? ""].some(
-            (value) => value.toLocaleLowerCase().includes(query)
-          ) &&
+          matchesPartySearch(party, tokens) &&
           matchesRole(party, roleFilter) &&
           party.is_active === (statusFilter === "active")
       ),
-    [parties.data, query, roleFilter, statusFilter]
+    [parties.data, tokens, roleFilter, statusFilter]
   )
+  const total = (parties.data ?? []).length
+  // An explicit selection resolves only that ID. When the selected party is
+  // absent from the current results the reader stays unavailable instead of
+  // falling back to another account. Only an untouched (null) selection
+  // keeps the initial first-row default. The ID is retained so the original
+  // account returns if it reappears.
   const selectedParty =
-    rows.find((party) => party.id === selectedPartyId) ?? rows[0] ?? null
-  const filtered = query !== "" || roleFilter !== "all"
+    selectedPartyId === null
+      ? (rows[0] ?? null)
+      : (rows.find((party) => party.id === selectedPartyId) ?? null)
+  const explicitPartyMissing =
+    splitView && selectedPartyId !== null && selectedParty === null
+  const filtered = tokens.length > 0 || roleFilter !== "all"
 
   function openAdd() {
     setFormKey((value) => value + 1)
@@ -886,13 +1033,13 @@ export function PartiesListPage() {
         <div className="flex min-w-0 items-center gap-3 xl:flex-1">
           <Field className="min-w-0 flex-1">
             <FieldLabel htmlFor="party-search" className="sr-only">
-              Search by name, phone or email
+              Search by name, contact, or address
             </FieldLabel>
             <SearchField
               id="party-search"
               value={search}
               onValueChange={setSearch}
-              placeholder="Search people"
+              placeholder="Search names, contacts, addresses"
               clearLabel="Clear party search"
             />
           </Field>
@@ -974,6 +1121,7 @@ export function PartiesListPage() {
           <RecordPanel className="xl:grid xl:grid-cols-[minmax(20rem,0.38fr)_minmax(0,0.62fr)]">
             <PartyDirectory
               rows={rows}
+              total={total}
               selectedPartyId={splitView ? (selectedParty?.id ?? null) : null}
               splitView={splitView}
               onSelect={setSelectedPartyId}
@@ -985,6 +1133,18 @@ export function PartiesListPage() {
                   party={selectedParty}
                   books={books}
                 />
+              </div>
+            ) : explicitPartyMissing ? (
+              <div className="min-w-0 border-t p-5 lg:p-6 xl:border-s xl:border-t-0">
+                <Empty variant="compact">
+                  <EmptyHeader>
+                    <EmptyTitle>Selected account unavailable</EmptyTitle>
+                    <EmptyDescription>
+                      This party is no longer in the current results. Choose a
+                      listed record to view its account.
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
               </div>
             ) : null}
           </RecordPanel>
@@ -1002,7 +1162,7 @@ export function PartiesListPage() {
               <EmptyDescription>
                 {(parties.data ?? []).length === 0
                   ? "Add a customer or supplier. The same party can be both."
-                  : "Try another name, role, or status."}
+                  : "Try another name, contact, address, role, or status."}
               </EmptyDescription>
             </EmptyHeader>
             {(parties.data ?? []).length > 0 ? (

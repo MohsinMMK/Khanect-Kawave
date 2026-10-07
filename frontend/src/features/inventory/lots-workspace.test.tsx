@@ -108,6 +108,203 @@ describe("lots workspace", () => {
       ).toBe(true)
     )
   })
+  const variantList = [
+    {
+      id: "v-1",
+      name: "Cable",
+      sku: "CABLE",
+      tracking_mode: "quantity",
+      is_active: true,
+    },
+    {
+      id: "v-2",
+      name: "Widget",
+      sku: "WDG-2",
+      tracking_mode: "quantity",
+      is_active: false,
+    },
+    {
+      id: "v-3",
+      name: "Phone",
+      sku: "PHONE-9",
+      tracking_mode: "serialized",
+      is_active: true,
+    },
+  ]
+  function stubCatalog(requests: { url: string; method: string }[]) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        requests.push({ url, method: init?.method ?? "GET" })
+        if (url.endsWith("/api/variants"))
+          return new Response(JSON.stringify(variantList), { status: 200 })
+        if (url.includes("/lot-settings")) {
+          const variantId = url.split("/api/variants/")[1]?.split("/")[0]
+          return new Response(
+            JSON.stringify({
+              variant_id: variantId,
+              lot_tracking: true,
+              expiry_tracking: false,
+              alert_window_days: 30,
+            }),
+            { status: 200 }
+          )
+        }
+        return new Response(JSON.stringify([]), { status: 200 })
+      })
+    )
+  }
+  it("filters quantity choices by name/SKU and recovers on clear", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup()
+    const requests: { url: string; method: string }[] = []
+    stubCatalog(requests)
+    render(
+      <QueryClientProvider client={client()}>
+        <SidebarProvider>
+          <LotsWorkspace />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+    const search = await screen.findByLabelText("Search items")
+    await waitFor(() => expect(search).toBeEnabled())
+    await user.type(search, "cable")
+    expect(search).toHaveValue("cable")
+    await user.click(screen.getByRole("combobox", { name: "Item" }))
+    expect(
+      await screen.findByRole("option", { name: "Cable · CABLE" })
+    ).toBeTruthy()
+    expect(screen.queryByRole("option", { name: "Widget · WDG-2" })).toBeNull()
+    // Serialized variants are never offered, even when the search matches.
+    await user.clear(search)
+    await user.type(search, "phone")
+    expect(screen.queryByRole("option", { name: /PHONE-9/ })).toBeNull()
+    expect(await screen.findByText(/No matching item/)).toBeTruthy()
+    // Clearing the search restores every quantity choice, inactive included.
+    await user.click(screen.getByRole("button", { name: "Clear search" }))
+    await user.click(screen.getByRole("combobox", { name: "Item" }))
+    expect(
+      await screen.findByRole("option", { name: "Widget · WDG-2" })
+    ).toBeTruthy()
+    expect(screen.getByRole("option", { name: "Cable · CABLE" })).toBeTruthy()
+    // Typing never fires a new variants request.
+    expect(
+      requests.filter((request) => request.url.endsWith("/api/variants"))
+    ).toHaveLength(1)
+    expect(
+      requests.some((request) => request.url.includes("/lot-settings"))
+    ).toBe(false)
+  })
+  it("keeps the draft stable when filtered out and loads only the explicit id", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup()
+    const requests: { url: string; method: string }[] = []
+    stubCatalog(requests)
+    render(
+      <QueryClientProvider client={client()}>
+        <SidebarProvider>
+          <LotsWorkspace />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Cable · CABLE" })
+    )
+    // Filter the drafted choice out of the list: the draft must survive.
+    const search = await screen.findByLabelText("Search items")
+    await waitFor(() => expect(search).toBeEnabled())
+    await user.type(search, "zzz")
+    expect(await screen.findByText(/No matching item/)).toBeTruthy()
+    expect(screen.getByRole("combobox", { name: "Item" })).toHaveTextContent(
+      "Cable · CABLE"
+    )
+    const load = screen.getByRole("button", { name: "Load" })
+    expect(load).toBeEnabled()
+    await user.click(load)
+    await waitFor(() =>
+      expect(
+        requests.some(
+          (request) =>
+            request.method === "GET" &&
+            request.url.endsWith("/api/variants/v-1/lot-settings")
+        )
+      ).toBe(true)
+    )
+    // Only the explicit id loads; nothing else was requested.
+    expect(
+      requests.filter((request) => request.url.includes("/lot-settings"))
+    ).toHaveLength(1)
+    expect(await screen.findByText("Item tracking")).toBeTruthy()
+    // Later search edits only refilter choices; loaded data stays put.
+    await user.clear(screen.getByLabelText("Search items"))
+    await waitFor(() =>
+      expect(screen.queryByText(/No matching item/)).toBeNull()
+    )
+    expect(screen.getByText("Item tracking")).toBeTruthy()
+    expect(
+      requests.filter((request) => request.url.includes("/lot-settings"))
+    ).toHaveLength(1)
+  })
+  it("does not load on Enter inside Search items; only explicit Load applies", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup()
+    const requests: { url: string; method: string }[] = []
+    stubCatalog(requests)
+    render(
+      <QueryClientProvider client={client()}>
+        <SidebarProvider>
+          <LotsWorkspace />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+    // Load A explicitly.
+    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Cable · CABLE" })
+    )
+    await user.click(screen.getByRole("button", { name: "Load" }))
+    await waitFor(() =>
+      expect(
+        requests.some(
+          (request) =>
+            request.method === "GET" &&
+            request.url.endsWith("/api/variants/v-1/lot-settings")
+        )
+      ).toBe(true)
+    )
+    expect(await screen.findByText("Item tracking")).toBeTruthy()
+    // Draft B without loading it.
+    await user.click(screen.getByRole("combobox", { name: "Item" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Widget · WDG-2" })
+    )
+    // Typing in search then pressing Enter must not submit Load.
+    const search = screen.getByLabelText("Search items")
+    await user.click(search)
+    await user.type(search, "wid")
+    await user.keyboard("{Enter}")
+    await waitFor(() => expect(search).toHaveValue("wid"))
+    // Loaded A remains; B settings/balances never requested.
+    expect(
+      requests.some((request) => request.url.includes("/api/variants/v-2/"))
+    ).toBe(false)
+    expect(
+      requests.filter((request) => request.url.includes("/lot-settings"))
+    ).toHaveLength(1)
+    expect(screen.getByText("Item tracking")).toBeTruthy()
+    expect(screen.getByRole("combobox", { name: "Item" })).toHaveTextContent(
+      "Widget · WDG-2"
+    )
+    // Explicit Load still applies the draft afterwards.
+    await user.click(screen.getByRole("button", { name: "Load" }))
+    await waitFor(() =>
+      expect(
+        requests.some(
+          (request) =>
+            request.method === "GET" &&
+            request.url.endsWith("/api/variants/v-2/lot-settings")
+        )
+      ).toBe(true)
+    )
+  })
   it("renders settings, attribution, and alert sections", async () => {
     vi.stubGlobal(
       "fetch",

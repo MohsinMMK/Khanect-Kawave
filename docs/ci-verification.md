@@ -53,11 +53,11 @@ regressions and cross-layer review.
 
 ## Exhaustive integration shards
 
-`scripts/ci-integration-shards.json` partitions the 253 ignored library tests
-exactly once, with 62/63/64/64 tests. Longest-first balancing uses approximate
+`scripts/ci-integration-shards.json` partitions the 254 ignored library tests
+exactly once, with 62/63/65/64 tests. Longest-first balancing uses approximate
 completion deltas from serial Linux run 37112099902, including fixture setup and
-cleanup. Estimated work is 240.114/241.750/240.094/240.107 seconds. These are
-balancing estimates, not measured shard speedups.
+cleanup. Estimated work is 240.114/241.750/242.931/240.107 seconds. These are
+balancing estimates, not measured shard speedups. The added warranty snapshot paging test reuses the sibling warranty claim paging estimate (2.837s) pending a measured Linux timing; historical 253-test benchmark provenance is unchanged.
 
 `scripts/ci-shards.py prepare` compiles locked test executables once, lists ignored
 tests without execution, and rejects missing/obsolete/duplicate assignments. It

@@ -700,6 +700,20 @@ export function PurchaseBillBrowser({
   )
   const selectedBillButton = useRef<HTMLButtonElement>(null)
   const readerToggleButton = useRef<HTMLButtonElement>(null)
+  // Close focus fallback when the selected row is absent: the first loaded
+  // row stays reachable without becoming selected.
+  const firstBillButton = useRef<HTMLButtonElement>(null)
+  const toggleReaderMode = () => {
+    setReaderMode((current) => (current === "expanded" ? "split" : "expanded"))
+    requestAnimationFrame(() => readerToggleButton.current?.focus())
+  }
+  const closeReader = () => {
+    setReaderMode("closed")
+    requestAnimationFrame(() => {
+      const target = selectedBillButton.current ?? firstBillButton.current
+      target?.focus()
+    })
+  }
   const [receiptView, setReceiptView] = useState<{
     documentId: string
     tab: string
@@ -750,8 +764,16 @@ export function PurchaseBillBrowser({
     }
     return groups
   }, [visible])
+  // Null keeps the intentional initial first-row default. A non-null ID
+  // resolves only that bill: when absent from loaded rows there is no
+  // substitute, so the reader reports the gap instead of showing another
+  // bill. The ID is retained so reappearance or Load more can recover it.
   const selected =
-    visible.find((document) => document.id === selectedId) ?? visible[0]
+    selectedId === null
+      ? visible[0]
+      : visible.find((document) => document.id === selectedId)
+  const explicitSelectionUnavailable =
+    selectedId !== null && !selected && visible.length > 0 && !pending && !error
   const selectedOriginId =
     selected?.doc_type === "purchase_return"
       ? (selected.originating_document_id ?? "")
@@ -827,26 +849,63 @@ export function PurchaseBillBrowser({
       }
       expanded={readerMode === "expanded"}
       toggleButtonRef={readerToggleButton}
-      onToggleExpand={
-        isDesktopReader
-          ? () => {
-              setReaderMode((current) =>
-                current === "expanded" ? "split" : "expanded"
-              )
-              requestAnimationFrame(() => readerToggleButton.current?.focus())
-            }
-          : undefined
-      }
-      onClose={
-        isDesktopReader
-          ? () => {
-              setReaderMode("closed")
-              requestAnimationFrame(() => selectedBillButton.current?.focus())
-            }
-          : undefined
-      }
+      onToggleExpand={isDesktopReader ? toggleReaderMode : undefined}
+      onClose={isDesktopReader ? closeReader : undefined}
     />
   ) : null
+  const unavailableReader = explicitSelectionUnavailable ? (
+    <section aria-label="Bill unavailable" className="min-w-0">
+      {isDesktopReader && readerMode !== "closed" ? (
+        <div className="no-print flex shrink-0 items-center justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            ref={readerToggleButton}
+            aria-label={
+              readerMode === "expanded"
+                ? "Show bill list"
+                : "Expand bill reader"
+            }
+            title={
+              readerMode === "expanded"
+                ? "Show bill list"
+                : "Expand bill reader"
+            }
+            onClick={toggleReaderMode}
+          >
+            <HugeiconsIcon
+              icon={readerMode === "expanded" ? Minimize01Icon : Maximize01Icon}
+              aria-hidden="true"
+            />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Close bill reader"
+            title="Close bill reader"
+            onClick={closeReader}
+          >
+            <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+          </Button>
+        </div>
+      ) : null}
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyTitle role="heading" aria-level={2}>
+            Bill unavailable in current results
+          </EmptyTitle>
+          <EmptyDescription>
+            The selected bill is not among the loaded bills. Load more results
+            or choose another bill.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </section>
+  ) : null
+  const readerContent = receipt ?? unavailableReader
   const kindTabs = (
     <div className="no-print min-w-0">
       <Tabs
@@ -902,13 +961,13 @@ export function PurchaseBillBrowser({
             <span />
           </div>
           <div className="flex flex-col gap-4">
-            {datedBills.map((group) => (
+            {datedBills.map((group, groupIndex) => (
               <section key={group.key || "undated"} aria-label={group.label}>
                 <h3 className="px-3 py-2 font-heading text-sm font-semibold">
                   {group.label}
                 </h3>
                 <ul className="divide-y">
-                  {group.bills.map((bill) => (
+                  {group.bills.map((bill, billIndex) => (
                     <li key={bill.id}>
                       <button
                         type="button"
@@ -916,7 +975,9 @@ export function PurchaseBillBrowser({
                         ref={
                           selected?.id === bill.id
                             ? selectedBillButton
-                            : undefined
+                            : groupIndex === 0 && billIndex === 0
+                              ? firstBillButton
+                              : undefined
                         }
                         aria-pressed={
                           isDesktopReader &&
@@ -1169,10 +1230,10 @@ export function PurchaseBillBrowser({
             className="purchase-reader-layout min-w-0"
             data-reader-mode={readerMode}
           >
-            {isDesktopReader && receipt && readerMode !== "closed" ? (
+            {isDesktopReader && readerContent && readerMode !== "closed" ? (
               readerMode === "expanded" ? (
                 <div className="purchase-detail-pane h-full min-w-0 overflow-y-auto">
-                  {receipt}
+                  {readerContent}
                 </div>
               ) : (
                 <ResizablePanelGroup
@@ -1191,7 +1252,7 @@ export function PurchaseBillBrowser({
                   />
                   <ResizablePanel id="purchase-detail" minSize="35%">
                     <div className="purchase-detail-pane h-full min-w-0 overflow-y-auto ps-4">
-                      {receipt}
+                      {readerContent}
                     </div>
                   </ResizablePanel>
                 </ResizablePanelGroup>

@@ -154,3 +154,93 @@ describe("StepFlow", () => {
     expect(screen.queryByLabelText("Tender")).not.toBeInTheDocument()
   })
 })
+
+describe("StepFlow controlled step", () => {
+  it("keeps a Money-owned step across remounts and clamps invalidated prerequisites", async () => {
+    const user = userEvent.setup()
+    function ControlledHarness({
+      step,
+      onStepChange,
+      prerequisite = true,
+    }: {
+      step: number
+      onStepChange: (step: number) => void
+      prerequisite?: boolean
+    }) {
+      const [note, setNote] = useState("draft-note")
+      return (
+        <StepFlow
+          step={step}
+          onStepChange={onStepChange}
+          steps={[
+            {
+              title: "Details",
+              description: "Enter details",
+              valid: prerequisite,
+              hint: "Details required",
+            },
+            { title: "Payment", description: "Record payment" },
+            { title: "Review", description: "Confirm" },
+          ]}
+        >
+          <StepPanel step={0}>
+            <input
+              aria-label="Note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </StepPanel>
+          <StepPanel step={1}>
+            <input aria-label="Amount" />
+          </StepPanel>
+          <StepPanel step={2}>
+            <button>Post</button>
+          </StepPanel>
+        </StepFlow>
+      )
+    }
+    function Owner() {
+      const [step, setStep] = useState(0)
+      const [prerequisite, setPrerequisite] = useState(true)
+      const [mounted, setMounted] = useState(true)
+      return (
+        <>
+          <button onClick={() => setMounted(!mounted)}>Toggle flow</button>
+          <button onClick={() => setPrerequisite(!prerequisite)}>
+            Toggle prerequisite
+          </button>
+          {mounted ? (
+            <ControlledHarness
+              step={step}
+              onStepChange={setStep}
+              prerequisite={prerequisite}
+            />
+          ) : null}
+        </>
+      )
+    }
+    render(<Owner />)
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(
+      screen.getByRole("progressbar", { name: "Task progress" })
+    ).toHaveAttribute("aria-valuenow", "2")
+    // Responsive replacement remounts the flow; the owner-held step survives.
+    await user.click(screen.getByRole("button", { name: "Toggle flow" }))
+    expect(screen.queryByLabelText("Amount")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Toggle flow" }))
+    expect(screen.getByLabelText("Amount")).toBeInTheDocument()
+    expect(
+      screen.getByRole("progressbar", { name: "Task progress" })
+    ).toHaveAttribute("aria-valuenow", "2")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(screen.getByRole("button", { name: "Post" })).toBeInTheDocument()
+    // A background-invalidated prerequisite pulls the owned step back.
+    await user.click(
+      screen.getByRole("button", { name: "Toggle prerequisite" })
+    )
+    expect(screen.getByLabelText("Note")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Post" })
+    ).not.toBeInTheDocument()
+  })
+})

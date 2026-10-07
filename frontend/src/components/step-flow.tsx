@@ -67,6 +67,7 @@ export function StepFlow({
   pending = false,
   children,
   compact = false,
+  step,
   onStepChange,
   onClose,
   finalAction,
@@ -76,6 +77,12 @@ export function StepFlow({
   pending?: boolean
   children: ReactNode
   compact?: boolean
+  /**
+   * Controlled active step. Omit to keep step state inside the flow
+   * (default behavior). A controlled step requires onStepChange and
+   * survives remounts of the flow, e.g. responsive sheet replacement.
+   */
+  step?: number
   onStepChange?: (step: number) => void
   onClose?: () => void
   finalAction?: ReactNode
@@ -83,13 +90,21 @@ export function StepFlow({
 }) {
   const sheetClose = useStepSheetClose()
   const closeAction = onClose ?? sheetClose
-  const [requestedStep, setRequestedStep] = useState(0)
+  const [requestedStep, setRequestedStep] = useState(step ?? 0)
+  const requestStep = (next: number) => {
+    // Uncontrolled flows keep notifying through the effect below, exactly
+    // as before; controlled flows report to the owner holding the step.
+    if (step === undefined) setRequestedStep(next)
+    else onStepChange?.(next)
+  }
+  const baseStep = step ?? requestedStep
   // Recheck prerequisites after background refreshes as well as user edits.
   const invalidPrevious = steps.findIndex(
-    (step, index) => index < requestedStep && step.valid === false
+    (entry, index) => index < baseStep && entry.valid === false
   )
-  if (invalidPrevious >= 0) setRequestedStep(invalidPrevious)
-  const activeStep = invalidPrevious < 0 ? requestedStep : invalidPrevious
+  if (step === undefined && invalidPrevious >= 0)
+    setRequestedStep(invalidPrevious)
+  const activeStep = invalidPrevious < 0 ? baseStep : invalidPrevious
   const current = steps[activeStep]
   const heading = useRef<HTMLHeadingElement>(null)
   const previousStep = useRef(activeStep)
@@ -123,7 +138,7 @@ export function StepFlow({
             size="icon"
             aria-label="Back"
             disabled={pending}
-            onClick={() => setRequestedStep(activeStep - 1)}
+            onClick={() => requestStep(activeStep - 1)}
             className="shrink-0"
           >
             <HugeiconsIcon
@@ -184,7 +199,7 @@ export function StepFlow({
                   current.valid !== false &&
                   activeStep < steps.length - 1
                 )
-                  setRequestedStep(activeStep + 1)
+                  requestStep(activeStep + 1)
               },
             }}
           >
@@ -218,7 +233,7 @@ export function StepFlow({
               type="button"
               disabled={pending || current.valid === false}
               aria-describedby={current.valid === false ? hintId : undefined}
-              onClick={() => setRequestedStep(activeStep + 1)}
+              onClick={() => requestStep(activeStep + 1)}
             >
               Continue
             </Button>

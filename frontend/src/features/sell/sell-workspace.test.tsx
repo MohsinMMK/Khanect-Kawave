@@ -62,7 +62,7 @@ function deferred<T>() {
 }
 afterEach(() => {
   vi.unstubAllGlobals()
-  vi.mocked(previewPromotions).mockClear()
+  vi.mocked(previewPromotions).mockReset()
   window.localStorage.clear()
   if (originalInnerWidth) {
     Object.defineProperty(window, "innerWidth", originalInnerWidth)
@@ -1458,7 +1458,9 @@ describe("sequential sale", () => {
     )
     await openCart(user, 1)
     expect(screen.getByText("2 box")).toBeInTheDocument()
-    expect(screen.getByText("2.0000 box → 24.0000 ea")).toBeInTheDocument()
+    expect(
+      await screen.findByText("2.0000 box → 24.0000 ea")
+    ).toBeInTheDocument()
   })
 
   it("blocks cashier pack price entry without a pack-specific saved price", async () => {
@@ -1602,5 +1604,1295 @@ describe("sequential sale", () => {
       screen.getByRole("button", { name: "Open cart, 1 item" })
     ).toBeInTheDocument()
     expect(deviceRequests).toBe(1)
+  })
+})
+
+describe("cart line editing", () => {
+  async function addPricedAccessory(
+    user: ReturnType<typeof userEvent.setup>,
+    optionName: string | RegExp
+  ) {
+    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
+    await user.click(await screen.findByRole("option", { name: optionName }))
+    await waitFor(() =>
+      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
+    )
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await openCart(user, 1)
+  }
+
+  it("edits accessory quantity and refreshes the promotion preview", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              base_unit_symbol: "ea",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/pricing/resolve")) {
+          return json({
+            price: "20.00",
+            source_type: "base",
+            source_label: "Base selling price",
+            price_group_id: null,
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await addPricedAccessory(user, /CASE Case/)
+    await waitFor(() =>
+      expect(vi.mocked(previewPromotions)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          party_id: null,
+          lines: [
+            { item_kind: "variant", item_id: "accessory", gross: "20.00" },
+          ],
+        })
+      )
+    )
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.clear(quantity)
+    await user.type(quantity, "2")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() =>
+      expect(screen.getAllByText("QAR 40.00").length).toBeGreaterThan(0)
+    )
+    await waitFor(() => {
+      const calls = vi.mocked(previewPromotions).mock.calls
+      expect(calls[calls.length - 1]?.[0]).toEqual(
+        expect.objectContaining({
+          party_id: null,
+          lines: [
+            { item_kind: "variant", item_id: "accessory", gross: "40.00" },
+          ],
+        })
+      )
+    })
+  })
+
+  it("blocks fractional edits on whole-unit stock", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              base_unit_symbol: "ea",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) {
+          return json([
+            {
+              variant_id: "accessory",
+              tracking_mode: "quantity",
+              base_unit_symbol: "ea",
+              stock_precision_class: "whole",
+              configuration_version: 1,
+              status: "configured",
+              packs: [],
+            },
+          ])
+        }
+        if (input.includes("/api/pricing/resolve")) {
+          return json({
+            price: "20.00",
+            source_type: "base",
+            source_label: "Base selling price",
+            price_group_id: null,
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await addPricedAccessory(user, /CASE Case/)
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.clear(quantity)
+    await user.type(quantity, "1.5")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByText("Whole-unit stock needs an integer quantity")
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("QAR 20.00").length).toBeGreaterThan(0)
+  })
+
+  it("rechecks pack conversion on pack quantity edits and keeps pack identity", async () => {
+    const conversionBodies: { pack_version_id: string; quantity: string }[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "cable",
+              sku: "CAB-1",
+              name: "Cable",
+              tracking_mode: "quantity",
+              base_unit_symbol: "ea",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) {
+          return json([
+            {
+              variant_id: "cable",
+              tracking_mode: "quantity",
+              base_unit_symbol: "ea",
+              stock_precision_class: "whole",
+              configuration_version: 2,
+              status: "configured",
+              packs: [
+                {
+                  id: "box-12",
+                  pack_key: "box",
+                  version: 1,
+                  variant_id: "cable",
+                  name: "Box",
+                  symbol: "box",
+                  stock_numerator: "12",
+                  stock_denominator: "1",
+                  is_active: true,
+                  superseded_by_id: null,
+                },
+              ],
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/conversions/validate")) {
+          const body = JSON.parse(
+            typeof init?.body === "string" ? init.body : "{}"
+          )
+          conversionBodies.push(body)
+          const whole = Number(body.quantity)
+          return json({
+            pack_version_id: "box-12",
+            transaction_quantity: `${whole}.0000`,
+            stock_quantity: `${whole * 12}.0000`,
+            stock_precision_class: "whole",
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
+    await user.click(await screen.findByRole("option", { name: /CAB-1 Cable/ }))
+    await user.click(
+      await screen.findByRole("combobox", { name: "Transaction unit" })
+    )
+    await user.click(await screen.findByRole("option", { name: /Box \(box\)/ }))
+    await user.type(screen.getByLabelText("Unit price (QAR) per box"), "100")
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await openCart(user, 1)
+    expect(screen.getByText("1.0000 box → 12.0000 ea")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: /Edit CAB-1 Cable/ }))
+    const quantity = screen.getByLabelText(/Quantity for CAB-1 Cable/)
+    await user.clear(quantity)
+    await user.type(quantity, "2")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() =>
+      expect(conversionBodies).toEqual([
+        { pack_version_id: "box-12", quantity: "1" },
+        { pack_version_id: "box-12", quantity: "2" },
+      ])
+    )
+    expect(
+      await screen.findByText("2.0000 box → 24.0000 ea")
+    ).toBeInTheDocument()
+  })
+
+  it("blocks cashier price overrides on edit", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "cashier", username: "cashier", role: "cashier" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              base_unit_symbol: "ea",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/pricing/resolve")) {
+          return json({
+            price: "20.00",
+            source_type: "base",
+            source_label: "Base selling price",
+            price_group_id: null,
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await addPricedAccessory(user, /CASE Case/)
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const price = screen.getByLabelText("Unit price for CASE Case")
+    await user.clear(price)
+    await user.type(price, "25")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByText(
+        "Only an owner or accountant can override a saved price"
+      )
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("QAR 20.00").length).toBeGreaterThan(0)
+  })
+
+  it("adopts a moved saved price for review on a quantity-only edit", async () => {
+    let priceMoved = false
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "cashier", username: "cashier", role: "cashier" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              base_unit_symbol: "ea",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/pricing/resolve")) {
+          return json({
+            price: priceMoved ? "22.00" : "20.00",
+            source_type: "base",
+            source_label: "Base selling price",
+            price_group_id: null,
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await addPricedAccessory(user, /CASE Case/)
+    priceMoved = true
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.clear(quantity)
+    await user.type(quantity, "2")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByRole("button", { name: "Confirm QAR 22.00" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        "Only an owner or accountant can override a saved price"
+      )
+    ).toBeNull()
+    expect(screen.getAllByText("QAR 44.00").length).toBeGreaterThan(0)
+  })
+
+  it("requires confirmation after editing to a manual price", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/services"))
+          return json([{ id: "service", name: "Setup", is_active: true }])
+        if (input.includes("/api/pricing/resolve"))
+          return json({
+            price: null,
+            source_type: "manual",
+            source_label: "Manual price",
+            price_group_id: null,
+          })
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("tab", { name: "Service" }))
+    await user.click(screen.getByRole("combobox", { name: "Service" }))
+    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await user.type(screen.getByLabelText("Fee (QAR)"), "50")
+    await user.click(screen.getByRole("button", { name: "Add service" }))
+    await openCart(user, 1)
+    await user.click(screen.getByRole("button", { name: "Edit Setup" }))
+    const price = screen.getByLabelText("Unit price for Setup")
+    await user.clear(price)
+    await user.type(price, "60")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByRole("button", { name: "Confirm QAR 60.00" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Confirm QAR 60.00" }))
+    await waitFor(() =>
+      expect(screen.queryByText("Price needs confirmation")).toBeNull()
+    )
+  })
+
+  it("keeps the original line when an edit is cancelled", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/pricing/resolve")) {
+          return json({
+            price: "20.00",
+            source_type: "base",
+            source_label: "Base selling price",
+            price_group_id: null,
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await addPricedAccessory(user, /CASE Case/)
+    // The preview is debounced; settle the added line's call first.
+    await waitFor(() => expect(vi.mocked(previewPromotions)).toHaveBeenCalled())
+    const callsBefore = vi.mocked(previewPromotions).mock.calls.length
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.clear(quantity)
+    await user.type(quantity, "5")
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(screen.queryByLabelText("Quantity for CASE Case")).toBeNull()
+    expect(screen.getAllByText("QAR 20.00").length).toBeGreaterThan(0)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+    })
+    expect(vi.mocked(previewPromotions).mock.calls.length).toBe(callsBefore)
+  })
+
+  it("locks cart editing while a stale promotion review is pending", async () => {
+    vi.mocked(previewPromotions).mockImplementationOnce(async () => ({
+      discount: "10.00",
+      net: "40.00",
+      token: "automatic-discount-token",
+    }))
+    const posts: { idempotency_key: string }[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "period",
+              name: "September",
+              starts_on: "2026-09-01",
+              ends_on: "2026-09-30",
+            },
+          ])
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        if (input.endsWith("/api/services"))
+          return json([{ id: "service", name: "Setup", is_active: true }])
+        if (input.includes("/api/pricing/resolve"))
+          return json({
+            price: null,
+            source_type: "manual",
+            source_label: "Manual price",
+            price_group_id: null,
+          })
+        if (input.endsWith("/api/sales") && init?.method === "POST") {
+          posts.push(
+            JSON.parse(typeof init.body === "string" ? init.body : "{}")
+          )
+          return json(
+            {
+              error: {
+                message:
+                  "promotion preview changed; refresh promotion review and retry",
+              },
+            },
+            409
+          )
+        }
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("tab", { name: "Service" }))
+    await user.click(screen.getByRole("combobox", { name: "Service" }))
+    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await user.type(screen.getByLabelText("Fee (QAR)"), "50")
+    await user.click(screen.getByRole("button", { name: "Add service" }))
+    await openCart(user, 1)
+    await user.click(
+      screen.getByRole("button", { name: "Continue to payment" })
+    )
+    await user.click(screen.getByLabelText("Period"))
+    await user.click(await screen.findByRole("option", { name: "September" }))
+    await user.type(screen.getByLabelText("Card terminal QAR"), "40")
+    await user.type(screen.getByLabelText("Terminal reference"), "TERMINAL-1")
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue to review" })
+      ).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    await user.click(await screen.findByRole("button", { name: "Post sale" }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Promotion review changed"
+    )
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await openCart(user, 1)
+    expect(screen.getByRole("button", { name: "Edit Setup" })).toBeDisabled()
+    await user.click(
+      screen.getByRole("button", { name: "Review renewed promotion" })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Edit Setup" })).toBeEnabled()
+    )
+  })
+})
+
+describe("cart line editing corrections", () => {
+  function packStubs(
+    conversionBodies: { pack_version_id: string; quantity: string }[]
+  ) {
+    return vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.endsWith("/api/transaction-date"))
+        return json(foundationDateReadiness("2026-09-15"))
+      if (input.endsWith("/api/auth/me"))
+        return json({ id: "owner", username: "owner", role: "owner" })
+      if (input.endsWith("/api/variants")) {
+        return json([
+          {
+            id: "cable",
+            sku: "CAB-1",
+            name: "Cable",
+            tracking_mode: "quantity",
+            base_unit_symbol: "ea",
+            is_active: true,
+          },
+        ])
+      }
+      if (input.endsWith("/api/catalog/unit-profiles")) {
+        return json([
+          {
+            variant_id: "cable",
+            tracking_mode: "quantity",
+            base_unit_symbol: "ea",
+            stock_precision_class: "whole",
+            configuration_version: 2,
+            status: "configured",
+            packs: [
+              {
+                id: "box-12",
+                pack_key: "box",
+                version: 1,
+                variant_id: "cable",
+                name: "Box",
+                symbol: "box",
+                stock_numerator: "12",
+                stock_denominator: "1",
+                is_active: true,
+                superseded_by_id: null,
+              },
+            ],
+          },
+        ])
+      }
+      if (input.endsWith("/api/catalog/conversions/validate")) {
+        const body = JSON.parse(
+          typeof init?.body === "string" ? init.body : "{}"
+        )
+        conversionBodies.push(body)
+        const stock = Number(body.quantity) * 12
+        if (!Number.isInteger(stock)) {
+          return json(
+            { error: { message: "Quantity cannot convert exactly" } },
+            400
+          )
+        }
+        return json({
+          pack_version_id: "box-12",
+          transaction_quantity: Number(body.quantity).toFixed(4),
+          stock_quantity: stock.toFixed(4),
+          stock_precision_class: "whole",
+        })
+      }
+      if (input.endsWith("/api/settings"))
+        return json({ tax_status: "not_configured" })
+      return json([])
+    })
+  }
+
+  async function addPackLine(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
+    await user.click(await screen.findByRole("option", { name: /CAB-1 Cable/ }))
+    await user.click(
+      await screen.findByRole("combobox", { name: "Transaction unit" })
+    )
+    await user.click(await screen.findByRole("option", { name: /Box \(box\)/ }))
+    await user.type(screen.getByLabelText("Unit price (QAR) per box"), "100")
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await openCart(user, 1)
+  }
+
+  it("accepts a fractional pack quantity converting to whole stock", async () => {
+    const conversionBodies: { pack_version_id: string; quantity: string }[] = []
+    vi.stubGlobal("fetch", packStubs(conversionBodies))
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await addPackLine(user)
+    expect(screen.getByText("1.0000 box → 12.0000 ea")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: /Edit CAB-1 Cable/ }))
+    const quantity = screen.getByLabelText(/Quantity for CAB-1 Cable/)
+    await user.clear(quantity)
+    await user.type(quantity, "0.5")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() =>
+      expect(conversionBodies).toContainEqual({
+        pack_version_id: "box-12",
+        quantity: "0.5",
+      })
+    )
+    expect(
+      await screen.findByText("0.5000 box → 6.0000 ea")
+    ).toBeInTheDocument()
+  })
+
+  it("rejects a pack quantity converting to fractional stock", async () => {
+    const conversionBodies: { pack_version_id: string; quantity: string }[] = []
+    vi.stubGlobal("fetch", packStubs(conversionBodies))
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await addPackLine(user)
+    await user.click(screen.getByRole("button", { name: /Edit CAB-1 Cable/ }))
+    const quantity = screen.getByLabelText(/Quantity for CAB-1 Cable/)
+    await user.clear(quantity)
+    await user.type(quantity, "0.33")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByText("Quantity cannot convert exactly")
+    ).toBeInTheDocument()
+    expect(screen.getByText("1.0000 box → 12.0000 ea")).toBeInTheDocument()
+  })
+
+  it("requires confirmation for an owner saved-price override", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/pricing/resolve")) {
+          return json({
+            price: "20.00",
+            source_type: "base",
+            source_label: "Base selling price",
+            price_group_id: null,
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
+    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await waitFor(() =>
+      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
+    )
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await openCart(user, 1)
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const price = screen.getByLabelText("Unit price for CASE Case")
+    await user.clear(price)
+    await user.type(price, "25")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByRole("button", { name: "Confirm QAR 25.00" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Confirm QAR 25.00" }))
+    await waitFor(() =>
+      expect(screen.queryByText("Price needs confirmation")).toBeNull()
+    )
+  })
+
+  it("requires confirmation for a pack price change", async () => {
+    const conversionBodies: { pack_version_id: string; quantity: string }[] = []
+    vi.stubGlobal("fetch", packStubs(conversionBodies))
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await addPackLine(user)
+    await user.click(screen.getByRole("button", { name: /Edit CAB-1 Cable/ }))
+    const price = screen.getByLabelText(/Unit price for CAB-1 Cable/)
+    await user.clear(price)
+    await user.type(price, "120")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByRole("button", { name: "Confirm QAR 120.00" })
+    ).toBeInTheDocument()
+  })
+
+  it("preserves unresolved confirmation on quantity-only saves", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/pricing/resolve")) {
+          return json({
+            price: null,
+            source_type: "manual",
+            source_label: "Manual price",
+            price_group_id: null,
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
+    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await user.type(screen.getByLabelText("Unit price (QAR)"), "20")
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await openCart(user, 1)
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const price = screen.getByLabelText("Unit price for CASE Case")
+    await user.clear(price)
+    await user.type(price, "21")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByRole("button", { name: "Confirm QAR 21.00" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.clear(quantity)
+    await user.type(quantity, "2")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit CASE Case" })
+      ).toBeInTheDocument()
+    )
+    expect(
+      screen.getByRole("button", { name: "Confirm QAR 21.00" })
+    ).toBeInTheDocument()
+  })
+
+  it("requires confirmation for a device price edit", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "phone-variant",
+              sku: "PHONE",
+              name: "Phone",
+              tracking_mode: "serialized",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.includes("/api/devices?")) {
+          return json([
+            {
+              id: "device-1",
+              variant_id: "phone-variant",
+              status: "available",
+              identifiers: [{ kind: "imei", value: "123456" }],
+            },
+          ])
+        }
+        if (input.includes("/api/pricing/resolve")) {
+          return json({
+            price: "100.00",
+            source_type: "base",
+            source_label: "Base selling price",
+            price_group_id: null,
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText("IMEI or serial"), "123456")
+    await user.click(screen.getByRole("button", { name: "Add device" }))
+    await openCart(user, 1)
+    await user.click(screen.getByRole("button", { name: "Edit Phone" }))
+    const price = screen.getByLabelText("Unit price for Phone")
+    await user.clear(price)
+    await user.type(price, "110")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByRole("button", { name: "Confirm QAR 110.00" })
+    ).toBeInTheDocument()
+  })
+
+  it("locks checkout navigation and customer reach while an edit save is pending", async () => {
+    const editPricing = deferred<Response>()
+    let pricingCalls = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/pricing/resolve")) {
+          pricingCalls += 1
+          if (pricingCalls <= 2) {
+            return json({
+              price: "20.00",
+              source_type: "base",
+              source_label: "Base selling price",
+              price_group_id: null,
+            })
+          }
+          return editPricing.promise
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
+    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await waitFor(() =>
+      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
+    )
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await openCart(user, 1)
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.clear(quantity)
+    await user.type(quantity, "2")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByRole("button", { name: "Saving…" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Continue to payment" })
+    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled()
+    await user.keyboard("{Escape}")
+    expect(
+      await screen.findByRole("button", { name: "Saving…" })
+    ).toBeInTheDocument()
+    await act(async () => {
+      editPricing.resolve(
+        json({
+          price: "20.00",
+          source_type: "base",
+          source_label: "Base selling price",
+          price_group_id: null,
+        })
+      )
+    })
+    await waitFor(() =>
+      expect(screen.getAllByText("QAR 40.00").length).toBeGreaterThan(0)
+    )
+    expect(
+      screen.getByRole("button", { name: "Continue to payment" })
+    ).toBeEnabled()
+  })
+
+  it("keeps an edited override unconfirmed across customer repricing", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "period",
+              name: "September",
+              starts_on: "2026-09-01",
+              ends_on: "2026-09-30",
+            },
+          ])
+        if (input.endsWith("/api/parties"))
+          return json([
+            {
+              id: "trade",
+              display_name: "Trade customer",
+              is_customer: true,
+              is_supplier: false,
+              is_active: true,
+            },
+          ])
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/pricing/resolve")) {
+          return json({
+            price: "20.00",
+            source_type: "base",
+            source_label: "Base selling price",
+            price_group_id: null,
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
+    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await waitFor(() =>
+      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
+    )
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await openCart(user, 1)
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const price = screen.getByLabelText("Unit price for CASE Case")
+    await user.clear(price)
+    await user.type(price, "25")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByRole("button", { name: "Confirm QAR 25.00" })
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Continue to payment" })
+    )
+    await user.click(screen.getByLabelText("Period"))
+    await user.click(await screen.findByRole("option", { name: "September" }))
+    await user.click(screen.getByRole("combobox", { name: "Customer" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Trade customer" })
+    )
+    await waitFor(() =>
+      expect(screen.queryByText("Refreshing customer pricing…")).toBeNull()
+    )
+    await waitFor(() =>
+      expect(screen.getAllByText("QAR 25.00").length).toBeGreaterThan(0)
+    )
+    expect(
+      screen.getByText(/changed or customer-fallback amount/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: "Confirm CASE Case at QAR 25.00",
+      })
+    ).toBeInTheDocument()
+    await user.type(screen.getByLabelText("Cash QAR"), "25")
+    expect(
+      screen.getByRole("button", { name: "Continue to review" })
+    ).toBeDisabled()
+    await user.click(
+      screen.getByRole("button", {
+        name: "Confirm CASE Case at QAR 25.00",
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue to review" })
+      ).toBeEnabled()
+    )
+  })
+
+  it("restores edit focus after a concurrent Add finishes", async () => {
+    const deviceLookup = deferred<Response>()
+    const editPricing = deferred<Response>()
+    let accessoryPricingCalls = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              is_active: true,
+            },
+            {
+              id: "phone-variant",
+              sku: "PHONE",
+              name: "Phone",
+              tracking_mode: "serialized",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/devices?")) return deviceLookup.promise
+        if (input.includes("/api/pricing/resolve")) {
+          if (input.includes("item_id=phone-variant")) {
+            return json({
+              price: "100.00",
+              source_type: "base",
+              source_label: "Base selling price",
+              price_group_id: null,
+            })
+          }
+          accessoryPricingCalls += 1
+          if (accessoryPricingCalls <= 2) {
+            return json({
+              price: "20.00",
+              source_type: "base",
+              source_label: "Base selling price",
+              price_group_id: null,
+            })
+          }
+          return editPricing.promise
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
+    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await waitFor(() =>
+      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
+    )
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await openCart(user, 1)
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.clear(quantity)
+    await user.type(quantity, "2")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByRole("button", { name: "Saving…" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Device" }))
+    await user.type(screen.getByLabelText("IMEI or serial"), "123456")
+    await user.click(screen.getByRole("button", { name: "Add device" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Add device" })).toBeDisabled()
+    )
+    await act(async () => {
+      editPricing.resolve(
+        json({
+          price: "20.00",
+          source_type: "base",
+          source_label: "Base selling price",
+          price_group_id: null,
+        })
+      )
+    })
+    await waitFor(() =>
+      expect(screen.getAllByText("QAR 40.00").length).toBeGreaterThan(0)
+    )
+    expect(
+      screen.getByRole("button", { name: "Edit CASE Case" })
+    ).toBeDisabled()
+    await act(async () => {
+      deviceLookup.resolve(
+        json([
+          {
+            id: "device-1",
+            variant_id: "phone-variant",
+            status: "available",
+            identifiers: [{ kind: "imei", value: "123456" }],
+          },
+        ])
+      )
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit CASE Case" })
+      ).toBeEnabled()
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit CASE Case" })
+      ).toHaveFocus()
+    )
+  })
+
+  it("keeps confirmation across matching-price customer hops", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "period",
+              name: "September",
+              starts_on: "2026-09-01",
+              ends_on: "2026-09-30",
+            },
+          ])
+        if (input.endsWith("/api/parties"))
+          return json([
+            {
+              id: "customer-a",
+              display_name: "Customer A",
+              is_customer: true,
+              is_supplier: false,
+              is_active: true,
+            },
+            {
+              id: "customer-b",
+              display_name: "Customer B",
+              is_customer: true,
+              is_supplier: false,
+              is_active: true,
+            },
+          ])
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/pricing/resolve")) {
+          const saved =
+            input.includes("party_id=customer-a") ||
+            input.includes("party_id=customer-b")
+              ? "25.00"
+              : "20.00"
+          return json({
+            price: saved,
+            source_type: "price_group",
+            source_label: "Retail",
+            price_group_id: "retail",
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
+    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await waitFor(() =>
+      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
+    )
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await openCart(user, 1)
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const price = screen.getByLabelText("Unit price for CASE Case")
+    await user.clear(price)
+    await user.type(price, "25")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByRole("button", { name: "Confirm QAR 25.00" })
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Continue to payment" })
+    )
+    await user.click(screen.getByLabelText("Period"))
+    await user.click(await screen.findByRole("option", { name: "September" }))
+    const customer = screen.getByRole("combobox", { name: "Customer" })
+    await user.click(customer)
+    await user.click(await screen.findByRole("option", { name: "Customer A" }))
+    await waitFor(() =>
+      expect(screen.queryByText("Refreshing customer pricing…")).toBeNull()
+    )
+    await waitFor(() =>
+      expect(screen.getAllByText("QAR 25.00").length).toBeGreaterThan(0)
+    )
+    expect(
+      screen.getByRole("button", {
+        name: "Confirm CASE Case at QAR 25.00",
+      })
+    ).toBeInTheDocument()
+    await user.click(customer)
+    await user.click(await screen.findByRole("option", { name: "Customer B" }))
+    await waitFor(() =>
+      expect(screen.queryByText("Refreshing customer pricing…")).toBeNull()
+    )
+    await waitFor(() =>
+      expect(screen.getAllByText("QAR 25.00").length).toBeGreaterThan(0)
+    )
+    expect(
+      screen.getByRole("button", {
+        name: "Confirm CASE Case at QAR 25.00",
+      })
+    ).toBeInTheDocument()
+    await user.type(screen.getByLabelText("Cash QAR"), "25")
+    expect(
+      screen.getByRole("button", { name: "Continue to review" })
+    ).toBeDisabled()
+    await user.click(
+      screen.getByRole("button", {
+        name: "Confirm CASE Case at QAR 25.00",
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue to review" })
+      ).toBeEnabled()
+    )
   })
 })

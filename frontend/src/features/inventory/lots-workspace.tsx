@@ -1,5 +1,6 @@
 import { businessQueryKey } from "@/lib/session-runtime"
 import { AppSelect } from "@/components/app-select"
+import { SearchField } from "@/components/search-field"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useEffect, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -37,6 +38,7 @@ export function LotsWorkspace() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const [variantId, setVariantId] = useState("")
+  const [variantSearch, setVariantSearch] = useState("")
   const [activeVariant, setActiveVariant] = useState<string | null>(null)
   const [lotTracking, setLotTracking] = useState(true)
   const [expiryTracking, setExpiryTracking] = useState(false)
@@ -57,6 +59,29 @@ export function LotsWorkspace() {
     queryKey: keys.variants,
     queryFn: () => fetchVariants(),
   })
+  // Local choice filter only: quantity variants (including inactive rows)
+  // narrowed by name/SKU. Never refetches, never touches activeVariant.
+  const quantityVariants = (variants.data ?? []).filter(
+    (variant) => variant.tracking_mode === "quantity"
+  )
+  const normalizedSearch = variantSearch.trim().toLowerCase()
+  const matchingVariants = normalizedSearch
+    ? quantityVariants.filter(
+        (variant) =>
+          variant.name.toLowerCase().includes(normalizedSearch) ||
+          variant.sku.toLowerCase().includes(normalizedSearch)
+      )
+    : quantityVariants
+  // Keep the drafted option mounted when the filter hides it so BaseUI
+  // never resets the draft via an unmount empty callback (till fix pattern).
+  const draftedVariant = variantId
+    ? quantityVariants.find((variant) => variant.id === variantId)
+    : undefined
+  const visibleVariants =
+    draftedVariant &&
+    !matchingVariants.some((variant) => variant.id === draftedVariant.id)
+      ? [draftedVariant, ...matchingVariants]
+      : matchingVariants
   const locations = useQuery({
     queryKey: keys.inventoryLocations,
     queryFn: fetchInventoryLocations,
@@ -176,27 +201,54 @@ export function LotsWorkspace() {
         }}
       >
         <Field className="min-w-0 flex-1">
+          <FieldLabel htmlFor="lot-variant-search">Search items</FieldLabel>
+          <SearchField
+            id="lot-variant-search"
+            placeholder="Search name or SKU"
+            value={variantSearch}
+            onValueChange={setVariantSearch}
+            disabled={variants.isPending || variants.isError}
+            // Choice filter only: Enter here must not implicitly submit
+            // Load. Explicit Load (button click or Enter on Load) still
+            // applies the draft.
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.preventDefault()
+            }}
+          />
+        </Field>
+        <Field className="min-w-0 flex-1">
           <FieldLabel htmlFor="lot-variant">Item</FieldLabel>
           <AppSelect
             id="lot-variant"
             value={variantId}
-            onChange={setVariantId}
+            onChange={(next) => {
+              // No clear affordance is offered, so an empty callback is
+              // never a user clear: only the select primitive emits it
+              // (e.g. the drafted option unmounting). Ignore it to keep
+              // the retained draft; pass real picks through.
+              if (!next && variantId) return
+              setVariantId(next)
+            }}
             placeholder={
               variants.isPending ? "Loading items…" : "Choose quantity item"
             }
             disabled={variants.isPending || variants.isError}
-            options={(variants.data ?? [])
-              .filter((variant) => variant.tracking_mode === "quantity")
-              .map((variant) => ({
-                value: variant.id,
-                label: `${variant.name} · ${variant.sku}`,
-              }))}
+            options={visibleVariants.map((variant) => ({
+              value: variant.id,
+              label: `${variant.name} · ${variant.sku}`,
+            }))}
           />
         </Field>
         <Button className="shrink-0" type="submit" disabled={!variantId}>
           Load
         </Button>
       </form>
+      {normalizedSearch && matchingVariants.length === 0 ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          No matching item for “{variantSearch.trim()}”. Clear the search to see
+          all quantity items.
+        </p>
+      ) : null}
 
       {variants.isError ? (
         <ErrorAlert

@@ -1472,4 +1472,93 @@ describe("CatalogWorkspace", () => {
     ).not.toBeInTheDocument()
     expect(screen.getByText(/cannot write catalog/i)).toBeInTheDocument()
   })
+
+  it("brand-group menu keeps search and category as an intersection", async () => {
+    stubCatalog()
+    const user = userEvent.setup()
+    renderCatalog()
+    const search = await screen.findByRole("textbox", {
+      name: "Search catalog",
+    })
+
+    await user.type(search, "Galaxy")
+    expect(
+      await screen.findByRole("heading", { name: /^Samsung \(\d+\)$/ })
+    ).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Samsung brand" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Show only this brand" })
+    )
+    expect(search).toHaveValue("Galaxy")
+    expect(
+      screen.getByRole("heading", { name: /^Samsung \(\d+\)$/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: /^Apple \(\d+\)$/ })
+    ).not.toBeInTheDocument()
+
+    await user.click(await screen.findByRole("combobox", { name: "Category" }))
+    await user.click(await screen.findByRole("option", { name: "Phones" }))
+    expect(
+      screen.getByRole("heading", { name: /^Samsung \(\d+\)$/ })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("combobox", { name: "Category" }))
+    await user.click(await screen.findByRole("option", { name: "Accessories" }))
+    expect(await screen.findByText("No catalog matches")).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Clear category filter" })
+    )
+    expect(
+      await screen.findByRole("heading", { name: /^Samsung \(\d+\)$/ })
+    ).toBeInTheDocument()
+
+    await user.clear(search)
+    expect(search).toHaveValue("")
+    expect(
+      screen.getByRole("heading", { name: /^Samsung \(\d+\)$/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: /^Apple \(\d+\)$/ })
+    ).not.toBeInTheDocument()
+
+    await user.type(search, "iPhone")
+    expect(await screen.findByText("No catalog matches")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: /^Samsung \(\d+\)$/ })
+    ).not.toBeInTheDocument()
+    const clearSearchButtons = screen.getAllByRole("button", {
+      name: "Clear search",
+    })
+    const emptyClearSearch = clearSearchButtons.find((button) =>
+      button.textContent?.includes("Clear search")
+    )
+    expect(emptyClearSearch).toBeDefined()
+    await user.click(emptyClearSearch!)
+    expect(search).toHaveValue("")
+    expect(
+      screen.getByRole("heading", { name: /^Samsung \(\d+\)$/ })
+    ).toBeInTheDocument()
+
+    await user.type(search, "Galaxy")
+    await user.click(screen.getByRole("combobox", { name: "Brand" }))
+    await user.click(await screen.findByRole("option", { name: "All brands" }))
+    expect(search).toHaveValue("Galaxy")
+    expect(
+      await screen.findByRole("heading", { name: /^Samsung \(\d+\)$/ })
+    ).toBeInTheDocument()
+
+    const samsungTrigger = screen.getByRole("button", {
+      name: "Actions for Samsung brand",
+    })
+    samsungTrigger.focus()
+    await user.keyboard("{Enter}")
+    expect(
+      await screen.findByRole("menuitem", { name: "Show only this brand" })
+    ).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(samsungTrigger).toHaveFocus())
+  })
 })

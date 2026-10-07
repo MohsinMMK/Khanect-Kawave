@@ -36,6 +36,7 @@ import {
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
@@ -70,6 +71,7 @@ import {
   remainingSaleAccessories,
   remainingSaleDevices,
   remainingSaleServices,
+  type RemainingSaleAccessory,
 } from "@/lib/sale-return"
 import {
   buildSettlements,
@@ -78,6 +80,27 @@ import {
   settlementsDraftTotal,
   type SettlementDraft,
 } from "@/lib/settlement"
+
+function accessoryQuantityError(
+  line: RemainingSaleAccessory,
+  name: string,
+  raw: string | undefined
+): string | null {
+  const quantity = (raw ?? "").trim()
+  if (!quantity) {
+    return null
+  }
+  if (!isQuantityString(quantity)) {
+    return `${name}: Accessory qty must be a decimal up to 4 places`
+  }
+  if (line.stock_precision_class === "whole" && !isWholeQuantity(quantity)) {
+    return `${name}: Original whole-stock sale requires an integer accessory qty`
+  }
+  if (qtyExceedsRemaining(quantity, line.remaining)) {
+    return `${name}: Qty exceeds remaining ${line.remaining} for that accessory`
+  }
+  return null
+}
 
 export function SalesWorkspace({
   initialOriginalId,
@@ -670,16 +693,24 @@ export function SalesWorkspace({
                   const name = variant
                     ? `${variant.sku} ${variant.name}`
                     : "Accessory"
+                  const inputId = `sr-acc-${line.variant_id}`
+                  const hintId = `${inputId}-hint`
+                  const errorId = `${inputId}-error`
+                  const error = accessoryQuantityError(
+                    line,
+                    name,
+                    accQty[line.variant_id]
+                  )
                   return (
                     <Field key={line.variant_id}>
-                      <FieldLabel htmlFor={`sr-acc-${line.variant_id}`}>
+                      <FieldLabel htmlFor={inputId}>
                         {name} remaining {line.remaining}
                         {variant?.base_unit_symbol
                           ? ` ${variant.base_unit_symbol}`
                           : ""}
                       </FieldLabel>
                       <Input
-                        id={`sr-acc-${line.variant_id}`}
+                        id={inputId}
                         value={accQty[line.variant_id] ?? ""}
                         onChange={(event) =>
                           setAccQty((current) => ({
@@ -690,14 +721,21 @@ export function SalesWorkspace({
                         autoComplete="off"
                         inputMode="decimal"
                         placeholder="0"
+                        aria-invalid={error ? true : undefined}
+                        aria-describedby={
+                          error ? `${hintId} ${errorId}` : hintId
+                        }
                       />
-                      <FieldDescription>
+                      <FieldDescription id={hintId}>
                         Return qty cannot exceed remaining {line.remaining}
                         {variant?.base_unit_symbol
                           ? ` ${variant.base_unit_symbol}`
                           : ""}
                         .
                       </FieldDescription>
+                      {error ? (
+                        <FieldError id={errorId}>{error}</FieldError>
+                      ) : null}
                     </Field>
                   )
                 })}

@@ -234,10 +234,21 @@ export function DevicesListPage() {
     () => devices.data?.pages.flatMap((page: DevicePage) => page.items) ?? [],
     [devices.data]
   )
+  // An explicit selection resolves only that ID. When the selected record is
+  // absent from the current results the pane stays unavailable instead of
+  // falling back to another row. Only an untouched (null) selection keeps
+  // the wide initial first-row default.
   const selectedDevice =
-    (hasDetailPane || compactSelection
-      ? visibleDevices.find((device) => device.id === selectedDeviceId)
-      : null) ?? (hasDetailPane ? (visibleDevices[0] ?? null) : null)
+    selectedDeviceId === null
+      ? hasDetailPane
+        ? (visibleDevices[0] ?? null)
+        : null
+      : hasDetailPane || compactSelection
+        ? (visibleDevices.find((device) => device.id === selectedDeviceId) ??
+          null)
+        : null
+  const explicitDeviceMissing =
+    hasDetailPane && selectedDeviceId !== null && selectedDevice === null
   const selectedIdentity = selectedDevice
     ? catalogIdentity(selectedDevice, variantsById, productsById)
     : null
@@ -611,6 +622,34 @@ export function DevicesListPage() {
                   setCompactSelection(false)
                 }}
               />
+              {explicitDeviceMissing ? (
+                <RecordPanel
+                  aria-label="Selected device details"
+                  render={<aside />}
+                  className="flex min-h-[30rem] min-w-0 flex-col"
+                >
+                  <div className="shrink-0 border-b px-5 py-4 sm:px-6">
+                    <h2 className="font-heading text-lg font-semibold">
+                      Device details
+                    </h2>
+                  </div>
+                  <Empty>
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <HugeiconsIcon
+                          icon={SmartPhone01Icon}
+                          aria-hidden="true"
+                        />
+                      </EmptyMedia>
+                      <EmptyTitle>Selected device unavailable</EmptyTitle>
+                      <EmptyDescription>
+                        This device is no longer in the current results. Choose
+                        a listed record to inspect it.
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                </RecordPanel>
+              ) : null}
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
               <span>

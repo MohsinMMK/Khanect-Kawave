@@ -54,7 +54,7 @@ use crate::domain::trade_in::{TradeInRequest, post_trade_in};
 use crate::domain::transaction_date::DatedRequest;
 use crate::domain::warranty::{
     ClaimPatch, ClaimWrite, PolicyWrite, create_claim, create_policy, list_claim_page, list_claims,
-    list_device_warranties, list_policies, patch_claim,
+    list_device_warranties, list_policies, list_warranty_snapshot_page, patch_claim,
 };
 use crate::error::AppError;
 
@@ -1073,6 +1073,36 @@ pub async fn device_warranties(
     let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(list_device_warranties(pool, None).await?).unwrap(),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WarrantySnapshotPageQuery {
+    pub search: Option<String>,
+    pub status: Option<String>,
+    pub cursor: Option<String>,
+    pub limit: Option<i64>,
+}
+
+pub async fn device_warranties_page(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<WarrantySnapshotPageQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    staff(&user)?;
+    Ok(Json(
+        serde_json::to_value(
+            list_warranty_snapshot_page(
+                &__tenant_pool,
+                query.search.as_deref(),
+                query.status.as_deref(),
+                query.cursor.as_deref(),
+                query.limit.unwrap_or(50),
+            )
+            .await?,
+        )
+        .unwrap(),
     ))
 }
 

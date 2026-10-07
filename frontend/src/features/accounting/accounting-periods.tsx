@@ -1,5 +1,5 @@
 import { useBusinessAction } from "@/lib/use-business-action"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -18,8 +18,9 @@ import { QueryGate } from "@/components/query-state"
 import { RecordsTable } from "@/components/records-table"
 import { StatusBadge } from "@/components/staff-status"
 import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { errorMessage, requiredTrimmed } from "@/components/form-utils"
 import {
   closePeriod,
   createPeriod,
@@ -30,9 +31,11 @@ import { keys } from "@/lib/query-keys"
 
 export function PeriodsPanel({
   initialCreating = false,
+  onBusyChange,
 }: {
   initialCreating?: boolean
-}) {
+  onBusyChange?: (busy: boolean) => void
+} = {}) {
   const businessAction = useBusinessAction()
 
   const queryClient = useQueryClient()
@@ -41,19 +44,113 @@ export function PeriodsPanel({
   const [name, setName] = useState("")
   const [start, setStart] = useState("")
   const [end, setEnd] = useState("")
+  const [createPending, setCreatePending] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const [closeTarget, setCloseTarget] = useState<{
+    id: string
+    name: string
+  } | null>(null)
+  const [closePending, setClosePending] = useState(false)
+  const [closeError, setCloseError] = useState<string | null>(null)
+  const [reopenId, setReopenId] = useState<string | null>(null)
+  const [reopenError, setReopenError] = useState<string | null>(null)
+  const [reopenErrorId, setReopenErrorId] = useState<string | null>(null)
+  const busy = createPending || closePending || reopenId !== null
+  useEffect(() => {
+    onBusyChange?.(busy)
+  }, [busy, onBusyChange])
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange])
+
+  async function submitCreate() {
+    if (busy) return
+    const nameError = requiredTrimmed(name, "Period name")
+    if (nameError) {
+      setCreateError(nameError)
+      return
+    }
+    if (!start || !end) {
+      setCreateError("Start and end dates are required")
+      return
+    }
+    if (start > end) {
+      setCreateError("End date must be on or after the start date")
+      return
+    }
+    setCreateError(null)
+    setCreatePending(true)
+    try {
+      const trimmedName = name.trim()
+      await businessAction(() =>
+        createPeriod({ name: trimmedName, starts_on: start, ends_on: end })
+      )
+      toast.success("Period opened")
+      setName("")
+      setStart("")
+      setEnd("")
+      setCreating(false)
+      void queryClient.invalidateQueries({
+        queryKey: keys.periods,
+      })
+    } catch (cause) {
+      setCreateError(errorMessage(cause))
+    } finally {
+      setCreatePending(false)
+    }
+  }
+
+  async function submitClose(id: string) {
+    if (closePending) return
+    setCloseError(null)
+    setClosePending(true)
+    try {
+      await businessAction(() => closePeriod(id))
+      toast.success("Period closed")
+      setCloseTarget(null)
+      void queryClient.invalidateQueries({
+        queryKey: keys.periods,
+      })
+    } catch (cause) {
+      setCloseError(errorMessage(cause))
+    } finally {
+      setClosePending(false)
+    }
+  }
+
+  async function submitReopen(id: string) {
+    if (busy) return
+    setReopenError(null)
+    setReopenErrorId(null)
+    setReopenId(id)
+    try {
+      await businessAction(() => reopenPeriod(id))
+      toast.success("Period reopened")
+      void queryClient.invalidateQueries({
+        queryKey: keys.periods,
+      })
+    } catch (cause) {
+      setReopenError(errorMessage(cause))
+      setReopenErrorId(id)
+    } finally {
+      setReopenId(null)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4">
       {!creating ? (
         <div className="flex justify-end">
-          <Button type="button" onClick={() => setCreating(true)}>
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => setCreating(true)}
+          >
             New period
           </Button>
         </div>
       ) : null}
 
       {creating ? (
-        <section className="grid gap-3 sm:grid-cols-3">
+        <section aria-label="New period" className="grid gap-3 sm:grid-cols-3">
           <header className="flex flex-col gap-1 sm:col-span-full">
             <h2 className="font-heading text-lg font-semibold">New period</h2>
             <p className="text-sm text-muted-foreground">
@@ -65,7 +162,13 @@ export function PeriodsPanel({
             <Input
               id="p-name"
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              disabled={busy}
+              aria-invalid={createError !== null}
+              aria-describedby={createError ? "period-form-error" : undefined}
+              onChange={(event) => {
+                setName(event.target.value)
+                setCreateError(null)
+              }}
             />
           </Field>
           <Field>
@@ -74,7 +177,13 @@ export function PeriodsPanel({
               id="p-start"
               type="date"
               value={start}
-              onChange={(event) => setStart(event.target.value)}
+              disabled={busy}
+              aria-invalid={createError !== null}
+              aria-describedby={createError ? "period-form-error" : undefined}
+              onChange={(event) => {
+                setStart(event.target.value)
+                setCreateError(null)
+              }}
             />
           </Field>
           <Field>
@@ -83,32 +192,36 @@ export function PeriodsPanel({
               id="p-end"
               type="date"
               value={end}
-              onChange={(event) => setEnd(event.target.value)}
+              disabled={busy}
+              aria-invalid={createError !== null}
+              aria-describedby={createError ? "period-form-error" : undefined}
+              onChange={(event) => {
+                setEnd(event.target.value)
+                setCreateError(null)
+              }}
             />
           </Field>
+          {createError ? (
+            <FieldError id="period-form-error" className="sm:col-span-3">
+              {createError}
+            </FieldError>
+          ) : null}
           <div className="flex flex-wrap gap-2 sm:col-span-3">
             <Button
               type="button"
-              onClick={async () => {
-                await businessAction(() =>
-                  createPeriod({ name, starts_on: start, ends_on: end })
-                )
-                toast.success("Period opened")
-                setName("")
-                setStart("")
-                setEnd("")
-                setCreating(false)
-                void queryClient.invalidateQueries({
-                  queryKey: keys.periods,
-                })
-              }}
+              disabled={busy}
+              onClick={() => void submitCreate()}
             >
-              Open period
+              {createPending ? "Opening…" : "Open period"}
             </Button>
             <Button
               type="button"
               variant="outline"
-              onClick={() => setCreating(false)}
+              disabled={busy}
+              onClick={() => {
+                setCreating(false)
+                setCreateError(null)
+              }}
             >
               Cancel
             </Button>
@@ -139,56 +252,80 @@ export function PeriodsPanel({
               {
                 id: "act",
                 header: "",
+                kind: "actions",
                 cell: (row) => (
-                  <div className="flex gap-2">
-                    {row.status === "open" ? (
-                      <AlertDialog>
-                        <AlertDialogTrigger
-                          render={<Button size="sm" variant="outline" />}
+                  <div className="flex flex-col gap-2">
+                    <div className="flex gap-2">
+                      {row.status === "open" ? (
+                        <AlertDialog
+                          open={closeTarget?.id === row.id}
+                          onOpenChange={(next) => {
+                            if (closePending) return
+                            if (!next) {
+                              setCloseTarget(null)
+                              setCloseError(null)
+                            } else {
+                              setCloseTarget({ id: row.id, name: row.name })
+                            }
+                          }}
                         >
-                          Close
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>
-                              Close {row.name}?
-                            </AlertDialogTitle>
-                            <AlertDialogDescription>
-                              Closed periods block posting. You can reopen later
-                              from this list.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                              onClick={async () => {
-                                await businessAction(() => closePeriod(row.id))
-                                toast.success("Period closed")
-                                void queryClient.invalidateQueries({
-                                  queryKey: keys.periods,
-                                })
-                              }}
-                            >
-                              Close period
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={async () => {
-                          await businessAction(() => reopenPeriod(row.id))
-                          toast.success("Period reopened")
-                          void queryClient.invalidateQueries({
-                            queryKey: keys.periods,
-                          })
-                        }}
-                      >
-                        Reopen
-                      </Button>
-                    )}
+                          <AlertDialogTrigger
+                            disabled={busy}
+                            render={<Button size="sm" variant="outline" />}
+                          >
+                            Close
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>
+                                Close {row.name}?
+                              </AlertDialogTitle>
+                              <AlertDialogDescription>
+                                Closed periods block posting. You can reopen
+                                later from this list.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            {closeError && closeTarget?.id === row.id ? (
+                              <p
+                                role="alert"
+                                className="text-sm text-destructive"
+                              >
+                                {closeError}
+                              </p>
+                            ) : null}
+                            <AlertDialogFooter>
+                              <AlertDialogCancel disabled={closePending}>
+                                Cancel
+                              </AlertDialogCancel>
+                              <AlertDialogAction
+                                disabled={closePending}
+                                onClick={() => void submitClose(row.id)}
+                              >
+                                {closePending && closeTarget?.id === row.id
+                                  ? "Closing…"
+                                  : "Close period"}
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void submitReopen(row.id)}
+                        >
+                          {reopenId === row.id ? "Reopening…" : "Reopen"}
+                        </Button>
+                      )}
+                    </div>
+                    {reopenError &&
+                    reopenErrorId === row.id &&
+                    row.status !== "open" ? (
+                      <p role="alert" className="text-sm text-destructive">
+                        {reopenError}
+                      </p>
+                    ) : null}
                   </div>
                 ),
               },

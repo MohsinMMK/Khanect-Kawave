@@ -353,7 +353,11 @@ Money documents cannot use `on_account`. Allocation cannot exceed open amounts (
 
 `GET /api/devices/{id}` includes `warranties[]` snapshots (`not_legal_guidance=true`). Cashier list/detail responses set `acquisition_cost` and `current_cost` to null. Owner/accountant receive both cost fields.
 
-`GET /api/device-warranties` staff list of device snapshots for claim notes.
+`GET /api/device-warranties` staff legacy list of device snapshots for claim notes, capped at 200 records.
+
+`GET /api/device-warranties/page?search=&status=&cursor=&limit=` is a staff read against the authenticated selected-business pool. It returns `{items: [{snapshot: DeviceWarrantyView, device: {id, identifiers}}], next_cursor}` with saved coverage/status/dates and cost-free device identity. It has no global or per-device 200-record cap. `limit` defaults to 50 and must be 1–100; `status` is `none`, `active`, `expired` or `voided`. Trimmed, case-insensitive literal substring search (up to 200 UTF-8 bytes) matches saved coverage or identifier type/value/manufacturer scope, not the current policy text. `%` and `_` are literal, not wildcards. Filters apply before newest-first `(created_at, id)` cursor paging; identifier context is fetched in one batch, not per record.
+
+Pass a URL-encoded returned cursor with unchanged search/status; reset it when filters change. Page size may change without resetting that position. Invalid status, cursor or limit receives 400. Device context omits acquisition/current costs for every role. The legacy endpoint and claim posting/active-warranty validation remain unchanged; snapshot reads retain `not_legal_guidance=true`.
 
 `POST /api/devices/{id}/identifier-corrections` `{identifier_id, new_value, manufacturer_scope, reason}` — audit row; uniqueness still enforced.
 
@@ -464,6 +468,8 @@ See [Development](development.md). CLI `khanect-bootstrap` with `KHANECT_BOOTSTR
 Preview returns `preview_token`, `row_count`, and row-numbered `issues`. Commit adds the same `preview_token` and an `idempotency_key` (1–80 characters). It revalidates under a transaction/table lock, creates all parties with audit events, and records the result in `party_import_commits`. Any invalid row aborts the batch. Repeating an actor/key/payload returns the original count with `replayed: true`; changing the payload for a used key returns conflict.
 
 The browser accepts UTF-8 CSV and one-sheet XLSX up to 5 MB. Party columns are `display_name,role,notes`, with role `customer`, `supplier`, or `both`. Catalog Excel imports use the existing catalog template and preview/commit API. Keep SKU and barcode cells as text; numeric Excel identifiers are rejected to prevent loss of leading zeroes. Legacy XLS, multi-sheet workbooks and arbitrary file formats are unsupported.
+
+The shared browser CSV parser accepts a leading UTF-8 BOM, escaped quotes and quoted multiline values. It rejects trailing characters after a closing quote, including a bare-CR bypass; CRLF remains valid. Blank records do not consume the 500-data-row limit, and diagnostics retain physical source-line numbers across blank/multiline records. The parser bounds nonblank records while reading rather than silently truncating an oversized batch. This is client parsing only; preview/commit validation and atomic server writes remain authoritative.
 
 
 ## Managed business access upgrade (S1)

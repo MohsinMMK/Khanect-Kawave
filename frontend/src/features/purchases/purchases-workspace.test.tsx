@@ -109,14 +109,17 @@ const purchase = {
   original_on_account: "0.00",
 }
 
-function renderPurchases() {
+function renderPurchases(options?: {
+  fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>
+}) {
   const legacyFetch = globalThis.fetch
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input)
+      if (options?.fetchImpl) return options.fetchImpl(url, init)
       if (input.endsWith("/api/transaction-date"))
         return json(foundationDateReadiness("2026-01-15"))
-      const url = String(input)
       if (url.includes("/api/documents/page?")) {
         const params = new URL(url, "http://localhost").searchParams
         const scope = params.get("scope") ?? "purchases"
@@ -202,11 +205,12 @@ function renderPurchases() {
     routeTree: rootRoute.addChildren([purchasesRoute, documentRoute]),
     history: createMemoryHistory({ initialEntries: ["/purchases"] }),
   })
-  return render(
+  const renderResult = render(
     <SidebarProvider>
       <RouterProvider router={router} />
     </SidebarProvider>
   )
+  return Object.assign(renderResult, { queryClient, router })
 }
 
 describe("PurchasesWorkspace", () => {
@@ -1281,5 +1285,842 @@ describe("PurchasesWorkspace", () => {
     expect(printableReceipt).toHaveTextContent("351234567890123")
     expect(printableReceipt).toHaveTextContent("351234567890124")
     expect(printableReceipt).toHaveTextContent("PRINT-SERIAL")
+  })
+
+  it("explicit purchase selection shows unavailable instead of substituting another bill", async () => {
+    const originalMatchMedia = window.matchMedia
+    window.matchMedia = ((query: string) => {
+      const minimum = query.match(/min-width:\s*(\d+)px/)
+      return {
+        matches: minimum ? 1280 >= Number(minimum[1]) : false,
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      } as MediaQueryList
+    }) as typeof window.matchMedia
+    try {
+      expect(window.innerWidth).toBeGreaterThanOrEqual(1280)
+      expect(window.matchMedia("(min-width: 1280px)").matches).toBe(true)
+      const billDoc = (id: string, docNumber: string, postedAt: string) => ({
+        ...purchase,
+        id,
+        doc_number: docNumber,
+        doc_type: "supplier_purchase",
+        status: "posted",
+        party_id: "supplier-1",
+        party_name: "Gulf Mobile Trading",
+        posted_at: postedAt,
+      })
+      const minuteStamp = (minute: number) =>
+        `2026-01-01T00:${String(minute).padStart(2, "0")}:00Z`
+      const middleRows = Array.from({ length: 48 }, (_, index) =>
+        billDoc(
+          `po-m-${index}`,
+          `PO-M-${String(index).padStart(2, "0")}`,
+          minuteStamp(index + 1)
+        )
+      )
+      const rowB = billDoc("po-b", "PO-B-FIRST", minuteStamp(49))
+      const rowA = billDoc("po-a", "PO-A-LAST", minuteStamp(0))
+      const rowC = billDoc("po-c", "PO-C-NEWER", minuteStamp(50))
+      const initialComplete = [rowB, ...middleRows, rowA]
+      const refreshedComplete = [rowC, rowB, ...middleRows, rowA]
+      expect(initialComplete).toHaveLength(50)
+      expect(refreshedComplete).toHaveLength(51)
+      expect(refreshedComplete.findIndex((row) => row.id === "po-a")).toBe(50)
+      const docsById = new Map<string, ReturnType<typeof billDoc>>()
+      for (const row of [...initialComplete, rowC]) docsById.set(row.id, row)
+      expect(docsById.has("po-a")).toBe(true)
+      expect(Array.isArray(docsById.get("po-a")?.lines)).toBe(true)
+      expect(Array.isArray(docsById.get("po-b")?.lines)).toBe(true)
+      expect(Array.isArray(docsById.get("po-c")?.lines)).toBe(true)
+      let phase = 0
+      const requests: { method: string; url: string }[] = []
+      const pageParams: Record<string, string | null>[] = []
+      const allowedPageKeys = [
+        "scope",
+        "search",
+        "date_from",
+        "date_to",
+        "oldest_first",
+        "offset",
+        "limit",
+      ]
+      const normalizePageParams = (url: string) => {
+        const params = new URL(url, "http://localhost").searchParams
+        params.forEach((_, key) => {
+          if (!allowedPageKeys.includes(key))
+            throw new Error(`unsupported page param: ${key}`)
+        })
+        return {
+          scope: params.get("scope"),
+          search: params.get("search") ?? "",
+          date_from: params.get("date_from"),
+          date_to: params.get("date_to"),
+          oldest_first: params.get("oldest_first"),
+          offset: params.get("offset"),
+          limit: params.get("limit"),
+        }
+      }
+      const expectedPageParams = {
+        scope: "purchases",
+        search: "",
+        date_from: null,
+        date_to: null,
+        oldest_first: "false",
+        offset: "0",
+        limit: "50",
+      }
+      const servePage = (url: string) => {
+        pageParams.push(normalizePageParams(url))
+        const whole = phase === 0 ? initialComplete : refreshedComplete
+        const ordered = [...whole].sort((left, right) =>
+          (right.posted_at ?? "").localeCompare(left.posted_at ?? "")
+        )
+        const offset = Number(pageParams[pageParams.length - 1].offset ?? 0)
+        const limit = Number(pageParams[pageParams.length - 1].limit ?? 50)
+        return json({
+          rows: ordered.slice(offset, offset + limit),
+          has_more: whole.length > offset + limit,
+        })
+      }
+      const { queryClient } = renderPurchases({
+        fetchImpl: async (url: string, init?: RequestInit) => {
+          const method = init?.method ?? "GET"
+          requests.push({ method, url })
+          if (method !== "GET")
+            return json(
+              { error: { code: "method_not_allowed", message: url } },
+              405
+            )
+          if (url.endsWith("/api/transaction-date"))
+            return json(foundationDateReadiness("2026-01-15"))
+          if (url.includes("/api/documents/page?")) return servePage(url)
+          if (url.endsWith("/api/parties"))
+            return json([
+              {
+                id: "supplier-1",
+                display_name: "Gulf Mobile Trading",
+                is_supplier: true,
+                is_customer: false,
+                is_active: true,
+                notes: "",
+              },
+            ])
+          if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
+            return json([
+              {
+                id: "per1",
+                name: "January",
+                status: "open",
+                starts_on: "2026-01-01",
+                ends_on: "2026-01-31",
+              },
+            ])
+          if (url.endsWith("/api/variants")) return json([])
+          if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+          if (url.includes("/api/devices")) return json([])
+          if (url.endsWith("/api/cash-sessions")) return json([])
+          const returnsMatch = url.match(/\/api\/documents\/([^/]+)\/returns$/)
+          if (returnsMatch) return json([])
+          const detailMatch = url.match(/\/api\/documents\/([^/?]+)$/)
+          if (detailMatch && docsById.has(detailMatch[1]))
+            return json(docsById.get(detailMatch[1]))
+          if (url.includes("/api/documents?doc_type=supplier_purchase"))
+            return json(phase === 0 ? initialComplete : refreshedComplete)
+          if (url.includes("/api/documents?doc_type=")) return json([])
+          return json({ error: { code: "not_found", message: url } }, 404)
+        },
+      })
+      const detailGets = (id: string) =>
+        requests.filter((entry) => entry.url.endsWith(`/api/documents/${id}`))
+      const returnsGets = (id: string) =>
+        requests.filter((entry) =>
+          entry.url.endsWith(`/api/documents/${id}/returns`)
+        )
+      const cachedDocument = (id: string) => {
+        const entry = queryClient
+          .getQueryCache()
+          .getAll()
+          .find(
+            (candidate) =>
+              Array.isArray(candidate.queryKey) &&
+              candidate.queryKey.includes("one") &&
+              candidate.queryKey.includes(id)
+          )
+        return entry?.state.data as
+          | { id?: string; lines?: unknown[] }
+          | undefined
+      }
+      const user = userEvent.setup()
+      await screen.findByRole("button", { name: "View PO-B-FIRST" })
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill PO-B-FIRST" })
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.getByRole("button", { name: "View PO-B-FIRST" })
+      ).toHaveAttribute("aria-pressed", "true")
+      await waitFor(() => {
+        expect(detailGets("po-b").length).toBeGreaterThan(0)
+        expect(returnsGets("po-b").length).toBeGreaterThan(0)
+      })
+      await waitFor(() => {
+        expect(cachedDocument("po-b")?.id).toBe("po-b")
+      })
+      expect(Array.isArray(cachedDocument("po-b")?.lines)).toBe(true)
+      expect(pageParams.length).toBeGreaterThan(0)
+      expect(pageParams[0]).toEqual(expectedPageParams)
+      const initialParams = pageParams[0]
+      await user.click(screen.getByRole("button", { name: "View PO-A-LAST" }))
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill PO-A-LAST" })
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.getByRole("button", { name: "View PO-A-LAST" })
+      ).toHaveAttribute("aria-pressed", "true")
+      await waitFor(() => {
+        expect(detailGets("po-a").length).toBeGreaterThan(0)
+        expect(returnsGets("po-a").length).toBeGreaterThan(0)
+      })
+      await waitFor(() => {
+        expect(cachedDocument("po-a")?.id).toBe("po-a")
+      })
+      const pageKey = queryClient
+        .getQueryCache()
+        .getAll()
+        .map((entry) => entry.queryKey)
+        .find((key) => Array.isArray(key) && key.includes("pages"))
+      expect(pageKey).toBeDefined()
+      const activePageKey = pageKey as readonly unknown[]
+      phase = 1
+      await queryClient.invalidateQueries({ queryKey: activePageKey })
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill unavailable" })
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.queryByRole("region", { name: /^Bill PO-/ })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Start supplier return" })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "View PO-B-FIRST" })
+      ).toHaveAttribute("aria-pressed", "false")
+      expect(
+        screen.getByRole("button", { name: "View PO-C-NEWER" })
+      ).toHaveAttribute("aria-pressed", "false")
+      expect(detailGets("po-c")).toHaveLength(0)
+      expect(returnsGets("po-c")).toHaveLength(0)
+      expect(docsById.has("po-a")).toBe(true)
+      await user.click(screen.getByRole("button", { name: "Load more" }))
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill PO-A-LAST" })
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.getByRole("button", { name: "View PO-A-LAST" })
+      ).toHaveAttribute("aria-pressed", "true")
+      await waitFor(() => {
+        expect(cachedDocument("po-a")?.id).toBe("po-a")
+      })
+      await user.click(screen.getByRole("button", { name: "View PO-C-NEWER" }))
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill PO-C-NEWER" })
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.getByRole("button", { name: "View PO-C-NEWER" })
+      ).toHaveAttribute("aria-pressed", "true")
+      await waitFor(() => {
+        expect(detailGets("po-c").length).toBeGreaterThan(0)
+        expect(returnsGets("po-c").length).toBeGreaterThan(0)
+      })
+      await waitFor(() => {
+        expect(cachedDocument("po-c")?.id).toBe("po-c")
+      })
+      expect(Array.isArray(cachedDocument("po-c")?.lines)).toBe(true)
+      const loadMoreEntry = pageParams.find((params) => params.offset === "50")
+      expect(loadMoreEntry).toEqual({ ...initialParams, offset: "50" })
+      for (const params of pageParams) {
+        if (params.offset === "50")
+          expect(params).toEqual({ ...initialParams, offset: "50" })
+        else expect(params).toEqual(initialParams)
+      }
+      await user.click(
+        screen.getByRole("button", { name: "Start supplier return" })
+      )
+      const origin = await screen.findByLabelText("Original purchase")
+      expect(origin).toHaveTextContent("PO-C-NEWER")
+      expect(origin).not.toHaveTextContent("PO-A-LAST")
+      expect(requests.length).toBeGreaterThan(0)
+      expect(requests.every((entry) => entry.method === "GET")).toBe(true)
+    } finally {
+      window.matchMedia = originalMatchMedia
+    }
+  })
+
+  it("explicit purchase selection keeps null first-row default deliberate after refresh", async () => {
+    const originalMatchMedia = window.matchMedia
+    window.matchMedia = ((query: string) =>
+      ({
+        matches: query.includes("min-width")
+          ? 1280 >= Number(query.match(/min-width:\s*(\d+)px/)?.[1] ?? 9999)
+          : false,
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }) as MediaQueryList) as typeof window.matchMedia
+    try {
+      const bill = (id: string, docNumber: string, postedAt: string) => ({
+        ...purchase,
+        id,
+        doc_number: docNumber,
+        doc_type: "supplier_purchase",
+        status: "posted",
+        party_id: "supplier-1",
+        party_name: "Gulf Mobile Trading",
+        posted_at: postedAt,
+      })
+      const rows0 = [
+        bill("po-g1b", "PO-G1-B", "2026-01-02T00:00:00Z"),
+        bill("po-g1a", "PO-G1-A", "2026-01-01T00:00:00Z"),
+      ]
+      const rows1 = [
+        bill("po-g1c", "PO-G1-C", "2026-01-03T00:00:00Z"),
+        ...rows0,
+      ]
+      const docsById = new Map(rows1.map((row) => [row.id, row] as const))
+      let phase = 0
+      const requests: { method: string; url: string }[] = []
+      const { queryClient } = renderPurchases({
+        fetchImpl: async (url: string, init?: RequestInit) => {
+          const method = init?.method ?? "GET"
+          requests.push({ method, url })
+          if (method !== "GET")
+            return json(
+              { error: { code: "method_not_allowed", message: url } },
+              405
+            )
+          if (url.endsWith("/api/transaction-date"))
+            return json(foundationDateReadiness("2026-01-15"))
+          if (url.includes("/api/documents/page?")) {
+            const params = new URL(url, "http://localhost").searchParams
+            const whole = phase === 0 ? rows0 : rows1
+            const ordered = [...whole].sort((left, right) =>
+              (right.posted_at ?? "").localeCompare(left.posted_at ?? "")
+            )
+            const offset = Number(params.get("offset") ?? 0)
+            const limit = Number(params.get("limit") ?? 50)
+            return json({
+              rows: ordered.slice(offset, offset + limit),
+              has_more: whole.length > offset + limit,
+            })
+          }
+          if (url.endsWith("/api/parties")) return json([])
+          if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
+            return json([])
+          if (url.endsWith("/api/variants")) return json([])
+          if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+          if (url.includes("/api/devices")) return json([])
+          if (url.endsWith("/api/cash-sessions")) return json([])
+          if (/\/api\/documents\/[^/]+\/returns$/.test(url)) return json([])
+          const detailMatch = url.match(/\/api\/documents\/([^/?]+)$/)
+          if (detailMatch && docsById.has(detailMatch[1]))
+            return json(docsById.get(detailMatch[1]))
+          if (url.includes("/api/documents?doc_type=")) return json([])
+          return json({ error: { code: "not_found", message: url } }, 404)
+        },
+      })
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill PO-G1-B" })
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.getByRole("button", { name: "View PO-G1-B" })
+      ).toHaveAttribute("aria-pressed", "true")
+      const pageKey = queryClient
+        .getQueryCache()
+        .getAll()
+        .map((entry) => entry.queryKey)
+        .find((key) => Array.isArray(key) && key.includes("pages"))
+      expect(pageKey).toBeDefined()
+      phase = 1
+      await queryClient.invalidateQueries({
+        queryKey: pageKey as readonly unknown[],
+      })
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill PO-G1-C" })
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.getByRole("button", { name: "View PO-G1-C" })
+      ).toHaveAttribute("aria-pressed", "true")
+      expect(
+        screen.queryByRole("region", { name: "Bill unavailable" })
+      ).not.toBeInTheDocument()
+      expect(requests.every((entry) => entry.method === "GET")).toBe(true)
+    } finally {
+      window.matchMedia = originalMatchMedia
+    }
+  })
+
+  it("explicit purchase selection survives reorder while still loaded", async () => {
+    const originalMatchMedia = window.matchMedia
+    window.matchMedia = ((query: string) =>
+      ({
+        matches: query.includes("min-width")
+          ? 1280 >= Number(query.match(/min-width:\s*(\d+)px/)?.[1] ?? 9999)
+          : false,
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }) as MediaQueryList) as typeof window.matchMedia
+    try {
+      const bill = (id: string, docNumber: string, postedAt: string) => ({
+        ...purchase,
+        id,
+        doc_number: docNumber,
+        doc_type: "supplier_purchase",
+        status: "posted",
+        party_id: "supplier-1",
+        party_name: "Gulf Mobile Trading",
+        posted_at: postedAt,
+      })
+      const rowX = bill("po-g2x", "PO-G2-X", "2026-01-03T00:00:00Z")
+      const rowA = bill("po-g2a", "PO-G2-A", "2026-01-02T00:00:00Z")
+      const rowY = bill("po-g2y", "PO-G2-Y", "2026-01-01T00:00:00Z")
+      const rowZ = bill("po-g2z", "PO-G2-Z", "2026-01-04T00:00:00Z")
+      const rows0 = [rowX, rowA, rowY]
+      const rows1 = [rowZ, rowX, rowA, rowY]
+      const docsById = new Map(rows1.map((row) => [row.id, row] as const))
+      let phase = 0
+      const requests: { method: string; url: string }[] = []
+      const { queryClient } = renderPurchases({
+        fetchImpl: async (url: string, init?: RequestInit) => {
+          const method = init?.method ?? "GET"
+          requests.push({ method, url })
+          if (method !== "GET")
+            return json(
+              { error: { code: "method_not_allowed", message: url } },
+              405
+            )
+          if (url.endsWith("/api/transaction-date"))
+            return json(foundationDateReadiness("2026-01-15"))
+          if (url.includes("/api/documents/page?")) {
+            const params = new URL(url, "http://localhost").searchParams
+            const whole = phase === 0 ? rows0 : rows1
+            const ordered = [...whole].sort((left, right) =>
+              (right.posted_at ?? "").localeCompare(left.posted_at ?? "")
+            )
+            const offset = Number(params.get("offset") ?? 0)
+            const limit = Number(params.get("limit") ?? 50)
+            return json({
+              rows: ordered.slice(offset, offset + limit),
+              has_more: whole.length > offset + limit,
+            })
+          }
+          if (url.endsWith("/api/parties")) return json([])
+          if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
+            return json([])
+          if (url.endsWith("/api/variants")) return json([])
+          if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+          if (url.includes("/api/devices")) return json([])
+          if (url.endsWith("/api/cash-sessions")) return json([])
+          if (/\/api\/documents\/[^/]+\/returns$/.test(url)) return json([])
+          const detailMatch = url.match(/\/api\/documents\/([^/?]+)$/)
+          if (detailMatch && docsById.has(detailMatch[1]))
+            return json(docsById.get(detailMatch[1]))
+          if (url.includes("/api/documents?doc_type=")) return json([])
+          return json({ error: { code: "not_found", message: url } }, 404)
+        },
+      })
+      const user = userEvent.setup()
+      await user.click(
+        await screen.findByRole("button", { name: "View PO-G2-A" })
+      )
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill PO-G2-A" })
+        ).toBeInTheDocument()
+      })
+      const pageKey = queryClient
+        .getQueryCache()
+        .getAll()
+        .map((entry) => entry.queryKey)
+        .find((key) => Array.isArray(key) && key.includes("pages"))
+      expect(pageKey).toBeDefined()
+      phase = 1
+      await queryClient.invalidateQueries({
+        queryKey: pageKey as readonly unknown[],
+      })
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "View PO-G2-Z" })
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.getByRole("region", { name: "Bill PO-G2-A" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "View PO-G2-A" })
+      ).toHaveAttribute("aria-pressed", "true")
+      expect(
+        screen.getByRole("button", { name: "View PO-G2-Z" })
+      ).toHaveAttribute("aria-pressed", "false")
+      expect(
+        screen.queryByRole("region", { name: "Bill unavailable" })
+      ).not.toBeInTheDocument()
+      expect(requests.every((entry) => entry.method === "GET")).toBe(true)
+    } finally {
+      window.matchMedia = originalMatchMedia
+    }
+  })
+
+  it("explicit purchase selection opens no substitute sheet on phones", async () => {
+    const originalWidth = window.innerWidth
+    const originalMatchMedia = window.matchMedia
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    })
+    window.matchMedia = (() =>
+      ({
+        matches: false,
+        media: "",
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }) as MediaQueryList) as typeof window.matchMedia
+    try {
+      const bill = (id: string, docNumber: string, postedAt: string) => ({
+        ...purchase,
+        id,
+        doc_number: docNumber,
+        doc_type: "supplier_purchase",
+        status: "posted",
+        party_id: "supplier-1",
+        party_name: "Gulf Mobile Trading",
+        posted_at: postedAt,
+      })
+      const rows0 = [
+        bill("po-g3b", "PO-G3-B", "2026-01-02T00:00:00Z"),
+        bill("po-g3a", "PO-G3-A", "2026-01-01T00:00:00Z"),
+      ]
+      const rows1 = [
+        bill("po-g3c", "PO-G3-C", "2026-01-03T00:00:00Z"),
+        bill("po-g3b", "PO-G3-B", "2026-01-02T00:00:00Z"),
+      ]
+      const docsById = new Map(
+        [...rows0, ...rows1].map((row) => [row.id, row] as const)
+      )
+      let phase = 0
+      const requests: { method: string; url: string }[] = []
+      const { queryClient } = renderPurchases({
+        fetchImpl: async (url: string, init?: RequestInit) => {
+          const method = init?.method ?? "GET"
+          requests.push({ method, url })
+          if (method !== "GET")
+            return json(
+              { error: { code: "method_not_allowed", message: url } },
+              405
+            )
+          if (url.endsWith("/api/transaction-date"))
+            return json(foundationDateReadiness("2026-01-15"))
+          if (url.includes("/api/documents/page?")) {
+            const params = new URL(url, "http://localhost").searchParams
+            const whole = phase === 0 ? rows0 : rows1
+            const ordered = [...whole].sort((left, right) =>
+              (right.posted_at ?? "").localeCompare(left.posted_at ?? "")
+            )
+            const offset = Number(params.get("offset") ?? 0)
+            const limit = Number(params.get("limit") ?? 50)
+            return json({
+              rows: ordered.slice(offset, offset + limit),
+              has_more: whole.length > offset + limit,
+            })
+          }
+          if (url.endsWith("/api/parties")) return json([])
+          if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
+            return json([])
+          if (url.endsWith("/api/variants")) return json([])
+          if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+          if (url.includes("/api/devices")) return json([])
+          if (url.endsWith("/api/cash-sessions")) return json([])
+          if (/\/api\/documents\/[^/]+\/returns$/.test(url)) return json([])
+          const detailMatch = url.match(/\/api\/documents\/([^/?]+)$/)
+          if (detailMatch && docsById.has(detailMatch[1]))
+            return json(docsById.get(detailMatch[1]))
+          if (url.includes("/api/documents?doc_type=")) return json([])
+          return json({ error: { code: "not_found", message: url } }, 404)
+        },
+      })
+      const user = userEvent.setup()
+      await user.click(
+        await screen.findByRole("button", { name: "View PO-G3-A" })
+      )
+      expect(await screen.findByRole("dialog")).toBeVisible()
+      const pageKey = queryClient
+        .getQueryCache()
+        .getAll()
+        .map((entry) => entry.queryKey)
+        .find((key) => Array.isArray(key) && key.includes("pages"))
+      expect(pageKey).toBeDefined()
+      phase = 1
+      await queryClient.invalidateQueries({
+        queryKey: pageKey as readonly unknown[],
+      })
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      })
+      expect(
+        screen.queryByRole("button", { name: "View PO-G3-A" })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "View PO-G3-C" })
+      ).toBeInTheDocument()
+      expect(requests.every((entry) => entry.method === "GET")).toBe(true)
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: originalWidth,
+      })
+      window.matchMedia = originalMatchMedia
+    }
+  })
+
+  it("explicit purchase selection expanded omission recovers through list controls", async () => {
+    const originalMatchMedia = window.matchMedia
+    window.matchMedia = ((query: string) =>
+      ({
+        matches: query.includes("min-width")
+          ? 1280 >= Number(query.match(/min-width:\s*(\d+)px/)?.[1] ?? 9999)
+          : false,
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }) as MediaQueryList) as typeof window.matchMedia
+    try {
+      expect(window.innerWidth).toBeGreaterThanOrEqual(1280)
+      const bill = (id: string, docNumber: string, postedAt: string) => ({
+        ...purchase,
+        id,
+        doc_number: docNumber,
+        doc_type: "supplier_purchase",
+        status: "posted",
+        party_id: "supplier-1",
+        party_name: "Gulf Mobile Trading",
+        posted_at: postedAt,
+      })
+      const middleRows = Array.from({ length: 48 }, (_, index) =>
+        bill(
+          `po-h-${index}`,
+          `PO-H-${String(index).padStart(2, "0")}`,
+          `2026-01-01T00:${String(index + 1).padStart(2, "0")}:00Z`
+        )
+      )
+      const rowB = bill("po-hb", "PO-H-B", "2026-01-01T00:49:00Z")
+      const rowA = bill("po-ha", "PO-H-A", "2026-01-01T00:00:00Z")
+      const rowC = bill("po-hc", "PO-H-C", "2026-01-01T00:50:00Z")
+      const initialComplete = [rowB, ...middleRows, rowA]
+      const omittedComplete = [rowC, rowB, ...middleRows, rowA]
+      const omittedRetainedComplete = [rowC, rowB, ...middleRows]
+      const docsById = new Map(
+        [...initialComplete, rowC].map((row) => [row.id, row] as const)
+      )
+      let phase = 0
+      const requests: { method: string; url: string }[] = []
+      const pageParams: Record<string, string | null>[] = []
+      const { queryClient } = renderPurchases({
+        fetchImpl: async (url: string, init?: RequestInit) => {
+          const method = init?.method ?? "GET"
+          requests.push({ method, url })
+          if (method !== "GET")
+            return json(
+              { error: { code: "method_not_allowed", message: url } },
+              405
+            )
+          if (url.endsWith("/api/transaction-date"))
+            return json(foundationDateReadiness("2026-01-15"))
+          if (url.includes("/api/documents/page?")) {
+            const params = new URL(url, "http://localhost").searchParams
+            pageParams.push({
+              scope: params.get("scope"),
+              search: params.get("search") ?? "",
+              date_from: params.get("date_from"),
+              date_to: params.get("date_to"),
+              oldest_first: params.get("oldest_first"),
+              offset: params.get("offset"),
+              limit: params.get("limit"),
+            })
+            const whole =
+              phase === 0
+                ? initialComplete
+                : phase === 2
+                  ? omittedRetainedComplete
+                  : omittedComplete
+            const ordered = [...whole].sort((left, right) =>
+              (right.posted_at ?? "").localeCompare(left.posted_at ?? "")
+            )
+            const offset = Number(params.get("offset") ?? 0)
+            const limit = Number(params.get("limit") ?? 50)
+            return json({
+              rows: ordered.slice(offset, offset + limit),
+              has_more: whole.length > offset + limit,
+            })
+          }
+          if (url.endsWith("/api/parties")) return json([])
+          if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
+            return json([])
+          if (url.endsWith("/api/variants")) return json([])
+          if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+          if (url.includes("/api/devices")) return json([])
+          if (url.endsWith("/api/cash-sessions")) return json([])
+          if (/\/api\/documents\/[^/]+\/returns$/.test(url)) return json([])
+          const detailMatch = url.match(/\/api\/documents\/([^/?]+)$/)
+          if (detailMatch && docsById.has(detailMatch[1]))
+            return json(docsById.get(detailMatch[1]))
+          if (url.includes("/api/documents?doc_type=")) return json([])
+          return json({ error: { code: "not_found", message: url } }, 404)
+        },
+      })
+      const initialParams = {
+        scope: "purchases",
+        search: "",
+        date_from: null,
+        date_to: null,
+        oldest_first: "false",
+        offset: "0",
+        limit: "50",
+      }
+      const user = userEvent.setup()
+      await user.click(
+        await screen.findByRole("button", { name: "View PO-H-A" })
+      )
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill PO-H-A" })
+        ).toBeInTheDocument()
+      })
+      await user.click(
+        screen.getByRole("button", { name: "Expand bill reader" })
+      )
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("button", { name: "View PO-H-B" })
+        ).not.toBeInTheDocument()
+      })
+      const pageKey = queryClient
+        .getQueryCache()
+        .getAll()
+        .map((entry) => entry.queryKey)
+        .find((key) => Array.isArray(key) && key.includes("pages"))
+      expect(pageKey).toBeDefined()
+      const activePageKey = pageKey as readonly unknown[]
+      phase = 1
+      await queryClient.invalidateQueries({ queryKey: activePageKey })
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill unavailable" })
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.getByRole("button", { name: "Show bill list" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Close bill reader" })
+      ).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Show bill list" }))
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "View PO-H-B" })
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.getByRole("button", { name: "View PO-H-C" })
+      ).toHaveAttribute("aria-pressed", "false")
+      expect(
+        screen.getByRole("button", { name: "View PO-H-B" })
+      ).toHaveAttribute("aria-pressed", "false")
+      expect(
+        screen.getByRole("button", { name: "Load more" })
+      ).toBeInTheDocument()
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Expand bill reader" })
+        ).toHaveFocus()
+      })
+      await user.click(screen.getByRole("button", { name: "Load more" }))
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill PO-H-A" })
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.getByRole("button", { name: "View PO-H-A" })
+      ).toHaveAttribute("aria-pressed", "true")
+      phase = 2
+      await queryClient.invalidateQueries({ queryKey: activePageKey })
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Bill unavailable" })
+        ).toBeInTheDocument()
+      })
+      await user.click(
+        screen.getByRole("button", { name: "Close bill reader" })
+      )
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "View PO-H-C" })
+        ).toHaveFocus()
+      })
+      expect(
+        screen.queryByRole("region", { name: "Bill unavailable" })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "View PO-H-C" })
+      ).toHaveAttribute("aria-pressed", "false")
+      expect(
+        screen.queryByRole("button", { name: "View PO-H-A" })
+      ).not.toBeInTheDocument()
+      const loadMoreEntry = pageParams.find((params) => params.offset === "50")
+      expect(loadMoreEntry).toEqual({ ...initialParams, offset: "50" })
+      for (const params of pageParams) {
+        if (params.offset === "50")
+          expect(params).toEqual({ ...initialParams, offset: "50" })
+        else expect(params).toEqual(initialParams)
+      }
+      expect(requests.every((entry) => entry.method === "GET")).toBe(true)
+    } finally {
+      window.matchMedia = originalMatchMedia
+    }
   })
 })

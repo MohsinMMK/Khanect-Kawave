@@ -858,7 +858,6 @@ export function CatalogWorkspace({
                 onFilterBrand={(group) => {
                   const brandId = group.products[0]?.product.brand_id
                   setBrandFilter(brandId ?? group.id)
-                  updateSearch("")
                 }}
                 onManageBrand={(group) => {
                   setBrandManagerSearch(

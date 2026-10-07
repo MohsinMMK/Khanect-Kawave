@@ -611,4 +611,428 @@ describe("SalesWorkspace", () => {
     expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("")
     expect(screen.getByLabelText("On account QAR")).toHaveValue("")
   })
+
+  it("associates invalid accessory quantities inline and blocks Continue", async () => {
+    const accessorySale = {
+      ...sale,
+      id: "sale-acc",
+      doc_number: "SI-ACC",
+      lines: [
+        {
+          line_no: 1,
+          line_kind: "accessory",
+          variant_id: "v-acc1",
+          device_id: null,
+          service_id: null,
+          quantity: "2.0000",
+          unit_price: "10.00",
+          unit_cost: null,
+          line_amount: "20.00",
+          memo: "",
+          identity: {
+            recorded_at_posting: true,
+            product_name: "QA Case",
+            variant_name: "QA Case",
+            sku: "QA-CASE",
+            imeis: [],
+            serial: null,
+            serial_manufacturer_scope: null,
+            service_name: null,
+            stock_precision_class: "whole",
+          },
+        },
+      ],
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = input
+        if (url.includes("/api/documents?doc_type=sale_return")) return json([])
+        if (url.includes("/api/documents?doc_type=sale"))
+          return json([accessorySale])
+        if (url.endsWith(`/api/documents/${accessorySale.id}`))
+          return json(accessorySale)
+        if (url.endsWith("/api/parties")) {
+          return json([
+            {
+              id: "cust1",
+              display_name: "QA Customer",
+              is_customer: true,
+              is_supplier: false,
+              notes: "",
+              is_active: true,
+            },
+          ])
+        }
+        if (url.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "v-acc1",
+              product_id: "p1",
+              sku: "QA-CASE",
+              name: "QA Case",
+              tracking_mode: "quantity",
+              condition_default: "new",
+              required_identifier_kind: null,
+              is_active: true,
+            },
+          ])
+        }
+        if (url.endsWith("/api/services")) return json([])
+        if (url.includes("/api/devices")) return json([])
+        if (url.endsWith("/api/periods/open")) {
+          return json([
+            {
+              id: "per1",
+              name: "QA September 2026",
+              starts_on: "2026-09-01",
+              ends_on: "2026-09-30",
+              status: "open",
+            },
+          ])
+        }
+        if (url.endsWith("/api/cash-sessions")) return json([])
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderSales()
+    await user.click(await screen.findByRole("button", { name: "View SI-ACC" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Start return" })
+    )
+    await user.click(await screen.findByLabelText("Original invoice"))
+    await user.click(
+      await screen.findByRole("option", { name: /SI-ACC · QA Customer/ })
+    )
+    await user.click(await screen.findByLabelText("Period"))
+    await user.click(
+      await screen.findByRole("option", { name: /QA September/ })
+    )
+    const input = await screen.findByLabelText(/QA-CASE QA Case remaining/)
+    expect(input).toHaveAttribute("inputmode", "decimal")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.type(input, "1.5")
+    const wholeError = await screen.findByText(
+      /QA-CASE QA Case: Original whole-stock sale requires an integer accessory qty/
+    )
+    expect(wholeError).toHaveAttribute("id", "sr-acc-v-acc1-error")
+    expect(input).toHaveAttribute("aria-invalid", "true")
+    expect(input.getAttribute("aria-describedby") ?? "").toContain(
+      "sr-acc-v-acc1-error"
+    )
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.clear(input)
+    await user.type(input, "1.23456")
+    expect(
+      await screen.findByText(
+        /QA-CASE QA Case: Accessory qty must be a decimal up to 4 places/
+      )
+    ).toBeInTheDocument()
+    expect(input).toHaveAttribute("aria-invalid", "true")
+    await user.clear(input)
+    await user.type(input, "5")
+    expect(
+      await screen.findByText(
+        /QA-CASE QA Case: Qty exceeds remaining 2.0000 for that accessory/
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.clear(input)
+    await user.type(input, "1")
+    await waitFor(() =>
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    )
+    expect(input).not.toHaveAttribute("aria-invalid")
+    expect(screen.getByRole("button", { name: "Continue" })).not.toBeDisabled()
+  })
+
+  it("keeps blank accessory quantities unselected with partial selection", async () => {
+    const accessorySale = {
+      ...sale,
+      id: "sale-acc2",
+      doc_number: "SI-ACC2",
+      lines: [
+        {
+          line_no: 1,
+          line_kind: "accessory",
+          variant_id: "v-acc1",
+          device_id: null,
+          service_id: null,
+          quantity: "2.0000",
+          unit_price: "10.00",
+          unit_cost: null,
+          line_amount: "20.00",
+          memo: "",
+          identity: {
+            recorded_at_posting: true,
+            product_name: "QA Case",
+            variant_name: "QA Case",
+            sku: "QA-CASE",
+            imeis: [],
+            serial: null,
+            serial_manufacturer_scope: null,
+            service_name: null,
+            stock_precision_class: "measured",
+          },
+        },
+        {
+          line_no: 2,
+          line_kind: "accessory",
+          variant_id: "v-acc2",
+          device_id: null,
+          service_id: null,
+          quantity: "1.5000",
+          unit_price: "4.00",
+          unit_cost: null,
+          line_amount: "6.00",
+          memo: "",
+          identity: {
+            recorded_at_posting: true,
+            product_name: "QA Cable",
+            variant_name: "QA Cable",
+            sku: "QA-CABLE",
+            imeis: [],
+            serial: null,
+            serial_manufacturer_scope: null,
+            service_name: null,
+            stock_precision_class: "measured",
+          },
+        },
+      ],
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = input
+        if (url.includes("/api/documents?doc_type=sale_return")) return json([])
+        if (url.includes("/api/documents?doc_type=sale"))
+          return json([accessorySale])
+        if (url.endsWith(`/api/documents/${accessorySale.id}`))
+          return json(accessorySale)
+        if (url.endsWith("/api/parties")) {
+          return json([
+            {
+              id: "cust1",
+              display_name: "QA Customer",
+              is_customer: true,
+              is_supplier: false,
+              notes: "",
+              is_active: true,
+            },
+          ])
+        }
+        if (url.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "v-acc1",
+              product_id: "p1",
+              sku: "QA-CASE",
+              name: "QA Case",
+              tracking_mode: "quantity",
+              condition_default: "new",
+              required_identifier_kind: null,
+              is_active: true,
+            },
+            {
+              id: "v-acc2",
+              product_id: "p2",
+              sku: "QA-CABLE",
+              name: "QA Cable",
+              tracking_mode: "quantity",
+              condition_default: "new",
+              required_identifier_kind: null,
+              is_active: true,
+            },
+          ])
+        }
+        if (url.endsWith("/api/services")) return json([])
+        if (url.includes("/api/devices")) return json([])
+        if (url.endsWith("/api/periods/open")) {
+          return json([
+            {
+              id: "per1",
+              name: "QA September 2026",
+              starts_on: "2026-09-01",
+              ends_on: "2026-09-30",
+              status: "open",
+            },
+          ])
+        }
+        if (url.endsWith("/api/cash-sessions")) return json([])
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderSales()
+    await user.click(
+      await screen.findByRole("button", { name: "View SI-ACC2" })
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Start return" })
+    )
+    await user.click(await screen.findByLabelText("Original invoice"))
+    await user.click(
+      await screen.findByRole("option", { name: /SI-ACC2 · QA Customer/ })
+    )
+    await user.click(await screen.findByLabelText("Period"))
+    await user.click(
+      await screen.findByRole("option", { name: /QA September/ })
+    )
+    const first = await screen.findByLabelText(/QA-CASE QA Case remaining/)
+    const second = await screen.findByLabelText(/QA-CABLE QA Cable remaining/)
+    expect(second).toHaveValue("")
+    expect(second).not.toHaveAttribute("aria-invalid")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await user.type(first, "1.25")
+    expect(first).not.toHaveAttribute("aria-invalid")
+    expect(second).not.toHaveAttribute("aria-invalid")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.getByText("Selected 1 accessory.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).not.toBeDisabled()
+  })
+
+  it("preserves accessory quantities across a rejected post with the same key", async () => {
+    const accessorySale = {
+      ...sale,
+      id: "sale-acc3",
+      doc_number: "SI-ACC3",
+      lines: [
+        {
+          line_no: 1,
+          line_kind: "accessory",
+          variant_id: "v-acc1",
+          device_id: null,
+          service_id: null,
+          quantity: "2.0000",
+          unit_price: "10.00",
+          unit_cost: null,
+          line_amount: "20.00",
+          memo: "",
+          identity: {
+            recorded_at_posting: true,
+            product_name: "QA Case",
+            variant_name: "QA Case",
+            sku: "QA-CASE",
+            imeis: [],
+            serial: null,
+            serial_manufacturer_scope: null,
+            service_name: null,
+            stock_precision_class: "measured",
+          },
+        },
+      ],
+    }
+    const keys: string[] = []
+    let posts = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = input
+        if (url.includes("/api/documents?doc_type=sale_return")) return json([])
+        if (url.includes("/api/documents?doc_type=sale"))
+          return json([accessorySale])
+        if (url.endsWith(`/api/documents/${accessorySale.id}`))
+          return json(accessorySale)
+        if (url.endsWith("/api/parties")) {
+          return json([
+            {
+              id: "cust1",
+              display_name: "QA Customer",
+              is_customer: true,
+              is_supplier: false,
+              notes: "",
+              is_active: true,
+            },
+          ])
+        }
+        if (url.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "v-acc1",
+              product_id: "p1",
+              sku: "QA-CASE",
+              name: "QA Case",
+              tracking_mode: "quantity",
+              condition_default: "new",
+              required_identifier_kind: null,
+              is_active: true,
+            },
+          ])
+        }
+        if (url.endsWith("/api/services")) return json([])
+        if (url.includes("/api/devices")) return json([])
+        if (url.endsWith("/api/periods/open")) {
+          return json([
+            {
+              id: "per1",
+              name: "QA September 2026",
+              starts_on: "2026-09-01",
+              ends_on: "2026-09-30",
+              status: "open",
+            },
+          ])
+        }
+        if (url.endsWith("/api/cash-sessions")) return json([])
+        if (url.endsWith("/api/sales/returns") && init?.method === "POST") {
+          posts += 1
+          const body = (
+            typeof init.body === "string" ? JSON.parse(init.body) : {}
+          ) as { idempotency_key: string }
+          keys.push(body.idempotency_key)
+          if (posts === 1) {
+            return json(
+              { error: { code: "internal", message: "write failed" } },
+              500
+            )
+          }
+          return json({
+            ...sale,
+            id: "sr1",
+            doc_type: "sale_return",
+            doc_number: "SR-1",
+          })
+        }
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderSales()
+    await user.click(
+      await screen.findByRole("button", { name: "View SI-ACC3" })
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Start return" })
+    )
+    await user.click(await screen.findByLabelText("Original invoice"))
+    await user.click(
+      await screen.findByRole("option", { name: /SI-ACC3 · QA Customer/ })
+    )
+    await user.click(await screen.findByLabelText("Period"))
+    await user.click(
+      await screen.findByRole("option", { name: /QA September/ })
+    )
+    const input = await screen.findByLabelText(/QA-CASE QA Case remaining/)
+    await user.type(input, "1")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(await screen.findByLabelText("Cash QAR"), "10")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    const post = screen.getAllByRole("button", { name: "Post return" })[0]
+    await user.click(post)
+    await waitFor(() => expect(keys).toHaveLength(1))
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    const retained = await screen.findByLabelText(/QA-CASE QA Case remaining/)
+    expect(retained).toHaveValue("1")
+    expect(retained).not.toHaveAttribute("aria-invalid")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(await screen.findByLabelText("Cash QAR")).toHaveValue("10")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getAllByRole("button", { name: "Post return" })[0])
+    await waitFor(() => expect(keys).toHaveLength(2))
+    expect(keys[0]).toBe(keys[1])
+    expect(await screen.findByText("Document page")).toBeInTheDocument()
+  })
 })

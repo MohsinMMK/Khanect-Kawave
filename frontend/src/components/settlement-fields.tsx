@@ -1,13 +1,37 @@
-import { useEffect, useId, useRef } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { AppSelect } from "@/components/app-select"
-import { Field, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { fetchCashSessions } from "@/lib/api"
+import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import type { SettlementDraft } from "@/lib/settlement"
 
+function amountError(raw: string): string | null {
+  if (!raw.trim()) {
+    return null
+  }
+  if (parseStaffMoney(raw) === null) {
+    return "Enter an amount with up to 2 decimals."
+  }
+  if (!moneyPositive(raw)) {
+    return "Enter an amount above zero, or clear the field."
+  }
+  return null
+}
+
+/**
+ * Controlled tender draft only. Blank methods are valid omissions; the caller
+ * owns posting, server gates and idempotency. Cash session stays optional:
+ * blank cash posts without a till.
+ */
 export function SettlementFields({
   value,
   onChange,
@@ -31,9 +55,13 @@ export function SettlementFields({
   const openSessions = (sessions.data ?? []).filter(
     (session) => session.status === "open"
   )
-  const defaultSessionId = openSessions[0]?.id ?? ""
+  // Default only when there is exactly one open till. With several open
+  // sessions the choice is the caller's, and blank stays valid (no till).
+  const defaultSessionId =
+    openSessions.length === 1 ? (openSessions[0]?.id ?? "") : ""
   const valueRef = useRef(value)
   const onChangeRef = useRef(onChange)
+  const [touched, setTouched] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     valueRef.current = value
@@ -44,94 +72,203 @@ export function SettlementFields({
     if (!showCashSession || value.cash_session_id || !defaultSessionId) {
       return
     }
+    // Fill only the session id; every other draft field stays untouched.
     onChangeRef.current({
       ...valueRef.current,
       cash_session_id: defaultSessionId,
     })
   }, [showCashSession, value.cash_session_id, defaultSessionId])
 
+  const markTouched = (key: string) => () =>
+    setTouched((previous) =>
+      previous[key] ? previous : { ...previous, [key]: true }
+    )
+
   const set =
     (key: keyof SettlementDraft) => (event: { target: { value: string } }) =>
       onChange({ ...value, [key]: event.target.value })
 
+  const cashError = touched.cash ? amountError(value.cash) : null
+  const cardError = touched.card ? amountError(value.card) : null
+  const bankError = touched.bank ? amountError(value.bank) : null
+  const onAccountError = touched.on_account
+    ? amountError(value.on_account)
+    : null
+  // Reference is required only for a positive card tender.
+  const referenceError =
+    (touched.terminal_reference || touched.card) &&
+    moneyPositive(value.card) &&
+    !value.terminal_reference.trim()
+      ? "Terminal reference is required for a card payment."
+      : null
+
+  const cashId = `${prefix}-cash`
+  const cardId = `${prefix}-card`
+  const referenceId = `${prefix}-reference`
+  const bankId = `${prefix}-bank`
+  const onAccountId = `${prefix}-on-account`
+  const sessionId = `${prefix}-session`
+
+  // Hint reports only what the query and the draft prove. A retained id that
+  // is no longer listed is kept verbatim, never cleared or claimed as open.
+  const sessionsLoaded = sessions.data !== undefined
+  const selectedSessionId = value.cash_session_id.trim()
+  const selectedSessionKnown =
+    selectedSessionId !== "" &&
+    openSessions.some((session) => session.id === selectedSessionId)
+  let sessionHint: string
+  if (sessions.isError) {
+    // Failed refetches keep cached data, so error wins over cached hints:
+    // a cached list is unverified, never confirmed empty or attributable.
+    sessionHint = selectedSessionId
+      ? "Till list unavailable. The saved selection is kept."
+      : "Till list unavailable. Cash can post without a till."
+  } else if (!sessionsLoaded) {
+    sessionHint = selectedSessionId
+      ? "Loading open tills. The saved selection is kept."
+      : "Loading open tills."
+  } else if (!selectedSessionId) {
+    sessionHint =
+      openSessions.length > 1
+        ? "Choose which open till this cash payment belongs to. Cash can post without a till."
+        : openSessions.length === 1
+          ? "One open till is available. Cash can post without a till."
+          : "No open till. Cash can still post without one."
+  } else {
+    sessionHint = selectedSessionKnown
+      ? openSessions.length === 1
+        ? "The only open till is selected. Cash will post against it."
+        : "Cash will post against the chosen till."
+      : "Selected till is not in the open list. The saved selection is kept."
+  }
+
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field>
-        <FieldLabel htmlFor={`${prefix}-cash`}>Cash QAR</FieldLabel>
+      <Field data-invalid={Boolean(cashError) || undefined}>
+        <FieldLabel htmlFor={cashId}>Cash QAR</FieldLabel>
         <Input
-          id={`${prefix}-cash`}
+          id={cashId}
           inputMode="decimal"
           value={value.cash}
           onChange={set("cash")}
+          onBlur={markTouched("cash")}
           placeholder="0.00"
           autoComplete="off"
+          aria-invalid={Boolean(cashError)}
+          aria-describedby={`${cashId}-hint${cashError ? ` ${cashId}-error` : ""}`}
         />
+        <FieldDescription id={`${cashId}-hint`}>
+          Leave blank when unused.
+        </FieldDescription>
+        {cashError ? (
+          <FieldError id={`${cashId}-error`}>{cashError}</FieldError>
+        ) : null}
       </Field>
       {showCashSession ? (
         <Field>
-          <FieldLabel htmlFor={`${prefix}-session`}>
-            Open cash session
-          </FieldLabel>
+          <FieldLabel htmlFor={sessionId}>Open cash session</FieldLabel>
           <AppSelect
-            id={`${prefix}-session`}
+            id={sessionId}
             value={value.cash_session_id}
-            onChange={(cash_session_id) =>
+            onChange={(cash_session_id) => {
+              // No clear affordance is offered, so an empty callback is
+              // never a user clear: only the select primitive emits it
+              // (e.g. the selected option unmounting). Ignore it to keep
+              // the retained selection; pass real picks through.
+              if (!cash_session_id) {
+                return
+              }
               onChange({ ...value, cash_session_id })
-            }
+            }}
             placeholder="Open till"
+            aria-describedby={`${sessionId}-hint`}
             options={openSessions.map((session) => ({
               value: session.id,
               label: `Open · ${session.opening_cash}${session.opened_at ? ` · ${session.opened_at.slice(0, 10)}` : ""}`,
             }))}
           />
+          <FieldDescription id={`${sessionId}-hint`}>
+            {sessionHint}
+          </FieldDescription>
         </Field>
       ) : null}
-      <Field>
-        <FieldLabel htmlFor={`${prefix}-card`}>Card terminal QAR</FieldLabel>
+      <Field data-invalid={Boolean(cardError) || undefined}>
+        <FieldLabel htmlFor={cardId}>Card terminal QAR</FieldLabel>
         <Input
-          id={`${prefix}-card`}
+          id={cardId}
           inputMode="decimal"
           value={value.card}
           onChange={set("card")}
+          onBlur={markTouched("card")}
           placeholder="0.00"
           autoComplete="off"
+          aria-invalid={Boolean(cardError)}
+          aria-describedby={`${cardId}-hint${cardError ? ` ${cardId}-error` : ""}`}
         />
+        <FieldDescription id={`${cardId}-hint`}>
+          Leave blank when unused. Card payments need a terminal reference.
+        </FieldDescription>
+        {cardError ? (
+          <FieldError id={`${cardId}-error`}>{cardError}</FieldError>
+        ) : null}
       </Field>
-      <Field>
-        <FieldLabel htmlFor={`${prefix}-reference`}>
-          Terminal reference
-        </FieldLabel>
+      <Field data-invalid={Boolean(referenceError) || undefined}>
+        <FieldLabel htmlFor={referenceId}>Terminal reference</FieldLabel>
         <Input
-          id={`${prefix}-reference`}
+          id={referenceId}
           value={value.terminal_reference}
           onChange={set("terminal_reference")}
+          onBlur={markTouched("terminal_reference")}
           autoComplete="off"
+          aria-invalid={Boolean(referenceError)}
+          aria-describedby={referenceError ? `${referenceId}-error` : undefined}
         />
+        {referenceError ? (
+          <FieldError id={`${referenceId}-error`}>{referenceError}</FieldError>
+        ) : null}
       </Field>
-      <Field>
-        <FieldLabel htmlFor={`${prefix}-bank`}>Bank transfer QAR</FieldLabel>
+      <Field data-invalid={Boolean(bankError) || undefined}>
+        <FieldLabel htmlFor={bankId}>Bank transfer QAR</FieldLabel>
         <Input
-          id={`${prefix}-bank`}
+          id={bankId}
           inputMode="decimal"
           value={value.bank}
           onChange={set("bank")}
+          onBlur={markTouched("bank")}
           placeholder="0.00"
           autoComplete="off"
+          aria-invalid={Boolean(bankError)}
+          aria-describedby={`${bankId}-hint${bankError ? ` ${bankId}-error` : ""}`}
         />
+        <FieldDescription id={`${bankId}-hint`}>
+          Leave blank when unused.
+        </FieldDescription>
+        {bankError ? (
+          <FieldError id={`${bankId}-error`}>{bankError}</FieldError>
+        ) : null}
       </Field>
       {allowOnAccount ? (
-        <Field>
-          <FieldLabel htmlFor={`${prefix}-on-account`}>
-            On account QAR
-          </FieldLabel>
+        <Field data-invalid={Boolean(onAccountError) || undefined}>
+          <FieldLabel htmlFor={onAccountId}>On account QAR</FieldLabel>
           <Input
-            id={`${prefix}-on-account`}
+            id={onAccountId}
             inputMode="decimal"
             value={value.on_account}
             onChange={set("on_account")}
+            onBlur={markTouched("on_account")}
             placeholder="0.00"
             autoComplete="off"
+            aria-invalid={Boolean(onAccountError)}
+            aria-describedby={`${onAccountId}-hint${onAccountError ? ` ${onAccountId}-error` : ""}`}
           />
+          <FieldDescription id={`${onAccountId}-hint`}>
+            Leave blank when unused.
+          </FieldDescription>
+          {onAccountError ? (
+            <FieldError id={`${onAccountId}-error`}>
+              {onAccountError}
+            </FieldError>
+          ) : null}
         </Field>
       ) : null}
     </div>

@@ -869,9 +869,13 @@ async fn live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment
         replay.document.render_document.accepted_offer.as_ref(),
         Some(offer)
     );
-    let terms: (i32, String, bool) = sqlx::query_as("SELECT se.payment_terms_days_snapshot,se.payment_terms_snapshot_source,se.due_on=(d.posted_at AT TIME ZONE 'UTC')::date+30 FROM subledger_entries se JOIN documents d ON d.id=se.document_id WHERE se.document_id=$1 AND se.entry_kind='receivable'")
+    let terms: (i32, String, Option<chrono::NaiveDate>, Option<chrono::NaiveDate>) = sqlx::query_as("SELECT se.payment_terms_days_snapshot,se.payment_terms_snapshot_source,se.due_on,d.transaction_date FROM subledger_entries se JOIN documents d ON d.id=se.document_id WHERE se.document_id=$1 AND se.entry_kind='receivable'")
         .bind(&sale.document.id).fetch_one(&pool).await.unwrap();
-    assert_eq!(terms, (30, "accepted_quote_revision".into(), true));
+    assert_eq!((terms.0, terms.1.as_str()), (30, "accepted_quote_revision"));
+    let economic_day = terms
+        .3
+        .expect("fulfillment must carry an economic transaction date");
+    assert_eq!(terms.2, Some(economic_day + Duration::days(30)));
     assert_eq!(
         sale.document.render_document_sha256,
         replay.document.render_document_sha256

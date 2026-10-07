@@ -91,7 +91,13 @@ import {
   settlementsDraftTotal,
   type SettlementDraft,
 } from "@/lib/settlement"
-import { MoneyActionCompletion, MoneyForm } from "./money-form"
+import {
+  MoneyActionCompletion,
+  MoneyForm,
+  MoneyFormTaskHost,
+  type MoneyFormPayload,
+  type MoneyFormProps,
+} from "./money-form"
 import {
   initialActionFor,
   MONEY_ACTIONS,
@@ -119,6 +125,12 @@ export function MoneyWorkspace({
   const returnFocusActionId = useRef<MoneyActionId | null>(null)
   const [moneyFormDirty, setMoneyFormDirty] = useState(false)
   const [moneyFormPending, setMoneyFormPending] = useState(false)
+  const [moneyFormGuarded, setMoneyFormGuarded] = useState(false)
+  const moneyFormGuardRef = useRef(false)
+  const guardMoneyForm = (guarded: boolean) => {
+    moneyFormGuardRef.current = guarded
+    setMoneyFormGuarded(guarded)
+  }
   const [completion, setCompletion] = useState<MoneyCompletion | null>(null)
   const sessions = useQuery({ queryKey: keys.cash, queryFn: fetchCashSessions })
   const openSession = (sessions.data ?? []).find(
@@ -170,6 +182,10 @@ export function MoneyWorkspace({
   const [closePending, setClosePending] = useState(false)
   const [expensePending, setExpensePending] = useState(false)
   const [cardPending, setCardPending] = useState(false)
+  // Guided-task steps owned above FormSheet so a breakpoint remount of the
+  // sheet subtree keeps the review position (Back still only changes step).
+  const [expenseStep, setExpenseStep] = useState(0)
+  const [cardStep, setCardStep] = useState(0)
 
   const openMut = useMutation({
     mutationFn: () =>
@@ -271,15 +287,17 @@ export function MoneyWorkspace({
   }, [selectedAction])
 
   const returnToActions = () => {
-    if (workspaceBusy) return
+    if (workspaceBusy || moneyFormGuardRef.current) return
     if (selectedAction) returnFocusActionId.current = selectedAction.id
     setCompletion(null)
     setMoneyFormDirty(false)
+    setExpenseStep(0)
+    setCardStep(0)
     setSelectedActionId(null)
   }
 
   const startAnother = () => {
-    if (!selectedAction) return
+    if (!selectedAction || moneyFormGuardRef.current) return
     switch (selectedAction.id) {
       case "cash-shift":
         setOpening("0.00")
@@ -297,6 +315,7 @@ export function MoneyWorkspace({
         setExpenseAccount("")
         setExpenseCategory("")
         setExpenseSettle(EMPTY_SETTLEMENT)
+        setExpenseStep(0)
         break
       case "card-settlement":
         setCardClear("")
@@ -304,12 +323,107 @@ export function MoneyWorkspace({
         setCardBank("")
         setCardRef("")
         setCardPeriod("")
+        setCardStep(0)
         break
       default:
         break
     }
     setCompletion(null)
   }
+
+  // Receipt/payment task config for the hosted MoneyForm. Mirrors the
+  // MoneyForm branches below; the host owns the task above FormSheet so a
+  // breakpoint keeps fields, step, key, pending dispatch and result.
+  const moneyFormConfig: MoneyFormProps | null = (() => {
+    if (!selectedAction) return null
+    const hosted = {
+      initialPartyId,
+      onBusyChange: setMoneyFormPending,
+      onDirtyChange: setMoneyFormDirty,
+    }
+    if (selectedAction.tab === "receipt") {
+      return {
+        ...hosted,
+        title: "Customer receipt",
+        historicalOperation: "customer_receipt" as const,
+        description: "Credits AR. Does not create revenue.",
+        partyMode: "customer" as const,
+        allowAllocations: true,
+        allocateKind: "receivable" as const,
+        submitLabel: "Post receipt",
+        onSubmit: (payload: MoneyFormPayload) =>
+          businessAction(() => postReceipt(payload)),
+      }
+    }
+    if (selectedAction.tab === "deposit") {
+      if (selectedAction.id === "customer-deposit") {
+        return {
+          ...hosted,
+          title: "Customer deposit",
+          historicalOperation: "customer_deposit" as const,
+          description:
+            "Liability, not revenue. Optional apply to a receivable.",
+          partyMode: "customer" as const,
+          allowAllocations: true,
+          allocateKind: "receivable" as const,
+          submitLabel: "Post deposit",
+          onSubmit: (payload: MoneyFormPayload) =>
+            businessAction(() => postDeposit(payload)),
+        }
+      }
+      return {
+        ...hosted,
+        title: "Deposit refund",
+        description: "Refund unallocated deposit.",
+        partyMode: "customer" as const,
+        allowAllocations: false,
+        submitLabel: "Refund deposit",
+        onSubmit: (payload: MoneyFormPayload) =>
+          businessAction(() => postDepositRefund(payload)),
+      }
+    }
+    if (books && selectedAction.tab === "payment") {
+      return {
+        ...hosted,
+        title: "Supplier payment",
+        historicalOperation: "supplier_payment" as const,
+        description: "Settles AP. Does not recost stock.",
+        partyMode: "supplier" as const,
+        allowAllocations: true,
+        allocateKind: "payable" as const,
+        submitLabel: "Post payment",
+        onSubmit: (payload: MoneyFormPayload) =>
+          businessAction(() => postPayment(payload)),
+      }
+    }
+    if (books && selectedAction.tab === "advance") {
+      if (selectedAction.id === "supplier-advance") {
+        return {
+          ...hosted,
+          title: "Supplier advance",
+          historicalOperation: "supplier_advance" as const,
+          description: "Asset until allocated to a payable.",
+          partyMode: "supplier" as const,
+          allowAllocations: true,
+          allocateKind: "payable" as const,
+          submitLabel: "Post advance",
+          onSubmit: (payload: MoneyFormPayload) =>
+            businessAction(() => postAdvance(payload)),
+        }
+      }
+      return {
+        ...hosted,
+        title: "Advance refund",
+        description: "Refund unallocated advance.",
+        partyMode: "supplier" as const,
+        allowAllocations: false,
+        submitLabel: "Refund advance",
+        onSubmit: (payload: MoneyFormPayload) =>
+          businessAction(() => postAdvanceRefund(payload)),
+      }
+    }
+    return null
+  })()
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -366,9 +480,20 @@ export function MoneyWorkspace({
                           <div key={action.id} role="listitem">
                             <Item
                               id={`money-action-${action.id}`}
-                              render={<button type="button" />}
+                              render={
+                                <button
+                                  type="button"
+                                  disabled={workspaceBusy || moneyFormGuarded}
+                                />
+                              }
                               className="flex-nowrap text-start hover:bg-muted focus-visible:bg-muted"
-                              onClick={() => setSelectedActionId(action.id)}
+                              onClick={() => {
+                                if (
+                                  !workspaceBusy &&
+                                  !moneyFormGuardRef.current
+                                )
+                                  setSelectedActionId(action.id)
+                              }}
                             >
                               <ItemMedia variant="action-icon">
                                 <HugeiconsIcon
@@ -434,10 +559,16 @@ export function MoneyWorkspace({
           stepFooter={selectedAction.tab !== "cash"}
           title={selectedAction.label}
           description={selectedAction.description}
-          pending={workspaceBusy}
+          pending={workspaceBusy || moneyFormGuarded}
           dirty={actionDirty}
           onClose={returnToActions}
           onDiscard={startAnother}
+          onGuardChange={guardMoneyForm}
+          moneyTask={
+            moneyFormConfig
+              ? { ...moneyFormConfig, hostKey: selectedAction.id }
+              : null
+          }
         >
           <section
             aria-labelledby={
@@ -1581,6 +1712,8 @@ export function MoneyWorkspace({
                     <StepFlow
                       key={expenseKey.key}
                       fill
+                      step={expenseStep}
+                      onStepChange={setExpenseStep}
                       finalAction={
                         <Button
                           type="button"
@@ -1604,6 +1737,7 @@ export function MoneyWorkspace({
                                 })
                               )
                               expenseKey.rotate()
+                              setExpenseStep(0)
                               setCompletion({
                                 actionId: "expense",
                                 title: "Expense posted",
@@ -1819,6 +1953,8 @@ export function MoneyWorkspace({
                     <StepFlow
                       key={cardKey.key}
                       fill
+                      step={cardStep}
+                      onStepChange={setCardStep}
                       finalAction={
                         <Button
                           type="button"
@@ -1840,6 +1976,7 @@ export function MoneyWorkspace({
                                 })
                               )
                               cardKey.rotate()
+                              setCardStep(0)
                               setCompletion({
                                 actionId: "card-settlement",
                                 title: "Card settlement posted",
@@ -2008,6 +2145,8 @@ function MoneyActionSurface({
   dirty,
   onClose,
   onDiscard,
+  onGuardChange,
+  moneyTask,
   children,
 }: {
   sheet: boolean
@@ -2018,10 +2157,12 @@ function MoneyActionSurface({
   dirty: boolean
   onClose: () => void
   onDiscard: () => void
+  onGuardChange: (guarded: boolean) => void
+  moneyTask?: (MoneyFormProps & { hostKey: string }) | null
   children: import("react").ReactNode
 }) {
   if (!sheet) return children
-  return (
+  const sheetNode = (
     <FormSheet
       stepFooter={stepFooter}
       open
@@ -2039,5 +2180,18 @@ function MoneyActionSurface({
     >
       {children}
     </FormSheet>
+  )
+  // Receipt/payment tasks are hosted above the responsive sheet so a
+  // breakpoint keeps the complete task; key per action for draft isolation.
+  if (!moneyTask) return sheetNode
+  const { hostKey, ...hostProps } = moneyTask
+  return (
+    <MoneyFormTaskHost
+      key={hostKey}
+      {...hostProps}
+      onGuardChange={onGuardChange}
+    >
+      {sheetNode}
+    </MoneyFormTaskHost>
   )
 }

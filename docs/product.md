@@ -19,13 +19,15 @@ Authorized business scope:
 - Customer deposits and supplier advances.
 - Full in-app accounting: journals, AR/AP, cash/card clearing, periods, and statements derived from posted facts.
 
-Current delivery is a locally tested staff app (API + UI), including purchasing/receiving, sales/fulfillment, credit and promotions, internal inventory controls, lots/expiry, reservations, accounting and reports. Quantity inventory uses approved per-location moving weighted-average costing; devices use specific identification. Tax stays not configured. Not production. See [current status](status.md) for verified workflows and remaining acceptance gaps.
+Current delivery includes the staff app (API + UI), purchasing/receiving, sales/fulfillment, credit and promotions, internal inventory controls, lots/expiry, reservations, accounting and reports. Quantity inventory uses approved per-location moving weighted-average costing; devices use specific identification. Tax stays not configured. The deployed release is live with registration closed and no production businesses/users at its recorded release check; local verification does not establish real-shop acceptance. See [release status](release.md) for deployed source identity and [current status](status.md) for verified workflows and remaining acceptance gaps.
 
 Other countries are future expansion, not current compliance scope.
 
-## Planned multi-business direction
+## Business accounts and release boundaries
 
-User-confirmed direction: separate businesses each have their own owner and restricted staff. First step is an account-entry **design preview**, not working multi-tenant registration. `/signup` previews owner or invited-staff identity without requests or persistence. Real sign-in retains current usernames; owners reach `/onboarding`, a planned setup outline, while existing staff reach Home. Registration, invitation acceptance, business isolation, memberships and saved onboarding remain future backend work. Main Khanect website remains separate from Kawave application. Current one-shop rules below still govern implemented workflows.
+User-confirmed direction: separate businesses each have their own owner/admin and restricted staff. Current source implements managed identities, memberships, purpose-bound setup/invitation/reset capabilities, schema-pinned business sessions and saved onboarding, alongside legacy username compatibility. `/signup` consults server lifecycle readiness and fails closed when registration or verified email delivery is unavailable; acceptance does not imply completed account creation or inbox delivery. Business switching retires the previous session generation, queries and mounted drafts. Client-selected business IDs never grant authority.
+
+The recorded deployed release keeps registration, email and outbound document delivery closed. First-owner use and provider/business acceptance remain separate gates; the local refinement branch and uncommitted overlay are not deployed merely because the app is live. See [architecture](architecture.md), [API](api.md) and [release status](release.md). Historical account-entry preview observations remain dated evidence in [status](status.md), not the current lifecycle contract. Main Khanect website remains separate from Kawave; each business retains the approved one-shop scope.
 
 ## Brand Personality
 

@@ -521,7 +521,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 240.094,
+      "estimated_seconds": 242.931,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -778,6 +778,10 @@
         {
           "name": "live_tests::numeric_sql_roundtrip_through_postgres",
           "estimated_seconds": 2.314
+        },
+        {
+          "name": "live_tests_warranty_snapshot_paging::snapshot_pages_search_before_load_and_keep_cost_free_context",
+          "estimated_seconds": 2.837
         }
       ]
     },

@@ -1,10 +1,12 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react"
+import { act } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { DeviceDetailPage, DevicesListPage } from "./devices-workspace"
+import { keys } from "@/lib/query-keys"
 
 const auth = { role: "cashier" }
 const originalViewportWidth = window.innerWidth
@@ -121,9 +123,10 @@ function renderPage(page: ReactNode, width = 1440) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>{page}</QueryClientProvider>
   )
+  return Object.assign(view, { queryClient })
 }
 
 describe("DevicesWorkspace", () => {
@@ -606,5 +609,172 @@ describe("DevicesWorkspace", () => {
     await waitFor(() => expect(posted).toHaveLength(2))
     expect(posted[0]?.idempotency_key).toBe(posted[1]?.idempotency_key)
     expect(posted[0]?.period_id).toBe("per-1")
+  })
+
+  it("keeps the explicit selection unavailable instead of swapping to another device after a same-filter refresh", async () => {
+    const devB = {
+      ...device,
+      id: "dev-2",
+      identifiers: [
+        { ...device.identifiers[0], id: "id-2", value: "333333333333333" },
+      ],
+    }
+    const devA = { ...device, id: "dev-1" }
+    const live: (typeof device)[] = [devB, devA]
+    const requests: { url: string; method: string }[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input)
+        requests.push({ url, method: init?.method ?? "GET" })
+        const catalog = catalogResponse(url)
+        if (catalog) return catalog
+        if (url.includes("/api/devices/page")) return devicePage(live)
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderPage(<DevicesListPage />)
+    const pane = (): HTMLElement => {
+      const aside = document.querySelector(
+        'aside[aria-label="Selected device details"]'
+      )
+      expect(aside).not.toBeNull()
+      return aside as HTMLElement
+    }
+    const refreshPages = async (): Promise<void> => {
+      await act(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: keys.devicePages("imei||"),
+        })
+      })
+    }
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Inspect Apple iPhone 15 128GB Black, IMEI 333333333333333",
+      })
+    ).toBeInTheDocument()
+    expect(within(pane()).getByText("333333333333333")).toBeInTheDocument()
+    expect(
+      within(pane()).queryByText("111111111111111")
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111",
+      })
+    )
+    await waitFor(() =>
+      expect(within(pane()).getByText("111111111111111")).toBeInTheDocument()
+    )
+    expect(
+      within(pane()).getByRole("button", { name: "Copy IMEI" })
+    ).toBeInTheDocument()
+
+    live.splice(1, 1)
+    const pageUrlsBefore: string[] = requests
+      .filter((request) => request.url.includes("/api/devices/page"))
+      .map((request) => request.url)
+    expect(pageUrlsBefore.length).toBeGreaterThan(0)
+    await refreshPages()
+    const pageUrls: string[] = requests
+      .filter((request) => request.url.includes("/api/devices/page"))
+      .map((request) => request.url)
+    expect(pageUrls.length).toBeGreaterThan(pageUrlsBefore.length)
+    const firstQuery = new URL(pageUrlsBefore[0], "http://local").search
+    for (const url of pageUrls) {
+      expect(new URL(url, "http://local").search).toBe(firstQuery)
+    }
+
+    // QueryClient notifications can replace the reader after invalidate resolves.
+    // Re-query the live aside on each poll, not once before a scoped async find.
+    await waitFor(() =>
+      expect(
+        within(pane()).getByText("Selected device unavailable")
+      ).toBeInTheDocument()
+    )
+    expect(
+      within(pane()).getByText(/no longer in the current results/)
+    ).toBeInTheDocument()
+    expect(
+      within(pane()).queryByText("333333333333333")
+    ).not.toBeInTheDocument()
+    expect(
+      within(pane()).queryByRole("button", { name: "Copy IMEI" })
+    ).not.toBeInTheDocument()
+    expect(document.querySelector('button[aria-pressed="true"]')).toBeNull()
+    expect(requests.every((request) => request.method === "GET")).toBe(true)
+
+    live.splice(0, 0, devA)
+    await refreshPages()
+    await waitFor(() =>
+      expect(within(pane()).getByText("111111111111111")).toBeInTheDocument()
+    )
+    expect(
+      within(pane()).queryByText("333333333333333")
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Inspect Apple iPhone 15 128GB Black, IMEI 333333333333333",
+      })
+    )
+    await waitFor(() =>
+      expect(within(pane()).getByText("333333333333333")).toBeInTheDocument()
+    )
+  })
+
+  it("keeps the explicit device selection when its row reorders within a same-filter refresh", async () => {
+    const devB = {
+      ...device,
+      id: "dev-2",
+      identifiers: [
+        { ...device.identifiers[0], id: "id-2", value: "333333333333333" },
+      ],
+    }
+    const devA = { ...device, id: "dev-1" }
+    // A starts first but becomes second after refresh: default-first fallback
+    // must not satisfy the explicit-ID assertion below.
+    const live: (typeof device)[] = [devA, devB]
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        const catalog = catalogResponse(url)
+        if (catalog) return catalog
+        if (url.includes("/api/devices/page")) return devicePage(live)
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderPage(<DevicesListPage />)
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111",
+      })
+    )
+    const pane = document.querySelector(
+      'aside[aria-label="Selected device details"]'
+    ) as HTMLElement
+    expect(within(pane).getByText("111111111111111")).toBeInTheDocument()
+
+    live.reverse()
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: keys.devicePages("imei||"),
+      })
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: "Inspect Apple iPhone 15 128GB Black, IMEI 333333333333333",
+        })
+      ).toBeInTheDocument()
+    )
+    expect(within(pane).getByText("111111111111111")).toBeInTheDocument()
+    expect(
+      within(pane).queryByText("Selected device unavailable")
+    ).not.toBeInTheDocument()
   })
 })

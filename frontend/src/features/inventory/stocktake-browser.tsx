@@ -1,5 +1,8 @@
+import { useState } from "react"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Badge } from "@/components/ui/badge"
+import { SearchField } from "@/components/search-field"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { ArrowRight01Icon, Package01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -57,6 +60,170 @@ function StateBadge({
   )
 }
 
+function isZeroDecimal(value: string) {
+  let text = value.trim()
+  if (text.startsWith("+") || text.startsWith("-")) text = text.slice(1)
+  if (!text) return true
+  const [whole = "", fraction = ""] = text.split(".")
+  // Exact decimal-string check; never float arithmetic.
+  return whole.replace(/^0+/, "") === "" && fraction.replace(/0+$/, "") === ""
+}
+
+function hasVariance(value: string | null) {
+  if (value === null) return false
+  if (value.trim() === "") return false
+  return !isZeroDecimal(value)
+}
+
+type CountLineFilter = "all" | "uncounted" | "variance"
+
+function LineReview({ session }: { session: StocktakeSession }) {
+  // Mounted with key={session.id}, so switching sessions resets
+  // search and filter without effects.
+  const [query, setQuery] = useState("")
+  const [filter, setFilter] = useState<CountLineFilter>("all")
+
+  const totalLines = session.lines.length
+  const countedTotal = session.lines.filter(
+    (line) => line.counted_quantity !== null
+  ).length
+  const normalized = query.trim().toLowerCase()
+  const filtered = session.lines.filter((line) => {
+    if (filter === "uncounted" && line.counted_quantity !== null) return false
+    if (filter === "variance" && !hasVariance(line.variance_quantity))
+      return false
+    if (!normalized) return true
+    // device_id is an internal UUID, never a searchable identifier.
+    return [line.product_name, line.variant_name, line.sku].some((fact) =>
+      fact.toLowerCase().includes(normalized)
+    )
+  })
+  const clearReview = () => {
+    setQuery("")
+    setFilter("all")
+  }
+
+  return (
+    <div className="mt-5">
+      <div className="flex items-center justify-between gap-2 border-b pb-2">
+        <h4 className="font-heading text-sm font-semibold">Review lines</h4>
+      </div>
+      <div className="flex min-w-0 flex-col gap-2 pt-3">
+        <SearchField
+          aria-label="Search count lines"
+          placeholder="Search name or SKU"
+          value={query}
+          onValueChange={setQuery}
+        />
+        <Tabs
+          value={filter}
+          onValueChange={(value) => setFilter(value as CountLineFilter)}
+        >
+          <TabsList
+            aria-label="Filter count lines"
+            variant="scroll-filter"
+            className="w-full max-w-full justify-start overflow-x-auto"
+          >
+            <TabsTrigger value="all" className="min-w-max flex-none">
+              All
+            </TabsTrigger>
+            <TabsTrigger value="uncounted" className="min-w-max flex-none">
+              Uncounted
+            </TabsTrigger>
+            <TabsTrigger value="variance" className="min-w-max flex-none">
+              Variance
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <p role="status" className="text-xs text-muted-foreground tabular-nums">
+          <bdi dir="ltr">
+            Showing {filtered.length} of {totalLines} lines · {countedTotal} of{" "}
+            {totalLines} counted
+          </bdi>
+        </p>
+      </div>
+      {totalLines === 0 ? (
+        <p className="py-4 text-xs text-muted-foreground">
+          Snapshot is empty. No expected lines to review.
+        </p>
+      ) : filtered.length === 0 ? (
+        <div className="flex flex-col items-start gap-2 py-4">
+          <p className="text-xs font-medium">No matching lines</p>
+          <p className="text-xs text-muted-foreground">
+            Try another name or SKU, or clear the search and filters.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-11"
+            onClick={clearReview}
+          >
+            Clear search and filters
+          </Button>
+        </div>
+      ) : (
+        <ul className="max-h-64 divide-y overflow-y-auto">
+          {filtered.map((line) => (
+            <li key={line.id} className="flex items-start gap-3 py-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                <HugeiconsIcon
+                  icon={Package01Icon}
+                  size={18}
+                  strokeWidth={1.7}
+                  aria-hidden="true"
+                />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium break-words" dir="auto">
+                  {line.product_name}
+                  {line.variant_name !== line.product_name
+                    ? ` · ${line.variant_name}`
+                    : ""}
+                </p>
+                <p
+                  className="mt-0.5 text-xs break-all text-muted-foreground"
+                  dir="auto"
+                >
+                  {line.sku}
+                </p>
+                <dl className="mt-1 grid gap-0.5 text-xs tabular-nums">
+                  <div className="flex flex-wrap gap-x-1">
+                    <dt className="text-muted-foreground">
+                      <bdi dir="ltr">Counted:</bdi>
+                    </dt>
+                    <dd className="font-medium break-all">
+                      <bdi dir="ltr">
+                        {line.counted_quantity ?? "Not counted"}
+                      </bdi>
+                    </dd>
+                  </div>
+                  <div className="flex flex-wrap gap-x-1">
+                    <dt className="text-muted-foreground">
+                      <bdi dir="ltr">Expected:</bdi>
+                    </dt>
+                    <dd className="font-medium break-all">
+                      <bdi dir="ltr">{line.expected_quantity}</bdi>
+                    </dd>
+                  </div>
+                  <div className="flex flex-wrap gap-x-1">
+                    <dt className="text-muted-foreground">
+                      <bdi dir="ltr">Variance:</bdi>
+                    </dt>
+                    <dd className="font-medium break-all">
+                      <bdi dir="ltr">{line.variance_quantity ?? "—"}</bdi>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 function SessionPreview({
   session,
   pending,
@@ -97,7 +264,6 @@ function SessionPreview({
   const countedPercent = totalLines
     ? Math.round((countedLines.length / totalLines) * 100)
     : 0
-  const recentCounts = countedLines.slice(0, 3)
   const posted = Boolean(session.posted_document_id)
 
   return (
@@ -150,7 +316,9 @@ function SessionPreview({
           <div className="flex justify-between gap-2 text-sm">
             <span className="text-muted-foreground">Counted</span>
             <span className="font-medium tabular-nums">
-              {countedLines.length} / {totalLines} lines
+              <bdi dir="ltr">
+                {countedLines.length} / {totalLines} lines
+              </bdi>
             </span>
           </div>
           {totalLines > 0 ? (
@@ -173,58 +341,7 @@ function SessionPreview({
           </AlertDescription>
         </Alert>
 
-        <div className="mt-5">
-          <div className="flex items-center justify-between gap-2 border-b pb-2">
-            <h4 className="font-heading text-sm font-semibold">
-              Recent counts
-            </h4>
-            <button
-              type="button"
-              className="text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              onClick={onContinue}
-            >
-              View all
-            </button>
-          </div>
-          {recentCounts.length ? (
-            <ul className="divide-y">
-              {recentCounts.map((line) => (
-                <li key={line.id} className="flex items-start gap-3 py-3">
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                    <HugeiconsIcon
-                      icon={Package01Icon}
-                      size={18}
-                      strokeWidth={1.7}
-                      aria-hidden="true"
-                    />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-medium break-words" dir="auto">
-                      {line.product_name}
-                      {line.variant_name !== line.product_name
-                        ? ` · ${line.variant_name}`
-                        : ""}
-                    </p>
-                    <p
-                      className="mt-0.5 text-xs break-all text-muted-foreground"
-                      dir="auto"
-                    >
-                      {line.sku}
-                      {line.device_id ? ` · Device ${line.device_id}` : ""}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-xs font-medium tabular-nums">
-                    {line.counted_quantity} / {line.expected_quantity}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="py-4 text-xs text-muted-foreground">
-              No counts saved yet.
-            </p>
-          )}
-        </div>
+        <LineReview key={session.id} session={session} />
       </div>
       <div className="shrink-0 border-t bg-background p-4">
         <Button

@@ -1,6 +1,12 @@
 type CsvRecord = { values: string[]; line: number }
 
+// Header plus 500 data rows, matching the single-worksheet cap in readImportFile
+// and the party import batch contract. Enforced while parsing so oversized
+// input fails before an unbounded record array is built.
+const maxImportRecords = 501
+
 export function parseCsvRecords(text: string): CsvRecord[] {
+  const source = text.startsWith("\uFEFF") ? text.slice(1) : text
   const records: CsvRecord[] = []
   let record: string[] = []
   let field = ""
@@ -8,14 +14,30 @@ export function parseCsvRecords(text: string): CsvRecord[] {
   let physicalLine = 1
   let recordLine = 1
 
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index]
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index]
     if (character === "\n") physicalLine += 1
     if (quoted) {
-      if (character === '"' && text[index + 1] === '"') {
+      if (character === '"' && source[index + 1] === '"') {
         field += '"'
         index += 1
       } else if (character === '"') {
+        const next = source[index + 1]
+        if (next === "\r" && source[index + 2] !== "\n") {
+          throw new Error(
+            `Unexpected content after closing quote on line ${physicalLine}`
+          )
+        }
+        if (
+          next !== undefined &&
+          next !== "," &&
+          next !== "\n" &&
+          next !== "\r"
+        ) {
+          throw new Error(
+            `Unexpected content after closing quote on line ${physicalLine}`
+          )
+        }
         quoted = false
       } else {
         field += character
@@ -30,7 +52,11 @@ export function parseCsvRecords(text: string): CsvRecord[] {
       field = ""
     } else if (character === "\n") {
       record.push(field)
-      records.push({ values: record, line: recordLine })
+      if (record.some((value) => value.trim())) {
+        records.push({ values: record, line: recordLine })
+        if (records.length > maxImportRecords)
+          throw new Error("Include a header and 1–500 data rows")
+      }
       record = []
       field = ""
       recordLine = physicalLine
@@ -41,11 +67,13 @@ export function parseCsvRecords(text: string): CsvRecord[] {
   if (quoted) throw new Error("Unclosed quoted CSV field")
   if (field.length > 0 || record.length > 0) {
     record.push(field)
-    records.push({ values: record, line: recordLine })
+    if (record.some((value) => value.trim())) {
+      records.push({ values: record, line: recordLine })
+      if (records.length > maxImportRecords)
+        throw new Error("Include a header and 1–500 data rows")
+    }
   }
-  return records.filter((candidate) =>
-    candidate.values.some((value) => value.trim())
-  )
+  return records
 }
 
 export const importFileAccept =

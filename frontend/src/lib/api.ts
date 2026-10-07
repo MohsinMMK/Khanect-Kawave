@@ -88,6 +88,7 @@ import type {
   WarrantyClaim,
   WarrantyClaimSummary,
   WarrantyClaimPage,
+  WarrantySnapshotPage,
   WarrantyPolicy,
 } from "@/lib/types"
 
@@ -1757,6 +1758,24 @@ export function fetchOperationalAlerts() {
 
 export function fetchDeviceWarranties() {
   return apiRequest<DeviceWarrantyView[]>("GET", "/api/device-warranties")
+}
+
+export function fetchWarrantySnapshotPage(params: {
+  search?: string
+  status?: string
+  cursor?: string | null
+  limit?: number
+}) {
+  const search = new URLSearchParams()
+  if (params.search) search.set("search", params.search)
+  if (params.status) search.set("status", params.status)
+  if (params.cursor) search.set("cursor", params.cursor)
+  if (params.limit) search.set("limit", String(params.limit))
+  const query = search.toString()
+  return apiRequest<WarrantySnapshotPage>(
+    "GET",
+    `/api/device-warranties/page${query ? `?${query}` : ""}`
+  )
 }
 
 export function fetchWarrantyPolicies() {

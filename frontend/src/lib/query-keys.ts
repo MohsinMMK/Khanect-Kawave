@@ -1,5 +1,11 @@
 import { businessQueryKey } from "./session-runtime"
 
+export type WarrantyPagesFilter = {
+  scope: "devices" | "claim"
+  search: string
+  status: string
+}
+
 export const keys = {
   me: ["auth", "me"] as const,
   get posBootstrap() {
@@ -157,6 +163,8 @@ export const keys = {
   get deviceWarranties() {
     return businessQueryKey(["device-warranties"] as const)
   },
+  warrantyPages: (filter: WarrantyPagesFilter) =>
+    businessQueryKey(["device-warranties", "pages", filter] as const),
   get warranties() {
     return businessQueryKey(["warranty-policies"] as const)
   },

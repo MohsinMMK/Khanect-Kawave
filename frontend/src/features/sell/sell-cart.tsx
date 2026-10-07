@@ -1,8 +1,9 @@
-import { memo, useLayoutEffect, useRef } from "react"
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Delete02Icon,
   Package01Icon,
+  PencilEdit02Icon,
   ServiceIcon,
   SmartPhone01Icon,
 } from "@hugeicons/core-free-icons"
@@ -10,6 +11,9 @@ import {
 import { MoneyText } from "@/components/money-text"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { isQuantityString, isWholeQuantity, parseStaffMoney } from "@/lib/money"
 import type { ResolvedPrice } from "@/lib/types"
 
 export type ConversionPreview = {
@@ -39,6 +43,7 @@ export type CartLine =
       label: string
       quantity: string
       base_unit_symbol: string | null
+      stock_precision_class: "whole" | "measured" | null
       pack_version_id?: string
       transaction_unit_symbol?: string
       conversion?: ConversionPreview
@@ -63,13 +68,127 @@ export const SellCart = memo(function SellCart({
   lineAmount,
   onRemove,
   onConfirm,
+  onSaveAccessory,
+  onSaveService,
+  onSaveDevice,
+  locked = false,
+  onEditPendingChange,
 }: {
   lines: CartLine[]
   lineAmount: (line: CartLine) => string | null
   onRemove: (key: string) => void
   onConfirm: (key: string) => void
+  onSaveAccessory: (
+    key: string,
+    quantity: string,
+    unitPrice: string
+  ) => Promise<string | null>
+  onSaveService: (key: string, unitPrice: string) => Promise<string | null>
+  onSaveDevice: (key: string, unitPrice: string) => Promise<string | null>
+  locked?: boolean
+  onEditPendingChange?: (pending: boolean) => void
 }) {
   const panelRef = useRef<HTMLElement | null>(null)
+  const [editingKey, setEditingKey] = useState<string | null>(null)
+  const [draftQuantity, setDraftQuantity] = useState("")
+  const [draftPrice, setDraftPrice] = useState("")
+  const [editError, setEditError] = useState<string | null>(null)
+  const [editSaving, setEditSaving] = useState(false)
+  const editTriggerRefs = useRef(new Map<string, HTMLButtonElement | null>())
+  const firstEditFieldRef = useRef<HTMLInputElement | null>(null)
+  const previousEditingKey = useRef<string | null>(null)
+  const pendingFocusKey = useRef<string | null>(null)
+  const refocusAfterFailure = useRef(false)
+  useEffect(() => {
+    // The cart fieldset is disabled while saving, so focus returns only once
+    // the edit fields are enabled again.
+    if (!refocusAfterFailure.current || editSaving || locked) return
+    refocusAfterFailure.current = false
+    firstEditFieldRef.current?.focus({ preventScroll: true })
+  }, [editSaving, locked])
+  useEffect(() => {
+    if (editingKey) {
+      if (previousEditingKey.current !== editingKey) {
+        previousEditingKey.current = editingKey
+        firstEditFieldRef.current?.focus({ preventScroll: true })
+      }
+      return
+    }
+    if (previousEditingKey.current) {
+      pendingFocusKey.current = previousEditingKey.current
+      previousEditingKey.current = null
+    }
+    const key = pendingFocusKey.current
+    if (!key) return
+    const target = editTriggerRefs.current.get(key)
+    if (!target) {
+      pendingFocusKey.current = null
+    } else if (!locked && !target.disabled) {
+      target.focus({ preventScroll: true })
+      pendingFocusKey.current = null
+    }
+  }, [editingKey, locked])
+
+  function startEdit(line: CartLine) {
+    if (locked || editSaving) return
+    setEditingKey(line.key)
+    setDraftQuantity(line.kind === "accessory" ? line.quantity : "1")
+    setDraftPrice(line.unit_price)
+    setEditError(null)
+  }
+
+  function cancelEdit() {
+    if (editSaving) return
+    setEditingKey(null)
+    setDraftQuantity("")
+    setDraftPrice("")
+    setEditError(null)
+  }
+
+  async function saveEdit(line: CartLine) {
+    const quantity = draftQuantity.trim()
+    const price = draftPrice.trim()
+    if (line.kind === "accessory") {
+      if (!isQuantityString(quantity) || Number(quantity) <= 0) {
+        setEditError("Enter a positive quantity with up to 4 decimals")
+        return
+      }
+      if (
+        !line.pack_version_id &&
+        line.stock_precision_class === "whole" &&
+        !isWholeQuantity(quantity)
+      ) {
+        setEditError("Whole-unit stock needs an integer quantity")
+        return
+      }
+    }
+    if (!parseStaffMoney(price)) {
+      setEditError("Enter a QAR price with no more than 2 decimal places")
+      return
+    }
+    setEditError(null)
+    setEditSaving(true)
+    onEditPendingChange?.(true)
+    try {
+      const failure =
+        line.kind === "accessory"
+          ? await onSaveAccessory(line.key, quantity, price)
+          : line.kind === "service"
+            ? await onSaveService(line.key, price)
+            : await onSaveDevice(line.key, price)
+      if (failure) {
+        setEditError(failure)
+        refocusAfterFailure.current = true
+        return
+      }
+      setEditingKey(null)
+      setDraftQuantity("")
+      setDraftPrice("")
+    } finally {
+      setEditSaving(false)
+      onEditPendingChange?.(false)
+    }
+  }
   useLayoutEffect(() => {
     const panel = panelRef.current
     if (!panel || lines.length === 0) return
@@ -196,8 +315,8 @@ export const SellCart = memo(function SellCart({
                   <Badge variant="outline">Price needs confirmation</Badge>
                   <Button
                     type="button"
-                    size="sm"
                     variant="outline"
+                    disabled={locked}
                     onClick={() => onConfirm(line.key)}
                   >
                     Confirm QAR {line.unit_price}
@@ -205,13 +324,34 @@ export const SellCart = memo(function SellCart({
                 </div>
               ) : null}
             </div>
-            <div className="sell-cart-remove flex justify-end">
+            <div className="sell-cart-remove flex flex-col items-end justify-start gap-1">
+              {editingKey !== line.key ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="min-w-10"
+                  aria-label={`Edit ${line.label}`}
+                  disabled={locked}
+                  ref={(element) => {
+                    editTriggerRefs.current.set(line.key, element)
+                  }}
+                  onClick={() => startEdit(line)}
+                >
+                  <HugeiconsIcon
+                    icon={PencilEdit02Icon}
+                    size={20}
+                    aria-hidden="true"
+                  />
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 size="icon"
                 variant="ghost"
                 className="min-w-10"
                 aria-label={`Remove ${line.label}`}
+                disabled={locked || editSaving}
                 onClick={() => onRemove(line.key)}
               >
                 <HugeiconsIcon
@@ -238,6 +378,76 @@ export const SellCart = memo(function SellCart({
                 )}
               </span>
             </div>
+            {editingKey === line.key ? (
+              <FieldGroup density="compact" className="col-span-full min-w-0">
+                {line.kind === "accessory" ? (
+                  <Field>
+                    <FieldLabel htmlFor={`sell-cart-edit-qty-${line.key}`}>
+                      Quantity
+                      {(line.transaction_unit_symbol ?? line.base_unit_symbol)
+                        ? ` (${line.transaction_unit_symbol ?? line.base_unit_symbol})`
+                        : ""}
+                    </FieldLabel>
+                    <Input
+                      id={`sell-cart-edit-qty-${line.key}`}
+                      aria-label={`Quantity for ${line.label}`}
+                      value={draftQuantity}
+                      onChange={(event) => setDraftQuantity(event.target.value)}
+                      disabled={editSaving}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      ref={firstEditFieldRef}
+                    />
+                  </Field>
+                ) : null}
+                <Field>
+                  <FieldLabel htmlFor={`sell-cart-edit-price-${line.key}`}>
+                    Unit price (QAR)
+                  </FieldLabel>
+                  <Input
+                    id={`sell-cart-edit-price-${line.key}`}
+                    aria-label={`Unit price for ${line.label}`}
+                    value={draftPrice}
+                    onChange={(event) => setDraftPrice(event.target.value)}
+                    disabled={editSaving}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="0.00"
+                    ref={
+                      line.kind === "accessory" ? undefined : firstEditFieldRef
+                    }
+                  />
+                </Field>
+                {line.kind === "accessory" && line.pack_version_id ? (
+                  <p className="text-xs text-foreground/65">
+                    Pack unit stays {line.transaction_unit_symbol ?? "pack"};
+                    stock conversion is rechecked before saving.
+                  </p>
+                ) : null}
+                {editingKey === line.key && editError ? (
+                  <p role="alert" className="text-sm text-destructive">
+                    {editError}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    disabled={editSaving || locked}
+                    onClick={() => void saveEdit(line)}
+                  >
+                    {editSaving ? "Saving…" : "Save changes"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={editSaving}
+                    onClick={cancelEdit}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </FieldGroup>
+            ) : null}
           </li>
         ))}
       </ul>

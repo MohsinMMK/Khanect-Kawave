@@ -137,7 +137,10 @@ export function AccountingWorkspace({
           </header>
           {report ? <ReportsPanel /> : null}
           {selected === "periods" ? (
-            <PeriodsPanel initialCreating={newPeriodOpen} />
+            <PeriodsPanel
+              initialCreating={newPeriodOpen}
+              onBusyChange={setBusy}
+            />
           ) : null}
           {selected === "journal" ? (
             <JournalPanel onBusyChange={setBusy} />

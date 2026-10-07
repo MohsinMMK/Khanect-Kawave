@@ -512,6 +512,128 @@ fn parse_claim_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppError> 
     Ok((timestamp, id.to_string()))
 }
 
+#[derive(Debug, Serialize)]
+pub struct WarrantySnapshotPageRecord {
+    pub snapshot: DeviceWarrantyView,
+    pub device: ClaimDeviceContext,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WarrantySnapshotPage {
+    pub items: Vec<WarrantySnapshotPageRecord>,
+    pub next_cursor: Option<String>,
+}
+
+/// Bounded current-POS read over saved warranty snapshots. Filters apply
+/// before deterministic `created_at DESC, id DESC` paging; the cursor marks a
+/// position and requires unchanged search/status between requests, while limit
+/// may vary as page size only.
+/// Search matches saved `coverage_text` or identifier type/value/scope
+/// literally (case-insensitive substring, `%`/`_` have no wildcard meaning)
+/// and never reads latest policy text. No per-device cap; identifiers load in
+/// one batch query.
+pub async fn list_warranty_snapshot_page(
+    pool: &PgPool,
+    search: Option<&str>,
+    status: Option<&str>,
+    cursor: Option<&str>,
+    limit: i64,
+) -> Result<WarrantySnapshotPage, AppError> {
+    if !(1..=100).contains(&limit) {
+        return Err(AppError::validation("limit must be between 1 and 100"));
+    }
+    if status.is_some_and(|value| !matches!(value, "none" | "active" | "expired" | "voided")) {
+        return Err(AppError::validation("unknown warranty status"));
+    }
+    let search = search.map(str::trim).filter(|value| !value.is_empty());
+    if search.is_some_and(|value| value.len() > 200) {
+        return Err(AppError::validation("warranty search is too long"));
+    }
+    let parsed_cursor = cursor.map(parse_warranty_cursor).transpose()?;
+    let cursor_time = parsed_cursor.as_ref().map(|value| value.0);
+    let cursor_id = parsed_cursor.as_ref().map(|value| value.1.as_str());
+    let rows = sqlx::query(
+        "SELECT w.id, w.device_id, w.policy_id, w.sale_document_id,
+                w.starts_on, w.ends_on, w.coverage_text, w.status,
+                w.created_at AS warranty_created_at
+         FROM device_warranties w
+         WHERE ($1::text IS NULL OR w.status = $1)
+           AND ($2::text IS NULL OR
+                strpos(lower(w.coverage_text), lower($2)) > 0
+                OR EXISTS (
+                    SELECT 1 FROM device_identifiers i
+                    WHERE i.device_id = w.device_id
+                      AND strpos(lower(concat_ws(' ', i.identifier_type, i.value,
+                                                    i.manufacturer_scope)), lower($2)) > 0
+                ))
+           AND ($3::timestamptz IS NULL OR (w.created_at, w.id) < ($3, $4))
+         ORDER BY w.created_at DESC, w.id DESC
+         LIMIT $5",
+    )
+    .bind(status)
+    .bind(search)
+    .bind(cursor_time)
+    .bind(cursor_id)
+    .bind(limit + 1)
+    .fetch_all(pool)
+    .await?;
+    let has_more = rows.len() as i64 > limit;
+    let selected_rows: Vec<PgRow> = rows.into_iter().take(limit as usize).collect();
+    let device_ids: Vec<String> = selected_rows
+        .iter()
+        .map(|row| row.try_get("device_id"))
+        .collect::<Result<_, sqlx::Error>>()?;
+    let identifier_rows = sqlx::query(
+        "SELECT device_id, id, identifier_type, value, manufacturer_scope
+         FROM device_identifiers WHERE device_id = ANY($1)
+         ORDER BY device_id, identifier_type, value",
+    )
+    .bind(&device_ids)
+    .fetch_all(pool)
+    .await?;
+    let mut identifiers: HashMap<String, Vec<IdentifierView>> = HashMap::new();
+    for row in identifier_rows {
+        let device_id: String = row.try_get("device_id")?;
+        identifiers
+            .entry(device_id)
+            .or_default()
+            .push(IdentifierView {
+                id: row.try_get("id")?,
+                identifier_type: row.try_get("identifier_type")?,
+                value: row.try_get("value")?,
+                manufacturer_scope: row.try_get("manufacturer_scope")?,
+            });
+    }
+    let mut items = Vec::with_capacity(selected_rows.len());
+    let mut cursors = Vec::with_capacity(selected_rows.len());
+    for row in selected_rows {
+        let device_id: String = row.try_get("device_id")?;
+        let created_at = row.try_get::<DateTime<Utc>, _>("warranty_created_at")?;
+        let snapshot = map_device_warranty(row)?;
+        cursors.push(format!("{}~{}", created_at.to_rfc3339(), snapshot.id));
+        items.push(WarrantySnapshotPageRecord {
+            snapshot,
+            device: ClaimDeviceContext {
+                id: device_id.clone(),
+                identifiers: identifiers.get(&device_id).cloned().unwrap_or_default(),
+            },
+        });
+    }
+    let next_cursor = if has_more { cursors.pop() } else { None };
+    Ok(WarrantySnapshotPage { items, next_cursor })
+}
+
+fn parse_warranty_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppError> {
+    let (timestamp, id) = value
+        .rsplit_once('~')
+        .filter(|(_, id)| !id.is_empty() && id.len() <= 128)
+        .ok_or_else(|| AppError::validation("invalid warranty cursor"))?;
+    let timestamp = DateTime::parse_from_rfc3339(timestamp)
+        .map_err(|_| AppError::validation("invalid warranty cursor"))?
+        .with_timezone(&Utc);
+    Ok((timestamp, id.to_string()))
+}
+
 async fn load_claim(pool: &PgPool, id: &str) -> Result<WarrantyClaim, AppError> {
     let row = sqlx::query(
         "SELECT c.id,c.warranty_id,c.document_id,c.status,c.notes,c.version,c.created_at,c.updated_at,

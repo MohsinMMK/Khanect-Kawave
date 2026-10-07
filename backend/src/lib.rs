@@ -74,6 +74,8 @@ mod live_tests_validation;
 #[cfg(test)]
 mod live_tests_warranty_claim_paging;
 #[cfg(test)]
+mod live_tests_warranty_snapshot_paging;
+#[cfg(test)]
 pub mod test_support;
 
 use std::time::Duration;

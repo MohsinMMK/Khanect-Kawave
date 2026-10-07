@@ -1,5 +1,16 @@
 # Current project status
 
+## 7 October local source-refinement Gate A
+
+Phases 1–5 of the [source refinement plan](pos-source-refinement-plan.md) are
+accepted locally; ten phases remain. The [dated Gate A report](pos-source-refinement-gate-a-20261007.md)
+records the final Money/selection/recovery corrections, source-map-js 1.2.2
+security update, matching 254 database/PDF tests, passing root normal checks
+(279 Rust unit + 1 CLI, 815 frontend, 32 Python), both audits and disposable
+Chrome acceptance. This is composed local validation on the uncommitted
+refinement branch, not a new deployment. Phase 6 and later gates, physical
+hardware, provider and owner/accountant acceptance remain pending.
+
 ## 3 October IMEI intake and copying
 
 Application `e2787923dffaf7f2e63088f3b0f810106b925bfa` is live from `main`.

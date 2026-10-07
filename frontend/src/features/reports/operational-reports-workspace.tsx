@@ -474,13 +474,21 @@ export function OperationalReportsWorkspace() {
           <Button
             type="button"
             variant="outline"
-
+            aria-describedby="operational-export-scope"
             onClick={() => void exportReport()}
             disabled={exporting || report.isPending}
           >
             {exporting ? "Exporting" : "Export CSV"}
           </Button>
         </div>
+        <p
+          id="operational-export-scope"
+          className="col-span-2 text-xs text-muted-foreground lg:col-span-4"
+        >
+          Export CSV uses applied filters and covers the full filtered result,
+          not just the current page. Apply filters first; unsaved changes are
+          not exported.
+        </p>
         {rangeInvalid ? (
           <p
             role="alert"

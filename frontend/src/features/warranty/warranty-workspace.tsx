@@ -56,11 +56,10 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import {
   createWarrantyClaim,
   createWarrantyPolicy,
-  fetchDevices,
-  fetchDeviceWarranties,
   fetchWarrantyClaim,
   fetchWarrantyClaimPage,
   fetchWarrantyPolicies,
+  fetchWarrantySnapshotPage,
   patchWarrantyClaim,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -73,6 +72,8 @@ import type {
   WarrantyClaim,
   WarrantyClaimPage,
   WarrantyPolicy,
+  WarrantySnapshotPage,
+  WarrantySnapshotPageRecord,
 } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -85,6 +86,13 @@ type ClaimRecord = {
   snapshot: DeviceWarrantyView | null
   device: DeviceIdentity | null
 }
+
+const WARRANTY_SNAPSHOT_STATUSES: { value: string; label: string }[] = [
+  { value: "none", label: "None" },
+  { value: "active", label: "Active" },
+  { value: "expired", label: "Expired" },
+  { value: "voided", label: "Voided" },
+]
 
 const CLAIM_STATUSES: { value: ClaimStatus; label: string }[] = [
   { value: "open", label: "Open" },
@@ -180,29 +188,6 @@ function claimSearchText(record: ClaimRecord): string {
     record.snapshot?.coverage_text,
     record.device?.id,
     ...(record.device?.identifiers.flatMap((identifier) => [
-      identifier.identifier_type,
-      identifier.value,
-      identifier.manufacturer_scope ?? "",
-      formatIdentifier(identifier),
-    ]) ?? []),
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLocaleLowerCase()
-}
-
-function snapshotSearchText(
-  snapshot: DeviceWarrantyView,
-  device: DeviceIdentity | null
-): string {
-  return [
-    snapshot.id,
-    snapshot.status,
-    snapshot.starts_on,
-    snapshot.ends_on,
-    snapshot.coverage_text,
-    device?.id,
-    ...(device?.identifiers.flatMap((identifier) => [
       identifier.identifier_type,
       identifier.value,
       identifier.manufacturer_scope ?? "",
@@ -642,10 +627,9 @@ function ClaimsReader({
         (!query || claimSearchText(record).includes(query))
     )
   }, [records, search, status])
-  const selected =
-    visible.find((record) => record.claim.id === selectedClaimId) ??
-    visible[0] ??
-    null
+  const selected = selectedClaimId
+    ? (visible.find((record) => record.claim.id === selectedClaimId) ?? null)
+    : null
   const claimDetail = useQuery({
     queryKey: businessQueryKey([
       "warranty-claims",
@@ -683,10 +667,10 @@ function ClaimsReader({
         isRetrying={isRetrying}
         recovery="Claim notes or their saved device context could not be loaded. Retry the request."
       >
-        {visible.length && selectedRecord ? (
+        {visible.length ? (
           <ClaimList
             rows={visible}
-            selectedClaimId={selectedRecord.claim.id}
+            selectedClaimId={selected?.claim.id ?? null}
             selectedRecord={selectedRecord}
             expanded={!collapsed}
             isMobile={isMobile}
@@ -752,35 +736,30 @@ function ClaimsReader({
 }
 
 function DeviceWarranties({
-  snapshots,
-  devices,
-  search,
-  status,
+  rows,
+  isFiltered,
   onClearFilters,
   isPending,
   error,
   isRetrying,
   onRetry,
+  hasMore,
+  pendingMore,
+  moreError,
+  onLoadMore,
 }: {
-  snapshots: DeviceWarrantyView[]
-  devices: DeviceView[]
-  search: string
-  status: string
+  rows: WarrantySnapshotPageRecord[]
+  isFiltered: boolean
   onClearFilters: () => void
   isPending: boolean
   error: unknown
   isRetrying: boolean
   onRetry: () => void
+  hasMore: boolean
+  pendingMore: boolean
+  moreError: boolean
+  onLoadMore: () => void
 }) {
-  const query = search.trim().toLocaleLowerCase()
-  const visible = snapshots.filter((snapshot) => {
-    const device =
-      devices.find((item) => item.id === snapshot.device_id) ?? null
-    return (
-      (status === "all" || snapshot.status === status) &&
-      (!query || snapshotSearchText(snapshot, device).includes(query))
-    )
-  })
   return (
     <div className="flex flex-col gap-4">
       <QueryGate
@@ -790,12 +769,13 @@ function DeviceWarranties({
         isRetrying={isRetrying}
         recovery="Device warranty snapshots or device identifiers could not be loaded. Retry the request."
       >
-        {visible.length ? (
-          <RecordPanel divided>
-            {visible.map((snapshot) => {
-              const device =
-                devices.find((item) => item.id === snapshot.device_id) ?? null
-              return (
+        {rows.length ? (
+          <>
+            <p className="text-sm text-muted-foreground" role="status">
+              {`${rows.length} loaded device warranties${hasMore ? " · more warranties may remain" : ""}`}
+            </p>
+            <RecordPanel divided>
+              {rows.map(({ snapshot, device }) => (
                 <article
                   key={snapshot.id}
                   className="flex flex-col gap-4 p-4 sm:p-5"
@@ -834,23 +814,25 @@ function DeviceWarranties({
                   </dl>
                   <SnapshotLinks snapshot={snapshot} device={device} />
                 </article>
-              )
-            })}
-          </RecordPanel>
+              ))}
+            </RecordPanel>
+          </>
         ) : (
           <EmptyPanel
             title={
-              snapshots.length
+              isFiltered
                 ? "No matching device warranties"
                 : "No device warranties"
             }
             description={
-              snapshots.length
+              isFiltered
                 ? "Clear the search or change the status filter."
-                : "Sold-device warranty snapshots appear here when available."
+                : hasMore
+                  ? "No warranties on the loaded page yet. Load more warranties to keep looking."
+                  : "Sold-device warranty snapshots appear here when available."
             }
             action={
-              snapshots.length ? (
+              isFiltered ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -863,6 +845,19 @@ function DeviceWarranties({
           />
         )}
       </QueryGate>
+      <LoadMoreRecords
+        hasMore={hasMore}
+        pending={pendingMore}
+        onLoad={onLoadMore}
+        label="Load more warranties"
+        pendingLabel="Loading warranties…"
+      />
+      {moreError ? (
+        <p role="alert" className="text-sm text-destructive">
+          More warranties could not be loaded. Use Load more warranties to
+          retry.
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -999,6 +994,14 @@ export function WarrantyWorkspace() {
     )
     return () => window.clearTimeout(timeout)
   }, [search])
+  const [settledDeviceSearch, setSettledDeviceSearch] = useState("")
+  useEffect(() => {
+    const timeout = window.setTimeout(
+      () => setSettledDeviceSearch(search.trim()),
+      250
+    )
+    return () => window.clearTimeout(timeout)
+  }, [search])
   const claimFilter = `${settledClaimSearch}|${status}`
   const claims = useInfiniteQuery({
     queryKey: keys.claimPages(claimFilter),
@@ -1018,16 +1021,30 @@ export function WarrantyWorkspace() {
       claims.data?.pages.flatMap((page: WarrantyClaimPage) => page.items) ?? [],
     [claims.data]
   )
-  const snapshots = useQuery({
-    queryKey: keys.deviceWarranties,
-    queryFn: fetchDeviceWarranties,
-    enabled: activeTab === "devices" || claimOpen,
+  const warrantyPages = useInfiniteQuery({
+    queryKey: keys.warrantyPages({
+      scope: "devices",
+      search: settledDeviceSearch,
+      status,
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage: WarrantySnapshotPage) =>
+      lastPage.next_cursor ?? undefined,
+    queryFn: ({ pageParam }) =>
+      fetchWarrantySnapshotPage({
+        search: settledDeviceSearch || undefined,
+        status: status === "all" ? undefined : status,
+        cursor: pageParam,
+      }),
+    enabled: activeTab === "devices",
   })
-  const devices = useQuery({
-    queryKey: keys.devices("all"),
-    queryFn: () => fetchDevices(),
-    enabled: activeTab === "devices" || claimOpen,
-  })
+  const warrantyRows = useMemo(
+    () =>
+      warrantyPages.data?.pages.flatMap(
+        (page: WarrantySnapshotPage) => page.items
+      ) ?? [],
+    [warrantyPages.data]
+  )
   const openStatus = (claimId: string) => {
     setStatusClaimId(claimId)
     setStatusOpen(true)
@@ -1043,7 +1060,7 @@ export function WarrantyWorkspace() {
         ? {
             id: "device-warranty-search",
             label: "Search device warranties",
-            placeholder: "Search IMEI, serial, scope, status or coverage…",
+            placeholder: "Search IMEI, serial, scope or coverage…",
           }
         : {
             id: "policy-search",
@@ -1054,9 +1071,7 @@ export function WarrantyWorkspace() {
     activeTab === "claims"
       ? CLAIM_STATUSES
       : activeTab === "devices"
-        ? Array.from(new Set((snapshots.data ?? []).map((item) => item.status)))
-            .sort()
-            .map((value) => ({ value, label: staffLabel(value) }))
+        ? WARRANTY_SNAPSHOT_STATUSES
         : [
             { value: "active", label: "Active" },
             { value: "inactive", label: "Inactive" },
@@ -1180,7 +1195,6 @@ export function WarrantyWorkspace() {
       {activeTab === "claims" ? (
         <>
           <ClaimsReader
-            key={JSON.stringify([search, status])}
             records={claimRecords}
             search={search}
             status={status}
@@ -1207,17 +1221,21 @@ export function WarrantyWorkspace() {
       ) : null}
       {activeTab === "devices" ? (
         <DeviceWarranties
-          snapshots={snapshots.data ?? []}
-          devices={devices.data ?? []}
-          search={search}
-          status={status}
+          rows={warrantyRows}
+          isFiltered={settledDeviceSearch !== "" || status !== "all"}
           onClearFilters={clearFilters}
-          isPending={snapshots.isPending || devices.isPending}
-          error={snapshots.error ?? devices.error}
-          isRetrying={snapshots.isFetching || devices.isFetching}
-          onRetry={() =>
-            void Promise.all([snapshots.refetch(), devices.refetch()])
+          isPending={
+            warrantyPages.isPending || search.trim() !== settledDeviceSearch
           }
+          error={
+            warrantyPages.isFetchNextPageError ? null : warrantyPages.error
+          }
+          isRetrying={warrantyPages.isFetching}
+          onRetry={() => void warrantyPages.refetch()}
+          hasMore={Boolean(warrantyPages.hasNextPage)}
+          pendingMore={warrantyPages.isFetchingNextPage}
+          moreError={warrantyPages.isFetchNextPageError}
+          onLoadMore={() => void warrantyPages.fetchNextPage()}
         />
       ) : null}
       {activeTab === "policies" ? (
@@ -1246,13 +1264,6 @@ export function WarrantyWorkspace() {
       <ClaimNoteSheet
         open={claimOpen}
         onOpenChange={setClaimOpen}
-        snapshots={snapshots.data ?? []}
-        devices={devices.data ?? []}
-        loading={snapshots.isPending || devices.isPending}
-        loadError={snapshots.error ?? devices.error}
-        onRetry={() =>
-          void Promise.all([snapshots.refetch(), devices.refetch()])
-        }
         onSaved={async () => {
           void queryClient.invalidateQueries({ queryKey: keys.claims })
         }}
@@ -1384,20 +1395,10 @@ function PolicySheet({
 function ClaimNoteSheet({
   open,
   onOpenChange,
-  snapshots,
-  devices,
-  loading,
-  loadError,
-  onRetry,
   onSaved,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  snapshots: DeviceWarrantyView[]
-  devices: DeviceView[]
-  loading: boolean
-  loadError: unknown
-  onRetry: () => void
   onSaved: () => Promise<void>
 }) {
   const businessAction = useBusinessAction()
@@ -1405,28 +1406,83 @@ function ClaimNoteSheet({
   const [step, setStep] = useState<"details" | "review">("details")
   const [warrantyId, setWarrantyId] = useState("")
   const [notes, setNotes] = useState("")
+  const [sheetSearch, setSheetSearch] = useState("")
+  const [settledSheetSearch, setSettledSheetSearch] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [savedClaim, setSavedClaim] = useState<WarrantyClaim | null>(null)
+  const [selectedRow, setSelectedRow] =
+    useState<WarrantySnapshotPageRecord | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const activeSnapshots = snapshots.filter((row) => row.status === "active")
-  const selectedSnapshot =
-    activeSnapshots.find((row) => row.id === warrantyId) ?? null
-  const selectedDevice = selectedSnapshot
-    ? (devices.find((device) => device.id === selectedSnapshot.device_id) ??
-      null)
-    : null
-  const dirty = !savedClaim && Boolean(warrantyId || notes.trim())
-  const valid = Boolean(
-    !loading && !loadError && selectedSnapshot && notes.trim()
+  useEffect(() => {
+    const timeout = window.setTimeout(
+      () => setSettledSheetSearch(sheetSearch.trim()),
+      250
+    )
+    return () => window.clearTimeout(timeout)
+  }, [sheetSearch])
+  const activePages = useInfiniteQuery({
+    queryKey: keys.warrantyPages({
+      scope: "claim",
+      search: settledSheetSearch,
+      status: "active",
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage: WarrantySnapshotPage) =>
+      lastPage.next_cursor ?? undefined,
+    queryFn: ({ pageParam }) =>
+      fetchWarrantySnapshotPage({
+        search: settledSheetSearch || undefined,
+        status: "active",
+        cursor: pageParam,
+      }),
+    enabled: open,
+  })
+  const activeRows = useMemo(
+    () =>
+      activePages.data?.pages.flatMap(
+        (page: WarrantySnapshotPage) => page.items
+      ) ?? [],
+    [activePages.data]
   )
+  const loading = activePages.isPending
+  const loadError = activePages.isFetchNextPageError ? null : activePages.error
+  const selectedSnapshot = selectedRow?.snapshot ?? null
+  const selectedDevice = selectedRow?.device ?? null
+  const dirty = !savedClaim && Boolean(warrantyId || notes.trim())
+  const valid = Boolean(selectedRow && notes.trim())
+  const selectWarranty = (id: string) => {
+    // BaseUI resets its value when the selected item unmounts from a
+    // changing option list; that reset is never an explicit user choice.
+    // Selection changes only via option pick; clearing happens on reset.
+    if (!id) return
+    setWarrantyId(id)
+    setSelectedRow(
+      activeRows.find((row) => row.snapshot.id === id) ??
+        (selectedRow?.snapshot.id === id ? selectedRow : null)
+    )
+  }
+  const warrantyOptions = useMemo(() => {
+    const rows =
+      selectedRow &&
+      !activeRows.some((row) => row.snapshot.id === selectedRow.snapshot.id)
+        ? [selectedRow, ...activeRows]
+        : activeRows
+    return rows.map((row) => ({
+      value: row.snapshot.id,
+      label: `${deviceLabel(row.device)} · ${formatDate(row.snapshot.starts_on)}`,
+    }))
+  }, [activeRows, selectedRow])
   useEffect(() => {
     if (open && !savedClaim) headingRef.current?.focus()
   }, [open, savedClaim, step])
   const reset = () => {
     setStep("details")
     setWarrantyId("")
+    setSelectedRow(null)
     setNotes("")
+    setSheetSearch("")
+    setSettledSheetSearch("")
     setError(null)
     setSavedClaim(null)
   }
@@ -1459,12 +1515,10 @@ function ClaimNoteSheet({
         type="button"
         disabled={pending || !valid}
         onClick={async () => {
-          const currentSnapshot = snapshots.find(
-            (row) => row.id === warrantyId && row.status === "active"
-          )
-          if (!currentSnapshot || !notes.trim()) {
+          const target = selectedRow
+          if (!target || !notes.trim()) {
             setError(
-              "The selected warranty is no longer active. Return and choose an active snapshot."
+              "Choose an active saved warranty snapshot before saving the note."
             )
             return
           }
@@ -1473,12 +1527,13 @@ function ClaimNoteSheet({
           try {
             const created = await businessAction(() =>
               createWarrantyClaim({
-                warranty_id: currentSnapshot.id,
+                warranty_id: target.snapshot.id,
                 notes: notes.trim(),
               })
             )
             await onSaved()
             setWarrantyId("")
+            setSelectedRow(null)
             setNotes("")
             setStep("details")
             setSavedClaim(created)
@@ -1540,31 +1595,43 @@ function ClaimNoteSheet({
               <ErrorAlert
                 error={loadError}
                 title="Could not load active warranties"
-                onRetry={onRetry}
+                onRetry={() => void activePages.refetch()}
               />
             ) : null}
+            <SearchField
+              id="cl-warranty-search"
+              label="Search active warranties"
+              placeholder="Search IMEI, serial, scope or coverage…"
+              value={sheetSearch}
+              onChange={setSheetSearch}
+            />
             <Field>
               <FieldLabel htmlFor="cl-warranty">Device warranty</FieldLabel>
               <AppSelect
                 id="cl-warranty"
                 value={warrantyId}
-                onChange={setWarrantyId}
+                onChange={selectWarranty}
                 placeholder="Active snapshot"
-                options={activeSnapshots.map((snapshot) => {
-                  const device =
-                    devices.find((item) => item.id === snapshot.device_id) ??
-                    null
-                  return {
-                    value: snapshot.id,
-                    label: `${deviceLabel(device)} · ${staffLabel(snapshot.status)} · ${formatDate(snapshot.starts_on)}`,
-                  }
-                })}
+                options={warrantyOptions}
               />
               <FieldDescription>
                 Only currently active saved snapshots can receive a new claim
                 note.
               </FieldDescription>
             </Field>
+            <LoadMoreRecords
+              hasMore={Boolean(activePages.hasNextPage)}
+              pending={activePages.isFetchingNextPage}
+              onLoad={() => void activePages.fetchNextPage()}
+              label="Load more warranties"
+              pendingLabel="Loading warranties…"
+            />
+            {activePages.isFetchNextPageError ? (
+              <p role="alert" className="text-sm text-destructive">
+                More warranties could not be loaded. Use Load more warranties to
+                retry.
+              </p>
+            ) : null}
             <Field>
               <FieldLabel htmlFor="cl-notes">Claim note</FieldLabel>
               <Textarea
@@ -1610,6 +1677,13 @@ function ClaimNoteSheet({
                   Warranty snapshot
                 </p>
                 <WarrantyStatusBadge value={selectedSnapshot.status} />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Saved coverage</p>
+                <p className="mt-1 text-sm whitespace-pre-wrap">
+                  {selectedSnapshot.coverage_text.trim() ||
+                    "No saved coverage text"}
+                </p>
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Claim note</p>

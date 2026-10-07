@@ -518,6 +518,10 @@ pub(crate) fn router_with_document_dependencies(
         )
         .route("/api/device-warranties", get(business::device_warranties))
         .route(
+            "/api/device-warranties/page",
+            get(business::device_warranties_page),
+        )
+        .route(
             "/api/warranty-policies",
             get(business::warranty_policies_list).post(business::warranty_policies_create),
         )

@@ -1,6 +1,12 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -54,7 +60,10 @@ function renderAccounting(newPeriodOpen = false) {
 }
 
 function mockBooksApi(
-  extra?: (url: string, init?: RequestInit) => Response | null
+  extra?: (
+    url: string,
+    init?: RequestInit
+  ) => Response | Promise<Response> | null
 ) {
   vi.stubGlobal(
     "fetch",
@@ -192,6 +201,48 @@ describe("AccountingWorkspace", () => {
       screen.getByRole("heading", { name: "New period" })
     ).toBeInTheDocument()
     expect(screen.getByLabelText("Name")).toBeInTheDocument()
+  })
+
+  it("locks accounting Back during period creation and restores it after rejection", async () => {
+    let resolveCreate: ((response: Response) => void) | undefined
+    const createResponse = new Promise<Response>((resolve) => {
+      resolveCreate = resolve
+    })
+    mockBooksApi((url, init) =>
+      url.endsWith("/api/periods") && init?.method === "POST"
+        ? createResponse
+        : null
+    )
+    const user = userEvent.setup()
+    renderAccounting(true)
+    await user.type(await screen.findByLabelText("Name"), "February")
+    fireEvent.change(screen.getByLabelText("Starts"), {
+      target: { value: "2026-02-01" },
+    })
+    fireEvent.change(screen.getByLabelText("Ends"), {
+      target: { value: "2026-02-28" },
+    })
+    await user.click(screen.getByRole("button", { name: "Open period" }))
+    const back = screen.getByRole("button", {
+      name: "Back to accounting actions",
+    })
+    expect(back).toBeDisabled()
+    expect(screen.getByLabelText("Name")).toBeDisabled()
+    await user.click(back)
+    expect(
+      screen.getByRole("heading", { name: "New period" })
+    ).toBeInTheDocument()
+    if (!resolveCreate) throw new Error("Period response resolver missing")
+    resolveCreate(
+      json({ error: { code: "overlap", message: "Date range overlaps" } }, 409)
+    )
+    expect(await screen.findByText("Date range overlaps")).toBeInTheDocument()
+    expect(screen.getByLabelText("Name")).toHaveValue("February")
+    await waitFor(() => expect(back).toBeEnabled())
+    await user.click(back)
+    expect(
+      screen.getByRole("searchbox", { name: "Search accounting actions" })
+    ).toBeInTheDocument()
   })
 
   it("loads only the selected report and switches statement canvases", async () => {

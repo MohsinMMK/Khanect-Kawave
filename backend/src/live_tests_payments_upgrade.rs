@@ -328,7 +328,7 @@ async fn accepted_terms_override_current_policy_preserve_unknown_and_credit_prov
         (&unknown, None, "accepted_quote_revision"),
         (&legacy, Some(60), "captured_at_posting"),
     ] {
-        let row=sqlx::query("SELECT s.payment_terms_days_snapshot,s.payment_terms_snapshot_source,s.due_on,(d.posted_at AT TIME ZONE 'UTC')::date AS posted_day FROM subledger_entries s JOIN documents d ON d.id=s.document_id WHERE d.id=$1")
+        let row=sqlx::query("SELECT s.payment_terms_days_snapshot,s.payment_terms_snapshot_source,s.due_on,d.transaction_date AS economic_day FROM subledger_entries s JOIN documents d ON d.id=s.document_id WHERE d.id=$1")
             .bind(id).fetch_one(&f.pool).await.unwrap();
         assert_eq!(
             row.try_get::<Option<i32>, _>("payment_terms_days_snapshot")
@@ -340,11 +340,13 @@ async fn accepted_terms_override_current_policy_preserve_unknown_and_credit_prov
                 .unwrap(),
             source
         );
-        let posted_day: chrono::NaiveDate = row.try_get("posted_day").unwrap();
+        let economic_day: Option<chrono::NaiveDate> = row.try_get("economic_day").unwrap();
+        let economic_day =
+            economic_day.expect("fixture postings must carry an economic transaction date");
         assert_eq!(
             row.try_get::<Option<chrono::NaiveDate>, _>("due_on")
                 .unwrap(),
-            days.map(|days| posted_day + chrono::Days::new(days as u64))
+            days.map(|days| economic_day + chrono::Days::new(days as u64))
         );
         let render: serde_json::Value = sqlx::query_scalar(
             "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",

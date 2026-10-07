@@ -1121,6 +1121,16 @@ export type WarrantyClaimPage = {
   next_cursor: string | null
 }
 
+export type WarrantySnapshotPageRecord = {
+  snapshot: DeviceWarrantyView
+  device: Pick<DeviceView, "id" | "identifiers">
+}
+
+export type WarrantySnapshotPage = {
+  items: WarrantySnapshotPageRecord[]
+  next_cursor: string | null
+}
+
 export type WarrantyClaim = {
   id: string
   warranty_id: string

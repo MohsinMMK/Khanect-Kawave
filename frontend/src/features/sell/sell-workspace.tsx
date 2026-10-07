@@ -111,9 +111,12 @@ import {
 } from "@/lib/keyboard-wedge"
 import {
   addMoney,
+  isQuantityString,
+  isWholeQuantity,
   moneyEqual,
   multiplyMoneyByQuantity,
   parseStaffMoney,
+  quantityPositive,
   subMoney,
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
@@ -170,6 +173,42 @@ function lineAmount(line: CartLine): string | null {
   }
 }
 
+type EditedLinePrice = Pick<
+  CartLine,
+  "unit_price" | "price_overridden" | "price_needs_confirmation"
+>
+
+// Leaving the price unchanged on a line that follows the saved price adopts a
+// moved saved price for explicit review instead of a silent override.
+function editedLinePrice(
+  line: CartLine,
+  enteredPrice: string,
+  resolved: ResolvedPrice
+): EditedLinePrice {
+  const priceUnchanged = moneyEqual(enteredPrice, line.unit_price)
+  if (
+    priceUnchanged &&
+    !line.price_overridden &&
+    resolved.price &&
+    !moneyEqual(resolved.price, line.unit_price)
+  ) {
+    return {
+      unit_price: resolved.price,
+      price_overridden: false,
+      price_needs_confirmation: true,
+    }
+  }
+  return {
+    unit_price: enteredPrice,
+    price_overridden: Boolean(
+      resolved.price && !moneyEqual(enteredPrice, resolved.price)
+    ),
+    price_needs_confirmation: priceUnchanged
+      ? line.price_needs_confirmation
+      : true,
+  }
+}
+
 function cartPreviewKey(lines: CartLine[]) {
   return lines
     .map(
@@ -203,6 +242,11 @@ export function SellWorkspace({
   const itemEntryRef = useRef<HTMLElement | null>(null)
   const cartRef = useRef<HTMLHeadingElement | null>(null)
   const [quickCustomerOpen, setQuickCustomerOpen] = useState(false)
+  const [cartEditPending, setCartEditPending] = useState(false)
+  const handleCartEditPending = useCallback(
+    (pending: boolean) => setCartEditPending(pending),
+    []
+  )
   const [checkoutStep, setCheckoutStep] = useState(0)
   const previousCheckoutStep = useRef(0)
   const [itemTab, setItemTab] = useState("device")
@@ -559,6 +603,10 @@ export function SellWorkspace({
   }
 
   async function changeCustomer(nextPartyId: string) {
+    if (cartEditPending) {
+      toast.error("Finish or cancel the cart edit before changing customer")
+      return
+    }
     const sequence = customerChangeSequence.current + 1
     customerChangeSequence.current = sequence
     setPendingPartyId(nextPartyId)
@@ -588,15 +636,21 @@ export function SellWorkspace({
               price_overridden: Boolean(
                 resolved.price && line.unit_price !== resolved.price
               ),
-              price_needs_confirmation: false,
+              price_needs_confirmation: line.price_needs_confirmation,
             }
           }
+          const retainedPrice = resolved.price ?? line.unit_price
           return {
             ...line,
-            unit_price: resolved.price ?? line.unit_price,
+            unit_price: retainedPrice,
             price_source: resolved,
             price_overridden: false,
-            price_needs_confirmation: resolved.price === null,
+            price_needs_confirmation:
+              resolved.price === null
+                ? true
+                : moneyEqual(retainedPrice, line.unit_price)
+                  ? line.price_needs_confirmation
+                  : false,
           }
         })
       )
@@ -911,6 +965,8 @@ export function SellWorkspace({
           label: variant ? `${variant.sku} ${variant.name}` : selectedId,
           quantity,
           base_unit_symbol: variant?.base_unit_symbol ?? null,
+          stock_precision_class:
+            selectedAccessoryProfile?.stock_precision_class ?? null,
           ...(selectedPack
             ? {
                 pack_version_id: selectedPack,
@@ -1083,12 +1139,182 @@ export function SellWorkspace({
     )
   }, [])
 
+  const saveAccessoryEdit = useCallback(
+    async (
+      key: string,
+      quantity: string,
+      unitPrice: string
+    ): Promise<string | null> => {
+      const line = lines.find(
+        (item): item is Extract<CartLine, { kind: "accessory" }> =>
+          item.key === key && item.kind === "accessory"
+      )
+      if (!line) return "Line is no longer in the cart"
+      if (!isQuantityString(quantity) || !quantityPositive(quantity)) {
+        return "Enter a positive quantity with up to 4 decimals"
+      }
+      if (
+        !line.pack_version_id &&
+        line.stock_precision_class === "whole" &&
+        !isWholeQuantity(quantity)
+      ) {
+        return "Whole-unit stock needs an integer quantity"
+      }
+      const canonicalPrice = parseStaffMoney(unitPrice)
+      if (!canonicalPrice) {
+        return "Enter a QAR price with no more than 2 decimal places"
+      }
+      if (line.pack_version_id) {
+        if (canonicalPrice !== line.unit_price && !canOverridePrice) {
+          return "Only an owner or accountant can set a transaction-unit pack price"
+        }
+        try {
+          const conversion = await validateCatalogConversion({
+            pack_version_id: line.pack_version_id,
+            quantity,
+          })
+          setLines((current) =>
+            current.map((item) =>
+              item.key === key && item.kind === "accessory"
+                ? {
+                    ...item,
+                    quantity,
+                    unit_price: canonicalPrice,
+                    conversion,
+                    price_source: transactionUnitPriceSource,
+                    price_overridden: false,
+                    price_needs_confirmation:
+                      canonicalPrice !== line.unit_price
+                        ? true
+                        : line.price_needs_confirmation,
+                  }
+                : item
+            )
+          )
+          return null
+        } catch (error) {
+          return error instanceof ApiRequestError
+            ? error.message
+            : "Could not recheck pack conversion"
+        }
+      }
+      try {
+        const resolved = await resolvePrice(
+          "variant",
+          line.variant_id,
+          partyId || undefined
+        )
+        const priced = editedLinePrice(line, canonicalPrice, resolved)
+        if (priced.price_overridden && !canOverridePrice) {
+          return "Only an owner or accountant can override a saved price"
+        }
+        setLines((current) =>
+          current.map((item) =>
+            item.key === key && item.kind === "accessory"
+              ? {
+                  ...item,
+                  quantity,
+                  price_source: resolved,
+                  ...priced,
+                }
+              : item
+          )
+        )
+        return null
+      } catch (error) {
+        return error instanceof Error ? error.message : "Could not apply price"
+      }
+    },
+    [lines, partyId, canOverridePrice]
+  )
+
+  const saveServiceEdit = useCallback(
+    async (key: string, unitPrice: string): Promise<string | null> => {
+      const line = lines.find(
+        (item): item is Extract<CartLine, { kind: "service" }> =>
+          item.key === key && item.kind === "service"
+      )
+      if (!line) return "Line is no longer in the cart"
+      const canonicalServicePrice = parseStaffMoney(unitPrice)
+      if (!canonicalServicePrice) {
+        return "Enter a QAR price with no more than 2 decimal places"
+      }
+      try {
+        const resolved = await resolvePrice(
+          "service",
+          line.service_id,
+          partyId || undefined
+        )
+        const priced = editedLinePrice(line, canonicalServicePrice, resolved)
+        if (priced.price_overridden && !canOverridePrice) {
+          return "Only an owner or accountant can override a saved price"
+        }
+        setLines((current) =>
+          current.map((item) =>
+            item.key === key && item.kind === "service"
+              ? {
+                  ...item,
+                  price_source: resolved,
+                  ...priced,
+                }
+              : item
+          )
+        )
+        return null
+      } catch (error) {
+        return error instanceof Error ? error.message : "Could not apply price"
+      }
+    },
+    [lines, partyId, canOverridePrice]
+  )
+
+  const saveDeviceEdit = useCallback(
+    async (key: string, unitPrice: string): Promise<string | null> => {
+      const line = lines.find(
+        (item): item is Extract<CartLine, { kind: "device" }> =>
+          item.key === key && item.kind === "device"
+      )
+      if (!line) return "Line is no longer in the cart"
+      const canonicalDevicePrice = parseStaffMoney(unitPrice)
+      if (!canonicalDevicePrice) {
+        return "Enter a QAR price with no more than 2 decimal places"
+      }
+      try {
+        const resolved = await resolvePrice(
+          "variant",
+          line.variant_id,
+          partyId || undefined
+        )
+        const priced = editedLinePrice(line, canonicalDevicePrice, resolved)
+        if (priced.price_overridden && !canOverridePrice) {
+          return "Only an owner or accountant can override a saved price"
+        }
+        setLines((current) =>
+          current.map((item) =>
+            item.key === key && item.kind === "device"
+              ? {
+                  ...item,
+                  price_source: resolved,
+                  ...priced,
+                }
+              : item
+          )
+        )
+        return null
+      } catch (error) {
+        return error instanceof Error ? error.message : "Could not apply price"
+      }
+    },
+    [lines, partyId, canOverridePrice]
+  )
+
   const checkoutPending =
     saleMutation.isPending ||
     pendingPartyId !== null ||
     deviceAddPending ||
     accessoryAddPending ||
-    serviceAddPending
+    serviceAddPending ||
+    cartEditPending
   const loading =
     periods.isPending ||
     parties.isPending ||
@@ -2132,6 +2358,11 @@ export function SellWorkspace({
                   lineAmount={lineAmount}
                   onRemove={removeLine}
                   onConfirm={confirmLine}
+                  onSaveAccessory={saveAccessoryEdit}
+                  onSaveService={saveServiceEdit}
+                  onSaveDevice={saveDeviceEdit}
+                  locked={checkoutPending || promotionReviewRequired}
+                  onEditPendingChange={handleCartEditPending}
                 />
               </section>
             ) : null}
@@ -2204,8 +2435,8 @@ export function SellWorkspace({
                       >
                         <AlertTitle>Price needs confirmation</AlertTitle>
                         <AlertDescription>
-                          This customer has no saved price for the item. Confirm
-                          the retained amount before posting.
+                          The cart holds a changed or customer-fallback amount.
+                          Confirm the retained amount before posting.
                         </AlertDescription>
                         {lines
                           .filter((line) => line.price_needs_confirmation)
