@@ -65,7 +65,8 @@ cargo test -- --ignored --test-threads=1  # Docker required; owned disposable DB
 pnpm exec tsc -b
 pnpm run lint
 pnpm exec vp fmt --check
-pnpm exec vp test --run --maxWorkers=1 --no-file-parallelism
+pnpm exec vp test --run --maxWorkers=60% --exclude=src/features/sell/sell-workspace.test.tsx
+pnpm exec vp test --run src/features/sell/sell-workspace.test.tsx
 pnpm run build
 ```
 

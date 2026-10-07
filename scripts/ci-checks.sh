@@ -20,7 +20,16 @@ case "$1" in
     pnpm run lint
     pnpm run design:lint
     pnpm exec vp fmt --check
-    pnpm exec vp test --run --maxWorkers=1 --no-file-parallelism
+    # Parallel test files. The timing-sensitive Sell suite drops clicks when it
+    # shares a worker pool, so it runs in its own process alongside the rest.
+    sell_suite=src/features/sell/sell-workspace.test.tsx
+    pnpm exec vp test --run "$sell_suite" &
+    sell_pid=$!
+    rest_status=0
+    pnpm exec vp test --run --maxWorkers=60% --exclude="$sell_suite" || rest_status=$?
+    sell_status=0
+    wait "$sell_pid" || sell_status=$?
+    if (( rest_status != 0 || sell_status != 0 )); then exit 1; fi
     pnpm run build
     ;;
   python)

@@ -315,6 +315,8 @@ export default defineConfig({
     environment: "jsdom",
     globals: false,
     pool: "vmThreads",
+    // Parallel files share CPU; long workflow tests need more than 5 s.
+    testTimeout: 30_000,
     setupFiles: ["./src/test/setup.ts"],
   },
 })

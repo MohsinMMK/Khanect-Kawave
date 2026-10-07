@@ -16,6 +16,7 @@ import type { AuthUser } from "./types"
 import { routeTree } from "@/routeTree.gen"
 import { Route as MoneyRoute } from "@/routes/_app/money"
 import { Route as LoginRoute } from "@/routes/login"
+import { openUntil } from "@/test/open-popup"
 
 const staff: AuthUser = {
   id: "old-staff",
@@ -129,12 +130,15 @@ it("re-reads retired Me through real logout, auth query and login guard without 
       expect(authClient.isFetching({ queryKey: keys.me })).toBe(0)
     )
     const user = userEvent.setup()
-    await user.click(
-      screen.getByRole("button", { name: "Account menu for gate_staff" })
+    const signOut = await openUntil(
+      user,
+      () =>
+        screen.findByRole("button", { name: "Account menu for gate_staff" }),
+      () => screen.queryByRole("button", { name: "Sign out" })
     )
     const initialEpoch = sessionRuntime.getSnapshot().epoch
     deferMe = true
-    await user.click(screen.getByRole("button", { name: "Sign out" }))
+    await user.click(signOut)
     await waitFor(() => expect(retiredReads).toHaveLength(1))
     expect(sessionRuntime.getSnapshot().epoch).toBe(initialEpoch + 1)
     expect(sessionRuntime.getSnapshot().user).toBeNull()
@@ -159,7 +163,7 @@ it("re-reads retired Me through real logout, auth query and login guard without 
     expect(
       await screen.findByRole("heading", { name: "Welcome back" })
     ).toBeVisible()
-    expect(screen.getByLabelText("Username")).toBeVisible()
+    expect(await screen.findByLabelText("Username")).toBeVisible()
     expect(screen.queryByText("Something went wrong!")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Private sidebar")).not.toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/login")

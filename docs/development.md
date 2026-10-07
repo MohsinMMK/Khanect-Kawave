@@ -84,11 +84,12 @@ pnpm run typecheck
 pnpm run lint
 pnpm run design:lint
 pnpm exec vp fmt --check
-pnpm exec vp test --run --maxWorkers=1 --no-file-parallelism
+pnpm exec vp test --run --maxWorkers=60% --exclude=src/features/sell/sell-workspace.test.tsx
+pnpm exec vp test --run src/features/sell/sell-workspace.test.tsx
 pnpm run build
 ```
 
-Use serialized frontend tests for predictable local resource use. `pnpm run build` creates `frontend/dist/`; it does not deploy it. [CI routing and release policy](ci-verification.md) defines focused checks, full merge/release gates, independent lanes and isolated integration shards. A narrow focused pass omits dependency audits and must not be reported as full; GitHub audits both lockfiles on every run. Critical/shared/unknown focused changes invoke the full local gate and require all its prerequisites.
+Frontend test files run in parallel (`bash scripts/ci-checks.sh frontend` runs both test commands concurrently; the whole normal gate takes about 1.5 minutes on a 10-core Mac). The Sell suite stays in its own process because it drops clicks when it shares a worker pool. Async queries wait up to 10 s and tests up to 30 s (`src/test/setup.ts`, `vite.config.ts`) to absorb parallel CPU load. `pnpm run build` creates `frontend/dist/`; it does not deploy it. [CI routing and release policy](ci-verification.md) defines focused checks, full merge/release gates, independent lanes and isolated integration shards. A narrow focused pass omits dependency audits and must not be reported as full; GitHub audits both lockfiles on every run. Critical/shared/unknown focused changes invoke the full local gate and require all its prerequisites.
 
 From repository root:
 
