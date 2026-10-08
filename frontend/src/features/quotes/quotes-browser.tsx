@@ -29,6 +29,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import {
+  salesWorkStatusLabel,
+  salesWorkStatusVariant,
+} from "@/lib/document-status"
 import type {
   SalesWorkKind,
   SalesWorkStatus,
@@ -86,19 +90,6 @@ function kindLabel(kind: SalesWorkKind): string {
     : kind === "quotation"
       ? "Quotation"
       : "Sales order"
-}
-
-function statusLabel(status: SalesWorkStatus): string {
-  return status === "partially_fulfilled"
-    ? "Partly fulfilled"
-    : status.replace(/^./, (value) => value.toUpperCase())
-}
-
-function statusVariant(status: SalesWorkStatus) {
-  if (status === "cancelled") return "destructive"
-  if (status === "partially_fulfilled") return "warning"
-  if (status === "accepted" || status === "fulfilled") return "success"
-  return "secondary"
 }
 
 function stageMatches(status: SalesWorkStatus, stage: StageFilter): boolean {
@@ -357,8 +348,8 @@ export function QuotesBrowser({
                       {kindLabel(item.kind)}
                     </span>
                     <span className="hidden lg:block">
-                      <Badge variant={statusVariant(item.status)}>
-                        {statusLabel(item.status)}
+                      <Badge variant={salesWorkStatusVariant(item.status)}>
+                        {salesWorkStatusLabel(item.status)}
                       </Badge>
                     </span>
                     <span className="hidden text-foreground/75 lg:block">
@@ -367,10 +358,10 @@ export function QuotesBrowser({
                     <span className="flex min-w-0 flex-col items-end gap-2 text-end">
                       <MoneyText value={item.total} />
                       <Badge
-                        variant={statusVariant(item.status)}
+                        variant={salesWorkStatusVariant(item.status)}
                         className="lg:hidden"
                       >
-                        {statusLabel(item.status)}
+                        {salesWorkStatusLabel(item.status)}
                       </Badge>
                     </span>
                   </button>
@@ -418,8 +409,12 @@ export function QuotesBrowser({
                                   {item.work_number}
                                 </span>
                                 {stage.value === "closed" ? (
-                                  <Badge variant={statusVariant(item.status)}>
-                                    {statusLabel(item.status)}
+                                  <Badge
+                                    variant={salesWorkStatusVariant(
+                                      item.status
+                                    )}
+                                  >
+                                    {salesWorkStatusLabel(item.status)}
                                   </Badge>
                                 ) : null}
                               </span>
