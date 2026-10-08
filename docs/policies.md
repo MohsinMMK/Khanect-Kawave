@@ -21,6 +21,15 @@ Owner decisions of 8 October 2026:
 - A direct invoice may carry an optional customer reference (PO) and customer-visible notes. They are frozen into the issued invoice and shown on its PDF. The memo stays internal.
 - A customer may decline a pending quotation from their link with an optional reason. The decline is immutable evidence; the quotation stays issued until staff revise or cancel it. The reason is visible to staff only.
 
+## Reminders, public invoice links and register totals
+
+Owner decisions of 8 October 2026 (round 2):
+
+- Register summary cards and the `payment_state` filter use exactly the register payment-state rules. Open means unpaid or partially paid and not yet overdue; overdue and paid are separate; reversed and zero-total sales count nowhere. Open and overdue show outstanding amounts, paid shows invoice totals. Paid means the receivable is settled, not proof of cash.
+- Any staff role may send a payment reminder for a posted, unreversed sale invoice that has an open receivable. Each request sends one email with the invoice PDF attached; nothing is scheduled or repeated automatically. At most one reminder per invoice and recipient per hour. The email text is frozen at request time; if the invoice is paid, reversed or its outstanding amount changes before sending, the queued reminder is suppressed rather than sent with a stale amount.
+- Any staff role may create a public link for a posted, unreversed sale invoice, valid for 1 to 90 days (default 30). The link shows the frozen issued invoice, its current outstanding amount and payment state, and offers the PDF in the business default style and paper. It never shows the internal memo, costs, journal or settlement detail. Only a hash of the secret is stored, so the link is shown once; a lost link is revoked and replaced. Revocation is permanent. Expired, revoked and reversed-invoice links stop working without revealing why. Views and PDF downloads are counted for the activity timeline.
+- Activity timelines are read-only views of existing facts. They show no costs or internal memos, and cashiers get no links to documents they may not open.
+
 ## Credit
 
 - Exposure is positive posted open customer AR plus proposed new on-account amount. Never net supplier AP.
