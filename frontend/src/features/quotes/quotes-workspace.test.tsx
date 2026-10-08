@@ -24,7 +24,7 @@ import type {
   SalesWorkSummary,
   Variant,
 } from "@/lib/types"
-import { SalesPlanningWorkspace } from "./sales-planning-workspace"
+import { SalesPlanningWorkspace } from "./quotes-workspace"
 
 const authMock = vi.hoisted(() => ({
   user: { id: "owner-1", username: "owner", role: "owner" } as AuthUser,

@@ -141,7 +141,7 @@ function PlanningEmpty({
   )
 }
 
-export function SalesPlanningBrowser({
+export function QuotesBrowser({
   items,
   pending,
   error,
