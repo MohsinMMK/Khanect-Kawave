@@ -1,8 +1,6 @@
-import { useNewSale } from "@/features/sell/use-new-sale"
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
@@ -22,6 +20,7 @@ import {
 } from "@/lib/api"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
+import { fulfillmentCreateReason } from "@/features/invoices/invoice-actions"
 import type {
   FulfillmentEligibleLine,
   FulfillmentMode,
@@ -71,14 +70,39 @@ function availableForMode(
     : line.line_kind !== "service"
 }
 
-export function AfterSalesPanel({ documentId }: { documentId: string }) {
-  const { openSale } = useNewSale()
+/**
+ * Operational fulfillment history for a sale. The page's Actions menu opens
+ * the new-record form through `creating`; return and replacement-sale
+ * actions live in that menu, not here.
+ */
+export function AfterSalesPanel({
+  documentId,
+  creating,
+  onCreatingChange: setCreating,
+}: {
+  documentId: string
+  creating: boolean
+  onCreatingChange: (creating: boolean) => void
+}) {
   const queryClient = useQueryClient()
   const workspace = useQuery({
     queryKey: keys.fulfillments(documentId),
     queryFn: () => fetchFulfillments(documentId),
   })
-  const [creating, setCreating] = useState(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const formRef = useRef<HTMLDivElement>(null)
+  const wasCreating = useRef(creating)
+  useEffect(() => {
+    if (creating && !wasCreating.current) {
+      formRef.current?.scrollIntoView?.({ block: "nearest" })
+      formRef.current
+        ?.querySelector<HTMLElement>("#fulfillment-mode")
+        ?.focus({ preventScroll: true })
+    } else if (!creating && wasCreating.current) {
+      headingRef.current?.focus({ preventScroll: true })
+    }
+    wasCreating.current = creating
+  }, [creating])
   const [mode, setMode] = useState<FulfillmentMode>("pickup")
   const [address, setAddress] = useState("")
   const [notes, setNotes] = useState("")
@@ -192,56 +216,28 @@ export function AfterSalesPanel({ documentId }: { documentId: string }) {
   }
   if (workspace.error) return <ErrorAlert error={workspace.error} />
   if (!workspace.data) return null
-  const hasPhysical = workspace.data.eligible_lines.some(
-    (line) => line.line_kind !== "service"
-  )
-  const hasService = workspace.data.eligible_lines.some(
-    (line) => line.line_kind === "service"
-  )
   const canCreate =
-    workspace.data.sale_status === "posted" &&
-    (hasPhysical || (workspace.data.immediate_services_enabled && hasService))
+    fulfillmentCreateReason({ state: "ready", workspace: workspace.data }) ===
+    null
 
   return (
     <section
       className="no-print flex max-w-[60rem] flex-col gap-4"
       aria-labelledby="after-sales-title"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2
-            id="after-sales-title"
-            className="font-heading text-xl font-semibold"
-          >
-            Fulfillment and after-sales
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Operational history only. Payment, accounting, stock, and return
-            posting stay separate.
-          </p>
-        </div>
-        {canCreate ? (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setCreating((value) => !value)}
-          >
-            {creating ? "Close form" : "Add fulfillment record"}
-          </Button>
-        ) : null}
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        <Button
-          nativeButton={false}
-          variant="outline"
-          render={<Link to="/sales" search={{ original: documentId }} />}
+      <div>
+        <h2
+          ref={headingRef}
+          id="after-sales-title"
+          tabIndex={-1}
+          className="font-heading text-base font-semibold outline-none"
         >
-          Start return
-        </Button>
-        <Button variant="outline" onClick={() => openSale(documentId)}>
-          Start separate replacement sale
-        </Button>
+          Fulfillment and after-sales
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Operational history only. Payment, accounting, stock, and return
+          posting stay separate.
+        </p>
       </div>
 
       {!workspace.data.delivery_enabled ? (
@@ -264,8 +260,8 @@ export function AfterSalesPanel({ documentId }: { documentId: string }) {
         </Alert>
       ) : null}
 
-      {creating ? (
-        <Card>
+      {creating && canCreate ? (
+        <Card ref={formRef}>
           <CardHeader>
             <CardTitle>New operational record</CardTitle>
           </CardHeader>
@@ -362,6 +358,14 @@ export function AfterSalesPanel({ documentId }: { documentId: string }) {
                 onClick={() => create.mutate()}
               >
                 Create pending record
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={create.isPending}
+                onClick={() => setCreating(false)}
+              >
+                Close form
               </Button>
             </div>
           </CardContent>

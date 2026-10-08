@@ -1,0 +1,560 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+
+import type { DocumentBalances } from "@/lib/document-balances"
+import type { RenderDocument } from "@/lib/render-document"
+import {
+  unrecordedLineIdentity,
+  type AuthUser,
+  type DocumentView,
+  type FulfillmentWorkspace,
+} from "@/lib/types"
+import type { InvoiceFulfillmentState } from "./invoice-actions"
+import { InvoiceDetail } from "./invoice-detail"
+
+const saleAction = vi.hoisted(() => ({ open: vi.fn() }))
+vi.mock("@/features/sell/use-new-sale", () => ({
+  useNewSale: () => ({ openSale: saleAction.open, warmSale: vi.fn() }),
+}))
+
+function snapshot(overrides: Partial<RenderDocument> = {}): RenderDocument {
+  return {
+    contract_version: 1,
+    document_id: "sale-test",
+    document_type: "sale",
+    document_number: "SI-TEST-42",
+    snapshot_version: 1,
+    identity_provenance: "recorded_at_issue",
+    issuer: { name: "Shop at issue", address: null, phone: null, email: null },
+    party_id: "customer-1",
+    customer: {
+      name: "Customer at issue",
+      address: null,
+      phone: null,
+      email: "customer@example.test",
+    },
+    currency: "QAR",
+    issued_at: "2026-10-01T09:00:00Z",
+    tax_status: "not_configured",
+    tax_applied: false,
+    lines: [
+      {
+        line_no: 1,
+        line_kind: "accessory",
+        quantity: "1.0000",
+        unit_price: "100.00",
+        gross_amount: "100.00",
+        net_amount: "100.00",
+        identity: {
+          recorded_at_posting: true,
+          brand: null,
+          product_name: "Frozen cable",
+          variant_name: null,
+          sku: "CABLE-1",
+          service_name: null,
+          base_unit_name: null,
+          base_unit_symbol: "pc",
+          pack_name: null,
+          pack_symbol: null,
+          transaction_quantity: null,
+          transaction_unit_price: null,
+          imeis: [],
+          serial: null,
+        },
+      },
+    ],
+    amounts: {
+      subtotal: "100.00",
+      discount: "0.00",
+      tax: "0.00",
+      total: "100.00",
+    },
+    original_on_account: "100.00",
+    terms: {
+      payment_terms_days: 14,
+      due_on: "2026-10-15",
+      provenance: "recorded",
+    },
+    references: { originating_document_id: null, linked_document_id: null },
+    ...overrides,
+  }
+}
+
+function sale(overrides: Partial<DocumentView> = {}): DocumentView {
+  return {
+    id: "sale-test",
+    doc_type: "sale",
+    status: "posted",
+    doc_number: "SI-TEST-42",
+    period_id: "p1",
+    party_id: "customer-1",
+    originating_document_id: null,
+    linked_document_id: null,
+    currency: "QAR",
+    memo: "",
+    offset_amount: null,
+    posted_at: "2026-10-01T09:00:00Z",
+    journal_id: "j1",
+    tax_status: "not_configured",
+    tax_applied: false,
+    lines: [
+      {
+        line_no: 1,
+        line_kind: "accessory",
+        variant_id: "v1",
+        device_id: null,
+        service_id: null,
+        quantity: "1.0000",
+        unit_price: "100.00",
+        unit_cost: null,
+        line_amount: "100.00",
+        memo: "",
+        identity: { ...unrecordedLineIdentity, product_name: "Frozen cable" },
+      },
+    ],
+    journal_lines: [],
+    settlements: [],
+    original_on_account: "100.00",
+    render_document: snapshot(),
+    render_document_sha256: "a".repeat(64),
+    ...overrides,
+  }
+}
+
+const fulfillmentWorkspace: FulfillmentWorkspace = {
+  sale_document_id: "sale-test",
+  sale_status: "posted",
+  delivery_enabled: false,
+  immediate_services_enabled: false,
+  records: [],
+  eligible_lines: [],
+}
+
+function owner(capabilities?: string[]): AuthUser {
+  return {
+    id: "owner-1",
+    username: "owner",
+    role: "owner",
+    capabilities: capabilities ?? [
+      "document_export",
+      "delivery_request",
+      "correction_issue",
+    ],
+  }
+}
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  })
+}
+
+function stubApi(balances: DocumentBalances["balances"] | "error") {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      const url = String(input)
+      if (url.includes("/balances"))
+        return balances === "error"
+          ? json({ error: { code: "x", message: "Unavailable" } }, 500)
+          : json({
+              business_id: "b",
+              document_id: "sale-test",
+              balances,
+              allocation_detail_availability: "available",
+            })
+      if (url.includes("/credit-notes"))
+        return json({ rows: [], next_before_id: null })
+      if (url.includes("/deliveries")) return json([])
+      if (url.includes("/fulfillments")) return json(fulfillmentWorkspace)
+      if (url.includes("/periods")) return json([])
+      return json({})
+    })
+  )
+}
+
+function receivable(open: string) {
+  return {
+    entry_id: "entry-1",
+    entry_kind: "receivable",
+    original_amount: "100.00",
+    open_amount: open,
+    allocated_amount: "0.00",
+    allocations: [],
+  }
+}
+
+function show({
+  document = sale(),
+  user = owner(),
+  fulfillment = { state: "ready", workspace: fulfillmentWorkspace },
+  onReverse = vi.fn(),
+}: {
+  document?: DocumentView
+  user?: AuthUser
+  fulfillment?: InvoiceFulfillmentState
+  onReverse?: () => void
+} = {}) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const root = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <Outlet />
+      </QueryClientProvider>
+    ),
+  })
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: "/documents/$documentId",
+    component: () => (
+      <InvoiceDetail
+        document={document}
+        back={<a href="/sales">Back to Sales</a>}
+        partyName="Customer today"
+        shopName="Shop today"
+        user={user}
+        fulfillment={fulfillment}
+        onReverse={onReverse}
+        onReload={async () => document}
+      />
+    ),
+  })
+  const other = ["/sales", "/money", "/parties/$partyId"].map((path) =>
+    createRoute({ getParentRoute: () => root, path, component: () => null })
+  )
+  const router = createRouter({
+    routeTree: root.addChildren([page, ...other]),
+    history: createMemoryHistory({
+      initialEntries: [`/documents/${document.id}`],
+    }),
+  })
+  return render(<RouterProvider router={router} />)
+}
+
+const originalWidth = window.innerWidth
+afterEach(() => {
+  vi.unstubAllGlobals()
+  saleAction.open.mockReset()
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: originalWidth,
+  })
+})
+
+async function openActions(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Actions" }))
+  return screen.findByRole("menu")
+}
+
+describe("InvoiceDetail", () => {
+  it("has one level-one title and a print-hidden paper preview one level down", async () => {
+    stubApi([receivable("100.00")])
+    show()
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Invoice SI-TEST-42",
+      })
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1)
+    const paper = screen.getByRole("region", {
+      name: "Customer invoice preview",
+    })
+    expect(paper).toHaveClass("print:hidden")
+    expect(
+      within(paper).getByRole("heading", { level: 2, name: "Shop at issue" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Posted")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Print / PDF" })
+    ).toBeInTheDocument()
+    // Due date and terms are facts; the paper shows the items.
+    expect(
+      screen.getByRole("region", { name: "Invoice facts" })
+    ).toHaveTextContent("Due 15 Oct 2026 · 14-day terms")
+    expect(
+      screen.queryByRole("heading", { name: "Items", level: 2 })
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows the current payment state and outstanding amount from live balances", async () => {
+    stubApi([receivable("40.00")])
+    show({
+      document: sale({
+        render_document: snapshot({
+          terms: {
+            payment_terms_days: 14,
+            due_on: "2020-01-01",
+            provenance: "recorded",
+          },
+        }),
+      }),
+    })
+    expect(await screen.findByText("Overdue")).toBeInTheDocument()
+    expect(screen.getByText("Current payment status:")).toHaveClass("sr-only")
+    expect(
+      screen.getByRole("region", { name: "Invoice facts" })
+    ).toHaveTextContent("Outstanding now: QAR 40.00")
+  })
+
+  it("shows no payment badge while live balances are unavailable", async () => {
+    stubApi("error")
+    show()
+    await screen.findAllByText("Current balance unavailable")
+    for (const label of ["Paid", "Partly paid", "Unpaid", "Overdue"])
+      expect(screen.queryByText(label)).not.toBeInTheDocument()
+  })
+
+  it("puts every invoice action in one menu with routes and handlers", async () => {
+    stubApi([receivable("100.00")])
+    const onReverse = vi.fn()
+    const user = userEvent.setup()
+    show({ onReverse })
+    await screen.findByText("Unpaid")
+    let menu = await openActions(user)
+    expect(
+      within(menu).getByRole("menuitem", { name: "Start return" })
+    ).toHaveAttribute("href", "/sales?original=sale-test")
+    expect(
+      within(menu).getByRole("menuitem", { name: "Record payment" })
+    ).toHaveAttribute("href", "/money?task=customer-payment&party=customer-1")
+    expect(
+      within(menu).getByRole("menuitem", { name: "View customer" })
+    ).toHaveAttribute("href", "/parties/customer-1")
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Start replacement sale" })
+    )
+    expect(saleAction.open).toHaveBeenCalledWith("sale-test")
+    menu = await openActions(user)
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Reverse invoice" })
+    )
+    expect(onReverse).toHaveBeenCalledOnce()
+    // Start return appears only in the Actions menu.
+    expect(screen.queryByText("Start return")).not.toBeInTheDocument()
+  })
+
+  it("keeps unavailable actions visible with their reasons", async () => {
+    stubApi([])
+    const user = userEvent.setup()
+    show({
+      document: sale({
+        party_id: null,
+        original_on_account: "0.00",
+        render_document: snapshot({
+          party_id: null,
+          customer: null,
+          original_on_account: "0.00",
+        }),
+      }),
+      user: { ...owner(["document_export"]), role: "cashier" },
+      fulfillment: {
+        state: "ready",
+        workspace: {
+          ...fulfillmentWorkspace,
+          records: [
+            {
+              status: "pending",
+            } as FulfillmentWorkspace["records"][0],
+          ],
+        },
+      },
+    })
+    await screen.findByText("Paid")
+    const menu = await openActions(user)
+    const payment = within(menu).getByRole("menuitem", {
+      name: /Record payment/,
+    })
+    expect(payment).toHaveAttribute("aria-disabled", "true")
+    expect(payment).toHaveAccessibleDescription(
+      "No customer account on this invoice"
+    )
+    expect(
+      within(menu).getByRole("menuitem", { name: /Email invoice/ })
+    ).toHaveAccessibleDescription("Your role cannot email documents")
+    expect(
+      within(menu).getByRole("menuitem", { name: /Reverse invoice/ })
+    ).toHaveAccessibleDescription("Only owner or accountant can reverse")
+    expect(
+      within(menu).getByRole("menuitem", { name: /Issue allowance credit/ })
+    ).toHaveAccessibleDescription(
+      "Only owner or accountant can issue allowance credits"
+    )
+  })
+
+  it("opens the after-sales form, allowance proposal and email dialog from Actions", async () => {
+    stubApi([receivable("100.00")])
+    const user = userEvent.setup()
+    show({
+      fulfillment: {
+        state: "ready",
+        workspace: {
+          ...fulfillmentWorkspace,
+          eligible_lines: [
+            {
+              document_line_id: "line-1",
+              line_no: 1,
+              line_kind: "accessory",
+              sold_quantity: "1.0000",
+              returned_quantity: "0.0000",
+              assigned_quantity: "0.0000",
+              remaining_quantity: "1.0000",
+              device_id: null,
+              variant_id: "v1",
+              service_id: null,
+              identity: {
+                recorded_at_posting: true,
+                product_name: "Frozen cable",
+                variant_name: "Cable",
+                sku: "CABLE-1",
+                base_unit_name: null,
+                base_unit_symbol: "pc",
+                imeis: [],
+                serial: null,
+                serial_manufacturer_scope: null,
+                service_name: null,
+              },
+            },
+          ],
+        },
+      },
+    })
+    await screen.findByText("Unpaid")
+    await waitFor(() =>
+      expect(
+        screen.getByText("No allowance credits are recorded.")
+      ).toBeVisible()
+    )
+    let menu = await openActions(user)
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Issue allowance credit" })
+    )
+    expect(
+      await screen.findByRole("form", { name: "Allowance proposal" })
+    ).toBeInTheDocument()
+    menu = await openActions(user)
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Email invoice" })
+    )
+    expect(
+      await screen.findByRole("dialog", { name: "Email SI-TEST-42" })
+    ).toBeInTheDocument()
+  })
+
+  it("offers verified PDF download in the same Print / PDF dialog", async () => {
+    stubApi([receivable("100.00")])
+    const user = userEvent.setup()
+    show()
+    await user.click(await screen.findByRole("button", { name: "Print / PDF" }))
+    const dialog = await screen.findByRole("dialog", { name: "Print / PDF" })
+    expect(
+      within(dialog).getByRole("button", { name: "Download verified PDF" })
+    ).toBeEnabled()
+    expect(within(dialog).getByRole("button", { name: "Print" })).toBeEnabled()
+  })
+
+  it("uses the print style and paper for the verified PDF and freezes them while uncertain", async () => {
+    stubApi([receivable("100.00")])
+    const apiFetch = globalThis.fetch
+    const artifactBodies: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (String(input).endsWith("/artifacts") && init?.method === "POST") {
+          artifactBodies.push(JSON.parse(init.body as string))
+          return json({ error: { code: "lost", message: "Lost" } }, 503)
+        }
+        return apiFetch(input, init)
+      })
+    )
+    const user = userEvent.setup()
+    show()
+    await user.click(await screen.findByRole("button", { name: "Print / PDF" }))
+    const dialog = await screen.findByRole("dialog", { name: "Print / PDF" })
+    await user.selectOptions(
+      within(dialog).getByLabelText("Document style"),
+      "simple"
+    )
+    await user.selectOptions(within(dialog).getByLabelText("Paper size"), "a5")
+    expect(dialog.querySelector(".invoice-paper-a5")).not.toBeNull()
+    await user.click(
+      within(dialog).getByRole("button", { name: "Download verified PDF" })
+    )
+    expect(
+      await within(dialog).findByRole("button", {
+        name: "Retry original PDF request",
+      })
+    ).toBeEnabled()
+    expect(artifactBodies[0]).toMatchObject({
+      expected_snapshot_version: 1,
+      selection: { template: "simple", template_version: 1, paper: "a5" },
+    })
+    expect(within(dialog).getByLabelText("Paper size")).toBeDisabled()
+    expect(within(dialog).getByLabelText("Document style")).toBeDisabled()
+  })
+
+  it("copies the document ID", async () => {
+    stubApi([receivable("100.00")])
+    const writeText = vi.fn(async () => undefined)
+    const user = userEvent.setup()
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    show()
+    const menu = await openActions(user)
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Copy document ID" })
+    )
+    expect(writeText).toHaveBeenCalledWith("sale-test")
+  })
+
+  it("shows items instead of inline paper on phones", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    })
+    stubApi([receivable("100.00")])
+    show()
+    expect(
+      await screen.findByRole("heading", { name: "Items", level: 2 })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("region", { name: "Customer invoice preview" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("marks a reversed invoice and blocks return and reversal", async () => {
+    stubApi([receivable("0.00")])
+    const user = userEvent.setup()
+    show({
+      fulfillment: {
+        state: "ready",
+        workspace: { ...fulfillmentWorkspace, sale_status: "reversed" },
+      },
+    })
+    expect(await screen.findByText("Reversed")).toBeInTheDocument()
+    const menu = await openActions(user)
+    expect(
+      within(menu).getByRole("menuitem", { name: /Start return/ })
+    ).toHaveAccessibleDescription("Reversed invoices cannot be returned")
+    expect(
+      within(menu).getByRole("menuitem", { name: /Reverse invoice/ })
+    ).toHaveAccessibleDescription("This invoice is already reversed")
+    for (const label of ["Paid", "Partly paid", "Unpaid", "Overdue"])
+      expect(screen.queryByText(label)).not.toBeInTheDocument()
+  })
+})

@@ -1,40 +1,59 @@
 import { HugeiconsIcon } from "@hugeicons/react"
-import { ArrowDown01Icon, UserIcon } from "@hugeicons/core-free-icons"
-import { Link } from "@tanstack/react-router"
-import type { CSSProperties } from "react"
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons"
+import type { CSSProperties, ReactNode } from "react"
 
-import { CopyableId } from "@/components/copyable-id"
 import { MoneyText } from "@/components/money-text"
-import { Badge } from "@/components/ui/badge"
-import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
+import { invoiceDueText } from "@/features/invoices/invoice-terms"
 import { moneyEqual, moneyPositive, sumMoney } from "@/lib/money"
 import { documentDateFacts } from "@/lib/render-document-dates"
 import { staffLabel } from "@/lib/staff-labels"
 import { InvoiceItems, type CustomerInvoiceProps } from "./customer-invoice"
 import {
+  invoiceCustomerLabel,
   invoiceCustomerName,
   invoiceTaxNote,
   invoiceIdentityNote,
   invoiceRecordedAccount,
 } from "./invoice-labels"
-import { InvoicePrint } from "./invoice-print"
 import "./sales-invoice.css"
 
+function Fact({
+  label,
+  children,
+  wide = false,
+}: {
+  label: string
+  children: ReactNode
+  wide?: boolean
+}) {
+  return (
+    <div className={wide ? "invoice-fact invoice-fact-wide" : "invoice-fact"}>
+      <dt>{label}</dt>
+      <dd dir="auto">{children}</dd>
+    </div>
+  )
+}
+
+/**
+ * Staff summary of a posted sales invoice: recorded facts, amounts at posting,
+ * the posting timeline and collapsed staff accounting. The page header owns
+ * the title, status and actions; the customer paper is rendered separately.
+ */
 export function SalesInvoice({
   document,
   partyName,
-  shopName,
-  preferenceScope,
-  defaults,
-  onReverse,
-}: CustomerInvoiceProps & { onReverse?: () => void }) {
+  currentBalance,
+  balanceSummary,
+  showItems = true,
+}: Pick<CustomerInvoiceProps, "document" | "partyName"> & {
+  /** Live balance section shown after the amounts at posting. */
+  currentBalance?: ReactNode
+  /** Short live outstanding fact shown beside due date and terms. */
+  balanceSummary?: ReactNode
+  /** Items and customer copy; off when the paper preview is shown. */
+  showItems?: boolean
+}) {
   const totals = invoiceTotals(document)
   const dates = documentDateFacts(document)
   const payments = document.settlements.filter(
@@ -46,6 +65,7 @@ export function SalesInvoice({
   const hasAccounting =
     document.journal_lines.length > 0 ||
     document.lines.some((line) => line.unit_cost !== null)
+  const presentation = document.render_document?.presentation
   // Only draw a composition when these posted facts reconcile; never suggest a live balance.
   const showComposition =
     moneyPositive(totals.total) &&
@@ -60,47 +80,49 @@ export function SalesInvoice({
     : 0
   return (
     <div className="sales-invoice">
-      <header className="invoice-screen-header">
-        <div>
-          <div className="invoice-heading-row">
-            <h1>Invoice {document.doc_number}</h1>
-            <Badge variant="secondary">{staffLabel(document.status)}</Badge>
-          </div>
-          <p dir="auto">
-            Transaction date: <bdi>{dates.transactionDate}</bdi>
-          </p>
-          <p dir="auto">{dates.transactionDateNote}</p>
-          <p dir="auto">
-            Recorded at (Qatar): <bdi>{dates.recordedAt}</bdi> ·{" "}
-            <bdi>{invoiceTaxNote(document)}</bdi>
-          </p>
-        </div>
-        <div className="invoice-header-actions">
-          <InvoicePrint
-            key={`${preferenceScope ?? "unscoped"}:${document.id}`}
-            document={document}
-            defaults={defaults}
-            partyName={partyName}
-            shopName={shopName}
-            preferenceScope={preferenceScope}
-          />
-          {onReverse && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button type="button" variant="outline" />}
-              >
-                More
-                <HugeiconsIcon icon={ArrowDown01Icon} data-icon="inline-end" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem variant="destructive" onClick={onReverse}>
-                  Reverse invoice
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
-      </header>
+      <section className="invoice-facts" aria-label="Invoice facts">
+        <dl>
+          <Fact label={invoiceCustomerLabel(document)}>
+            <bdi>{invoiceCustomerName(document, partyName)}</bdi>
+            <span className="invoice-fact-note">
+              {invoiceIdentityNote(document)}
+            </span>
+          </Fact>
+          <Fact label="Due date and terms">
+            {invoiceDueText(document.render_document?.terms)}
+            {balanceSummary ? (
+              <span className="invoice-fact-note">{balanceSummary}</span>
+            ) : null}
+          </Fact>
+          <Fact label="Transaction date">
+            <bdi>{dates.transactionDate}</bdi>
+            <span className="invoice-fact-note">
+              {dates.transactionDateNote}
+            </span>
+          </Fact>
+          <Fact label="Recorded at (Qatar)">
+            <bdi>{dates.recordedAt}</bdi>
+          </Fact>
+          <Fact label="Tax">{invoiceTaxNote(document)}</Fact>
+          {presentation?.customer_reference ? (
+            <Fact label="Customer reference">
+              <bdi>{presentation.customer_reference}</bdi>
+            </Fact>
+          ) : null}
+          {presentation?.customer_notes ? (
+            <Fact label="Customer notes" wide>
+              <span className="whitespace-pre-line">
+                {presentation.customer_notes}
+              </span>
+            </Fact>
+          ) : null}
+          {document.memo ? (
+            <Fact label="Staff memo" wide>
+              {document.memo}
+            </Fact>
+          ) : null}
+        </dl>
+      </section>
       <section
         className="invoice-overview"
         aria-label="Invoice totals at posting"
@@ -138,7 +160,14 @@ export function SalesInvoice({
           <p dir="auto">Amounts at posting, not today’s outstanding balance.</p>
         </div>
       </section>
-      <div className="invoice-story-grid">
+      {currentBalance}
+      <div
+        className={
+          showItems
+            ? "invoice-story-grid"
+            : "invoice-story-grid invoice-story-grid-single"
+        }
+      >
         <section
           className="invoice-panel"
           aria-labelledby="invoice-posting-heading"
@@ -191,19 +220,6 @@ export function SalesInvoice({
                 Recorded offset: <MoneyText value={document.offset_amount} />
               </p>
             )}
-          {document.party_id && (
-            <div className="invoice-next-step">
-              <h3>Customer payments</h3>
-              <p dir="auto">Open this customer’s payment workspace.</p>
-              <Link
-                className={buttonVariants({ variant: "outline" })}
-                to="/money"
-                search={{ task: "receipt", party: document.party_id }}
-              >
-                Customer payments
-              </Link>
-            </div>
-          )}
           {hasAccounting && (
             <details className="invoice-accounting">
               <summary>
@@ -271,77 +287,37 @@ export function SalesInvoice({
             </details>
           )}
         </section>
-        <section
-          className="invoice-panel"
-          aria-label="Customer and invoice items"
-        >
-          <div className="invoice-customer">
-            <HugeiconsIcon icon={UserIcon} size={24} />
-            <div>
-              <h2>Customer</h2>
-              <p dir="auto">
-                {invoiceCustomerName(document, partyName)}
-                <span>{invoiceIdentityNote(document)}</span>
-              </p>
-            </div>
-          </div>
-          <div className="invoice-customer-actions">
-            {document.party_id && (
-              <Link
-                className={buttonVariants({ variant: "outline" })}
-                to="/parties/$partyId"
-                params={{ partyId: document.party_id }}
-              >
-                View customer
-              </Link>
-            )}
-            {document.status === "posted" && (
-              <Link
-                className={buttonVariants({ variant: "outline" })}
-                to="/sales"
-                search={{ original: document.id }}
-              >
-                Start return
-              </Link>
-            )}
-          </div>
-          <h2>Items</h2>
-          <InvoiceItems document={document} />
-          <section
-            className="invoice-record-payment"
-            aria-label="Payment summary at posting"
-          >
-            <h3>Payment summary (at posting)</h3>
-            <dl>
-              <div>
-                <dt>Recorded payment</dt>
-                <dd>
-                  <MoneyText value={tender} />
-                </dd>
-              </div>
-              {showAccount && (
+        {showItems ? (
+          <section className="invoice-panel" aria-labelledby="invoice-items">
+            <h2 id="invoice-items">Items</h2>
+            <InvoiceItems document={document} />
+            <section
+              className="invoice-record-payment"
+              aria-label="Payment summary at posting"
+            >
+              <h3>Payment summary (at posting)</h3>
+              <dl>
                 <div>
-                  <dt>On account at posting</dt>
+                  <dt>Recorded payment</dt>
                   <dd>
-                    <MoneyText value={account} />
+                    <MoneyText value={tender} />
                   </dd>
                 </div>
-              )}
-            </dl>
-            <p dir="auto" className="invoice-muted">
-              Historical amounts, not current balance.
-            </p>
+                {showAccount && (
+                  <div>
+                    <dt>On account at posting</dt>
+                    <dd>
+                      <MoneyText value={account} />
+                    </dd>
+                  </div>
+                )}
+              </dl>
+              <p dir="auto" className="invoice-muted">
+                Historical amounts, not current balance.
+              </p>
+            </section>
           </section>
-          {document.memo && (
-            <p dir="auto" className="invoice-memo">
-              {document.memo}
-            </p>
-          )}
-          <footer className="invoice-record-footer">
-            <span>Invoice code: {document.doc_number}</span>
-            <CopyableId value={document.id} label="Document ID" />
-          </footer>
-        </section>
+        ) : null}
       </div>
     </div>
   )

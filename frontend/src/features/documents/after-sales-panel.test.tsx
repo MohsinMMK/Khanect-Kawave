@@ -11,13 +11,10 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { useState } from "react"
+
 import type { FulfillmentRecord, FulfillmentWorkspace } from "@/lib/types"
 import { AfterSalesPanel } from "./after-sales-panel"
-
-const saleAction = vi.hoisted(() => ({ open: vi.fn() }))
-vi.mock("@/features/sell/use-new-sale", () => ({
-  useNewSale: () => ({ openSale: saleAction.open, warmSale: vi.fn() }),
-}))
 
 const identity = {
   recorded_at_posting: true,
@@ -99,6 +96,23 @@ function json(data: unknown, status = 200) {
   })
 }
 
+/** Stands in for the invoice header's Actions item that opens the form. */
+function PanelHarness() {
+  const [creating, setCreating] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setCreating(true)}>
+        Add fulfillment record
+      </button>
+      <AfterSalesPanel
+        documentId="sale-1"
+        creating={creating}
+        onCreatingChange={setCreating}
+      />
+    </>
+  )
+}
+
 function renderPanel() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -113,7 +127,7 @@ function renderPanel() {
   const document = createRoute({
     getParentRoute: () => root,
     path: "/documents/$documentId",
-    component: () => <AfterSalesPanel documentId="sale-1" />,
+    component: PanelHarness,
   })
   const sales = createRoute({
     getParentRoute: () => root,
@@ -149,13 +163,34 @@ describe("AfterSalesPanel", () => {
     expect(
       screen.queryByRole("option", { name: "Delivery" })
     ).not.toBeInTheDocument()
+    // Opening from the Actions menu focuses the form's first control.
+    expect(document.activeElement?.id).toBe("fulfillment-mode")
+    // Return and replacement sale live only in the header Actions menu.
+    expect(screen.queryByText("Start return")).not.toBeInTheDocument()
+    expect(screen.queryByText(/replacement sale/i)).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Close form" }))
     expect(
-      screen.getByRole("button", { name: "Start return" })
-    ).toHaveAttribute("href", "/sales?original=sale-1")
-    await user.click(
-      screen.getByRole("button", { name: "Start separate replacement sale" })
+      screen.queryByRole("button", { name: "Create pending record" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Fulfillment and after-sales" })
+    ).toHaveFocus()
+  })
+
+  it("does not open the form for a reversed sale", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ ...workspace(), sale_status: "reversed" }))
     )
-    expect(saleAction.open).toHaveBeenCalledWith("sale-1")
+    const user = userEvent.setup()
+    renderPanel()
+    expect(await screen.findByText("Sale reversed")).toBeVisible()
+    await user.click(
+      screen.getByRole("button", { name: "Add fulfillment record" })
+    )
+    expect(
+      screen.queryByRole("button", { name: "Create pending record" })
+    ).not.toBeInTheDocument()
   })
 
   it("creates, advances, and previews an operational record without a send action", async () => {
