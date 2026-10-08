@@ -889,6 +889,17 @@ async fn invoice_followup_reminders_and_public_links() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(listed[0]["view_count"], 2);
     assert_eq!(listed[0]["download_count"], 2);
+    // Verifying a link for a PDF counts nothing; only a served PDF is
+    // counted, so a failed render (for example 503) leaves the count alone.
+    let scope = crate::domain::invoice_links::InvoiceLinkScope {
+        business_id: "legacy-public",
+        pool: &pool,
+    };
+    crate::domain::invoice_links::authorize_public_pdf(&scope, &unpaid.id, &token)
+        .await
+        .unwrap();
+    let (_, listed) = get_json(&router, &links, &cashier).await;
+    assert_eq!(listed[0]["download_count"], 2);
     assert!(listed[0]["first_viewed_at"].is_string());
     assert!(listed[0].get("url").is_none() && listed[0].get("token_hash").is_none());
 

@@ -403,6 +403,9 @@ pub struct PublicInvoiceView {
 pub enum PublicAccess {
     View,
     Download,
+    /// Check the link without counting anything (a PDF is counted only once
+    /// its bytes are ready to send).
+    Verify,
 }
 
 /// Resolve a bearer secret to its live link, record the access, and return
@@ -442,6 +445,7 @@ async fn resolve_public_tx(
         return Err(link_unavailable());
     }
     let update = match access {
+        PublicAccess::Verify => return Ok((document, current, expires_at)),
         PublicAccess::View => {
             "UPDATE invoice_share_links SET view_count = view_count + 1,
                 first_viewed_at = COALESCE(first_viewed_at, clock_timestamp()),
@@ -553,7 +557,8 @@ pub async fn view_public_invoice(
 
 /// Verify the link for a PDF download and return the bound frozen document.
 /// The caller renders/retrieves the immutable artifact outside this
-/// transaction; the download is counted when the link check commits.
+/// transaction and then calls [`record_public_pdf_download`], so a failed
+/// render (for example no renderer configured) is never counted.
 pub async fn authorize_public_pdf(
     scope: &InvoiceLinkScope<'_>,
     document_id: &str,
@@ -561,9 +566,22 @@ pub async fn authorize_public_pdf(
 ) -> Result<RenderDocument, AppError> {
     let mut tx = scope.pool.begin().await?;
     let (document, _, _) =
-        resolve_public_tx(&mut tx, scope, document_id, token, PublicAccess::Download).await?;
+        resolve_public_tx(&mut tx, scope, document_id, token, PublicAccess::Verify).await?;
     tx.commit().await?;
     Ok(document)
+}
+
+/// Count a public PDF download once its bytes are ready. The link is checked
+/// again, so a link revoked while rendering is neither counted nor served.
+pub async fn record_public_pdf_download(
+    scope: &InvoiceLinkScope<'_>,
+    document_id: &str,
+    token: &str,
+) -> Result<(), AppError> {
+    let mut tx = scope.pool.begin().await?;
+    resolve_public_tx(&mut tx, scope, document_id, token, PublicAccess::Download).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 #[cfg(test)]

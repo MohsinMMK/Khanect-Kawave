@@ -20,7 +20,7 @@ use crate::domain::document_activity::{ActivityEvent, invoice_activity, quote_ac
 use crate::domain::invoice_links::{
     InvoiceLinkScope, ShareLinkCreate, ShareLinkCreated, ShareLinkView, authorize_public_pdf,
     create_share_link, invoice_token_hash, link_unavailable, list_share_links, load_pdf_selection,
-    revoke_share_link, view_public_invoice,
+    record_public_pdf_download, revoke_share_link, view_public_invoice,
 };
 use crate::domain::invoice_reminders::{
     ReminderRequest, ReminderView, list_reminders, send_reminder,
@@ -350,6 +350,7 @@ pub async fn public_invoice_pdf(
     let (_, bytes) = artifact::download(scope.pool, scope.business_id, &id, &metadata.id)
         .await
         .map_err(pdf_error)?;
+    record_public_pdf_download(&scope, &id, token).await?;
     let number: String = snapshot
         .document_number
         .chars()

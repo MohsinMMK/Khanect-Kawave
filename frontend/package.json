@@ -10,7 +10,7 @@
     "lint": "vp lint . --max-warnings=0",
     "design:lint": "designmd lint ../DESIGN.md && node qa/check-design-tokens.ts",
     "format": "vp fmt \"**/*.{ts,tsx}\"",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "preview": "vp preview"
   },
   "dependencies": {
