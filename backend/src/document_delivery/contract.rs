@@ -91,6 +91,12 @@ pub struct RenderSnapshot {
     pub transaction_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transaction_date_source: Option<String>,
+    /// Frozen business presentation (0079): logo reference, payment details,
+    /// footer, return policy and the Simple-receipt reference/notes flag.
+    /// None keeps historical JSON/input hashes unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer_presentation:
+        Option<crate::domain::ledger::document_snapshot::RenderIssuerPresentation>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DisplayFact {
@@ -154,6 +160,9 @@ impl RenderSnapshot {
                 }
             }
             _ => return Err(DeliveryError::Validation("transaction date provenance")),
+        }
+        if let Some(presentation) = &self.issuer_presentation {
+            presentation.validate().map_err(DeliveryError::Validation)?;
         }
         let bytes =
             serde_json::to_vec(self).map_err(|_| DeliveryError::Validation("snapshot encoding"))?;

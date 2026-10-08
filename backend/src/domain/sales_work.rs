@@ -949,10 +949,35 @@ pub async fn create_sales_work(
         "quotation" => "QT",
         _ => "SO",
     };
-    let number: i64 = sqlx::query_scalar("SELECT nextval('sales_work_number_seq')")
+    // New quotations may use the configured "Invoices & quotes" prefix (0078).
+    // Held carts and sales orders keep HC-/SO-. One sequence serves every kind
+    // and format, so the digits after the last hyphen never repeat; existing
+    // work numbers never change (a later kind change keeps the number).
+    let custom_prefix: Option<String> = if kind == "quotation" {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT quote_number_prefix FROM shop_settings WHERE id=1",
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten()
+    } else {
+        None
+    };
+    let work_number = loop {
+        let number: i64 = sqlx::query_scalar("SELECT nextval('sales_work_number_seq')")
+            .fetch_one(&mut *tx)
+            .await?;
+        let candidate = format!("{}-{number:06}", custom_prefix.as_deref().unwrap_or(prefix));
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sales_work_items WHERE work_number=$1)",
+        )
+        .bind(&candidate)
         .fetch_one(&mut *tx)
         .await?;
-    let work_number = format!("{prefix}-{number:06}");
+        if !exists {
+            break candidate;
+        }
+    };
     sqlx::query("INSERT INTO sales_work_items (id,work_number,kind,status,party_id,memo,warranty_policy_id,created_by_user_id,idempotency_key,payload_hash) VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9)")
         .bind(&id).bind(&work_number).bind(&kind).bind(&request.party_id).bind(&memo)
         .bind(&request.warranty_policy_id).bind(actor_id).bind(request.idempotency_key.trim()).bind(&payload_hash)

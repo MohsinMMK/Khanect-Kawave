@@ -11,7 +11,8 @@ use sha2::{Digest, Sha256};
 
 use crate::domain::ledger::document_snapshot::{
     DocumentIdentity, IdentityProvenance, RenderAmounts, RenderDocument, RenderDocumentLine,
-    RenderLineIdentity, RenderReferences, RenderTerms, render_document_sha256,
+    RenderIssuerPresentation, RenderLineIdentity, RenderReferences, RenderTerms,
+    render_document_sha256,
 };
 use crate::error::AppError;
 
@@ -434,6 +435,11 @@ pub struct QuotePublicSnapshot {
     pub gross: String,
     pub discount: String,
     pub net: String,
+    /// Business payment details, footer, return policy and logo reference
+    /// frozen with this revision (0079). Omitted when none was configured, so
+    /// earlier revisions keep their canonical hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer_presentation: Option<RenderIssuerPresentation>,
 }
 
 impl QuotePublicSnapshot {
@@ -454,6 +460,11 @@ impl QuotePublicSnapshot {
                 .is_some_and(|value| value.len() > 200)
         {
             return Err(AppError::validation("invalid quotation snapshot"));
+        }
+        if let Some(presentation) = &self.issuer_presentation
+            && (presentation.validate().is_err() || presentation.receipt_shows_reference_notes)
+        {
+            return Err(AppError::validation("invalid quotation presentation"));
         }
         let mut gross = Decimal::ZERO;
         let mut discount = Decimal::ZERO;
@@ -612,6 +623,7 @@ pub fn canonical_quote_document(
         transaction_date: None,
         transaction_date_source: None,
         presentation: None,
+        issuer_presentation: snapshot.issuer_presentation.clone(),
     })
 }
 
@@ -724,6 +736,7 @@ pub struct QuotePresentation {
     pub terms: Option<String>,
     pub payment_terms_days: Option<i32>,
     pub customer_reference: Option<String>,
+    pub issuer_presentation: Option<RenderIssuerPresentation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -946,7 +959,26 @@ async fn capture_quote_presentation_tx(
             "customer reference must be at most 200 bytes",
         ));
     }
+    // Payment details, footer, return policy and logo reference as configured
+    // at this freeze; the receipt flag is a sales-only option.
+    let issuer_presentation: Option<serde_json::Value> =
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT {}",
+            crate::domain::ledger::document_snapshot::ISSUER_PRESENTATION_SQL
+        )))
+        .fetch_one(&mut **tx)
+        .await?;
+    let issuer_presentation = issuer_presentation
+        .map(serde_json::from_value::<RenderIssuerPresentation>)
+        .transpose()
+        .map_err(|_| AppError::internal())?
+        .map(|mut presentation| {
+            presentation.receipt_shows_reference_notes = false;
+            presentation
+        })
+        .filter(|presentation| !presentation.is_empty());
     Ok(QuotePresentation {
+        issuer_presentation,
         business: QuotePublicParty {
             entity_type: None,
             display_name: issuer.try_get("shop_name")?,
@@ -1039,6 +1071,7 @@ pub async fn issue_quote_revision(
         gross: totals.gross,
         discount: totals.discount,
         net: totals.net,
+        issuer_presentation: presentation.issuer_presentation,
     };
     let revision_id = new_id();
     let snapshot_hash = snapshot.canonical_hash(scope.business_id, quote_id, &revision_id)?;
@@ -1257,6 +1290,33 @@ pub async fn view_customer_quote(
         non_reserving: true,
         declined_at,
     })
+}
+
+/// The logo frozen in the revision a valid customer link is bound to. The
+/// whole `view_customer_quote` grant/revision/expiry/hash check runs first;
+/// the asset is then loaded by its frozen id and exact hash, never the
+/// business's current logo.
+pub async fn customer_quote_logo(
+    scope: &QuoteBusinessScope<'_>,
+    quote_id: &str,
+    raw_token: &str,
+) -> Result<crate::domain::document_settings::LogoBytes, AppError> {
+    let view = view_customer_quote(scope, quote_id, raw_token).await?;
+    let logo = view
+        .snapshot
+        .issuer_presentation
+        .and_then(|presentation| presentation.logo)
+        .ok_or_else(|| AppError::not_found("quotation has no logo"))?;
+    let bytes = crate::domain::document_settings::logo_asset(
+        scope.pool,
+        &logo.asset_id,
+        Some(&logo.sha256),
+    )
+    .await?;
+    if bytes.mime != logo.mime {
+        return Err(AppError::internal());
+    }
+    Ok(bytes)
 }
 
 pub async fn approve_customer_quote(

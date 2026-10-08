@@ -71,6 +71,31 @@ pub struct ShopSettings {
     pub document_paper_default: String,
     pub configuration_version: i32,
     pub onboarding_completed_at: Option<DateTime<Utc>>,
+    /// Invoices & quotes configuration (0078). UI prefills only; never read
+    /// back by issued documents, which freeze what they print at issue.
+    pub quote_validity_days: Option<i32>,
+    pub invoice_default_notes: Option<String>,
+    pub quote_default_terms: Option<String>,
+    pub payment_details_text: Option<String>,
+    pub receipt_footer_text: Option<String>,
+    pub return_policy_text: Option<String>,
+    pub receipt_shows_reference_notes: bool,
+    /// Null keeps today's `KW-SI-{8 digits}` / `QT-{6 digits}` formats.
+    pub invoice_number_prefix: Option<String>,
+    pub quote_number_prefix: Option<String>,
+    /// Current logo (0079), or null. Bytes are served separately.
+    pub logo: Option<BusinessLogoSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BusinessLogoSummary {
+    pub asset_id: String,
+    pub sha256: String,
+    pub mime: String,
+    pub byte_size: i32,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub uploaded_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -108,7 +133,14 @@ const SETTINGS_SELECT: &str =
     capability_warranties, capability_immediate_services, capability_delivery,
     warranty_terms_text, warranty_duration_days, updated_at,
     business_address, business_phone, business_email, document_template_default, document_paper_default,
-    configuration_version, onboarding_completed_at
+    configuration_version, onboarding_completed_at,
+    quote_validity_days, invoice_default_notes, quote_default_terms, payment_details_text,
+    receipt_footer_text, return_policy_text, receipt_shows_reference_notes,
+    invoice_number_prefix, quote_number_prefix,
+    (SELECT jsonb_build_object('asset_id', la.id, 'sha256', la.sha256, 'mime', la.mime,
+            'byte_size', octet_length(la.bytes), 'width', la.width, 'height', la.height,
+            'uploaded_at', la.created_at)
+       FROM business_logo_assets la WHERE la.id = shop_settings.current_logo_asset_id) AS logo
     FROM shop_settings WHERE id = 1";
 
 pub async fn get_settings(pool: &PgPool) -> Result<ShopSettings, AppError> {
@@ -174,6 +206,20 @@ fn map_settings(row: sqlx::postgres::PgRow) -> Result<ShopSettings, AppError> {
         document_paper_default: row.try_get("document_paper_default")?,
         configuration_version: row.try_get("configuration_version")?,
         onboarding_completed_at: row.try_get("onboarding_completed_at")?,
+        quote_validity_days: row.try_get("quote_validity_days")?,
+        invoice_default_notes: row.try_get("invoice_default_notes")?,
+        quote_default_terms: row.try_get("quote_default_terms")?,
+        payment_details_text: row.try_get("payment_details_text")?,
+        receipt_footer_text: row.try_get("receipt_footer_text")?,
+        return_policy_text: row.try_get("return_policy_text")?,
+        receipt_shows_reference_notes: row.try_get("receipt_shows_reference_notes")?,
+        invoice_number_prefix: row.try_get("invoice_number_prefix")?,
+        quote_number_prefix: row.try_get("quote_number_prefix")?,
+        logo: row
+            .try_get::<Option<serde_json::Value>, _>("logo")?
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| AppError::internal())?,
     })
 }
 

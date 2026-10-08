@@ -75,6 +75,10 @@ pub fn public_routes() -> Router<AppState> {
             "/api/public/businesses/{business}/quotes/{id}/decline",
             post(customer_decline),
         )
+        .route(
+            "/api/public/businesses/{business}/quotes/{id}/logo",
+            get(customer_logo),
+        )
         .layer(DefaultBodyLimit::max(PUBLIC_QUOTE_COMMAND_MAX_BYTES))
         .layer(middleware::from_fn(private_quote_headers))
 }
@@ -247,6 +251,26 @@ pub async fn customer_approve(
     Ok(Json(
         quotes::approve_customer_quote(&scope, &id, token, request, agent).await?,
     ))
+}
+
+/// Logo frozen in the revision the customer's link is bound to, behind the
+/// same bearer proof as the view (no cookie, no query token, uniform
+/// `quote_link_unavailable`). The router adds private no-store headers.
+pub async fn customer_logo(
+    State(state): State<AppState>,
+    Path((business, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let token = bearer(&headers)?;
+    let lease = resolve_registered_business(&state, &business)
+        .await
+        .map_err(public_resolution_error)?;
+    let scope = QuoteBusinessScope {
+        business_id: lease.business_id(),
+        pool: lease.pool(),
+    };
+    let logo = quotes::customer_quote_logo(&scope, &id, token).await?;
+    crate::http::settings::logo_response(logo, &HeaderMap::new(), "private, no-store")
 }
 
 /// Customer decline with the same scoped bearer proof as approval: no staff
@@ -844,6 +868,7 @@ fn render_quote_snapshot(
         customer_note: Some("Not a tax invoice. Approval does not reserve stock.".into()),
         transaction_date: None,
         transaction_date_source: None,
+        issuer_presentation: document.issuer_presentation.clone(),
     };
     render.validate().map_err(delivery_error)?;
     Ok(render)

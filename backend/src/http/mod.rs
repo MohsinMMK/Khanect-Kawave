@@ -7,7 +7,9 @@ use tower_http::trace::TraceLayer;
 
 use crate::AppState;
 use crate::auth::require_write_origin;
-use crate::config::{MAX_BODY_BYTES, MAX_BRAND_JSON_BYTES, MAX_VARIANT_IMAGE_JSON_BYTES};
+use crate::config::{
+    MAX_BODY_BYTES, MAX_BRAND_JSON_BYTES, MAX_LOGO_JSON_BYTES, MAX_VARIANT_IMAGE_JSON_BYTES,
+};
 
 mod accounts;
 mod auth;
@@ -111,6 +113,15 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/users", get(users::list).post(users::create))
         .route("/api/users/{id}", patch(users::patch))
         .route("/api/settings", get(settings::get).patch(settings::patch))
+        .route("/api/settings/documents", patch(settings::patch_documents))
+        .route(
+            "/api/settings/logo",
+            get(settings::current_logo)
+                .post(settings::upload_logo)
+                .delete(settings::remove_logo)
+                .layer(DefaultBodyLimit::max(MAX_LOGO_JSON_BYTES)),
+        )
+        .route("/api/business-logos/{id}", get(settings::logo_asset))
         .route("/api/readiness", get(settings::readiness))
         .route("/api/home-summary", get(business::home_summary_get))
         .route(
@@ -601,6 +612,7 @@ async fn reject_unmounted_transaction_dates(
     ) {
         match path.as_slice() {
             ["", "api", "brands"] | ["", "api", "brands", _] => MAX_BRAND_JSON_BYTES,
+            ["", "api", "settings", "logo"] => MAX_LOGO_JSON_BYTES,
             ["", "api", "variants", _, "images"] | ["", "api", "variants", _, "images", _] => {
                 MAX_VARIANT_IMAGE_JSON_BYTES
             }
