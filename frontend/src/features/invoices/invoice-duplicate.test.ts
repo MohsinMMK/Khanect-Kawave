@@ -6,6 +6,7 @@ import {
   duplicateInvoiceFromDraft,
   invoiceHasDuplicableLines,
   omittedDevicesMessage,
+  plainQuantity,
 } from "./invoice-duplicate"
 
 function line(overrides: Partial<DocumentLineView>): DocumentLineView {
@@ -109,6 +110,13 @@ describe("duplicateInvoiceFromDraft", () => {
 })
 
 describe("duplicate helpers", () => {
+  it("writes posted quantities as staff would type them", () => {
+    expect(plainQuantity("1.0000")).toBe("1")
+    expect(plainQuantity("2.5000")).toBe("2.5")
+    expect(plainQuantity("10")).toBe("10")
+    expect(plainQuantity("0.1250")).toBe("0.125")
+  })
+
   it("needs a non-device line and words the device notice", () => {
     expect(
       invoiceHasDuplicableLines([{ line_kind: "device", device_id: "d" }])

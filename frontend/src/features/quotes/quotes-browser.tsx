@@ -6,6 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Link } from "@tanstack/react-router"
 
 import { DocumentActionsMenu } from "@/components/document-actions-menu"
+import { cn } from "@/lib/utils"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
@@ -326,7 +327,13 @@ export function QuotesBrowser({
           />
         ) : planningView === "table" ? (
           <div className="min-w-0" role="region" aria-label="Table view">
-            <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)] gap-4 px-3 py-3 text-xs font-medium text-foreground/75 lg:grid">
+            <div
+              className={cn(
+                "hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)] gap-4 px-3 py-3 text-xs font-medium text-foreground/75 lg:grid",
+                // Leave room for each row's Actions menu (icon-sm plus gap).
+                onDuplicate && "lg:me-9"
+              )}
+            >
               <span>Number / customer</span>
               <span>Type</span>
               <span>Status</span>

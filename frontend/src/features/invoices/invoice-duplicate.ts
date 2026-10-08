@@ -27,6 +27,13 @@ function newLineId(): string {
   return crypto.randomUUID()
 }
 
+/** “2.5000” → “2.5” and “1.0000” → “1”, as staff would type it. */
+export function plainQuantity(value: string): string {
+  return value.includes(".")
+    ? value.replace(/0+$/, "").replace(/\.$/, "")
+    : value
+}
+
 /** Draft content copied from a posted sales invoice. */
 export function duplicateInvoiceFromDocument(
   document: Pick<DocumentView, "party_id" | "lines" | "render_document">
@@ -54,9 +61,11 @@ export function duplicateInvoiceFromDocument(
         kind: "accessory",
         variant_id: line.variant_id,
         // A pack line is sold in its transaction unit at its transaction price.
-        quantity: pack
-          ? (line.identity.transaction_quantity ?? line.quantity)
-          : line.quantity,
+        quantity: plainQuantity(
+          pack
+            ? (line.identity.transaction_quantity ?? line.quantity)
+            : line.quantity
+        ),
         unit_price: pack
           ? (line.identity.transaction_unit_price ?? line.unit_price)
           : line.unit_price,

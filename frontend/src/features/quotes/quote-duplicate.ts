@@ -10,7 +10,10 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
-import { omittedDevicesMessage } from "@/features/invoices/invoice-duplicate"
+import {
+  omittedDevicesMessage,
+  plainQuantity,
+} from "@/features/invoices/invoice-duplicate"
 import { createSalesWork, fetchSalesWorkItem } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
@@ -40,7 +43,7 @@ export function duplicateQuoteBody(
       device_id: null,
       variant_id: line.variant_id ?? null,
       service_id: line.service_id ?? null,
-      quantity: line.transaction_quantity ?? line.quantity,
+      quantity: plainQuantity(line.transaction_quantity ?? line.quantity),
       unit_price: line.unit_price,
       pack_version_id: line.pack_version_id ?? null,
     }))

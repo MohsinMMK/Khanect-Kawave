@@ -140,7 +140,7 @@ describe("duplicateQuoteBody", () => {
           device_id: null,
           variant_id: null,
           service_id: "service-1",
-          quantity: "1.0000",
+          quantity: "1",
           unit_price: "50.00",
           pack_version_id: null,
         },
