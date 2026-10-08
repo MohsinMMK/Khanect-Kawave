@@ -83,9 +83,16 @@ export async function resolveLinePrice({
   return { resolved, unitPrice: entered, overridden }
 }
 
+export type LookupRejection =
+  | "not_found"
+  | "ambiguous"
+  | "unavailable"
+  | "duplicate"
+  | "serialized"
+
 export type LookupResult<T> =
   | { status: "found"; value: T }
-  | { status: "rejected"; message: string }
+  | { status: "rejected"; reason: LookupRejection; message: string }
 
 /**
  * Exact IMEI then serial lookup for a device that may be sold now. API
@@ -102,20 +109,30 @@ export async function lookupSellableDevice(
   if (matches.length > 1) {
     return {
       status: "rejected",
+      reason: "ambiguous",
       message: "Multiple devices match this serial. Use a unique identifier.",
     }
   }
   if (!device) {
-    return { status: "rejected", message: "No device for that identifier" }
+    return {
+      status: "rejected",
+      reason: "not_found",
+      message: "No device for that identifier",
+    }
   }
   if (device.status !== "available") {
     return {
       status: "rejected",
+      reason: "unavailable",
       message: `Device is ${device.status}, not available`,
     }
   }
   if (existingDeviceIds.includes(device.id)) {
-    return { status: "rejected", message: "Device already in cart" }
+    return {
+      status: "rejected",
+      reason: "duplicate",
+      message: "Device already in cart",
+    }
   }
   return { status: "found", value: device }
 }
@@ -162,6 +179,7 @@ export async function lookupVariantByBarcode(
     if (variant.tracking_mode !== "quantity") {
       return {
         status: "rejected",
+        reason: "serialized",
         message:
           "Barcode resolved to a serialized item. Use the Device tab's IMEI or serial field.",
       }
@@ -170,6 +188,7 @@ export async function lookupVariantByBarcode(
   } catch {
     return {
       status: "rejected",
+      reason: "not_found",
       message:
         "Barcode was not found. Check saved catalog barcode and scanner settings.",
     }

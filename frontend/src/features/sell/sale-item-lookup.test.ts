@@ -169,7 +169,7 @@ describe("lookupSellableDevice", () => {
     [[device()], ["device-1"], "Device already in cart"],
   ])("rejects %#", async (matches, existing, message) => {
     vi.mocked(fetchDevices).mockResolvedValue(matches)
-    await expect(lookupSellableDevice("x", existing)).resolves.toEqual({
+    await expect(lookupSellableDevice("x", existing)).resolves.toMatchObject({
       status: "rejected",
       message,
     })
