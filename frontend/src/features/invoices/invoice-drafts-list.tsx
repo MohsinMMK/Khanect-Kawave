@@ -120,7 +120,7 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
             emptyDescription={
               debouncedSearch
                 ? "Try another customer, reference or staff name."
-                : "Invoices you start and leave unposted are kept here."
+                : "Drafts save automatically while you build an invoice. Any you leave unposted wait here."
             }
             emptyAction={
               debouncedSearch ? (

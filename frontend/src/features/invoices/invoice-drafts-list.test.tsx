@@ -171,5 +171,8 @@ describe("InvoiceDraftsList", () => {
       "/api/invoice-drafts/draft-1?expected_version=3"
     )
     expect(await screen.findByText("No drafts")).toBeInTheDocument()
+    expect(
+      screen.getByText(/Drafts save automatically while you build an invoice/)
+    ).toBeInTheDocument()
   })
 })

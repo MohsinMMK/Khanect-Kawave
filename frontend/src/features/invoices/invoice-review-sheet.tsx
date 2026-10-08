@@ -24,7 +24,6 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { InvoicePrint } from "@/features/documents/invoice-print"
 import {
   buildSaleCommand,
   isStalePromotionPreview,
@@ -35,7 +34,7 @@ import {
 } from "@/features/sell/sale-lines"
 import { useSalePosting } from "@/features/sell/use-sale-posting"
 import { promotionPreviewQueryRoot } from "@/features/sell/use-sale-totals"
-import { fetchDocument, fetchOpenPeriods, fetchSettings } from "@/lib/api"
+import { fetchOpenPeriods } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 import { newIdempotencyKey } from "@/lib/idempotency"
@@ -53,6 +52,7 @@ import { useTransactionDate } from "@/lib/use-transaction-date"
 import type { TransactionDateInput } from "@/lib/transaction-date"
 import type { DocumentView } from "@/lib/types"
 import { newInvoiceLink } from "./invoice-links"
+import { PostedInvoiceActions } from "./posted-invoice-actions"
 import type { InvoiceEditorState } from "./invoice-editor-model"
 
 /** Live totals from the editor's shared sale totals hook. */
@@ -115,7 +115,6 @@ export function InvoiceReviewSheet({
     queryFn: fetchOpenPeriods,
     enabled: open,
   })
-  const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   const partyId = state.party_id ?? ""
   const hasDevice = lines.some((line) => line.kind === "device")
   const transactionDate = useTransactionDate(periodId, {
@@ -305,34 +304,14 @@ export function InvoiceReviewSheet({
               draft is closed and the posted invoice cannot be edited.
             </AlertDescription>
           </Alert>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to="/documents/$documentId"
-              params={{ documentId: posted.id }}
-              className={buttonVariants()}
-            >
-              View invoice
-            </Link>
-            {Array.isArray(posted.lines) &&
-            Array.isArray(posted.settlements) ? (
-              <InvoicePrint
-                key={posted.id}
-                document={posted}
-                shopName={settings.data?.shop_name || undefined}
-                pdf={{
-                  canExport:
-                    user?.capabilities?.includes("document_export") ?? false,
-                  onReload: () => fetchDocument(posted.id),
-                }}
-              />
-            ) : null}
+          <PostedInvoiceActions document={posted}>
             <Link
               {...newInvoiceLink()}
               className={cn(buttonVariants({ variant: "outline" }))}
             >
               New invoice
             </Link>
-          </div>
+          </PostedInvoiceActions>
         </div>
       ) : (
         <div className="flex min-h-full flex-col gap-5">

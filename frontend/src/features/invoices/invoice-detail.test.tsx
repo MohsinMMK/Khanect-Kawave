@@ -235,6 +235,13 @@ function show({
   const other = ["/invoices", "/money", "/parties/$partyId"].map((path) =>
     createRoute({ getParentRoute: () => root, path, component: () => null })
   )
+  other.push(
+    createRoute({
+      getParentRoute: () => root,
+      path: "/invoices/drafts/$draftId",
+      component: () => <p>Draft editor</p>,
+    })
+  )
   const router = createRouter({
     routeTree: root.addChildren([page, ...other]),
     history: createMemoryHistory({
@@ -556,5 +563,81 @@ describe("InvoiceDetail", () => {
     ).toHaveAccessibleDescription("This invoice is already reversed")
     for (const label of ["Paid", "Partly paid", "Unpaid", "Overdue"])
       expect(screen.queryByText(label)).not.toBeInTheDocument()
+  })
+
+  it("duplicates into a new draft without device lines, reference or memo", async () => {
+    stubApi([receivable("100.00")])
+    const stubbed = globalThis.fetch as unknown as (
+      input: string,
+      init?: RequestInit
+    ) => Promise<Response>
+    const posts: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (String(input).endsWith("/api/invoice-drafts")) {
+          posts.push(JSON.parse(init?.body as string))
+          return json({ id: "draft-copy", status: "open", version: 1 }, 201)
+        }
+        return stubbed(input, init)
+      })
+    )
+    const base = sale()
+    const document = sale({
+      memo: "Staff only",
+      lines: [
+        base.lines[0],
+        {
+          ...base.lines[0],
+          line_no: 2,
+          line_kind: "device",
+          device_id: "device-1",
+          variant_id: "phone",
+          unit_price: "900.00",
+        },
+        {
+          ...base.lines[0],
+          line_no: 3,
+          line_kind: "service",
+          variant_id: null,
+          service_id: "service-1",
+          unit_price: "50.00",
+        },
+      ],
+      render_document: snapshot({
+        presentation: {
+          customer_reference: "PO-9",
+          customer_notes: "Deliver to gate 2",
+        },
+      }),
+    })
+    const user = userEvent.setup()
+    show({ document })
+    await screen.findByText("Unpaid")
+    const menu = await openActions(user)
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Duplicate as new invoice" })
+    )
+    expect(await screen.findByText("Draft editor")).toBeInTheDocument()
+    expect(posts).toHaveLength(1)
+    expect(posts[0]).toMatchObject({
+      content: {
+        party_id: "customer-1",
+        memo: null,
+        customer_reference: null,
+        customer_notes: "Deliver to gate 2",
+        discount_amount: "0.00",
+        lines: [
+          {
+            kind: "accessory",
+            variant_id: "v1",
+            quantity: "1",
+            unit_price: "100.00",
+            pack_version_id: null,
+          },
+          { kind: "service", service_id: "service-1", unit_price: "50.00" },
+        ],
+      },
+    })
   })
 })

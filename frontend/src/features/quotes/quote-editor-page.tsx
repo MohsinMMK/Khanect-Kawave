@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 
@@ -15,6 +16,7 @@ import { ErrorAlert } from "@/components/query-state"
 import { TaskActionBar } from "@/components/task-action-bar"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { Kbd } from "@/components/ui/kbd"
 import { cn } from "@/lib/utils"
 import {
   Dialog,
@@ -36,7 +38,9 @@ import {
   LineItemsTable,
   type LineItemRow,
 } from "@/features/sales-documents/line-items-table"
+import { EditorShortcutsHelp } from "@/features/sales-documents/editor-shortcuts-help"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
+import { useEditorShortcuts } from "@/features/sales-documents/use-editor-shortcuts"
 import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
 import { useAutosave, type AutosaveStatus } from "@/hooks/use-autosave"
 import { autosaveNeedsLeaveGuard, useLeaveGuard } from "@/hooks/use-leave-guard"
@@ -76,6 +80,7 @@ import {
   type QuoteEditorDraft,
 } from "./quote-editor-model"
 import { quotePath, quotePrimaryAction } from "./quote-lifecycle"
+import { quoteDuplicateReason, useDuplicateQuote } from "./quote-duplicate"
 import { draftValid } from "./quote-lines"
 import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
 import { useQuoteTransition } from "./use-quote-transition"
@@ -196,6 +201,9 @@ export function QuoteEditorPage({
       if (JSON.stringify(quoteDraftPayload(current)) !== JSON.stringify(sent))
         createdDraftHandoffs.set(item.id, current)
       createdPath.current = `/quotes/${item.id}`
+      toast.success(`Draft saved — it’s ${item.work_number} in Quotes`, {
+        description: "Changes now save automatically.",
+      })
       void navigate({
         to: "/quotes/$workId",
         params: { workId: item.id },
@@ -216,9 +224,10 @@ export function QuoteEditorPage({
     if (discrete) createIfReady(next)
   }
 
-  const hasContent = Boolean(
-    draft.lines.length || draft.party_id || draft.memo.trim()
-  )
+  // A customer or type preselected from a link is not an edit.
+  const hasContent =
+    Boolean(draft.lines.length || draft.party_id || draft.memo.trim()) &&
+    JSON.stringify(payload) !== JSON.stringify(savedPayload)
   const leaveGuard = useLeaveGuard({
     when: work
       ? autosaveNeedsLeaveGuard(autosave.status)
@@ -409,6 +418,39 @@ export function QuoteEditorPage({
     }
   }
 
+  const duplicate = useDuplicateQuote()
+  const [duplicatePreparing, setDuplicatePreparing] = useState(false)
+  async function duplicateDraft() {
+    if (!work || duplicate.pending || duplicatePreparing) return
+    setDuplicatePreparing(true)
+    setActionError(null)
+    try {
+      // An incomplete draft cannot be saved: the copy uses the saved version.
+      if (!autosave.incomplete) await autosave.flush()
+      duplicate.duplicate(work.id)
+    } catch (error) {
+      setActionError(error)
+    } finally {
+      setDuplicatePreparing(false)
+    }
+  }
+
+  // Keyboard: / or Ctrl/Cmd+K find an item, Ctrl/Cmd+Enter runs the primary
+  // action (Save draft before the first save), Ctrl/Cmd+S saves now.
+  const searchRegion = useRef<HTMLDivElement>(null)
+  useEditorShortcuts({
+    searchRegion,
+    enabled: dialog === null && commandAction === null,
+    primaryEnabled: work
+      ? Boolean(primary && !primary.disabledReason && !busy)
+      : valid && !create.isPending,
+    onPrimary: () => (work ? runPrimary() : createIfReady(latestDraft.current)),
+    onSave: () => {
+      if (work) void autosave.flush().catch(() => undefined)
+      else createIfReady(latestDraft.current)
+    },
+  })
+
   const statusForIndicator: AutosaveStatus = work
     ? autosave.status
     : create.isPending
@@ -475,13 +517,28 @@ export function QuoteEditorPage({
         />
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        <EditorShortcutsHelp
+          primaryLabel={
+            work ? (primary?.label ?? "Primary action") : "Save draft"
+          }
+        />
         {work ? (
           <DocumentActionsMenu
-            disabled={busy}
+            disabled={busy || duplicate.pending || duplicatePreparing}
             groups={[
               {
                 id: "record",
                 actions: [
+                  {
+                    id: "duplicate",
+                    label: "Duplicate quote",
+                    disabledReason: !draft.lines.some(
+                      (line) => line.kind !== "device"
+                    )
+                      ? quoteDuplicateReason({ lines: [] })
+                      : undefined,
+                    onSelect: () => void duplicateDraft(),
+                  },
                   {
                     id: "reload",
                     label: "Refresh current conditions",
@@ -593,16 +650,23 @@ export function QuoteEditorPage({
           onChange={(partyId) => void changeCustomer(partyId)}
           parties={parties}
         />
-        <ItemSearchField
-          customerId={draft.party_id}
-          existingDeviceIds={draft.lines.flatMap((line) =>
-            line.device_id ? [line.device_id] : []
-          )}
-          onResolved={addItem}
-        />
+        <div ref={searchRegion} className="contents">
+          <ItemSearchField
+            customerId={draft.party_id}
+            existingDeviceIds={draft.lines.flatMap((line) =>
+              line.device_id ? [line.device_id] : []
+            )}
+            onResolved={addItem}
+          />
+        </div>
       </FieldGroup>
       <LineItemsTable
         rows={rows}
+        emptyHint={
+          <span className="max-md:hidden">
+            Press <Kbd>/</Kbd> to search.
+          </span>
+        }
         onQuantityChange={(key, quantity) =>
           patchLine(key, (line) => ({ ...line, quantity }))
         }

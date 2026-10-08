@@ -81,7 +81,30 @@ function sale(overrides: Partial<DocumentView> = {}): DocumentView {
     journal_id: "j1",
     tax_status: "not_configured",
     tax_applied: false,
-    lines: [],
+    lines: [
+      {
+        line_no: 1,
+        line_kind: "accessory",
+        variant_id: "v1",
+        device_id: null,
+        service_id: null,
+        quantity: "1.0000",
+        unit_price: "10.00",
+        unit_cost: null,
+        line_amount: "10.00",
+        memo: "",
+        identity: {
+          recorded_at_posting: true,
+          product_name: "Cable",
+          variant_name: null,
+          sku: "C-1",
+          imeis: [],
+          serial: null,
+          serial_manufacturer_scope: null,
+          service_name: null,
+        },
+      },
+    ],
     journal_lines: [],
     settlements: [],
     original_on_account: "10.00",
@@ -144,6 +167,7 @@ function context(
       addFulfillmentRecord: vi.fn(),
       issueAllowanceCredit: vi.fn(),
       emailInvoice: vi.fn(),
+      duplicateInvoice: vi.fn(),
       copyDocumentId: vi.fn(),
       reverseInvoice: vi.fn(),
     },
@@ -174,6 +198,7 @@ describe("invoiceActions", () => {
       "Add fulfillment record",
       "Issue allowance credit",
       "Email invoice",
+      "Duplicate as new invoice",
       "View customer",
       "Copy document ID",
       "Reverse invoice",
@@ -209,6 +234,7 @@ describe("invoiceActions", () => {
     actions["add-fulfillment"].onSelect?.()
     actions["issue-allowance"].onSelect?.()
     actions["email-invoice"].onSelect?.()
+    actions["duplicate-invoice"].onSelect?.()
     actions["copy-document-id"].onSelect?.()
     actions["reverse-invoice"].onSelect?.()
     for (const handler of Object.values(ctx.handlers))
@@ -328,6 +354,28 @@ describe("invoiceActions", () => {
         context({ fulfillment: { state: "ready", workspace: servicesOnly } })
       )["add-fulfillment"].disabledReason
     ).toBe("No items or enabled services need fulfillment")
+  })
+})
+
+describe("Duplicate as new invoice", () => {
+  it("is unavailable when every line is a device, and while a copy is being created", () => {
+    const deviceOnly = sale({
+      lines: [
+        {
+          ...sale().lines[0],
+          line_kind: "device",
+          device_id: "device-1",
+          variant_id: "phone",
+        },
+      ],
+    })
+    expect(
+      byId(deviceOnly, context())["duplicate-invoice"].disabledReason
+    ).toBe("Only device lines — a device is sold once")
+    expect(
+      byId(sale(), context({ duplicating: true }))["duplicate-invoice"]
+        .disabledReason
+    ).toBe("Creating the new draft…")
   })
 })
 

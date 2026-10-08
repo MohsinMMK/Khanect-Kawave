@@ -1,11 +1,18 @@
-import { useId } from "react"
+import { useId, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Delete02Icon } from "@hugeicons/core-free-icons"
+import { BarcodeScanIcon, Delete02Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { MoneyText } from "@/components/money-text"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -204,15 +211,40 @@ function LineItemRowView({
 export function LineItemsTable({
   rows,
   caption = "Line items",
-  emptyText = "No lines yet. Search or scan to add an item.",
+  emptyTitle = "No items yet",
+  emptyText = "Scan a barcode or IMEI, or search by name.",
+  emptyHint,
   disabled = false,
   ...handlers
 }: {
   rows: readonly LineItemRow[]
   caption?: string
+  /** First-run placeholder shown instead of an empty table. */
+  emptyTitle?: string
   emptyText?: string
+  /** Optional extra guidance, for example the search shortcut. */
+  emptyHint?: ReactNode
   disabled?: boolean
 } & LineItemsTableHandlers) {
+  if (rows.length === 0)
+    return (
+      <div data-slot="line-items-table" className="min-w-0">
+        <Empty variant="compact">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <HugeiconsIcon icon={BarcodeScanIcon} aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle role="heading" aria-level={3}>
+              {emptyTitle}
+            </EmptyTitle>
+            <EmptyDescription>
+              {emptyText}
+              {emptyHint ? <> {emptyHint}</> : null}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </div>
+    )
   return (
     <div data-slot="line-items-table" className="@container min-w-0">
       <Table>
@@ -234,22 +266,14 @@ export function LineItemsTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.length === 0 ? (
-            <TableRow variant="empty">
-              <TableCell colSpan={handlers.onRemove ? 6 : 5}>
-                <span className="text-muted-foreground">{emptyText}</span>
-              </TableCell>
-            </TableRow>
-          ) : (
-            rows.map((row) => (
-              <LineItemRowView
-                key={row.key}
-                row={row}
-                disabled={disabled}
-                handlers={handlers}
-              />
-            ))
-          )}
+          {rows.map((row) => (
+            <LineItemRowView
+              key={row.key}
+              row={row}
+              disabled={disabled}
+              handlers={handlers}
+            />
+          ))}
         </TableBody>
       </Table>
     </div>

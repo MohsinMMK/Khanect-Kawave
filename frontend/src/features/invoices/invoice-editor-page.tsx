@@ -24,6 +24,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { Kbd } from "@/components/ui/kbd"
 import {
   Dialog,
   DialogContent,
@@ -50,7 +51,9 @@ import {
   LineItemsTable,
   type LineItemRow,
 } from "@/features/sales-documents/line-items-table"
+import { EditorShortcutsHelp } from "@/features/sales-documents/editor-shortcuts-help"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
+import { useEditorShortcuts } from "@/features/sales-documents/use-editor-shortcuts"
 import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
 import { repriceLinesForCustomer } from "@/features/sell/sale-item-lookup"
 import type { CartLine } from "@/features/sell/sale-lines"
@@ -109,8 +112,10 @@ import {
   type InvoiceEditorLine,
   type InvoiceEditorState,
 } from "./invoice-editor-model"
+import { duplicateInvoiceFromDraft } from "./invoice-duplicate"
 import { invoiceDraftsLink } from "./invoice-links"
 import { InvoiceReviewSheet } from "./invoice-review-sheet"
+import { useDuplicateInvoiceDraft } from "./use-duplicate-invoice"
 
 const NO_CART_LINES: CartLine[] = []
 
@@ -269,6 +274,9 @@ export function InvoiceEditorPage({
         savedContent: attempt.content,
       })
       createdPath.current = `/invoices/drafts/${view.id}`
+      toast.success("Draft saved — it’s in Invoices › Drafts", {
+        description: "Changes now save automatically.",
+      })
       void navigate({
         to: "/invoices/drafts/$draftId",
         params: { draftId: view.id },
@@ -314,13 +322,15 @@ export function InvoiceEditorPage({
     )
   }
 
-  const hasContent = Boolean(
-    state.lines.length ||
-    state.party_id ||
-    state.memo.trim() ||
-    state.customer_reference.trim() ||
-    state.customer_notes.trim()
-  )
+  // A customer preselected from a link is not an edit: only changes count.
+  const hasContent =
+    Boolean(
+      state.lines.length ||
+      state.party_id ||
+      state.memo.trim() ||
+      state.customer_reference.trim() ||
+      state.customer_notes.trim()
+    ) && JSON.stringify(content) !== JSON.stringify(baseline)
   const leaveGuard = useLeaveGuard({
     when:
       posted || closed || closedError || leaving
@@ -491,6 +501,43 @@ export function InvoiceEditorPage({
     },
   })
 
+  // Duplicate draft: save pending edits first, then copy the saved content.
+  const duplicate = useDuplicateInvoiceDraft()
+  const [duplicatePreparing, setDuplicatePreparing] = useState(false)
+  async function duplicateDraft() {
+    if (!draft || duplicate.pending || duplicatePreparing) return
+    setDuplicatePreparing(true)
+    setActionError(null)
+    try {
+      const version = await autosave.flush()
+      duplicate.duplicate(duplicateInvoiceFromDraft(latestContent()), {
+        source: `${draft.id}:${version}`,
+        label: "this draft",
+      })
+    } catch (error) {
+      setActionError(error)
+    } finally {
+      setDuplicatePreparing(false)
+    }
+  }
+  function latestContent() {
+    return invoiceDraftContent(latest.current)
+  }
+
+  // Keyboard: / or Ctrl/Cmd+K find an item, Ctrl/Cmd+Enter reviews,
+  // Ctrl/Cmd+S saves now.
+  const searchRegion = useRef<HTMLDivElement>(null)
+  useEditorShortcuts({
+    searchRegion,
+    enabled: !reviewOpen && !posted && !closed && !closedError && !leaving,
+    primaryEnabled: Boolean(draft) && !block && !busy && !reviewOpen,
+    onPrimary: () => void openReview(),
+    onSave: () => {
+      if (draft) void autosave.flush().catch(() => undefined)
+      else createIfReady(latest.current)
+    },
+  })
+
   if (closed || closedError)
     return (
       <InvoiceDraftClosed draft={closed?.view ?? closedDraft.data ?? null} />
@@ -596,14 +643,32 @@ export function InvoiceEditorPage({
         />
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        <EditorShortcutsHelp primaryLabel="Review invoice" />
         {draft ? (
           <DocumentActionsMenu
-            disabled={busy || discard.isPending}
+            disabled={
+              busy ||
+              discard.isPending ||
+              duplicate.pending ||
+              duplicatePreparing
+            }
             compactOnPhone
             groups={[
               {
                 id: "draft",
                 actions: [
+                  {
+                    id: "duplicate",
+                    label: "Duplicate draft",
+                    onSelect: () => void duplicateDraft(),
+                    disabledReason: !state.lines.some(
+                      (line) => line.kind !== "device"
+                    )
+                      ? "Only device lines — a device is sold once"
+                      : duplicate.pending || duplicatePreparing
+                        ? "Creating the new draft…"
+                        : undefined,
+                  },
                   {
                     id: "discard",
                     label: "Discard draft",
@@ -662,18 +727,25 @@ export function InvoiceEditorPage({
             Updating prices for the customer…
           </p>
         ) : null}
-        <ItemSearchField
-          customerId={state.party_id}
-          existingDeviceIds={invoiceDeviceIds(state.lines)}
-          onResolved={addItem}
-          disabled={customerPending}
-        />
+        <div ref={searchRegion} className="contents">
+          <ItemSearchField
+            customerId={state.party_id}
+            existingDeviceIds={invoiceDeviceIds(state.lines)}
+            onResolved={addItem}
+            disabled={customerPending}
+          />
+        </div>
         <p role="status" className="text-xs font-medium text-primary">
           {lineMessage}
         </p>
       </FieldGroup>
       <LineItemsTable
         rows={rows}
+        emptyHint={
+          <span className="max-md:hidden">
+            Press <Kbd>/</Kbd> to search.
+          </span>
+        }
         disabled={customerPending}
         onQuantityChange={(key, quantity) =>
           patchLine(key, (line) => ({ ...line, quantity }))

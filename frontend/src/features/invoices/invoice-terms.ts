@@ -3,6 +3,19 @@ import type { PaymentState } from "@/lib/document-status"
 import { moneyAtLeast, moneyEqual, sumMoney } from "@/lib/money"
 import { QATAR_ZONE } from "@/lib/qatar"
 import type { RenderDocument } from "@/lib/render-document"
+import type { DocumentView } from "@/lib/types"
+
+/** True when the invoice was posted with an on-account amount for a customer. */
+export function postedOnAccount(
+  document: Pick<DocumentView, "party_id" | "original_on_account">
+): boolean {
+  if (!document.party_id) return false
+  try {
+    return !moneyEqual(document.original_on_account || "0.00", "0.00")
+  } catch {
+    return false
+  }
+}
 
 const SHORT_MONTHS = [
   "Jan",

@@ -210,6 +210,44 @@ describe("PartyDetailView", () => {
       await screen.findByText(/Account documents are books-only/i)
     ).toBeInTheDocument()
     expect(urls.some((url) => url.includes("/statement"))).toBe(false)
+    // An archived supplier offers no sales entry points to a cashier.
+    expect(
+      screen.queryByRole("button", { name: "More party actions" })
+    ).toBeNull()
+  })
+
+  it("starts a new invoice or quote for an active customer from the profile", async () => {
+    authState.role = "cashier"
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/parties/p1"))
+          return json({
+            ...supplier,
+            display_name: "Maya Stores",
+            is_customer: true,
+            is_supplier: false,
+            is_active: true,
+          })
+        return json({ error: { code: "forbidden", message: "no" } }, 403)
+      })
+    )
+    renderParty()
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole("button", { name: "More party actions" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "New invoice" })
+    ).toHaveAttribute("href", "/invoices/new?customer=p1")
+    expect(screen.getByRole("menuitem", { name: "New quote" })).toHaveAttribute(
+      "href",
+      "/quotes/new?customer=p1"
+    )
+    // Archiving stays owner-only.
+    expect(screen.queryByRole("menuitem", { name: "Archive party" })).toBeNull()
   })
 })
 

@@ -1,6 +1,5 @@
 import { useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 
 import { FormSheet } from "@/components/form-sheet"
 import { MoneyText } from "@/components/money-text"
@@ -10,7 +9,7 @@ import { ErrorAlert } from "@/components/query-state"
 import { SettlementFields } from "@/components/settlement-fields"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import {
   Field,
   FieldDescription,
@@ -19,6 +18,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { PostedInvoiceActions } from "@/features/invoices/posted-invoice-actions"
 import { fetchOpenPeriods, fulfillSalesWork } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { isQuantityString } from "@/lib/money"
@@ -207,18 +207,11 @@ export function ConvertToInvoiceSheet({
                 : "Remaining quantities stay open on the order."}
             </AlertDescription>
           </Alert>
-          <div className="flex flex-wrap gap-2">
-            <Link
-              to="/documents/$documentId"
-              params={{ documentId: posted.document.id }}
-              className={buttonVariants()}
-            >
-              View invoice {posted.document.doc_number}
-            </Link>
+          <PostedInvoiceActions document={posted.document}>
             <Button variant="outline" onClick={close}>
               Done
             </Button>
-          </div>
+          </PostedInvoiceActions>
         </div>
       ) : (
         <div className="flex min-h-full flex-col gap-5">
