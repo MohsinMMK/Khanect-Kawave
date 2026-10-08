@@ -21,6 +21,8 @@ Authorized business scope:
 
 Current delivery includes the staff app (API + UI), purchasing/receiving, sales/fulfillment, credit and promotions, internal inventory controls, lots/expiry, reservations, accounting and reports. Quantity inventory uses approved per-location moving weighted-average costing; devices use specific identification. Tax stays not configured. The deployed release is live with registration closed and no production businesses/users at its recorded release check; local verification does not establish real-shop acceptance. See [release status](release.md) for deployed source identity and [current status](status.md) for verified workflows and remaining acceptance gaps.
 
+In the staff app, the Sales section holds **Invoices** (`/invoices`: posted sale invoices and returns), **Quotes** (`/quotes`: quotations, sales orders and held carts, all shown by default with a Type filter) and **Warranties**. The former `/sales` and `/sales-planning` addresses redirect there. New sale remains the fast counter flow over the current page.
+
 Other countries are future expansion, not current compliance scope.
 
 ## Business accounts and release boundaries
@@ -71,7 +73,7 @@ This guide describes the order staff should follow when adding people and stock.
 
 1. Search **Customers & suppliers** by name, phone or email before adding a record. Choose Customer, Supplier, or both. A trade-in requires both roles because it posts a purchase and a sale separately.
 2. Record a contact method if known. Phone, email and internal notes stay on the profile. Customer group, terms and credit controls are available to owner/accountant roles. Staff can edit identity later without changing previous documents.
-3. Staff may also select **Add customer**, **Add supplier**, **Add seller**, or **Add trade-in customer** inside New sale, Sales planning, New purchase, Purchase order or Trade-in. The compact form checks existing name/contact matches first. Selecting a match reuses it; creating a distinct record keeps the transaction draft and selects the new person. The profile records the creation context.
+3. Staff may also select **Add customer**, **Add supplier**, **Add seller**, or **Add trade-in customer** inside New sale, Quotes, New purchase, Purchase order or Trade-in. The compact form checks existing name/contact matches first. Selecting a match reuses it; creating a distinct record keeps the transaction draft and selects the new person. The profile records the creation context.
 4. Open the profile for linked posted sales, purchases, returns and payments. A sale currently in the cart appears after posting. Owner/accountant roles also see separate customer receivable/deposit and supplier payable/advance statements; a paid cash sale can appear in transaction history without appearing in an open-balance statement.
 5. To retire a profile, an owner selects **Archive**, reviews the effect, enters a reason, and types the current name. This removes the profile from active choices while retaining identity, documents, balances and audit history. Find it under **Inactive** and use **Restore** if needed. Customer and supplier records are never permanently deleted.
 

@@ -6,9 +6,9 @@ import { linkOptions } from "@tanstack/react-router"
  * changes a single line.
  */
 
-/** Opens the guided return for this invoice in the sales register. */
+/** Opens the guided return for this invoice in the Invoices register. */
 export function startReturnLink(documentId: string) {
-  return linkOptions({ to: "/sales", search: { original: documentId } })
+  return linkOptions({ to: "/invoices", search: { returnFor: documentId } })
 }
 
 /** Opens the customer payment task in Money with the customer preselected. */

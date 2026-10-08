@@ -2,9 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import {
-  QuoteArtifactsPanel,
+  QuoteDeliveryHistory,
   type QuoteArtifactRevision,
-} from "./quote-artifacts-panel"
+} from "./quote-delivery-history"
 import type { DocumentDelivery } from "@/lib/document-delivery"
 const quote: QuoteArtifactRevision = {
   quote_id: "quote",
@@ -60,12 +60,7 @@ function show(canReadHistory = true) {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <QuoteArtifactsPanel
-        quote={quote}
-        canExport={false}
-        canReadHistory={canReadHistory}
-        onReload={async () => quote}
-      />
+      <QuoteDeliveryHistory quote={quote} canReadHistory={canReadHistory} />
     </QueryClientProvider>
   )
 }

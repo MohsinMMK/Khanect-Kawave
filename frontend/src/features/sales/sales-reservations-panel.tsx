@@ -1,13 +1,13 @@
 import { businessQueryKey } from "@/lib/session-runtime"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
+import { FormSheet } from "@/components/form-sheet"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
@@ -24,17 +24,55 @@ function statusVariant(status: OrderReservation["status"]) {
   return status === "active" ? "secondary" : "outline"
 }
 
+function HoldRow({
+  hold,
+  actions,
+}: {
+  hold: OrderReservation
+  actions?: ReactNode
+}) {
+  return (
+    <li className="flex flex-wrap items-center gap-2 border-b py-2 last:border-b-0">
+      <Badge variant={statusVariant(hold.status)}>{hold.status}</Badge>
+      <span>
+        {hold.device_id
+          ? `Device ${hold.device_id.slice(0, 8)}`
+          : `${hold.quantity} units`}
+      </span>
+      <span className="text-muted-foreground">
+        {hold.location_code ?? hold.location_id}
+        {hold.expires_at
+          ? ` · expires ${formatQatar(hold.expires_at)} Qatar`
+          : " · no expiry"}
+      </span>
+      {hold.status === "released" && hold.release_reason ? (
+        <span className="text-muted-foreground">· {hold.release_reason}</span>
+      ) : null}
+      {actions}
+    </li>
+  )
+}
+
+/**
+ * Optional stock holds on an accepted sales order. The summary lists the
+ * holds; owners and accountants add, release or extend them in the Hold
+ * stock sheet. Acceptance alone never reserves stock.
+ */
 export function SalesReservationsPanel({
   work,
   canReserve,
   onChanged,
+  disabled = false,
 }: {
   work: SalesWorkItem
   canReserve: boolean
   onChanged: () => void | Promise<void>
+  /** Locks the sheet trigger while another order action is in flight. */
+  disabled?: boolean
 }) {
   const queryClient = useQueryClient()
   const reserveKey = useIdempotencyKey("sales-work-reserve")
+  const [sheetOpen, setSheetOpen] = useState(false)
   const [quantities, setQuantities] = useState<Record<string, string>>({})
   const [expiresAt, setExpiresAt] = useState("")
   const [reason, setReason] = useState("")
@@ -119,68 +157,92 @@ export function SalesReservationsPanel({
   })
 
   if (!reservable) return null
+  const holds = reservations.data ?? []
+  const pending = reserve.isPending || release.isPending || extend.isPending
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Stock holds (optional reservation)</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="flex flex-col gap-4">
-          <Alert>
-            <AlertTitle>Explicit holds only</AlertTitle>
-            <AlertDescription>
-              Acceptance alone never reserves stock. Holds cover exact devices
-              or quantity units at the current location, block other sales,
-              transfers, returns, and adjustments, and are consumed by this
-              order&apos;s own fulfillment. Expiry has no default; shown in
-              Qatar time.
-            </AlertDescription>
-          </Alert>
-          {actionError ? <ErrorAlert error={actionError} /> : null}
-          <QueryGate
-            isPending={reservations.isPending}
-            error={reservations.error}
-            onRetry={() => void reservations.refetch()}
+    <section
+      aria-labelledby={`holds-${work.id}`}
+      className="flex min-w-0 flex-col gap-3"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h2 id={`holds-${work.id}`} className="text-sm font-medium">
+          Stock holds (optional reservation)
+        </h2>
+        {canReserve ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => setSheetOpen(true)}
           >
-            <div className="flex flex-col gap-2 text-sm">
-              {(reservations.data ?? []).length === 0 ? (
-                <p className="text-muted-foreground">
-                  No holds on this order. Other orders&apos; holds still limit
-                  what fulfillment can post.
-                </p>
-              ) : (
-                <>
-                  {(reservations.data ?? []).map((hold: OrderReservation) => (
-                    <div
+            Hold stock…
+          </Button>
+        ) : null}
+      </div>
+      <QueryGate
+        isPending={reservations.isPending}
+        error={reservations.error}
+        onRetry={() => void reservations.refetch()}
+      >
+        {holds.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No holds on this order. Other orders&apos; holds still limit what
+            fulfillment can post.
+          </p>
+        ) : (
+          <ul className="flex flex-col text-sm">
+            {holds.map((hold) => (
+              <HoldRow key={hold.id} hold={hold} />
+            ))}
+          </ul>
+        )}
+      </QueryGate>
+      {!canReserve ? (
+        <p className="text-sm text-muted-foreground">
+          Only owners and accountants can reserve, release, or extend holds.
+        </p>
+      ) : null}
+      {canReserve ? (
+        <FormSheet
+          open={sheetOpen}
+          onOpenChange={setSheetOpen}
+          title="Hold stock"
+          description={`Reserve exact devices or quantities for ${work.work_number}.`}
+          pending={pending}
+          footer={
+            <Button disabled={pending} onClick={() => reserve.mutate()}>
+              {reserve.isPending ? "Holding…" : "Reserve entered quantities"}
+            </Button>
+          }
+        >
+          <div className="flex flex-col gap-4">
+            <Alert>
+              <AlertTitle>Explicit holds only</AlertTitle>
+              <AlertDescription>
+                Acceptance alone never reserves stock. Holds cover exact devices
+                or quantity units at the current location, block other sales,
+                transfers, returns, and adjustments, and are consumed by this
+                order&apos;s own fulfillment. Expiry has no default; shown in
+                Qatar time.
+              </AlertDescription>
+            </Alert>
+            {actionError ? <ErrorAlert error={actionError} /> : null}
+            {holds.some((hold) => hold.status === "active") ? (
+              <ul className="flex flex-col text-sm" aria-label="Active holds">
+                {holds
+                  .filter((hold) => hold.status === "active")
+                  .map((hold) => (
+                    <HoldRow
                       key={hold.id}
-                      className="flex flex-wrap items-center gap-2 border-b py-2"
-                    >
-                      <Badge variant={statusVariant(hold.status)}>
-                        {hold.status}
-                      </Badge>
-                      <span>
-                        {hold.device_id
-                          ? `Device ${hold.device_id.slice(0, 8)}`
-                          : `${hold.quantity} units`}
-                      </span>
-                      <span className="text-muted-foreground">
-                        {hold.location_code ?? hold.location_id}
-                        {hold.expires_at
-                          ? ` · expires ${formatQatar(hold.expires_at)} Qatar`
-                          : " · no expiry"}
-                      </span>
-                      {hold.status === "released" && hold.release_reason ? (
-                        <span className="text-muted-foreground">
-                          · {hold.release_reason}
-                        </span>
-                      ) : null}
-                      {canReserve && hold.status === "active" ? (
+                      hold={hold}
+                      actions={
                         <span className="flex gap-2">
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={release.isPending || reason.trim() === ""}
+                            disabled={pending || reason.trim() === ""}
                             onClick={() => release.mutate(hold.id)}
                           >
                             Release
@@ -188,85 +250,73 @@ export function SalesReservationsPanel({
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={extend.isPending || reason.trim() === ""}
+                            disabled={pending || reason.trim() === ""}
                             onClick={() => extend.mutate(hold.id)}
                           >
                             Extend
                           </Button>
                         </span>
-                      ) : null}
-                    </div>
+                      }
+                    />
                   ))}
-                </>
-              )}
+              </ul>
+            ) : null}
+            <div className="grid gap-3">
+              {work.lines
+                .filter((line) => line.kind !== "service")
+                .map((line) => (
+                  <Field key={line.id}>
+                    <FieldLabel htmlFor={`reserve-${line.id}`}>
+                      {line.item_name} · remaining {line.remaining_quantity}{" "}
+                      {line.kind === "device"
+                        ? "(tick 1 to hold this exact device)"
+                        : (line.base_unit_symbol ?? "")}
+                    </FieldLabel>
+                    <Input
+                      id={`reserve-${line.id}`}
+                      inputMode="decimal"
+                      disabled={pending}
+                      placeholder={
+                        line.kind === "device" ? "1 to hold" : "quantity"
+                      }
+                      value={quantities[line.id] ?? ""}
+                      onChange={(event) =>
+                        setQuantities((current) => ({
+                          ...current,
+                          [line.id]: event.target.value,
+                        }))
+                      }
+                    />
+                  </Field>
+                ))}
             </div>
-          </QueryGate>
-          {canReserve ? (
-            <div className="flex flex-col gap-3">
-              <div className="grid gap-3">
-                {work.lines
-                  .filter((line) => line.kind !== "service")
-                  .map((line) => (
-                    <Field key={line.id}>
-                      <FieldLabel htmlFor={`reserve-${line.id}`}>
-                        {line.item_name} · remaining {line.remaining_quantity}{" "}
-                        {line.kind === "device"
-                          ? "(tick 1 to hold this exact device)"
-                          : (line.base_unit_symbol ?? "")}
-                      </FieldLabel>
-                      <Input
-                        id={`reserve-${line.id}`}
-                        inputMode="decimal"
-                        placeholder={
-                          line.kind === "device" ? "1 to hold" : "quantity"
-                        }
-                        value={quantities[line.id] ?? ""}
-                        onChange={(event) =>
-                          setQuantities((current) => ({
-                            ...current,
-                            [line.id]: event.target.value,
-                          }))
-                        }
-                      />
-                    </Field>
-                  ))}
-              </div>
-              <Field>
-                <FieldLabel htmlFor="reserve-expires">
-                  Optional expiry, Asia/Qatar time (no default)
-                </FieldLabel>
-                <Input
-                  id="reserve-expires"
-                  type="datetime-local"
-                  value={expiresAt}
-                  onChange={(event) => setExpiresAt(event.target.value)}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="reserve-reason">
-                  Reason (required to release or extend)
-                </FieldLabel>
-                <Input
-                  id="reserve-reason"
-                  value={reason}
-                  onChange={(event) => setReason(event.target.value)}
-                  placeholder="Why is this hold changing?"
-                />
-              </Field>
-              <Button
-                disabled={reserve.isPending}
-                onClick={() => reserve.mutate()}
-              >
-                {reserve.isPending ? "Holding…" : "Reserve entered quantities"}
-              </Button>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Only owners and accountants can reserve, release, or extend holds.
-            </p>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+            <Field>
+              <FieldLabel htmlFor="reserve-expires">
+                Optional expiry, Asia/Qatar time (no default)
+              </FieldLabel>
+              <Input
+                id="reserve-expires"
+                type="datetime-local"
+                disabled={pending}
+                value={expiresAt}
+                onChange={(event) => setExpiresAt(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="reserve-reason">
+                Reason (required to release or extend)
+              </FieldLabel>
+              <Input
+                id="reserve-reason"
+                disabled={pending}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                placeholder="Why is this hold changing?"
+              />
+            </Field>
+          </div>
+        </FormSheet>
+      ) : null}
+    </section>
   )
 }

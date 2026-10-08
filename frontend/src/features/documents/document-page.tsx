@@ -118,11 +118,11 @@ export function DocumentPage() {
     string,
     {
       label: string
-      to: "/sales" | "/purchases" | "/trade-ins" | "/money" | "/accounting"
+      to: "/invoices" | "/purchases" | "/trade-ins" | "/money" | "/accounting"
     }
   > = {
-    sale: { label: "Sales", to: "/sales" },
-    sale_return: { label: "Sales", to: "/sales" },
+    sale: { label: "Invoices", to: "/invoices" },
+    sale_return: { label: "Invoices", to: "/invoices" },
     supplier_purchase: { label: "Purchases", to: "/purchases" },
     customer_purchase: { label: "Purchases", to: "/purchases" },
     purchase_return: { label: "Purchases", to: "/purchases" },

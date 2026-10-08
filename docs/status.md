@@ -284,7 +284,7 @@ The signed-in sidebar shows one task-based entry per area. Sections expand indep
 | Main entry | Pages and routes |
 | --- | --- |
 | Home | Home `/` |
-| Sales | Sales & returns `/sales`, Sales planning `/sales-planning`, Warranties `/warranties`; New sale is a global action, with `/sell` retained for compatible direct links |
+| Sales | Invoices `/invoices`, Quotes `/quotes` (with `/quotes/new` and `/quotes/$workId`), Warranties `/warranties`; `/sales` and `/sales-planning` redirect to Invoices and Quotes. New sale is a global action, with `/sell` retained for compatible direct links |
 | Purchasing | Purchases `/purchases`, Purchase orders `/purchase-orders`, Trade-in `/trade-ins` |
 | Inventory | Catalog `/catalog`, Devices `/devices`, Stock movements `/stock-movements`, Stocktakes `/stocktakes`, Adjustments `/adjustments`, Transfers `/transfers`, Lots & expiry `/lots` |
 | Customers & suppliers | Parties `/parties` |

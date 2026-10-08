@@ -292,6 +292,8 @@ export function InvoiceBrowser({
   loadingMore = false,
   loadMoreError = false,
   showEmptyNewSaleAction = true,
+  search: controlledSearch,
+  dateRange: controlledDateRange,
 }: {
   documents: DocumentListRow[]
   parties: Party[]
@@ -307,10 +309,22 @@ export function InvoiceBrowser({
   loadingMore?: boolean
   loadMoreError?: boolean
   showEmptyNewSaleAction?: boolean
+  /** Controlled search text; the caller updates it from `onFiltersChange`. */
+  search?: string
+  /** Controlled date filter (`all` or `today`), updated the same way. */
+  dateRange?: string
 }) {
   const { openSale } = useNewSale()
-  const [search, setSearch] = useState("")
-  const [dateRange, setDateRange] = useState("all")
+  const [ownSearch, setOwnSearch] = useState("")
+  const [ownDateRange, setOwnDateRange] = useState("all")
+  const search = controlledSearch ?? ownSearch
+  const dateRange = controlledDateRange ?? ownDateRange
+  const setSearch = (value: string) => {
+    if (controlledSearch === undefined) setOwnSearch(value)
+  }
+  const setDateRange = (value: string) => {
+    if (controlledDateRange === undefined) setOwnDateRange(value)
+  }
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
   const visible = useMemo(() => {

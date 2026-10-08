@@ -1,0 +1,296 @@
+/**
+ * Pure draft model for the quote editor: the editable lines, the server
+ * payload autosave compares and sends, and customer repricing rules. No
+ * React state or API calls.
+ */
+import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
+import type { PaperItemRow } from "@/features/sales-documents/paper-parts"
+import {
+  addMoney,
+  addQuantity,
+  isQuantityString,
+  moneyEqual,
+  multiplyMoneyByQuantity,
+  parseStaffMoney,
+} from "@/lib/money"
+import type {
+  ResolvedPrice,
+  SalesWorkItem,
+  SalesWorkKind,
+  SalesWorkLineWrite,
+} from "@/lib/types"
+import {
+  stockItemPrerequisite,
+  type DraftLine,
+  type StockItemCatalog,
+} from "./quote-lines"
+
+/** Catalog item whose customer price a line follows. */
+export type PriceRef = { kind: "variant" | "service"; id: string }
+
+export type EditorLine = DraftLine & {
+  title: string
+  identifiers: string[]
+  /** Selected pack symbol, else the base unit symbol. */
+  unit_symbol: string | null
+  /** Item whose customer price this line follows, when known. */
+  price_ref: PriceRef | null
+  /** Price resolved for the current customer, when known. */
+  price_source: ResolvedPrice | null
+  /** True when staff entered a price other than the customer price. */
+  price_overridden: boolean
+}
+
+export type QuoteEditorDraft = {
+  kind: SalesWorkKind
+  party_id: string | null
+  memo: string
+  lines: EditorLine[]
+}
+
+/** Exactly what create/update sends; autosave compares it as JSON. */
+export type QuoteDraftPayload = {
+  kind: SalesWorkKind
+  party_id: string | null
+  memo: string
+  warranty_policy_id: null
+  lines: SalesWorkLineWrite[]
+}
+
+export const KIND_TITLES: Record<SalesWorkKind, string> = {
+  quotation: "quotation",
+  sales_order: "sales order",
+  held_cart: "held cart",
+}
+
+export function newDocumentTitle(kind: SalesWorkKind): string {
+  return `New ${KIND_TITLES[kind]}`
+}
+
+export function emptyEditorDraft(
+  kind: SalesWorkKind,
+  partyId: string | null
+): QuoteEditorDraft {
+  return { kind, party_id: partyId, memo: "", lines: [] }
+}
+
+export function editorDraftFromWork(work: SalesWorkItem): QuoteEditorDraft {
+  return {
+    kind: work.kind,
+    party_id: work.party_id,
+    memo: work.memo,
+    lines: work.lines.map((line) => ({
+      local_id: line.id,
+      id: line.id,
+      kind: line.kind,
+      device_id: line.device_id ?? null,
+      variant_id: line.variant_id ?? null,
+      service_id: line.service_id ?? null,
+      quantity: line.transaction_quantity ?? line.quantity,
+      unit_price: line.unit_price,
+      pack_version_id: line.pack_version_id ?? null,
+      title: line.item_name,
+      identifiers: line.sku ? [line.sku] : [],
+      unit_symbol: line.pack_symbol ?? line.base_unit_symbol,
+      price_ref:
+        line.kind === "service" && line.service_id
+          ? { kind: "service", id: line.service_id }
+          : line.kind === "accessory" && line.variant_id
+            ? { kind: "variant", id: line.variant_id }
+            : null,
+      price_source: null,
+      price_overridden: !(
+        line.current_unit_price &&
+        moneyEqual(line.unit_price, line.current_unit_price)
+      ),
+    })),
+  }
+}
+
+export function quoteDraftPayload(draft: QuoteEditorDraft): QuoteDraftPayload {
+  return {
+    kind: draft.kind,
+    party_id: draft.party_id,
+    memo: draft.memo,
+    warranty_policy_id: null,
+    lines: draft.lines.map((line) => ({
+      ...(line.id ? { id: line.id } : {}),
+      kind: line.kind,
+      device_id: line.device_id ?? null,
+      variant_id: line.variant_id ?? null,
+      service_id: line.service_id ?? null,
+      quantity: line.quantity ?? "1",
+      unit_price: line.unit_price,
+      pack_version_id: line.pack_version_id ?? null,
+    })),
+  }
+}
+
+export function editorLineFromResolved(item: ResolvedItem): EditorLine {
+  const base = {
+    local_id: crypto.randomUUID(),
+    quantity: "1",
+    unit_price: item.resolvedPrice.price ?? "",
+    title: item.title,
+    identifiers: item.identifiers,
+    price_source: item.resolvedPrice,
+    price_overridden: false,
+    pack_version_id: null,
+  }
+  if (item.kind === "device")
+    return {
+      ...base,
+      kind: "device",
+      device_id: item.id,
+      variant_id: null,
+      service_id: null,
+      unit_symbol: null,
+      price_ref: { kind: "variant", id: item.variantId },
+    }
+  if (item.kind === "service")
+    return {
+      ...base,
+      kind: "service",
+      device_id: null,
+      variant_id: null,
+      service_id: item.id,
+      unit_symbol: null,
+      price_ref: { kind: "service", id: item.id },
+    }
+  return {
+    ...base,
+    kind: "accessory",
+    device_id: null,
+    variant_id: item.id,
+    service_id: null,
+    unit_symbol: item.baseUnitSymbol,
+    price_ref: { kind: "variant", id: item.id },
+  }
+}
+
+/**
+ * Adds a resolved item. Another unit of a stock item or service already on
+ * the draft in its base unit increases that line's quantity instead.
+ */
+export function addResolvedLine(
+  lines: readonly EditorLine[],
+  item: ResolvedItem
+): EditorLine[] {
+  if (item.kind !== "device") {
+    const kind = item.kind === "service" ? "service" : "accessory"
+    const index = lines.findIndex(
+      (line) =>
+        line.kind === kind &&
+        !line.pack_version_id &&
+        (kind === "service" ? line.service_id : line.variant_id) === item.id &&
+        isQuantityString(line.quantity ?? "")
+    )
+    if (index >= 0) {
+      const line = lines[index]
+      const next = addQuantity((line.quantity ?? "0").trim(), "1")
+      return lines.map((current, position) =>
+        position === index
+          ? { ...current, quantity: next.replace(/\.?0+$/, "") }
+          : current
+      )
+    }
+  }
+  return [...lines, editorLineFromResolved(item)]
+}
+
+export function editorLineAmount(line: EditorLine): string | null {
+  const quantity = (line.quantity ?? "").trim()
+  const price = parseStaffMoney(line.unit_price)
+  if (!isQuantityString(quantity) || Number(quantity) <= 0 || !price)
+    return null
+  return multiplyMoneyByQuantity(price, quantity)
+}
+
+/** Captured line total, or null while any line amount is incomplete. */
+export function editorDraftTotal(lines: readonly EditorLine[]): string | null {
+  let total = "0.00"
+  for (const line of lines) {
+    const amount = editorLineAmount(line)
+    if (amount === null) return null
+    total = addMoney(total, amount)
+  }
+  return total
+}
+
+/** Guidance for one line, or null when it can be saved. */
+export function editorLineError(
+  line: EditorLine,
+  catalog: StockItemCatalog
+): string | null {
+  const prerequisite = stockItemPrerequisite(line, catalog)
+  if (prerequisite) return prerequisite
+  const quantity = (line.quantity ?? "").trim()
+  if (!isQuantityString(quantity) || Number(quantity) <= 0)
+    return "Enter a quantity above zero."
+  if (!line.unit_price.trim()) return "Enter a unit price."
+  const price = parseStaffMoney(line.unit_price)
+  if (!price || Number(price) <= 0)
+    return "Enter a unit price above zero with up to 2 decimals."
+  return null
+}
+
+/** Draft paper rows for the live preview. */
+export function editorPaperRows(lines: readonly EditorLine[]): PaperItemRow[] {
+  return lines.map((line) => ({
+    key: line.local_id,
+    title: line.title,
+    identity: line.identifiers,
+    quantityLabel: `${line.quantity ?? ""}${line.unit_symbol ? ` ${line.unit_symbol}` : ""}`,
+    unitPrice: parseStaffMoney(line.unit_price) ?? "0.00",
+    amount: editorLineAmount(line),
+  }))
+}
+
+/**
+ * Lines whose price should follow a new customer: not in a pack, not
+ * entered by staff, and with a known catalog item.
+ */
+export function linesFollowingCustomerPrice(
+  lines: readonly EditorLine[]
+): EditorLine[] {
+  return lines.filter(
+    (line) => !line.pack_version_id && !line.price_overridden && line.price_ref
+  )
+}
+
+/** Applies customer prices resolved for `linesFollowingCustomerPrice`. */
+export function applyCustomerPrices(
+  lines: readonly EditorLine[],
+  prices: ReadonlyMap<string, ResolvedPrice>
+): EditorLine[] {
+  return lines.map((line) => {
+    const resolved = prices.get(line.local_id)
+    if (!resolved) return line
+    return {
+      ...line,
+      unit_price: resolved.price ?? line.unit_price,
+      price_source: resolved,
+      price_overridden: false,
+    }
+  })
+}
+
+/** Records a staff-entered price and whether it overrides the customer price. */
+export function withEnteredPrice(line: EditorLine, price: string): EditorLine {
+  const known = line.price_source?.price
+  return {
+    ...line,
+    unit_price: price,
+    price_overridden: known
+      ? !(price.trim() && moneyEqualSafe(price, known))
+      : true,
+  }
+}
+
+function moneyEqualSafe(left: string, right: string): boolean {
+  try {
+    return moneyEqual(left, right)
+  } catch {
+    return false
+  }
+}

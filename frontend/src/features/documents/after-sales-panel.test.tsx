@@ -131,8 +131,8 @@ function renderPanel() {
   })
   const sales = createRoute({
     getParentRoute: () => root,
-    path: "/sales",
-    component: () => <p>Sales</p>,
+    path: "/invoices",
+    component: () => <p>Invoices</p>,
   })
   const sell = createRoute({
     getParentRoute: () => root,

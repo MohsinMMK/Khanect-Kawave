@@ -1,0 +1,674 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+
+import type { AuthUser, SalesWorkItem } from "@/lib/types"
+import {
+  bodyOf,
+  cableVariant,
+  deferredResponse,
+  json,
+  page,
+  plannedSale,
+  renderQuotes,
+  urlOf,
+} from "./quotes-test-support"
+
+const authMock = vi.hoisted(() => ({
+  user: { id: "owner-1", username: "owner", role: "owner" } as AuthUser,
+}))
+
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({ user: authMock.user, isLoading: false, isError: false }),
+}))
+
+vi.mock("@/components/ui/sidebar", () => ({
+  SidebarTrigger: ({ className }: { className?: string }) => (
+    <button type="button" className={className} aria-label="Toggle Sidebar" />
+  ),
+}))
+
+afterEach(() => {
+  authMock.user = { id: "owner-1", username: "owner", role: "owner" }
+  vi.unstubAllGlobals()
+})
+
+const basePrice = {
+  price: "15.00",
+  source_type: "base",
+  source_label: "Base price",
+  price_group_id: null,
+}
+
+const customers = [
+  {
+    id: "customer-1",
+    display_name: "Maya Stores",
+    is_customer: true,
+    is_supplier: false,
+    is_active: true,
+    effective_customer_payment_terms_days: 30,
+  },
+]
+
+const baseUnits = [
+  { id: "unit-each", name: "Each", symbol: "pc", is_active: true },
+]
+
+/** The editor's save state, read from its indicator. */
+function autosaveStatus() {
+  return document
+    .querySelector('[data-slot="autosave-indicator"]')
+    ?.getAttribute("data-status")
+}
+
+function draftQuote(): SalesWorkItem {
+  return {
+    ...plannedSale(),
+    status: "draft",
+    issued_at: null,
+    has_price_changes: false,
+    lines: plannedSale().lines.map((line) => ({
+      ...line,
+      current_unit_price: "10.00",
+      price_changed: false,
+    })),
+  }
+}
+
+async function addItem(
+  user: ReturnType<typeof userEvent.setup>,
+  query: string,
+  option: RegExp
+) {
+  await user.type(screen.getByRole("combobox", { name: "Add item" }), query)
+  await user.click(await screen.findByRole("option", { name: option }))
+}
+
+describe("QuoteEditorPage", () => {
+  it.each(["missing", "inactive"] as const)(
+    "blocks a quantity item with a %s base unit, refreshes choices without losing its draft, then creates once",
+    async (prerequisite) => {
+      let configured = false
+      const writes: unknown[] = []
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = urlOf(input)
+          if (url.endsWith("/api/variants"))
+            return json([
+              cableVariant({
+                id: "variant-legacy",
+                sku: "LEGACY-CABLE",
+                name: "Legacy cable",
+                base_unit_id:
+                  configured || prerequisite === "inactive"
+                    ? "unit-each"
+                    : null,
+              }),
+            ])
+          if (url.endsWith("/api/catalog/base-units"))
+            return json([
+              {
+                id: "unit-each",
+                name: "Each",
+                symbol: "ea",
+                is_active: configured,
+              },
+            ])
+          if (url.includes("/api/pricing/resolve")) return json(basePrice)
+          if (url.endsWith("/api/sales-work") && init?.method === "POST") {
+            writes.push(bodyOf(init))
+            return json({
+              ...draftQuote(),
+              id: "work-new",
+              work_number: "QT-000077",
+              version: 1,
+            })
+          }
+          if (url.endsWith("/api/sales-work/work-new"))
+            return json({
+              ...draftQuote(),
+              id: "work-new",
+              work_number: "QT-000077",
+              version: 1,
+            })
+          return json([])
+        })
+      )
+      const user = userEvent.setup()
+      const { router } = renderQuotes("/quotes/new")
+      expect(
+        await screen.findByRole("heading", { name: "New quotation" })
+      ).toBeInTheDocument()
+      await addItem(user, "Legacy", /Legacy cable/)
+      expect(
+        await screen.findByText(/This item needs an active base unit/)
+      ).toBeInTheDocument()
+      const quantity = screen.getByLabelText("Quantity")
+      await user.clear(quantity)
+      await user.type(quantity, "3")
+      expect(
+        screen.getAllByRole("button", { name: "Save draft" })[0]
+      ).toBeDisabled()
+      expect(writes).toHaveLength(0)
+
+      configured = true
+      await user.click(
+        screen.getByRole("button", { name: "Refresh catalog choices" })
+      )
+      await waitFor(() =>
+        expect(
+          screen.queryByText(/This item needs an active base unit/)
+        ).toBeNull()
+      )
+      expect(quantity).toHaveValue("3")
+      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("15.00")
+      await user.click(screen.getAllByRole("button", { name: "Save draft" })[0])
+      await waitFor(() => expect(writes).toHaveLength(1))
+      expect(writes[0]).toMatchObject({
+        idempotency_key: expect.any(String),
+        kind: "quotation",
+        party_id: null,
+        lines: [
+          {
+            kind: "accessory",
+            variant_id: "variant-legacy",
+            quantity: "3",
+            unit_price: "15.00",
+          },
+        ],
+      })
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/quotes/work-new")
+      )
+      expect(
+        await screen.findByRole("heading", { name: "QT-000077" })
+      ).toBeInTheDocument()
+      expect(writes).toHaveLength(1)
+    }
+  )
+
+  it("creates a new customer inline and keeps the new draft", async () => {
+    const created = {
+      id: "customer-new",
+      display_name: "Noor Trading",
+      is_customer: true,
+      is_supplier: false,
+      is_active: true,
+    }
+    let partyCreated = false
+    const partyWrites: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/parties") && init?.method === "POST") {
+          partyWrites.push(bodyOf(init))
+          partyCreated = true
+          return json(created)
+        }
+        if (url.endsWith("/api/parties"))
+          return json(partyCreated ? [created] : [])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderQuotes("/quotes/new")
+    await user.type(
+      await screen.findByRole("combobox", { name: "Customer" }),
+      "Noor Trading"
+    )
+    await user.click(
+      await screen.findByRole("option", {
+        name: "Add customer “Noor Trading”",
+      })
+    )
+    const sheet = await screen.findByRole("dialog", { name: "Add customer" })
+    expect(within(sheet).getByRole("textbox", { name: /name/i })).toHaveValue(
+      "Noor Trading"
+    )
+    await user.click(
+      within(sheet).getByRole("button", { name: "Save and select" })
+    )
+    await waitFor(() => expect(partyWrites).toHaveLength(1))
+    expect(partyWrites[0]).toMatchObject({
+      display_name: "Noor Trading",
+      is_customer: true,
+      source_context: "sale",
+    })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Add customer" })
+      ).not.toBeInTheDocument()
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Customer" })).toHaveValue(
+        "Noor Trading"
+      )
+    )
+    expect(
+      screen.getByRole("heading", { name: "New quotation" })
+    ).toBeInTheDocument()
+  })
+
+  it("autosaves a saved draft with its expected version", async () => {
+    const item = draftQuote()
+    const puts: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1") && init?.method === "PUT") {
+          puts.push(bodyOf(init))
+          return json({ ...item, version: item.version + puts.length })
+        }
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units"))
+          return json([
+            { id: "unit-each", name: "Each", symbol: "pc", is_active: true },
+          ])
+        if (url.includes("/api/sales-work/page")) return page([])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    expect(
+      await screen.findByRole("heading", { name: "QT-000001" })
+    ).toBeInTheDocument()
+    const quantity = await screen.findByLabelText("Quantity")
+    expect(quantity).toHaveValue("2.0000")
+    expect(screen.getByLabelText("Memo")).toHaveValue("September quote")
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    await user.clear(quantity)
+    await user.type(quantity, "4")
+    await waitFor(() => expect(puts).toHaveLength(1))
+    expect(puts[0]).toMatchObject({
+      expected_version: 2,
+      kind: "quotation",
+      party_id: "customer-1",
+      memo: "September quote",
+      lines: [
+        {
+          id: "line-1",
+          variant_id: "variant-1",
+          quantity: "4",
+          unit_price: "10.00",
+        },
+      ],
+    })
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+  })
+
+  it("reviews a conflicting save and retries on the reloaded version", async () => {
+    const item = draftQuote()
+    const puts: { expected_version: number }[] = []
+    let gets = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1") && init?.method === "PUT") {
+          puts.push(bodyOf(init) as { expected_version: number })
+          if (puts.length === 1)
+            return json(
+              {
+                error: {
+                  code: "conflict",
+                  message: "saved sale changed; refresh and retry",
+                },
+              },
+              409
+            )
+          return json({ ...item, version: 4 })
+        }
+        if (url.endsWith("/api/sales-work/work-1")) {
+          gets += 1
+          return json(gets > 1 ? { ...item, version: 3, memo: "Theirs" } : item)
+        }
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units"))
+          return json([
+            { id: "unit-each", name: "Each", symbol: "pc", is_active: true },
+          ])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    const memo = await screen.findByLabelText("Memo")
+    await user.type(memo, " mine")
+    await waitFor(() => expect(autosaveStatus()).toBe("conflict"))
+    expect(puts[0]?.expected_version).toBe(2)
+    expect(
+      screen.getAllByRole("button", { name: "Issue quotation" })[0]
+    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Review" }))
+    const dialog = await screen.findByRole("dialog", {
+      name: "This draft changed elsewhere",
+    })
+    await user.click(
+      within(dialog).getByRole("button", { name: "Reload and keep my edits" })
+    )
+    await waitFor(() => expect(puts).toHaveLength(2))
+    expect(puts[1]).toMatchObject({
+      expected_version: 3,
+      memo: "September quote mine",
+    })
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+  })
+
+  it("discards local edits for the version saved elsewhere", async () => {
+    const item = draftQuote()
+    let gets = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1") && init?.method === "PUT")
+          return json({ error: { code: "conflict", message: "changed" } }, 409)
+        if (url.endsWith("/api/sales-work/work-1")) {
+          gets += 1
+          return json(gets > 1 ? { ...item, version: 3, memo: "Theirs" } : item)
+        }
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units"))
+          return json([
+            { id: "unit-each", name: "Each", symbol: "pc", is_active: true },
+          ])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    const memo = await screen.findByLabelText("Memo")
+    await user.type(memo, " mine")
+    await user.click(await screen.findByRole("button", { name: "Review" }))
+    await user.click(
+      within(
+        await screen.findByRole("dialog", {
+          name: "This draft changed elsewhere",
+        })
+      ).getByRole("button", { name: "Discard mine" })
+    )
+    await waitFor(() => expect(memo).toHaveValue("Theirs"))
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+  })
+
+  it.each(["issue", "cancel"] as const)(
+    "locks the draft during %s and keeps every entry after a rejection",
+    async (action) => {
+      const item = draftQuote()
+      const response = deferredResponse()
+      const requests: { url: string; body: unknown }[] = []
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = urlOf(input)
+          if (init?.method === "POST") {
+            requests.push({ url, body: bodyOf(init) })
+            return response.promise
+          }
+          if (url.endsWith("/api/sales-work/work-1")) return json(item)
+          if (url.endsWith("/api/variants")) return json([cableVariant()])
+          if (url.endsWith("/api/catalog/base-units"))
+            return json([
+              { id: "unit-each", name: "Each", symbol: "pc", is_active: true },
+            ])
+          return json([])
+        })
+      )
+      const user = userEvent.setup()
+      renderQuotes("/quotes/work-1")
+      await screen.findByRole("heading", { name: "QT-000001" })
+      if (action === "issue") {
+        await waitFor(() =>
+          expect(
+            screen.getAllByRole("button", { name: "Issue quotation" })[0]
+          ).toBeEnabled()
+        )
+        await user.click(
+          screen.getAllByRole("button", { name: "Issue quotation" })[0]
+        )
+      } else {
+        await user.click(screen.getByRole("button", { name: "Actions" }))
+        await user.click(
+          await screen.findByRole("menuitem", { name: "Cancel quotation" })
+        )
+      }
+      const dialog = await screen.findByRole("dialog")
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: action === "issue" ? "Issue quotation" : "Cancel draft",
+        })
+      )
+      await waitFor(() => expect(requests).toHaveLength(1))
+      expect(
+        within(dialog).getByRole("button", { name: "Working…" })
+      ).toBeDisabled()
+      expect(
+        within(dialog).getByRole("button", { name: "Back" })
+      ).toBeDisabled()
+      await user.keyboard("{Escape}")
+      expect(screen.getByRole("dialog")).toBeInTheDocument()
+      expect(requests).toEqual([
+        {
+          url: expect.stringMatching(
+            new RegExp(`/api/sales-work/work-1/${action}$`)
+          ),
+          body: { expected_version: 2 },
+        },
+      ])
+      response.resolve(
+        json(
+          {
+            error: {
+              code: "conflict",
+              message: "Work changed; review it again",
+            },
+          },
+          409
+        )
+      )
+      expect(
+        await within(dialog).findByText(/Work changed; review it again/)
+      ).toBeInTheDocument()
+      await user.click(within(dialog).getByRole("button", { name: "Back" }))
+      expect(screen.getByLabelText("Quantity")).toHaveValue("2.0000")
+      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("10.00")
+      expect(screen.getByLabelText("Memo")).toHaveValue("September quote")
+      expect(requests).toHaveLength(1)
+    }
+  )
+
+  it("accepts a draft sales order with the explicit price choice", async () => {
+    const item: SalesWorkItem = {
+      ...draftQuote(),
+      kind: "sales_order",
+      work_number: "SO-000002",
+      has_price_changes: true,
+      keep_preview: { gross: "20.00", discount: "2.00", net: "18.00" },
+      refresh_preview: { gross: "24.00", discount: "2.40", net: "21.60" },
+      lines: plannedSale().lines,
+    }
+    const accepts: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1/accept")) {
+          accepts.push(bodyOf(init))
+          return json({ ...item, status: "accepted", version: 3 })
+        }
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units"))
+          return json([
+            { id: "unit-each", name: "Each", symbol: "pc", is_active: true },
+          ])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    await screen.findByRole("heading", { name: "SO-000002" })
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: "Accept order" })[0]
+      ).toBeEnabled()
+    )
+    await user.click(screen.getAllByRole("button", { name: "Accept order" })[0])
+    const dialog = await screen.findByRole("dialog", {
+      name: "Accept SO-000002",
+    })
+    expect(
+      within(dialog).getByRole("radio", {
+        name: /Accept captured prices · QAR 18.00/,
+      })
+    ).toBeChecked()
+    await user.click(
+      within(dialog).getByRole("radio", {
+        name: /Refresh prices and accept · QAR 21.60/,
+      })
+    )
+    await user.click(
+      within(dialog).getByRole("button", { name: "Confirm acceptance" })
+    )
+    await waitFor(() => expect(accepts).toHaveLength(1))
+    expect(accepts[0]).toEqual({
+      expected_version: 2,
+      revalidation_token: "token-refresh",
+      price_action: "refresh",
+    })
+  })
+
+  it("does not offer order acceptance to a cashier", async () => {
+    authMock.user = { id: "cashier-1", username: "cashier", role: "cashier" }
+    const item: SalesWorkItem = { ...draftQuote(), kind: "sales_order" }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        return json([])
+      })
+    )
+    renderQuotes("/quotes/work-1")
+    await screen.findByRole("heading", { name: "QT-000001" })
+    expect(screen.queryByRole("button", { name: "Accept order" })).toBeNull()
+  })
+
+  it("prices a new item for the chosen customer and creates the draft on that change", async () => {
+    const posts: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/parties")) return json(customers)
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+        if (url.includes("/api/pricing/resolve"))
+          return json({
+            ...basePrice,
+            price: url.includes("party_id=customer-1") ? "12.50" : "15.00",
+          })
+        if (url.endsWith("/api/sales-work") && init?.method === "POST") {
+          posts.push(bodyOf(init))
+          return json({
+            ...draftQuote(),
+            id: "work-new",
+            kind: "held_cart",
+            work_number: "HC-000009",
+          })
+        }
+        if (url.endsWith("/api/sales-work/work-new"))
+          return json({
+            ...draftQuote(),
+            id: "work-new",
+            kind: "held_cart",
+            work_number: "HC-000009",
+          })
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    const { router } = renderQuotes(
+      "/quotes/new?type=held_cart&customer=customer-1"
+    )
+    expect(
+      await screen.findByRole("heading", { name: "New held cart" })
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Customer" })).toHaveValue(
+        "Maya Stores"
+      )
+    )
+    await addItem(user, "USB", /USB-C Cable/)
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({
+      kind: "held_cart",
+      party_id: "customer-1",
+      lines: [{ variant_id: "variant-1", quantity: "1", unit_price: "12.50" }],
+    })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/quotes/work-new")
+    )
+  })
+
+  it("reprices following lines when the customer changes and previews their terms", async () => {
+    const item: SalesWorkItem = {
+      ...draftQuote(),
+      kind: "held_cart",
+      party_id: null,
+      party_name: null,
+      lines: draftQuote().lines.map((line) => ({
+        ...line,
+        unit_price: "15.00",
+        current_unit_price: "15.00",
+        line_amount: "30.00",
+      })),
+    }
+    const puts: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1") && init?.method === "PUT") {
+          puts.push(bodyOf(init))
+          return json({ ...item, version: 3 })
+        }
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.endsWith("/api/parties")) return json(customers)
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+        if (url.includes("/api/pricing/resolve"))
+          return json({
+            ...basePrice,
+            price: url.includes("party_id=customer-1") ? "12.50" : "15.00",
+          })
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    const price = await screen.findByLabelText("Unit price (QAR)")
+    expect(price).toHaveValue("15.00")
+    await user.click(screen.getByRole("combobox", { name: "Customer" }))
+    await user.click(await screen.findByRole("option", { name: /Maya Stores/ }))
+    await waitFor(() => expect(price).toHaveValue("12.50"))
+    await waitFor(() => expect(puts).toHaveLength(1))
+    expect(puts[0]).toMatchObject({
+      expected_version: 2,
+      party_id: "customer-1",
+      lines: [{ id: "line-1", unit_price: "12.50" }],
+    })
+    await user.click(screen.getByRole("tab", { name: "Preview" }))
+    const preview = await screen.findByRole("article", {
+      name: "Draft quotation preview",
+    })
+    expect(within(preview).getByText("Maya Stores")).toBeInTheDocument()
+    expect(within(preview).getByText("30 days")).toBeInTheDocument()
+  })
+})

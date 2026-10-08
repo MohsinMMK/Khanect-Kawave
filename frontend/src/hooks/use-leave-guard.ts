@@ -19,15 +19,25 @@ export function autosaveNeedsLeaveGuard(status: AutosaveStatus): boolean {
 /**
  * Blocks in-app navigation and asks the browser to confirm reload/close
  * while `when` is true. Pair with `LeaveGuardDialog` to ask staff.
+ *
+ * `allows(pathname)` lets the editor itself move on without asking, for
+ * example to the saved record's own address right after its first save.
  */
-export function useLeaveGuard({ when }: { when: boolean }): LeaveGuard {
-  const guarded = useRef(when)
+export function useLeaveGuard({
+  when,
+  allows,
+}: {
+  when: boolean
+  allows?: (pathname: string) => boolean
+}): LeaveGuard {
+  const guarded = useRef({ when, allows })
   useEffect(() => {
-    guarded.current = when
-  }, [when])
+    guarded.current = { when, allows }
+  }, [when, allows])
   const blocker = useBlocker({
-    shouldBlockFn: () => guarded.current,
-    enableBeforeUnload: () => guarded.current,
+    shouldBlockFn: ({ next }) =>
+      guarded.current.when && !guarded.current.allows?.(next.pathname),
+    enableBeforeUnload: () => guarded.current.when,
     withResolver: true,
   })
   return {

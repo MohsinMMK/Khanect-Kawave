@@ -39,8 +39,12 @@ import { Route as AppWarrantiesRouteImport } from './routes/_app/warranties'
 import { Route as AppDevicesIndexRouteImport } from './routes/_app/devices/index'
 import { Route as AppDevicesDeviceIdRouteImport } from './routes/_app/devices/$deviceId'
 import { Route as AppDocumentsDocumentIdRouteImport } from './routes/_app/documents/$documentId'
+import { Route as AppInvoicesIndexRouteImport } from './routes/_app/invoices/index'
 import { Route as AppPartiesIndexRouteImport } from './routes/_app/parties/index'
 import { Route as AppPartiesPartyIdRouteImport } from './routes/_app/parties/$partyId'
+import { Route as AppQuotesIndexRouteImport } from './routes/_app/quotes/index'
+import { Route as AppQuotesWorkIdRouteImport } from './routes/_app/quotes/$workId'
+import { Route as AppQuotesNewRouteImport } from './routes/_app/quotes/new'
 import { Route as QuotesBusinessIdQuoteIdRouteImport } from './routes/quotes.$businessId.$quoteId'
 
 const AppRoute = AppRouteImport.update({
@@ -192,6 +196,11 @@ const AppDocumentsDocumentIdRoute = AppDocumentsDocumentIdRouteImport.update({
   path: '/documents/$documentId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppInvoicesIndexRoute = AppInvoicesIndexRouteImport.update({
+  id: '/invoices/',
+  path: '/invoices/',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppPartiesIndexRoute = AppPartiesIndexRouteImport.update({
   id: '/parties/',
   path: '/parties/',
@@ -200,6 +209,21 @@ const AppPartiesIndexRoute = AppPartiesIndexRouteImport.update({
 const AppPartiesPartyIdRoute = AppPartiesPartyIdRouteImport.update({
   id: '/parties/$partyId',
   path: '/parties/$partyId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppQuotesIndexRoute = AppQuotesIndexRouteImport.update({
+  id: '/quotes/',
+  path: '/quotes/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppQuotesWorkIdRoute = AppQuotesWorkIdRouteImport.update({
+  id: '/quotes/$workId',
+  path: '/quotes/$workId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppQuotesNewRoute = AppQuotesNewRouteImport.update({
+  id: '/quotes/new',
+  path: '/quotes/new',
   getParentRoute: () => AppRoute,
 } as any)
 const QuotesBusinessIdQuoteIdRoute = QuotesBusinessIdQuoteIdRouteImport.update({
@@ -238,9 +262,13 @@ export interface FileRoutesByFullPath {
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/parties/$partyId': typeof AppPartiesPartyIdRoute
+  '/quotes/$workId': typeof AppQuotesWorkIdRoute
+  '/quotes/new': typeof AppQuotesNewRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/devices/': typeof AppDevicesIndexRoute
+  '/invoices/': typeof AppInvoicesIndexRoute
   '/parties/': typeof AppPartiesIndexRoute
+  '/quotes/': typeof AppQuotesIndexRoute
 }
 export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
@@ -272,9 +300,13 @@ export interface FileRoutesByTo {
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/parties/$partyId': typeof AppPartiesPartyIdRoute
+  '/quotes/$workId': typeof AppQuotesWorkIdRoute
+  '/quotes/new': typeof AppQuotesNewRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/devices': typeof AppDevicesIndexRoute
+  '/invoices': typeof AppInvoicesIndexRoute
   '/parties': typeof AppPartiesIndexRoute
+  '/quotes': typeof AppQuotesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -308,9 +340,13 @@ export interface FileRoutesById {
   '/_app/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/_app/parties/$partyId': typeof AppPartiesPartyIdRoute
+  '/_app/quotes/$workId': typeof AppQuotesWorkIdRoute
+  '/_app/quotes/new': typeof AppQuotesNewRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/_app/devices/': typeof AppDevicesIndexRoute
+  '/_app/invoices/': typeof AppInvoicesIndexRoute
   '/_app/parties/': typeof AppPartiesIndexRoute
+  '/_app/quotes/': typeof AppQuotesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -344,9 +380,13 @@ export interface FileRouteTypes {
     | '/devices/$deviceId'
     | '/documents/$documentId'
     | '/parties/$partyId'
+    | '/quotes/$workId'
+    | '/quotes/new'
     | '/quotes/$businessId/$quoteId'
     | '/devices/'
+    | '/invoices/'
     | '/parties/'
+    | '/quotes/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/forgot-password'
@@ -378,9 +418,13 @@ export interface FileRouteTypes {
     | '/devices/$deviceId'
     | '/documents/$documentId'
     | '/parties/$partyId'
+    | '/quotes/$workId'
+    | '/quotes/new'
     | '/quotes/$businessId/$quoteId'
     | '/devices'
+    | '/invoices'
     | '/parties'
+    | '/quotes'
   id:
     | '__root__'
     | '/_app'
@@ -413,9 +457,13 @@ export interface FileRouteTypes {
     | '/_app/devices/$deviceId'
     | '/_app/documents/$documentId'
     | '/_app/parties/$partyId'
+    | '/_app/quotes/$workId'
+    | '/_app/quotes/new'
     | '/quotes/$businessId/$quoteId'
     | '/_app/devices/'
+    | '/_app/invoices/'
     | '/_app/parties/'
+    | '/_app/quotes/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -642,6 +690,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDocumentsDocumentIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/invoices/': {
+      id: '/_app/invoices/'
+      path: '/invoices'
+      fullPath: '/invoices/'
+      preLoaderRoute: typeof AppInvoicesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/parties/': {
       id: '/_app/parties/'
       path: '/parties'
@@ -654,6 +709,27 @@ declare module '@tanstack/react-router' {
       path: '/parties/$partyId'
       fullPath: '/parties/$partyId'
       preLoaderRoute: typeof AppPartiesPartyIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/quotes/': {
+      id: '/_app/quotes/'
+      path: '/quotes'
+      fullPath: '/quotes/'
+      preLoaderRoute: typeof AppQuotesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/quotes/$workId': {
+      id: '/_app/quotes/$workId'
+      path: '/quotes/$workId'
+      fullPath: '/quotes/$workId'
+      preLoaderRoute: typeof AppQuotesWorkIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/quotes/new': {
+      id: '/_app/quotes/new'
+      path: '/quotes/new'
+      fullPath: '/quotes/new'
+      preLoaderRoute: typeof AppQuotesNewRouteImport
       parentRoute: typeof AppRoute
     }
     '/quotes/$businessId/$quoteId': {
@@ -689,8 +765,12 @@ interface AppRouteChildren {
   AppDevicesDeviceIdRoute: typeof AppDevicesDeviceIdRoute
   AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
   AppPartiesPartyIdRoute: typeof AppPartiesPartyIdRoute
+  AppQuotesWorkIdRoute: typeof AppQuotesWorkIdRoute
+  AppQuotesNewRoute: typeof AppQuotesNewRoute
   AppDevicesIndexRoute: typeof AppDevicesIndexRoute
+  AppInvoicesIndexRoute: typeof AppInvoicesIndexRoute
   AppPartiesIndexRoute: typeof AppPartiesIndexRoute
+  AppQuotesIndexRoute: typeof AppQuotesIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -716,8 +796,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppDevicesDeviceIdRoute: AppDevicesDeviceIdRoute,
   AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
   AppPartiesPartyIdRoute: AppPartiesPartyIdRoute,
+  AppQuotesWorkIdRoute: AppQuotesWorkIdRoute,
+  AppQuotesNewRoute: AppQuotesNewRoute,
   AppDevicesIndexRoute: AppDevicesIndexRoute,
+  AppInvoicesIndexRoute: AppInvoicesIndexRoute,
   AppPartiesIndexRoute: AppPartiesIndexRoute,
+  AppQuotesIndexRoute: AppQuotesIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

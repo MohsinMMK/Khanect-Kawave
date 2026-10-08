@@ -47,6 +47,9 @@ export function DraftDocumentPaper({
   reference,
   notes,
   expectedTermsDays,
+  title,
+  record,
+  footnote,
 }: {
   kind: DraftDocumentKind
   issuerName: string
@@ -61,28 +64,52 @@ export function DraftDocumentPaper({
   notes?: string
   /** Payment terms the document is expected to carry, in days. */
   expectedTermsDays?: number | null
+  /** Overrides the paper title, e.g. "Sales order". */
+  title?: string
+  /**
+   * A saved record without a frozen revision: its number and a state label
+   * (for example "Not a frozen revision") replace the draft wording.
+   */
+  record?: { number: string; state: string }
+  /** Overrides the closing note under the lines. */
+  footnote?: string
 }) {
-  const text = KIND_TEXT[kind]
+  const text = {
+    ...KIND_TEXT[kind],
+    ...(title ? { title, numberLabel: `${title} number` } : {}),
+  }
   const trimmedReference = reference?.trim()
   const trimmedNotes = notes?.trim()
   const hasTerms = expectedTermsDays !== null && expectedTermsDays !== undefined
   return (
     <article
       className="customer-invoice"
-      aria-label={`Draft ${text.title.toLowerCase()} preview`}
+      aria-label={
+        record
+          ? `${text.title} ${record.number} preview`
+          : `Draft ${text.title.toLowerCase()} preview`
+      }
       data-draft="true"
     >
       <PaperHeader
         issuerName={issuerName}
         title={text.title}
-        documentNumber="Draft — not issued"
+        documentNumber={record ? record.number : "Draft — not issued"}
         headingLevel={2}
       />
       <PaperMeta
         customerLabel="Customer"
         customerName={customer?.name ?? "Walk-in customer"}
       >
-        <PaperMetaFact label={text.numberLabel} value={text.numberNote} />
+        {record ? (
+          <PaperMetaFact
+            label={text.numberLabel}
+            value={record.number}
+            note={record.state}
+          />
+        ) : (
+          <PaperMetaFact label={text.numberLabel} value={text.numberNote} />
+        )}
       </PaperMeta>
       {trimmedReference || hasTerms ? (
         <section
@@ -108,7 +135,9 @@ export function DraftDocumentPaper({
         <div className="invoice-items">
           <PaperItemsTable
             caption={`${text.title} items`}
-            reference={`${text.title} draft`}
+            reference={
+              record ? `${text.title} ${record.number}` : `${text.title} draft`
+            }
             rows={lines}
             emptyText="No lines yet."
           />
@@ -134,8 +163,8 @@ export function DraftDocumentPaper({
         </section>
       ) : null}
       <p className="invoice-paper-note">
-        Draft preview. Prices, availability and totals are checked again when
-        the {kind === "invoice" ? "invoice is posted" : "quotation is issued"}.
+        {footnote ??
+          `Draft preview. Prices, availability and totals are checked again when the ${kind === "invoice" ? "invoice is posted" : "quotation is issued"}.`}
       </p>
     </article>
   )

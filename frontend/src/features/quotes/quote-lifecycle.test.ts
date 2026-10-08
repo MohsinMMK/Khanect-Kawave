@@ -1,0 +1,336 @@
+import { describe, expect, it } from "vite-plus/test"
+
+import type { SalesWorkItem } from "@/lib/types"
+import {
+  quoteMenuActions,
+  quotePath,
+  quotePathNotice,
+  quotePrimaryAction,
+  type QuoteCapabilities,
+  type RevisionRead,
+} from "./quote-lifecycle"
+
+type Facts = Pick<SalesWorkItem, "kind" | "status" | "has_availability_changes">
+
+const owner: QuoteCapabilities = {
+  books: true,
+  readRevision: true,
+  issueRevision: true,
+  send: true,
+  exportPdf: true,
+}
+const cashier: QuoteCapabilities = {
+  books: false,
+  readRevision: true,
+  issueRevision: false,
+  send: false,
+  exportPdf: false,
+}
+const pending: RevisionRead = { status: "loaded", state: "pending" }
+
+function work(
+  kind: Facts["kind"],
+  status: Facts["status"],
+  has_availability_changes = false
+): Facts {
+  return { kind, status, has_availability_changes }
+}
+
+function menuIds(...args: Parameters<typeof quoteMenuActions>) {
+  return quoteMenuActions(...args).map((action) => action.id)
+}
+
+describe("quotePath", () => {
+  it("issues a draft detailed only with the issue capability", () => {
+    expect(
+      quotePath(work("quotation", "draft"), { status: "skipped" }, owner)
+    ).toBe("detailed")
+    expect(
+      quotePath(work("quotation", "draft"), { status: "skipped" }, cashier)
+    ).toBe("legacy")
+  })
+
+  it("reads an issued quotation from its revision", () => {
+    const issued = work("quotation", "issued")
+    expect(quotePath(issued, pending, owner)).toBe("detailed")
+    expect(quotePath(issued, { status: "missing" }, owner)).toBe("legacy")
+    expect(quotePath(issued, { status: "error" }, owner)).toBe("unknown")
+    expect(quotePath(issued, { status: "pending" }, owner)).toBe("unknown")
+    expect(quotePath(issued, { status: "skipped" }, cashier)).toBe("legacy")
+  })
+
+  it("treats orders and held carts as legacy", () => {
+    expect(quotePath(work("sales_order", "accepted"), pending, owner)).toBe(
+      "legacy"
+    )
+  })
+})
+
+describe("quotePrimaryAction", () => {
+  it("issues a draft quotation unless the draft or availability blocks it", () => {
+    const draft = work("quotation", "draft")
+    const revision: RevisionRead = { status: "skipped" }
+    expect(
+      quotePrimaryAction({
+        work: draft,
+        path: "detailed",
+        revision,
+        caps: owner,
+      })
+    ).toEqual({
+      id: "issue",
+      label: "Issue quotation",
+      disabledReason: undefined,
+    })
+    expect(
+      quotePrimaryAction({
+        work: draft,
+        path: "detailed",
+        revision,
+        caps: owner,
+        draftBlock: "incomplete",
+      })?.disabledReason
+    ).toBe("Complete every line first.")
+    expect(
+      quotePrimaryAction({
+        work: draft,
+        path: "legacy",
+        revision,
+        caps: cashier,
+        draftBlock: "conflict",
+      })?.disabledReason
+    ).toBe("Review the change made elsewhere first.")
+    expect(
+      quotePrimaryAction({
+        work: work("quotation", "draft", true),
+        path: "legacy",
+        revision,
+        caps: cashier,
+      })?.disabledReason
+    ).toBe("Refresh current conditions first.")
+  })
+
+  it("accepts a draft sales order for books roles and leaves held carts alone", () => {
+    const revision: RevisionRead = { status: "skipped" }
+    expect(
+      quotePrimaryAction({
+        work: work("sales_order", "draft"),
+        path: "legacy",
+        revision,
+        caps: owner,
+      })?.id
+    ).toBe("accept-order")
+    expect(
+      quotePrimaryAction({
+        work: work("sales_order", "draft"),
+        path: "legacy",
+        revision,
+        caps: cashier,
+      })
+    ).toBeNull()
+    expect(
+      quotePrimaryAction({
+        work: work("held_cart", "draft"),
+        path: "legacy",
+        revision,
+        caps: owner,
+      })
+    ).toBeNull()
+  })
+
+  it("sends a pending detailed revision, or records acceptance without delivery", () => {
+    const issued = work("quotation", "issued")
+    expect(
+      quotePrimaryAction({
+        work: issued,
+        path: "detailed",
+        revision: pending,
+        caps: owner,
+      })?.id
+    ).toBe("send")
+    expect(
+      quotePrimaryAction({
+        work: issued,
+        path: "detailed",
+        revision: pending,
+        caps: { ...owner, send: false },
+      })?.id
+    ).toBe("record-acceptance")
+    expect(
+      quotePrimaryAction({
+        work: issued,
+        path: "detailed",
+        revision: { status: "loaded", state: "superseded" },
+        caps: owner,
+      })
+    ).toBeNull()
+  })
+
+  it("records legacy acceptance only for books roles and only when available", () => {
+    const issued = work("quotation", "issued")
+    const revision: RevisionRead = { status: "missing" }
+    expect(
+      quotePrimaryAction({
+        work: issued,
+        path: "legacy",
+        revision,
+        caps: owner,
+      })
+    ).toEqual({
+      id: "record-acceptance",
+      label: "Record acceptance",
+      disabledReason: undefined,
+    })
+    expect(
+      quotePrimaryAction({
+        work: work("quotation", "issued", true),
+        path: "legacy",
+        revision,
+        caps: owner,
+      })?.disabledReason
+    ).toBe("Refresh current conditions first.")
+    expect(
+      quotePrimaryAction({
+        work: issued,
+        path: "legacy",
+        revision,
+        caps: cashier,
+      })
+    ).toBeNull()
+  })
+
+  it("offers no primary while the revision path is unknown", () => {
+    const issued = work("quotation", "issued")
+    const revision: RevisionRead = { status: "error" }
+    expect(
+      quotePrimaryAction({
+        work: issued,
+        path: "unknown",
+        revision,
+        caps: owner,
+      })
+    ).toBeNull()
+    expect(quotePathNotice(issued, "unknown", revision)).toBe(
+      "Quotation revision unavailable — Reload"
+    )
+    expect(quotePathNotice(issued, "unknown", { status: "pending" })).toBeNull()
+  })
+
+  it("converts accepted orders, invoices the remainder, and stops when closed", () => {
+    const revision: RevisionRead = { status: "skipped" }
+    expect(
+      quotePrimaryAction({
+        work: work("sales_order", "accepted"),
+        path: "legacy",
+        revision,
+        caps: cashier,
+      })?.label
+    ).toBe("Convert to invoice")
+    expect(
+      quotePrimaryAction({
+        work: work("sales_order", "partially_fulfilled"),
+        path: "legacy",
+        revision,
+        caps: cashier,
+      })?.label
+    ).toBe("Invoice remaining")
+    for (const status of ["fulfilled", "cancelled"] as const)
+      expect(
+        quotePrimaryAction({
+          work: work("sales_order", status),
+          path: "legacy",
+          revision,
+          caps: owner,
+        })
+      ).toBeNull()
+  })
+})
+
+describe("quoteMenuActions", () => {
+  it("lists acceptance, revision, PDF, reload and cancel for a pending revision", () => {
+    const issued = work("quotation", "issued")
+    const primary = quotePrimaryAction({
+      work: issued,
+      path: "detailed",
+      revision: pending,
+      caps: owner,
+    })
+    expect(
+      menuIds({
+        work: issued,
+        path: "detailed",
+        revision: pending,
+        caps: owner,
+        primary,
+      })
+    ).toEqual([
+      "record-acceptance",
+      "revise",
+      "download-pdf",
+      "reload",
+      "cancel",
+    ])
+  })
+
+  it("keeps unavailable actions visible with their reason", () => {
+    const issued = work("quotation", "issued")
+    const actions = quoteMenuActions({
+      work: issued,
+      path: "detailed",
+      revision: pending,
+      caps: cashier,
+      primary: null,
+    })
+    expect(
+      actions.find((action) => action.id === "record-acceptance")
+        ?.disabledReason
+    ).toBe("Owners and accountants record acceptance.")
+    expect(
+      actions.find((action) => action.id === "download-pdf")?.disabledReason
+    ).toBe("Your role cannot export documents.")
+    expect(actions.at(-1)).toMatchObject({ id: "cancel", destructive: true })
+  })
+
+  it("does not repeat the primary action and drops Cancel when closed", () => {
+    const primary = quotePrimaryAction({
+      work: work("quotation", "issued"),
+      path: "detailed",
+      revision: pending,
+      caps: { ...owner, send: false },
+    })
+    expect(
+      menuIds({
+        work: work("quotation", "issued"),
+        path: "detailed",
+        revision: pending,
+        caps: { ...owner, send: false },
+        primary,
+      })
+    ).not.toContain("record-acceptance")
+    expect(
+      menuIds({
+        work: work("quotation", "fulfilled"),
+        path: "detailed",
+        revision: { status: "loaded", state: "accepted" },
+        caps: owner,
+        primary: null,
+      })
+    ).toEqual(["download-pdf", "reload"])
+  })
+
+  it("shows a cashier the legacy acceptance as unavailable", () => {
+    expect(
+      quoteMenuActions({
+        work: work("quotation", "issued"),
+        path: "legacy",
+        revision: { status: "missing" },
+        caps: cashier,
+        primary: null,
+      })[0]
+    ).toEqual({
+      id: "record-acceptance",
+      label: "Record acceptance",
+      disabledReason: "Owners and accountants record acceptance.",
+    })
+  })
+})

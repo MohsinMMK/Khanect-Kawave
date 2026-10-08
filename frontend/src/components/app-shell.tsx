@@ -18,8 +18,8 @@ import {
   DeliveryReturn01Icon,
   GridViewIcon,
   Home01Icon,
+  FileDollarIcon,
   Invoice01Icon,
-  KanbanIcon,
   Logout01Icon,
   Money01Icon,
   MoreHorizontalIcon,
@@ -91,8 +91,8 @@ import type { RetailCapabilities, Role } from "@/lib/types"
 type AppPath =
   | "/"
   | "/sell"
-  | "/sales"
-  | "/sales-planning"
+  | "/invoices"
+  | "/quotes"
   | "/catalog"
   | "/stock-movements"
   | "/stocktakes"
@@ -174,15 +174,15 @@ const NAV_ENTRIES: NavEntry[] = [
     icon: ShoppingCart01Icon,
     items: [
       {
-        to: "/sales",
-        label: "Sales & returns",
+        to: "/invoices",
+        label: "Invoices",
         icon: Invoice01Icon,
         roles: ALL_ROLES,
       },
       {
-        to: "/sales-planning",
-        label: "Sales planning",
-        icon: KanbanIcon,
+        to: "/quotes",
+        label: "Quotes",
+        icon: FileDollarIcon,
         roles: ALL_ROLES,
       },
       {
@@ -313,6 +313,25 @@ function pathIsActive(pathname: string, to: AppPath): boolean {
     return pathname === "/"
   }
   return pathname === to || pathname.startsWith(`${to}/`)
+}
+
+type DockSection = "sales" | "purchasing" | "inventory" | "finance"
+
+/**
+ * Whether a section's phone dock shows on this page. Sales editor and record
+ * subpages (for example /quotes/new or /quotes/<id>) have their own task
+ * actions, so only the Sales list pages themselves show its dock.
+ */
+function dockVisible(
+  section: DockSection,
+  items: readonly NavDestination[],
+  pathname: string
+): boolean {
+  return items.some((item) =>
+    section === "sales"
+      ? pathname === item.to || pathname === `${item.to}/`
+      : pathIsActive(pathname, item.to)
+  )
 }
 
 function canAccessDestination(
@@ -919,7 +938,7 @@ function MobileSectionDock({
   role,
   rtl,
 }: {
-  section: "sales" | "purchasing" | "inventory" | "finance"
+  section: DockSection
   items: NavDestination[]
   pathname: string
   role: Role
@@ -953,7 +972,7 @@ function MobileSectionDock({
       (!action.requiresBooks || canRole(role, BOOKS_ROLES))
   )
 
-  if (!isMobile || !items.some((item) => pathIsActive(pathname, item.to))) {
+  if (!isMobile || !dockVisible(section, items, pathname)) {
     return null
   }
 
@@ -993,10 +1012,6 @@ function MobileSectionDock({
                       Orders
                     </span>
                   </>
-                ) : item.label === "Sales & returns" ? (
-                  "Returns"
-                ) : item.label === "Sales planning" ? (
-                  "Planning"
                 ) : (
                   item.label
                 )}
@@ -1056,16 +1071,52 @@ function MobileSectionDock({
         ) : null}
       </nav>
       {isSales ? (
-        <button
-          type="button"
-          onClick={() => openSale()}
-          onPointerEnter={warmSale}
-          onFocus={warmSale}
-          aria-label="Create new sale"
-          className="mobile-section-dock__create mobile-section-dock__glass"
-        >
-          <HugeiconsIcon icon={Add01Icon} strokeWidth={2} aria-hidden="true" />
-        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <button
+                type="button"
+                aria-label="Create in Sales"
+                onPointerEnter={warmSale}
+                onFocus={warmSale}
+                className="mobile-section-dock__create mobile-section-dock__glass"
+              />
+            }
+          >
+            <HugeiconsIcon
+              icon={Add01Icon}
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align={rtl ? "start" : "end"}
+            side="top"
+            sideOffset={12}
+            className="w-56"
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => openSale()}>
+                <HugeiconsIcon
+                  icon={ShoppingCart01Icon}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                New sale
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => void navigate({ to: "/quotes/new", search: {} })}
+              >
+                <HugeiconsIcon
+                  icon={FileDollarIcon}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                New quote
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       ) : isFinance ? (
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -1312,8 +1363,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hasMobilePageHeader =
     pathname === "/" ||
     pathname === "/sell" ||
-    pathname === "/sales" ||
-    pathname === "/sales-planning" ||
+    pathname === "/invoices" ||
+    pathname.startsWith("/invoices/") ||
+    pathname === "/quotes" ||
+    pathname.startsWith("/quotes/") ||
     pathname === "/money" ||
     pathname === "/accounting" ||
     pathname === "/reports" ||
@@ -1375,12 +1428,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         ? canAccessDestination(item, user.role, settings.data?.capabilities)
         : false
     ) ?? []
-  const hasMobileDock = [
-    ...salesItems,
-    ...purchasingItems,
-    ...inventoryItems,
-    ...financeItems,
-  ].some((item) => pathIsActive(pathname, item.to))
+  const hasMobileDock =
+    dockVisible("sales", salesItems, pathname) ||
+    dockVisible("purchasing", purchasingItems, pathname) ||
+    dockVisible("inventory", inventoryItems, pathname) ||
+    dockVisible("finance", financeItems, pathname)
 
   if (sidebarState.preference !== preferences.sidebar) {
     setSidebarState({

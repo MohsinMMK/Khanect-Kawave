@@ -222,7 +222,7 @@ function show({
     component: () => (
       <InvoiceDetail
         document={document}
-        back={<a href="/sales">Back to Sales</a>}
+        back={<a href="/invoices">Back to Invoices</a>}
         partyName="Customer today"
         shopName="Shop today"
         user={user}
@@ -232,7 +232,7 @@ function show({
       />
     ),
   })
-  const other = ["/sales", "/money", "/parties/$partyId"].map((path) =>
+  const other = ["/invoices", "/money", "/parties/$partyId"].map((path) =>
     createRoute({ getParentRoute: () => root, path, component: () => null })
   )
   const router = createRouter({
@@ -327,7 +327,7 @@ describe("InvoiceDetail", () => {
     let menu = await openActions(user)
     expect(
       within(menu).getByRole("menuitem", { name: "Start return" })
-    ).toHaveAttribute("href", "/sales?original=sale-test")
+    ).toHaveAttribute("href", "/invoices?returnFor=sale-test")
     expect(
       within(menu).getByRole("menuitem", { name: "Record payment" })
     ).toHaveAttribute("href", "/money?task=customer-payment&party=customer-1")
