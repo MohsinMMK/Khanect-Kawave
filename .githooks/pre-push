@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Runs the normal local checks (~1.5 min) before every push.
+# Enable once per clone: git config core.hooksPath .githooks
+# Skip in an emergency: git push --no-verify
+set -euo pipefail
+repository_root="$(git rev-parse --show-toplevel)"
+echo "pre-push: running ./scripts/verify-local.sh (skip with --no-verify)"
+exec "$repository_root/scripts/verify-local.sh"
