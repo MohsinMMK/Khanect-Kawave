@@ -1,0 +1,68 @@
+/**
+ * Pure helpers for invoice follow-up: payment reminders and public share
+ * links. Everything here formats server facts; nothing infers a delivery or
+ * link state the server did not report.
+ */
+import type { InvoiceShareLink } from "@/lib/types"
+
+const DELIVERY_STATUS_TEXT: Record<string, string> = {
+  queued: "Queued",
+  rendering: "Preparing PDF",
+  ready: "PDF ready",
+  dispatching: "Sending",
+  provider_accepted: "Accepted by email provider",
+  delivered_confirmed: "Delivery confirmed",
+  bounced: "Bounced",
+  retry: "Retry scheduled",
+  failed: "Failed",
+  uncertain: "Outcome uncertain",
+  suppressed: "Not sent (balance changed or paid)",
+}
+
+/** Reminder delivery state as short text; unknown states read as reported. */
+export function deliveryStatusText(status: string): string {
+  return DELIVERY_STATUS_TEXT[status] ?? status
+}
+
+/** Expiry choices offered when creating a link (server allows 1–90 days). */
+export const SHARE_LINK_EXPIRY_DAYS = [7, 14, 30, 60, 90] as const
+export const DEFAULT_SHARE_LINK_EXPIRY_DAYS = 30
+
+export const SHARE_LINK_STATE_LABELS: Record<
+  InvoiceShareLink["state"],
+  string
+> = {
+  active: "Active",
+  expired: "Expired",
+  revoked: "Revoked",
+}
+
+/** Customer-facing message shared together with the link. */
+export function shareLinkMessage({
+  documentNumber,
+  businessName,
+  url,
+}: {
+  documentNumber: string
+  businessName: string | null | undefined
+  url: string
+}): string {
+  const from = businessName?.trim() ? ` from ${businessName.trim()}` : ""
+  return `Invoice ${documentNumber}${from}: ${url}`
+}
+
+/** `https://wa.me/?text=…` share address; WhatsApp lets the sender pick the chat. */
+export function whatsAppShareUrl(message: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(message)}`
+}
+
+function plural(count: number, noun: string) {
+  return `${count} ${count === 1 ? noun : `${noun}s`}`
+}
+
+/** "3 views · 1 PDF download" from the link counters. */
+export function shareLinkUsage(
+  link: Pick<InvoiceShareLink, "view_count" | "download_count">
+): string {
+  return `${plural(link.view_count, "view")} · ${plural(link.download_count, "PDF download")}`
+}

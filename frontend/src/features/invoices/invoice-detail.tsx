@@ -28,10 +28,12 @@ import { LiveBalances } from "@/features/documents/live-balances"
 import { initialPrintChoice } from "@/features/documents/print-choice"
 import { SalesInvoice } from "@/features/documents/sales-invoice"
 import { invoiceRecordedAccount } from "@/features/documents/invoice-labels"
+import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { useMinWidth } from "@/hooks/use-min-width"
+import { fetchInvoiceActivity } from "@/lib/api"
 import { listCreditNotes } from "@/lib/credit-notes"
 import { fetchDocumentBalances } from "@/lib/document-balances"
 import { moneyEqual } from "@/lib/money"
@@ -43,11 +45,14 @@ import {
   type InvoiceFulfillmentState,
 } from "./invoice-actions"
 import { duplicateInvoiceFromDocument } from "./invoice-duplicate"
+import { invoiceActivityQueryKey } from "./invoice-followup-keys"
 import {
   deriveInvoicePaymentState,
   invoiceReceivable,
   qatarToday,
 } from "./invoice-terms"
+import { SendReminderDialog } from "./send-reminder-dialog"
+import { ShareLinkDialog } from "./share-link-dialog"
 import { useDuplicateInvoiceDraft } from "./use-duplicate-invoice"
 
 /** Below this width the paper preview is not shown inline; Print / PDF opens it. */
@@ -99,6 +104,8 @@ export function InvoiceDetail({
   const [fulfillmentOpen, setFulfillmentOpen] = useState(false)
   const [allowanceOpen, setAllowanceOpen] = useState(false)
   const [emailOpen, setEmailOpen] = useState(false)
+  const [reminderOpen, setReminderOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
   const [paperTemplate] = useState(
     () =>
       initialPrintChoice({ document, defaults, preferenceScope, partyName })
@@ -159,11 +166,18 @@ export function InvoiceDetail({
         ? "error"
         : "ready",
     duplicating: duplicate.pending,
+    paymentState: balances.isPending
+      ? "pending"
+      : balances.isError
+        ? null
+        : paymentState,
     handlers: {
       startReplacementSale: () => openSale(document.id),
       addFulfillmentRecord: () => setFulfillmentOpen(true),
       issueAllowanceCredit: () => setAllowanceOpen(true),
       emailInvoice: () => setEmailOpen(true),
+      sendReminder: () => setReminderOpen(true),
+      shareLink: () => setShareOpen(true),
       duplicateInvoice: () =>
         duplicate.duplicate(duplicateInvoiceFromDocument(document), {
           source: document.id,
@@ -224,6 +238,10 @@ export function InvoiceDetail({
               />
             }
           />
+          <ActivityTimeline
+            queryKey={invoiceActivityQueryKey(document.id)}
+            queryFn={(signal) => fetchInvoiceActivity(document.id, signal)}
+          />
           <AfterSalesPanel
             documentId={document.id}
             creating={fulfillmentOpen}
@@ -263,6 +281,23 @@ export function InvoiceDetail({
           defaults={defaults}
           onReload={onReload}
         />
+      ) : null}
+      {canSend ? (
+        <>
+          <SendReminderDialog
+            key={`reminder:${document.id}`}
+            document={document}
+            open={reminderOpen}
+            onOpenChange={setReminderOpen}
+            outstanding={receivable?.outstanding ?? null}
+          />
+          <ShareLinkDialog
+            key={`share:${document.id}`}
+            document={document}
+            open={shareOpen}
+            onOpenChange={setShareOpen}
+          />
+        </>
       ) : null}
     </>
   )

@@ -19,15 +19,21 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { SalesReservationsPanel } from "@/features/sales/sales-reservations-panel"
-import { fetchSalesWorkItem, fetchSettings } from "@/lib/api"
+import {
+  fetchQuoteActivity,
+  fetchSalesWorkItem,
+  fetchSettings,
+} from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import type { QuoteRevisionState } from "@/lib/document-status"
 import { formatQatar } from "@/lib/qatar"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import { keys } from "@/lib/query-keys"
+import { businessQueryKey } from "@/lib/session-runtime"
 import { isBooksRole } from "@/lib/roles"
 import type { SalesWorkFulfillmentResult, SalesWorkItem } from "@/lib/types"
 import { ConvertToInvoiceSheet } from "./convert-to-invoice-sheet"
@@ -51,6 +57,11 @@ import { QuoteRevisionPaper } from "./quote-revision-paper"
 import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
 import { useQuoteTransition } from "./use-quote-transition"
 import { quoteCapabilities, useQuoteRevision } from "./use-quote-revision"
+
+/** Under the work item's key, so its refreshes also refresh the activity. */
+function quoteActivityQueryKey(workId: string) {
+  return businessQueryKey(["sales-work", workId, "activity"] as const)
+}
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -465,6 +476,12 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
               ))}
             </section>
           ) : null}
+          {work.kind === "held_cart" ? null : (
+            <ActivityTimeline
+              queryKey={quoteActivityQueryKey(work.id)}
+              queryFn={(signal) => fetchQuoteActivity(work.id, signal)}
+            />
+          )}
         </div>
         <div className="flex min-w-0 flex-col gap-3">
           {revision.read.status === "pending" ? (

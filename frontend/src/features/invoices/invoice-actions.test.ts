@@ -162,11 +162,14 @@ function context(
     reversed: false,
     fulfillment: { state: "ready", workspace: workspace() },
     allowanceCredits: "ready",
+    paymentState: "unpaid",
     handlers: {
       startReplacementSale: vi.fn(),
       addFulfillmentRecord: vi.fn(),
       issueAllowanceCredit: vi.fn(),
       emailInvoice: vi.fn(),
+      sendReminder: vi.fn(),
+      shareLink: vi.fn(),
       duplicateInvoice: vi.fn(),
       copyDocumentId: vi.fn(),
       reverseInvoice: vi.fn(),
@@ -198,6 +201,8 @@ describe("invoiceActions", () => {
       "Add fulfillment record",
       "Issue allowance credit",
       "Email invoice",
+      "Send reminder",
+      "Share link",
       "Duplicate as new invoice",
       "View customer",
       "Copy document ID",
@@ -234,6 +239,8 @@ describe("invoiceActions", () => {
     actions["add-fulfillment"].onSelect?.()
     actions["issue-allowance"].onSelect?.()
     actions["email-invoice"].onSelect?.()
+    actions["send-reminder"].onSelect?.()
+    actions["share-link"].onSelect?.()
     actions["duplicate-invoice"].onSelect?.()
     actions["copy-document-id"].onSelect?.()
     actions["reverse-invoice"].onSelect?.()
@@ -322,6 +329,46 @@ describe("invoiceActions", () => {
       byId(sale(), context({ allowanceCredits: "error" }))["issue-allowance"]
         .disabledReason
     ).toBe("Allowance credits unavailable")
+  })
+
+  it("offers a reminder only while the invoice has an open balance", () => {
+    for (const state of ["unpaid", "partially_paid", "overdue"] as const)
+      expect(
+        byId(sale(), context({ paymentState: state }))["send-reminder"]
+          .disabledReason
+      ).toBeUndefined()
+    const reasons = (paymentState: InvoiceActionContext["paymentState"]) =>
+      byId(sale(), context({ paymentState }))["send-reminder"].disabledReason
+    expect(reasons("paid")).toBe("Nothing is outstanding on this invoice")
+    expect(reasons("pending")).toBe("Checking the current balance…")
+    expect(reasons(null)).toBe("Current balance unavailable — reload to check")
+    expect(
+      byId(sale(), context({ reversed: true }))["send-reminder"].disabledReason
+    ).toBe("Reversed invoices take no reminders")
+    expect(
+      byId(sale(), context({ capabilities: [] }))["send-reminder"]
+        .disabledReason
+    ).toBe("Your role cannot send reminders")
+  })
+
+  it("offers a share link for posted, unreversed invoices to roles that can send", () => {
+    expect(byId(sale(), context())["share-link"].disabledReason).toBeUndefined()
+    // A paid invoice can still be shared.
+    expect(
+      byId(sale(), context({ paymentState: "paid" }))["share-link"]
+        .disabledReason
+    ).toBeUndefined()
+    expect(
+      byId(sale(), context({ reversed: true }))["share-link"].disabledReason
+    ).toBe("Reversed invoices cannot be shared")
+    expect(
+      byId(sale(), context({ capabilities: ["document_export"] }))["share-link"]
+        .disabledReason
+    ).toBe("Your role cannot share invoice links")
+    expect(
+      byId(sale({ render_document: undefined }), context())["share-link"]
+        .disabledReason
+    ).toBe("Document snapshot unavailable — reload before sharing")
   })
 
   it("needs an issued snapshot to email", () => {
