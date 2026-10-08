@@ -24,8 +24,12 @@ import {
   readKeyboardWedgeConfig,
   shouldSubmitKeyboardWedge,
 } from "@/lib/keyboard-wedge"
+import type { DeviceView } from "@/lib/types"
+import { UnitPickerDialog } from "./unit-picker-dialog"
 import {
   useItemLookup,
+  type DeviceModel,
+  type ItemResolution,
   type ItemSuggestion,
   type ResolvedItem,
 } from "./use-item-lookup"
@@ -36,11 +40,13 @@ type BaseUIKeyboardEvent = KeyboardEvent<HTMLInputElement> & {
 
 /**
  * One field to add a document line by scan or search. The configured
- * keyboard-wedge suffix (or Enter) tries, in order, an exact device IMEI or
- * serial, a catalog barcode, then a single autocomplete match; several
- * matches open the list for an explicit choice. Choosing a suggestion adds
- * that item. The camera puts a reviewed identifier into the field without
- * adding it. Resolution reads only; nothing is reserved or posted.
+ * keyboard-wedge suffix (or Enter) and a camera scan both try, in order, an
+ * exact device IMEI or serial, a catalog barcode, an exact SKU, then a
+ * single autocomplete match; several matches open the list for an explicit
+ * choice. A serialized model (its box barcode, SKU or suggestion) opens a
+ * unit picker of its available devices. A failed lookup keeps the code in
+ * the field with the reason. Resolution reads only; nothing is reserved or
+ * posted.
  */
 export function ItemSearchField({
   onResolved,
@@ -65,21 +71,28 @@ export function ItemSearchField({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [scannerOpen, setScannerOpen] = useState(false)
+  const [unitModel, setUnitModel] = useState<DeviceModel | null>(null)
   const highlighted = useRef<string | undefined>(undefined)
   const inFlight = useRef(false)
   const suggestions = lookup.suggest(query)
 
-  async function run(work: () => Promise<ResolvedItem | null>) {
+  function add(item: ResolvedItem) {
+    onResolved(item)
+    setQuery("")
+    setOpen(false)
+  }
+
+  async function run(work: () => Promise<ItemResolution | null>) {
     if (inFlight.current) return
     inFlight.current = true
     setPending(true)
     setError(null)
     try {
-      const item = await work()
-      if (item) {
-        onResolved(item)
-        setQuery("")
+      const resolution = await work()
+      if (resolution?.status === "found") add(resolution.item)
+      if (resolution?.status === "choose_unit") {
         setOpen(false)
+        setUnitModel(resolution.model)
       }
     } catch (caught) {
       setError(
@@ -93,15 +106,16 @@ export function ItemSearchField({
     }
   }
 
-  function submitCode() {
-    const code = query.trim()
+  function submitCode(rawCode: string) {
+    const code = rawCode.trim()
     if (!code) {
       setError("Scan or type an item")
       return
     }
     void run(async () => {
       const outcome = await lookup.resolveCode(code)
-      if (outcome.status === "found") return outcome.item
+      if (outcome.status === "found" || outcome.status === "choose_unit")
+        return outcome
       if (outcome.status === "rejected") {
         setError(outcome.message)
         return null
@@ -136,7 +150,21 @@ export function ItemSearchField({
       return
     event.preventDefault()
     event.preventBaseUIHandler?.()
-    submitCode()
+    submitCode(query)
+  }
+
+  function acceptCameraScan(code: string) {
+    setQuery(code)
+    setError(null)
+    submitCode(code)
+  }
+
+  function pickUnit(device: DeviceView) {
+    setUnitModel(null)
+    void run(async () => ({
+      status: "found",
+      item: await lookup.resolveDevice(device),
+    }))
   }
 
   function choose(value: string | null) {
@@ -154,7 +182,11 @@ export function ItemSearchField({
         value={null}
         onValueChange={choose}
         inputValue={query}
-        onInputValueChange={(next) => {
+        onInputValueChange={(next, details) => {
+          // Closing the list (for example when typed digits stop matching)
+          // asks to reset the field to the empty selection; keep the typed
+          // or scanned code instead. The field clears itself after adding.
+          if (details.reason === "input-clear") return
           setQuery(next)
           setError(null)
         }}
@@ -217,10 +249,19 @@ export function ItemSearchField({
       )}
       {scannerOpen ? (
         <IdentifierCameraScanner
+          title="Scan item"
+          description="Point the camera at an IMEI, serial or product barcode. A found item is added to the document."
           onOpenChange={setScannerOpen}
-          onScan={(identifier) => {
-            setQuery(identifier)
-            setError(null)
+          onScan={acceptCameraScan}
+        />
+      ) : null}
+      {unitModel ? (
+        <UnitPickerDialog
+          model={unitModel}
+          existingDeviceIds={existingDeviceIds ?? []}
+          onPick={pickUnit}
+          onOpenChange={(next) => {
+            if (!next) setUnitModel(null)
           }}
         />
       ) : null}
