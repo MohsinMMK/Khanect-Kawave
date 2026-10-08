@@ -69,24 +69,61 @@ pub struct DiscountLine {
     pub gross: Decimal,
 }
 
+/// One staff per-line discount resolved to money (0081). `percent` is kept
+/// only when staff entered a percent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineDiscount {
+    pub amount: Decimal,
+    pub percent: Option<Decimal>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct PromotionPreviewLine {
     pub item_kind: String,
     pub item_id: String,
     pub gross: String,
+    /// Optional staff line discount the editor intends to post. Any positive
+    /// line discount means automatic promotions will not apply.
+    #[serde(default)]
+    pub discount_amount: Option<String>,
+    #[serde(default)]
+    pub discount_percent: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct PromotionPreviewRequest {
     pub party_id: Option<String>,
     pub lines: Vec<PromotionPreviewLine>,
+    /// Optional document manual discount the editor intends to post.
+    #[serde(default)]
+    pub manual_discount_amount: Option<String>,
 }
 
+/// `discount`/`net`/`token` always describe the automatic promotions the
+/// active rules would give these lines, so a manual-discount replacement can
+/// still send the token. `promotions_applied` says whether they will actually
+/// apply when the sale posts with the supplied staff discounts.
 #[derive(Debug, Serialize)]
 pub struct PromotionPreview {
     pub discount: String,
     pub net: String,
     pub token: String,
+    pub promotions_applied: bool,
+    /// `line_discount` (no promotion, token unused, any staff) or
+    /// `manual_discount` (owner/accountant replacement with a reason); null
+    /// when promotions apply.
+    pub promotions_replaced_by: Option<&'static str>,
+}
+
+fn preview_has_positive(value: Option<&str>, field: &str) -> Result<bool, AppError> {
+    value
+        .map(|text| {
+            parse_money(text)
+                .map(|amount| amount > Decimal::ZERO)
+                .map_err(|_| AppError::validation(format!("{field} must be money")))
+        })
+        .transpose()
+        .map(|present| present.unwrap_or(false))
 }
 
 #[derive(Debug, Clone)]
@@ -554,6 +591,24 @@ pub async fn preview_automatic_promotions(
     pool: &PgPool,
     request: PromotionPreviewRequest,
 ) -> Result<PromotionPreview, AppError> {
+    let mut line_discounted = false;
+    for line in &request.lines {
+        line_discounted |=
+            preview_has_positive(line.discount_amount.as_deref(), "discount_amount")?;
+        line_discounted |=
+            preview_has_positive(line.discount_percent.as_deref(), "discount_percent")?;
+    }
+    let manual_discounted = preview_has_positive(
+        request.manual_discount_amount.as_deref(),
+        "manual_discount_amount",
+    )?;
+    let promotions_replaced_by = if line_discounted {
+        Some("line_discount")
+    } else if manual_discounted {
+        Some("manual_discount")
+    } else {
+        None
+    };
     let lines = request
         .lines
         .into_iter()
@@ -583,6 +638,8 @@ pub async fn preview_automatic_promotions(
             discount_entitlement: None,
             net_entitlement: None,
             manual_discount_replacement_reason: None,
+            line_discount_amount: None,
+            line_discount_percent: None,
         })
         .collect::<Vec<_>>();
     let mut tx = pool.begin().await?;
@@ -594,6 +651,8 @@ pub async fn preview_automatic_promotions(
         discount: money_string(discount),
         net: money_string(gross - discount),
         token: commercial_token(request.party_id.as_deref(), &lines, &pricing),
+        promotions_applied: promotions_replaced_by.is_none(),
+        promotions_replaced_by,
     })
 }
 
@@ -641,6 +700,56 @@ pub fn apply_manual_discount(
     Ok(())
 }
 
+/// Staff line discounts (any staff, no reason) replace automatic promotions
+/// for the whole document. Each line's entitlement is its own line discount
+/// plus its largest-remainder share of an optional document manual discount,
+/// weighted by the line amount after its line discount (stable line order
+/// breaks cent ties). Returns the total document discount.
+pub fn apply_line_discounts(
+    lines: &[DiscountLine],
+    pricing: &mut [PricingSnapshot],
+    line_discounts: &[Option<LineDiscount>],
+    manual: Decimal,
+) -> Result<Decimal, AppError> {
+    if lines.len() != pricing.len() || lines.len() != line_discounts.len() {
+        return Err(AppError::internal());
+    }
+    let own: Vec<Decimal> = line_discounts
+        .iter()
+        .map(|discount| discount.map(|discount| discount.amount).unwrap_or_default())
+        .collect();
+    let remaining: Vec<Decimal> = lines
+        .iter()
+        .zip(&own)
+        .map(|(line, own)| line.gross - own)
+        .collect();
+    if own.iter().any(|value| *value < Decimal::ZERO)
+        || remaining.iter().any(|value| *value < Decimal::ZERO)
+    {
+        return Err(AppError::validation(
+            "line discount cannot exceed the line amount",
+        ));
+    }
+    if manual > remaining.iter().sum() {
+        return Err(AppError::validation("discount cannot exceed sale total"));
+    }
+    let shares = largest_remainder(manual, &remaining);
+    let mut total = Decimal::ZERO;
+    for (index, snapshot) in pricing.iter_mut().enumerate() {
+        let entitlement = own[index] + shares[index];
+        total += entitlement;
+        snapshot.discount_entitlement = Some(money_string(entitlement));
+        snapshot.net_entitlement = Some(money_string(lines[index].gross - entitlement));
+        snapshot.promotion = None;
+        snapshot.manual_discount_replacement_reason = None;
+        snapshot.line_discount_amount = line_discounts[index].map(|d| money_string(d.amount));
+        snapshot.line_discount_percent = line_discounts[index]
+            .and_then(|d| d.percent)
+            .map(money_string);
+    }
+    Ok(total)
+}
+
 pub fn largest_remainder(total: Decimal, weights: &[Decimal]) -> Vec<Decimal> {
     if weights.is_empty() {
         return Vec::new();
@@ -686,7 +795,9 @@ pub async fn record_manual_replacement(
 
 #[cfg(test)]
 mod tests {
-    use super::{DiscountLine, commercial_token, largest_remainder};
+    use super::{
+        DiscountLine, LineDiscount, apply_line_discounts, commercial_token, largest_remainder,
+    };
     use crate::domain::pricing::PricingSnapshot;
     use rust_decimal::Decimal;
     use std::str::FromStr;
@@ -708,6 +819,8 @@ mod tests {
             discount_entitlement: Some("1.00".into()),
             net_entitlement: Some("9.00".into()),
             manual_discount_replacement_reason: None,
+            line_discount_amount: None,
+            line_discount_percent: None,
         }];
         let reviewed = commercial_token(Some("party-a"), &lines, &pricing);
         let mut resolved_source = pricing.clone();
@@ -759,6 +872,102 @@ mod tests {
             crate::money::round_money(line * percent / Decimal::from(100)) * Decimal::from(2),
             Decimal::from_str("0.02").unwrap()
         );
+    }
+
+    fn snapshot() -> PricingSnapshot {
+        PricingSnapshot {
+            source_type: "base_price".into(),
+            source_label: "Base".into(),
+            price_group_id: None,
+            configured_price: None,
+            final_unit_price: "0.00".into(),
+            overridden: false,
+            promotion: None,
+            discount_entitlement: None,
+            net_entitlement: None,
+            manual_discount_replacement_reason: None,
+            line_discount_amount: None,
+            line_discount_percent: None,
+        }
+    }
+
+    fn line(gross: &str) -> DiscountLine {
+        DiscountLine {
+            item_kind: "service".into(),
+            item_id: gross.into(),
+            gross: Decimal::from_str(gross).unwrap(),
+        }
+    }
+
+    #[test]
+    fn line_discounts_combine_with_a_manual_discount_over_remaining_amounts() {
+        let lines = vec![line("100.00"), line("50.00"), line("0.03")];
+        let mut pricing = vec![snapshot(), snapshot(), snapshot()];
+        let discounts = vec![
+            Some(LineDiscount {
+                amount: Decimal::from_str("10.00").unwrap(),
+                percent: Some(Decimal::from_str("10.00").unwrap()),
+            }),
+            None,
+            Some(LineDiscount {
+                amount: Decimal::from_str("0.01").unwrap(),
+                percent: None,
+            }),
+        ];
+        let total = apply_line_discounts(
+            &lines,
+            &mut pricing,
+            &discounts,
+            Decimal::from_str("1.00").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(total, Decimal::from_str("11.01").unwrap());
+        // Manual 1.00 over remaining 90.00 / 50.00 / 0.02.
+        assert_eq!(pricing[0].discount_entitlement.as_deref(), Some("10.64"));
+        assert_eq!(pricing[1].discount_entitlement.as_deref(), Some("0.36"));
+        assert_eq!(pricing[2].discount_entitlement.as_deref(), Some("0.01"));
+        assert_eq!(pricing[0].net_entitlement.as_deref(), Some("89.36"));
+        assert_eq!(pricing[0].line_discount_amount.as_deref(), Some("10.00"));
+        assert_eq!(pricing[0].line_discount_percent.as_deref(), Some("10.00"));
+        assert!(pricing[1].line_discount_amount.is_none());
+        assert_eq!(pricing[2].line_discount_amount.as_deref(), Some("0.01"));
+        assert!(pricing[2].line_discount_percent.is_none());
+        let entitlements: Decimal = pricing
+            .iter()
+            .map(|p| Decimal::from_str(p.discount_entitlement.as_deref().unwrap()).unwrap())
+            .sum();
+        assert_eq!(entitlements, total);
+    }
+
+    #[test]
+    fn manual_discount_cannot_exceed_amount_left_after_line_discounts() {
+        let lines = vec![line("10.00")];
+        let mut pricing = vec![snapshot()];
+        let discounts = vec![Some(LineDiscount {
+            amount: Decimal::from_str("9.00").unwrap(),
+            percent: None,
+        })];
+        assert!(
+            apply_line_discounts(
+                &lines,
+                &mut pricing,
+                &discounts,
+                Decimal::from_str("1.01").unwrap()
+            )
+            .is_err()
+        );
+        let full = vec![Some(LineDiscount {
+            amount: Decimal::from_str("10.01").unwrap(),
+            percent: None,
+        })];
+        assert!(apply_line_discounts(&lines, &mut pricing, &full, Decimal::ZERO).is_err());
+    }
+
+    #[test]
+    fn line_discount_snapshot_fields_are_omitted_when_absent() {
+        let json = serde_json::to_value(snapshot()).unwrap();
+        assert!(json.get("line_discount_amount").is_none());
+        assert!(json.get("line_discount_percent").is_none());
     }
 
     #[test]

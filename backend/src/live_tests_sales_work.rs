@@ -759,8 +759,12 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
                 pack_version_id: None,
 
                 line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
             }],
             settlements: settlement("100.00"),
+            due_on: None,
+            payment_terms_days: None,
         },
     )
     .await
@@ -920,8 +924,12 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
                     pack_version_id: None,
 
                     line_amount_override: None,
+                    discount_amount: None,
+                    discount_percent: None,
                 }],
                 settlements: settlement("12.00"),
+                due_on: None,
+                payment_terms_days: None,
             },
         )
         .await

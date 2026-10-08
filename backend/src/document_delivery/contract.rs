@@ -110,6 +110,10 @@ pub struct RenderLine {
     pub quantity: String,
     pub unit_price: String,
     pub amount: String,
+    /// Display text of a frozen staff line discount (0081), e.g. `10.00 (10.00%)`.
+    /// None keeps historical JSON/input hashes unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discount: Option<String>,
 }
 
 pub fn safe_id(value: &str) -> bool {

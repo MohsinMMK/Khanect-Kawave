@@ -462,6 +462,8 @@ async fn prepare_lines(
                         discount_entitlement: None,
                         net_entitlement: None,
                         manual_discount_replacement_reason: None,
+                        line_discount_amount: None,
+                        line_discount_percent: None,
                     },
                 )
             } else {
@@ -1192,6 +1194,8 @@ pub(crate) async fn freeze_quote_lines_tx(
                     gross_amount: money_string(line.line_amount),
                     net_amount: Some(money_string(net)),
                     identity: quote_approval::quote_render_line_identity(&line.identity_snapshot)?,
+                    line_discount_amount: None,
+                    line_discount_percent: None,
                 },
             })
         })
@@ -1557,6 +1561,8 @@ pub async fn fulfill_sales_work_authorized(
                 .then(|| pack_version_id.map(str::to_owned))
                 .flatten(),
             line_amount_override: Some(money_string(amount)),
+            discount_amount: None,
+            discount_percent: None,
         });
         fulfillment_amounts.push(amount);
         fulfillment_net_entitlements.push(net_amount);
@@ -1587,6 +1593,8 @@ pub async fn fulfill_sales_work_authorized(
             promotion_preview_token: None,
             lines: sale_lines,
             settlements: request.settlements.clone(),
+            due_on: None,
+            payment_terms_days: None,
         },
         Some(document_id.clone()),
         None,

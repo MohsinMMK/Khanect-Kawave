@@ -205,7 +205,22 @@ pub fn render_html_with_logo(
                 )
                 .unwrap();
             }
-            write!(html, "<p class=\"identity\">Unit price QAR {}</p></td><td class=\"quantity\" dir=\"ltr\">{}</td><td class=\"amount\" dir=\"ltr\">{}</td></tr>", escape_html(&line.unit_price), escape_html(&line.quantity), escape_html(&line.amount)).unwrap();
+            write!(
+                html,
+                "<p class=\"identity\">Unit price QAR {}</p>",
+                escape_html(&line.unit_price)
+            )
+            .unwrap();
+            // Frozen staff line discount (0081); the amount column is the net.
+            if let Some(discount) = &line.discount {
+                write!(
+                    html,
+                    "<p class=\"identity\">Line discount QAR {}</p>",
+                    escape_html(discount)
+                )
+                .unwrap();
+            }
+            write!(html, "</td><td class=\"quantity\" dir=\"ltr\">{}</td><td class=\"amount\" dir=\"ltr\">{}</td></tr>", escape_html(&line.quantity), escape_html(&line.amount)).unwrap();
         }
         html.push_str("</tbody></table>");
     }

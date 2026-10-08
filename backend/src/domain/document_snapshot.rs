@@ -58,6 +58,14 @@ pub struct RenderDocumentLine {
     /// must not invent a per-line allocation from the document discount.
     pub net_amount: Option<String>,
     pub identity: RenderLineIdentity,
+    /// Additive v1 extension (0081): staff line discount on a direct invoice
+    /// line, already included in `net_amount` and `amounts.discount`. Omitted
+    /// for every other line so existing digests are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_discount_amount: Option<String>,
+    /// Present only when staff entered the line discount as a percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_discount_percent: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]

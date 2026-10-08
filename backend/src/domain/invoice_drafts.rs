@@ -50,6 +50,14 @@ pub struct InvoiceDraftContent {
     pub customer_notes: Option<String>,
     #[serde(default)]
     pub lines: Vec<InvoiceDraftLine>,
+    /// Staff payment-terms override (0081), 0..=3650 days; exclusive with
+    /// `due_on`. Omitted when absent so earlier content hashes are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_terms_days: Option<i32>,
+    /// Staff due-date override `YYYY-MM-DD`; checked against the invoice date
+    /// only when the sale posts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_on: Option<String>,
 }
 
 /// One possibly incomplete line. Only `kind` is required while editing.
@@ -71,6 +79,12 @@ pub struct InvoiceDraftLine {
     pub unit_price: Option<String>,
     #[serde(default)]
     pub pack_version_id: Option<String>,
+    /// Staff line discount (0081) as money or as a percent, never both.
+    /// Omitted when absent so earlier content hashes are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discount_amount: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discount_percent: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -229,6 +243,45 @@ fn optional_quantity(value: Option<&str>) -> Result<Option<Decimal>, AppError> {
         .transpose()
 }
 
+/// Syntax only: the due date is checked against the invoice date at posting.
+fn validate_terms(content: &InvoiceDraftContent) -> Result<(), AppError> {
+    if content.payment_terms_days.is_some() && content.due_on.is_some() {
+        return Err(AppError::validation(
+            "send payment_terms_days or due_on, not both",
+        ));
+    }
+    if content
+        .payment_terms_days
+        .is_some_and(|days| !(0..=super::sale::MAX_PAYMENT_TERMS_DAYS).contains(&days))
+    {
+        return Err(AppError::validation("payment_terms_days must be 0 to 3650"));
+    }
+    if let Some(text) = content.due_on.as_deref() {
+        let valid = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
+            .is_ok_and(|date| text.len() == 10 && date.format("%Y-%m-%d").to_string() == text);
+        if !valid {
+            return Err(AppError::validation("due_on must be a YYYY-MM-DD date"));
+        }
+    }
+    Ok(())
+}
+
+/// A draft line discount may be zero while editing; posting requires > 0.
+fn validate_line_discount(line: &InvoiceDraftLine) -> Result<(), AppError> {
+    if line.discount_amount.is_some() && line.discount_percent.is_some() {
+        return Err(AppError::validation(
+            "send a line discount_amount or discount_percent, not both",
+        ));
+    }
+    optional_money(line.discount_amount.as_deref(), "discount_amount")?;
+    if optional_money(line.discount_percent.as_deref(), "discount_percent")?
+        .is_some_and(|percent| percent > Decimal::ONE_HUNDRED)
+    {
+        return Err(AppError::validation("discount_percent must be at most 100"));
+    }
+    Ok(())
+}
+
 /// Facts derived from validated content and stored for register rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftDerivedFacts {
@@ -264,6 +317,7 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
         true,
     )?;
     optional_money(content.discount_amount.as_deref(), "discount_amount")?;
+    validate_terms(content)?;
     if content.lines.len() > MAX_DRAFT_LINES {
         return Err(AppError::validation(format!(
             "an invoice draft holds at most {MAX_DRAFT_LINES} lines"
@@ -286,6 +340,7 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
         }
         let quantity = optional_quantity(line.quantity.as_deref())?;
         let unit_price = optional_money(line.unit_price.as_deref(), "unit_price")?;
+        validate_line_discount(line)?;
         let (identified, quantity) = match line.kind.as_str() {
             "device" => {
                 if line.service_id.is_some() || line.pack_version_id.is_some() {
@@ -860,6 +915,8 @@ mod tests {
             quantity: Some("2".into()),
             unit_price: price.map(str::to_owned),
             pack_version_id: None,
+            discount_amount: None,
+            discount_percent: None,
         }
     }
 
@@ -911,6 +968,8 @@ mod tests {
             quantity: None,
             unit_price: Some("3.00".into()),
             pack_version_id: None,
+            discount_amount: None,
+            discount_percent: None,
         });
         assert_eq!(validate_content(&content).unwrap().estimated_gross, None);
         assert_eq!(
@@ -981,6 +1040,70 @@ mod tests {
             ..Default::default()
         };
         assert!(validate_content(&notes).is_ok());
+    }
+
+    #[test]
+    fn draft_terms_and_line_discounts_round_trip_and_are_syntax_checked() {
+        let plain = InvoiceDraftContent {
+            lines: vec![service_line(Some("12.50"))],
+            ..Default::default()
+        };
+        // Absent new fields serialize exactly as before (stable content hashes).
+        let json = serde_json::to_value(&plain).unwrap();
+        assert!(json.get("payment_terms_days").is_none());
+        assert!(json.get("due_on").is_none());
+        assert!(json["lines"][0].get("discount_amount").is_none());
+        assert!(json["lines"][0].get("discount_percent").is_none());
+
+        let value = json!({
+            "party_id": "party-1", "payment_terms_days": 45,
+            "lines": [
+                {"kind": "service", "service_id": "s", "quantity": "1", "unit_price": "10.00",
+                 "discount_amount": "2.50"},
+                {"kind": "service", "service_id": "t", "unit_price": "10.00",
+                 "discount_percent": "12.50"}
+            ]
+        });
+        let content: InvoiceDraftContent = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&content).unwrap()["payment_terms_days"],
+            45
+        );
+        assert_eq!(content.lines[0].discount_amount.as_deref(), Some("2.50"));
+        assert_eq!(content.lines[1].discount_percent.as_deref(), Some("12.50"));
+        // Estimated gross stays before any discount.
+        assert_eq!(
+            validate_content(&content).unwrap().estimated_gross,
+            Some(Decimal::new(2000, 2))
+        );
+        let dated: InvoiceDraftContent =
+            serde_json::from_value(json!({"due_on": "2026-12-31"})).unwrap();
+        assert!(validate_content(&dated).is_ok());
+        let zero_line = InvoiceDraftContent {
+            lines: vec![InvoiceDraftLine {
+                discount_amount: Some("0.00".into()),
+                ..service_line(Some("1.00"))
+            }],
+            ..Default::default()
+        };
+        assert!(validate_content(&zero_line).is_ok());
+
+        let invalid = [
+            json!({"payment_terms_days": 30, "due_on": "2026-12-31"}),
+            json!({"payment_terms_days": 3651}),
+            json!({"payment_terms_days": -1}),
+            json!({"due_on": "2026-2-3"}),
+            json!({"due_on": "2026-02-30"}),
+            json!({"lines": [{"kind": "service", "discount_amount": "1.00", "discount_percent": "5"}]}),
+            json!({"lines": [{"kind": "service", "discount_amount": "-1.00"}]}),
+            json!({"lines": [{"kind": "service", "discount_amount": "1.005"}]}),
+            json!({"lines": [{"kind": "service", "discount_percent": "100.01"}]}),
+            json!({"lines": [{"kind": "service", "discount_percent": "abc"}]}),
+        ];
+        for value in invalid {
+            let content: InvoiceDraftContent = serde_json::from_value(value.clone()).unwrap();
+            assert!(validate_content(&content).is_err(), "{value}");
+        }
     }
 
     #[test]

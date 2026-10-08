@@ -86,8 +86,12 @@ impl Fixture {
                 unit_price: "10.00".into(),
                 pack_version_id: None,
                 line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
             }],
             settlements: vec![tender("on_account", "100.00")],
+            due_on: None,
+            payment_terms_days: None,
         }
     }
 
@@ -514,8 +518,12 @@ async fn allowance_and_returns_preserve_original_rounding_and_stock() {
                 unit_price: "0.34".into(),
                 pack_version_id: None,
                 line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
             }],
             settlements: vec![tender("on_account", "1.01")],
+            due_on: None,
+            payment_terms_days: None,
         },
     )
     .await

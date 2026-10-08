@@ -27,8 +27,8 @@ use super::ledger::{
 };
 use super::pricing::{PricingSnapshot, lock_pricing_truth, resolve_price, snapshot_for_price};
 use super::promotions::{
-    DiscountLine, apply_automatic_promotions, apply_manual_discount, commercial_token,
-    record_manual_replacement,
+    DiscountLine, LineDiscount, apply_automatic_promotions, apply_line_discounts,
+    apply_manual_discount, commercial_token, record_manual_replacement,
 };
 use super::stock::{accessory_on_hand, insert_stock_event, issue_accessory, lock_variant};
 use super::subledger::insert_entry;
@@ -46,6 +46,14 @@ pub struct SaleLineInput {
     /// Internal immutable-order allocation. Direct-sale callers must omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_amount_override: Option<String>,
+    /// Staff per-line discount (QAR money, > 0 and <= line gross) on a direct
+    /// invoice line. Omitted when absent so existing idempotency hashes hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discount_amount: Option<String>,
+    /// Alternative to `discount_amount`: a percent (0 < p <= 100, at most two
+    /// decimals) the server converts to money with half-away rounding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discount_percent: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -72,6 +80,15 @@ pub struct SaleRequest {
     /// Customer-visible notes, frozen into the issued invoice. `memo` stays internal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub customer_notes: Option<String>,
+    /// Staff override of the customer's effective payment terms for this
+    /// invoice only (0..=3650 days from the invoice business date). Mutually
+    /// exclusive with `due_on`; omitted when absent so hashes hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_terms_days: Option<i32>,
+    /// Staff override as an explicit due date `YYYY-MM-DD` (from the invoice
+    /// business date up to 3650 days later).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_on: Option<String>,
 }
 
 /// Trimmed customer-visible presentation; blank values mean none.
@@ -120,6 +137,125 @@ pub fn sale_presentation(request: &SaleRequest) -> Result<Option<SalePresentatio
             customer_notes,
         }),
     )
+}
+
+/// Staff override of the customer's effective payment terms on one direct
+/// invoice, resolved against the invoice business date. `due_on` is always the
+/// effective date and `payment_terms_days` the days from the business date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaymentTermsOverride {
+    pub kind: &'static str,
+    pub payment_terms_days: i32,
+    pub due_on: chrono::NaiveDate,
+}
+
+pub const MAX_PAYMENT_TERMS_DAYS: i32 = 3650;
+
+pub fn payment_terms_override(
+    request: &SaleRequest,
+    business_date: chrono::NaiveDate,
+) -> Result<Option<PaymentTermsOverride>, AppError> {
+    match (request.payment_terms_days, request.due_on.as_deref()) {
+        (None, None) => Ok(None),
+        (Some(_), Some(_)) => Err(AppError::validation(
+            "send payment_terms_days or due_on, not both",
+        )),
+        (Some(days), None) => {
+            if !(0..=MAX_PAYMENT_TERMS_DAYS).contains(&days) {
+                return Err(AppError::validation("payment_terms_days must be 0 to 3650"));
+            }
+            Ok(Some(PaymentTermsOverride {
+                kind: "payment_terms_days",
+                payment_terms_days: days,
+                due_on: business_date + chrono::Duration::days(i64::from(days)),
+            }))
+        }
+        (None, Some(text)) => {
+            let due_on = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
+                .ok()
+                .filter(|date| text.len() == 10 && date.format("%Y-%m-%d").to_string() == text)
+                .ok_or_else(|| AppError::validation("due_on must be a YYYY-MM-DD date"))?;
+            let days = (due_on - business_date).num_days();
+            if days < 0 {
+                return Err(AppError::validation(
+                    "due_on cannot be before the invoice date",
+                ));
+            }
+            if days > i64::from(MAX_PAYMENT_TERMS_DAYS) {
+                return Err(AppError::validation(
+                    "due_on must be within 3650 days of the invoice date",
+                ));
+            }
+            Ok(Some(PaymentTermsOverride {
+                kind: "due_on",
+                payment_terms_days: i32::try_from(days).map_err(|_| AppError::internal())?,
+                due_on,
+            }))
+        }
+    }
+}
+
+fn has_line_discount_input(line: &SaleLineInput) -> bool {
+    line.discount_amount.is_some() || line.discount_percent.is_some()
+}
+
+/// Resolves one line's staff discount against its gross amount. A percent is
+/// converted deterministically with half-away money rounding (scale 2).
+pub fn line_discount(
+    line: &SaleLineInput,
+    gross: Decimal,
+) -> Result<Option<LineDiscount>, AppError> {
+    let discount = match (
+        line.discount_amount.as_deref(),
+        line.discount_percent.as_deref(),
+    ) {
+        (None, None) => return Ok(None),
+        (Some(_), Some(_)) => {
+            return Err(AppError::validation(
+                "send a line discount_amount or discount_percent, not both",
+            ));
+        }
+        (Some(amount), None) => {
+            let amount = parse_money(amount).map_err(|_| {
+                AppError::validation("line discount_amount must be money with at most 2 decimals")
+            })?;
+            if amount <= Decimal::ZERO {
+                return Err(AppError::validation(
+                    "line discount_amount must be greater than zero; omit it for no discount",
+                ));
+            }
+            LineDiscount {
+                amount,
+                percent: None,
+            }
+        }
+        (None, Some(percent)) => {
+            let percent = parse_money(percent).map_err(|_| {
+                AppError::validation("line discount_percent must have at most 2 decimals")
+            })?;
+            if percent <= Decimal::ZERO || percent > Decimal::ONE_HUNDRED {
+                return Err(AppError::validation(
+                    "line discount_percent must be greater than 0 and at most 100",
+                ));
+            }
+            let amount = round_money(gross * percent / Decimal::ONE_HUNDRED);
+            if amount <= Decimal::ZERO {
+                return Err(AppError::validation(
+                    "line discount_percent rounds to zero on this line",
+                ));
+            }
+            LineDiscount {
+                amount,
+                percent: Some(percent),
+            }
+        }
+    };
+    if discount.amount > gross {
+        return Err(AppError::validation(
+            "line discount cannot exceed the line amount",
+        ));
+    }
+    Ok(Some(discount))
 }
 
 enum PreparedSaleLine {
@@ -343,6 +479,23 @@ pub async fn post_sale_tx_with_reservation_owner(
         ));
     }
     let presentation = sale_presentation(&request)?;
+    // Accepted offers carry their own terms and frozen prices/discounts, and
+    // internal allocations are never discounted again.
+    if reservation_owner.is_some()
+        && (request.payment_terms_days.is_some() || request.due_on.is_some())
+    {
+        return Err(AppError::validation(
+            "payment_terms_days and due_on are only for direct invoices",
+        ));
+    }
+    if request.lines.iter().any(|line| {
+        has_line_discount_input(line)
+            && (reservation_owner.is_some() || line.line_amount_override.is_some())
+    }) {
+        return Err(AppError::validation(
+            "line discounts are only for direct invoice lines",
+        ));
+    }
     // The sales-work caller already holds its work row. Resolve the accepted
     // offer before location -> credit -> pricing -> party -> stock locks. This
     // is an internal fulfillment-only path; SaleRequest has no identity/terms
@@ -368,6 +521,7 @@ pub async fn post_sale_tx_with_reservation_owner(
     super::credit::lock_credit_truth(tx).await?;
     lock_pricing_truth(tx).await?;
     let date_context = super::transaction_date::require(tx).await?;
+    let terms_override = payment_terms_override(&request, date_context.transaction_date)?;
     if date_context.is_historical {
         let configured: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM promotions)")
             .fetch_one(&mut **tx)
@@ -444,6 +598,11 @@ pub async fn post_sale_tx_with_reservation_owner(
     if let Some(id) = party_id.as_deref() {
         let (customer, _, _) = load_party_flags(tx, id).await?;
         is_customer = customer;
+    }
+    if terms_override.is_some() && !is_customer {
+        return Err(AppError::validation(
+            "payment terms override requires a customer party",
+        ));
     }
 
     let document_id = preset_document_id.unwrap_or_else(new_id);
@@ -681,14 +840,25 @@ pub async fn post_sale_tx_with_reservation_owner(
     }
 
     let discount_lines = prepared_discount_lines(&prepared)?;
+    let line_discounts = request
+        .lines
+        .iter()
+        .zip(&discount_lines)
+        .map(|(line, prepared)| line_discount(line, prepared.gross))
+        .collect::<Result<Vec<_>, AppError>>()?;
+    let has_line_discounts = line_discounts.iter().any(Option::is_some);
     let mut line_pricing = prepared_pricing(&prepared);
-    let automatic_discount = if apply_promotions {
+    // Any staff line discount replaces automatic promotions for the whole
+    // invoice (owner decision, round 2): promotions are not evaluated and no
+    // promotion preview token is required or checked.
+    let evaluate_promotions = apply_promotions && !has_line_discounts;
+    let automatic_discount = if evaluate_promotions {
         apply_automatic_promotions(tx, party_id.as_deref(), &discount_lines, &mut line_pricing)
             .await?
     } else {
         Decimal::ZERO
     };
-    if apply_promotions {
+    if evaluate_promotions {
         let expected = commercial_token(party_id.as_deref(), &discount_lines, &line_pricing);
         match request.promotion_preview_token.as_deref() {
             Some(supplied) => {
@@ -737,8 +907,17 @@ pub async fn post_sale_tx_with_reservation_owner(
                 "manual_discount_reason is only for promotion replacement",
             ));
         }
-        apply_manual_discount(&discount_lines, &mut line_pricing, requested_discount, None)?;
-        requested_discount
+        if has_line_discounts {
+            apply_line_discounts(
+                &discount_lines,
+                &mut line_pricing,
+                &line_discounts,
+                requested_discount,
+            )?
+        } else {
+            apply_manual_discount(&discount_lines, &mut line_pricing, requested_discount, None)?;
+            requested_discount
+        }
     };
     if discount > gross {
         return Err(AppError::validation("discount cannot exceed sale total"));
@@ -1065,6 +1244,16 @@ pub async fn post_sale_tx_with_reservation_owner(
                 terms,
             )
             .await?;
+        } else if let Some(terms) = terms_override.as_ref() {
+            super::subledger::insert_entry_with_invoice_override(
+                tx,
+                party,
+                &posted.document_id,
+                &posted.journal_id,
+                on_account,
+                terms.payment_terms_days,
+            )
+            .await?;
         } else {
             insert_entry(
                 tx,
@@ -1079,6 +1268,21 @@ pub async fn post_sale_tx_with_reservation_owner(
         if let Some(decision) = credit_decision.as_ref() {
             record_credit_override(tx, &posted.document_id, party, actor_id, decision).await?;
         }
+    }
+
+    if let Some(terms) = terms_override.as_ref() {
+        record_payment_terms_override(
+            tx,
+            actor_id,
+            &posted.document_id,
+            party_id.as_deref().ok_or_else(AppError::internal)?,
+            terms,
+            on_account,
+        )
+        .await?;
+    }
+    if has_line_discounts {
+        record_line_discounts(tx, actor_id, &posted.document_id, &line_discounts).await?;
     }
 
     // Captured before commit; the deferred render seal then freezes it.
@@ -1108,6 +1312,100 @@ pub async fn post_sale_tx_with_reservation_owner(
         .await?;
     }
     load_document(tx, &posted.document_id).await
+}
+
+/// Captures the immutable override (read by the render builder, so even a
+/// fully paid invoice shows the agreed due date) and audits it with the
+/// customer's effective terms it replaced. Runs before the deferred seal.
+async fn record_payment_terms_override(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    document_id: &str,
+    party_id: &str,
+    terms: &PaymentTermsOverride,
+    on_account: Decimal,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO document_payment_terms_overrides
+            (document_id, override_kind, payment_terms_days, due_on, created_by_user_id)
+         VALUES ($1,$2,$3,$4,$5)",
+    )
+    .bind(document_id)
+    .bind(terms.kind)
+    .bind(terms.payment_terms_days)
+    .bind(terms.due_on)
+    .bind(actor_id)
+    .execute(&mut **tx)
+    .await?;
+    let effective: Option<i32> = sqlx::query_scalar(
+        "SELECT COALESCE(p.customer_payment_terms_days, cg.payment_terms_days, 0)
+         FROM parties p LEFT JOIN customer_groups cg ON cg.id = p.customer_group_id
+         WHERE p.id = $1",
+    )
+    .bind(party_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,payload)
+         VALUES($1,$2,'sale.payment_terms_override','document',$3,$4)",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .bind(document_id)
+    .bind(serde_json::json!({
+        "override_kind": terms.kind,
+        "payment_terms_days": terms.payment_terms_days,
+        "due_on": terms.due_on.to_string(),
+        "customer_effective_terms_days": effective,
+        "on_account_amount": crate::money::money_string(on_account),
+    }))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Staff line discounts need no reason (owner decision); the actor and every
+/// discounted line are audited, together with the fact that automatic
+/// promotions were not evaluated for this invoice.
+async fn record_line_discounts(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    document_id: &str,
+    line_discounts: &[Option<LineDiscount>],
+) -> Result<(), AppError> {
+    let lines: Vec<serde_json::Value> = line_discounts
+        .iter()
+        .enumerate()
+        .filter_map(|(index, discount)| {
+            discount.as_ref().map(|discount| {
+                serde_json::json!({
+                    "line_no": index + 1,
+                    "discount_amount": crate::money::money_string(discount.amount),
+                    "discount_percent": discount.percent.map(crate::money::money_string),
+                })
+            })
+        })
+        .collect();
+    let total: Decimal = line_discounts
+        .iter()
+        .flatten()
+        .map(|discount| discount.amount)
+        .sum();
+    sqlx::query(
+        "INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,payload)
+         VALUES($1,$2,'sale.line_discounts','document',$3,$4)",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .bind(document_id)
+    .bind(serde_json::json!({
+        "lines": lines,
+        "total_line_discount": crate::money::money_string(total),
+        "automatic_promotions_evaluated": false,
+    }))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Only server-loaded S3 accepted facts may enter this internal posting boundary.
@@ -1256,6 +1554,8 @@ fn transaction_unit_pricing_snapshot(final_price: Decimal) -> PricingSnapshot {
         discount_entitlement: None,
         net_entitlement: None,
         manual_discount_replacement_reason: None,
+        line_discount_amount: None,
+        line_discount_percent: None,
     }
 }
 
@@ -1458,6 +1758,194 @@ mod tests {
         request.customer_reference = Some("ر".repeat(200));
         request.customer_notes = Some("ن".repeat(2000));
         assert!(sale_presentation(&request).unwrap().is_some());
+    }
+
+    fn date(text: &str) -> chrono::NaiveDate {
+        chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn payment_terms_override_resolves_days_or_due_date_from_the_invoice_date() {
+        let mut request: SaleRequest = serde_json::from_value(golden_sale_body()).unwrap();
+        let today = date("2026-10-08");
+        assert_eq!(payment_terms_override(&request, today).unwrap(), None);
+        request.payment_terms_days = Some(45);
+        assert_eq!(
+            payment_terms_override(&request, today).unwrap(),
+            Some(PaymentTermsOverride {
+                kind: "payment_terms_days",
+                payment_terms_days: 45,
+                due_on: date("2026-11-22"),
+            })
+        );
+        request.payment_terms_days = Some(0);
+        assert_eq!(
+            payment_terms_override(&request, today)
+                .unwrap()
+                .unwrap()
+                .due_on,
+            today
+        );
+        for days in [-1, 3651] {
+            request.payment_terms_days = Some(days);
+            assert!(payment_terms_override(&request, today).is_err(), "{days}");
+        }
+        request.payment_terms_days = Some(3650);
+        assert!(payment_terms_override(&request, today).is_ok());
+        request.payment_terms_days = None;
+        request.due_on = Some("2026-12-31".into());
+        assert_eq!(
+            payment_terms_override(&request, today).unwrap(),
+            Some(PaymentTermsOverride {
+                kind: "due_on",
+                payment_terms_days: 84,
+                due_on: date("2026-12-31"),
+            })
+        );
+        request.due_on = Some("2026-10-08".into());
+        assert_eq!(
+            payment_terms_override(&request, today)
+                .unwrap()
+                .unwrap()
+                .payment_terms_days,
+            0
+        );
+        // A backdated invoice measures from its own business date.
+        request.due_on = Some("2026-10-01".into());
+        assert!(payment_terms_override(&request, today).is_err());
+        assert_eq!(
+            payment_terms_override(&request, date("2026-09-01"))
+                .unwrap()
+                .unwrap()
+                .payment_terms_days,
+            30
+        );
+        for bad in ["2026-10-7", "2026-02-30", "08/10/2026", "2036-10-06", ""] {
+            request.due_on = Some(bad.into());
+            assert!(payment_terms_override(&request, today).is_err(), "{bad}");
+        }
+        request.due_on = Some("2036-10-05".into());
+        assert_eq!(
+            payment_terms_override(&request, today)
+                .unwrap()
+                .unwrap()
+                .payment_terms_days,
+            3650
+        );
+        request.payment_terms_days = Some(30);
+        assert!(payment_terms_override(&request, today).is_err());
+    }
+
+    fn discount_line(amount: Option<&str>, percent: Option<&str>) -> SaleLineInput {
+        SaleLineInput {
+            kind: "service".into(),
+            device_id: None,
+            variant_id: None,
+            service_id: Some("service-1".into()),
+            quantity: None,
+            unit_price: "10.00".into(),
+            pack_version_id: None,
+            line_amount_override: None,
+            discount_amount: amount.map(str::to_owned),
+            discount_percent: percent.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn line_discount_converts_percent_with_half_away_rounding_and_caps_at_gross() {
+        let gross = Decimal::new(3333, 2); // 33.33
+        assert_eq!(
+            line_discount(&discount_line(None, None), gross).unwrap(),
+            None
+        );
+        assert_eq!(
+            line_discount(&discount_line(Some("5.00"), None), gross).unwrap(),
+            Some(LineDiscount {
+                amount: Decimal::new(500, 2),
+                percent: None
+            })
+        );
+        // 33.33 x 15% = 4.9995 -> 5.00 (half away from zero at scale 2).
+        assert_eq!(
+            line_discount(&discount_line(None, Some("15")), gross).unwrap(),
+            Some(LineDiscount {
+                amount: Decimal::new(500, 2),
+                percent: Some(Decimal::new(15, 0))
+            })
+        );
+        // 0.05 x 10% = 0.005 -> 0.01; 0.04 x 10% = 0.004 -> 0.00 is rejected.
+        assert_eq!(
+            line_discount(&discount_line(None, Some("10")), Decimal::new(5, 2))
+                .unwrap()
+                .unwrap()
+                .amount,
+            Decimal::new(1, 2)
+        );
+        assert!(line_discount(&discount_line(None, Some("10")), Decimal::new(4, 2)).is_err());
+        assert_eq!(
+            line_discount(&discount_line(None, Some("100")), gross)
+                .unwrap()
+                .unwrap()
+                .amount,
+            gross
+        );
+        assert_eq!(
+            line_discount(&discount_line(Some("33.33"), None), gross)
+                .unwrap()
+                .unwrap()
+                .amount,
+            gross
+        );
+        for (amount, percent) in [
+            (Some("33.34"), None),
+            (Some("0.00"), None),
+            (Some("-1.00"), None),
+            (Some("1.005"), None),
+            (Some("abc"), None),
+            (None, Some("0")),
+            (None, Some("100.01")),
+            (None, Some("12.345")),
+            (Some("1.00"), Some("10")),
+        ] {
+            assert!(
+                line_discount(&discount_line(amount, percent), gross).is_err(),
+                "{amount:?} {percent:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn new_sale_fields_keep_the_golden_hash_when_absent() {
+        let dated = super::super::transaction_date::DatedRequest::<SaleRequest>::from_value(
+            golden_sale_body(),
+        )
+        .unwrap();
+        let value = serde_json::to_value(&dated.command).unwrap();
+        assert!(value.get("payment_terms_days").is_none());
+        assert!(value.get("due_on").is_none());
+        for line in value["lines"].as_array().unwrap() {
+            assert!(line.get("discount_amount").is_none());
+            assert!(line.get("discount_percent").is_none());
+        }
+        let golden = sale_payload_hash(&dated.command, &dated.date, None).unwrap();
+        let mut termed = golden_sale_body();
+        termed["payment_terms_days"] = serde_json::json!(30);
+        let termed =
+            super::super::transaction_date::DatedRequest::<SaleRequest>::from_value(termed)
+                .unwrap();
+        assert_ne!(
+            sale_payload_hash(&termed.command, &termed.date, None).unwrap(),
+            golden
+        );
+        let mut discounted = golden_sale_body();
+        discounted["lines"][2]["discount_percent"] = serde_json::json!("10");
+        let discounted =
+            super::super::transaction_date::DatedRequest::<SaleRequest>::from_value(discounted)
+                .unwrap();
+        assert_ne!(
+            sale_payload_hash(&discounted.command, &discounted.date, None).unwrap(),
+            golden
+        );
     }
 
     #[test]
