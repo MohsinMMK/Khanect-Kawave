@@ -1,0 +1,223 @@
+/**
+ * One primary action per quote lifecycle state, plus the Actions menu
+ * entries. Pure: the pages decide how each action runs. Unavailable actions
+ * keep a visible reason instead of disappearing (see DocumentActionsMenu).
+ */
+import type { SalesWorkItem } from "@/lib/types"
+
+/**
+ * How a quotation is issued and accepted:
+ * - `detailed`: a frozen revision (issue/approve/send/PDF endpoints).
+ * - `legacy`: the original issue/accept endpoints, no frozen revision.
+ * - `unknown`: the revision could not be read; act only after Reload.
+ */
+export type QuotePath = "detailed" | "legacy" | "unknown"
+
+/** Result of reading the current quote revision. */
+export type RevisionRead =
+  | { status: "loaded"; state: string }
+  | { status: "missing" }
+  | { status: "pending" }
+  | { status: "error" }
+  | { status: "skipped" }
+
+export type QuoteCapabilities = {
+  /** Owner or accountant: acceptance, revision and stock holds. */
+  books: boolean
+  /** `sales_document_read`: may read frozen revisions. */
+  readRevision: boolean
+  /** `sales_document_issue`: issues frozen detailed revisions. */
+  issueRevision: boolean
+  /** `delivery_request`: sends approval links and reads delivery history. */
+  send: boolean
+  /** `document_export`: downloads verified PDFs. */
+  exportPdf: boolean
+}
+
+export type QuoteActionId =
+  | "issue"
+  | "send"
+  | "record-acceptance"
+  | "accept-order"
+  | "convert"
+  | "invoice-remaining"
+  | "revise"
+  | "download-pdf"
+  | "reload"
+  | "cancel"
+
+export type QuoteAction = {
+  id: QuoteActionId
+  label: string
+  /** When present the action is shown disabled with this reason. */
+  disabledReason?: string
+  destructive?: boolean
+}
+
+/** Editor save state that blocks issuing or accepting a draft. */
+export type DraftSaveBlock = "incomplete" | "conflict" | "failed" | null
+
+type WorkFacts = Pick<
+  SalesWorkItem,
+  "kind" | "status" | "has_availability_changes"
+>
+
+const BOOKS_ONLY = "Owners and accountants record acceptance."
+const REFRESH_FIRST = "Refresh current conditions first."
+
+export function quotePath(
+  work: Pick<SalesWorkItem, "kind" | "status">,
+  revision: RevisionRead,
+  caps: Pick<QuoteCapabilities, "issueRevision">
+): QuotePath {
+  if (work.kind !== "quotation") return "legacy"
+  if (work.status === "draft") return caps.issueRevision ? "detailed" : "legacy"
+  if (revision.status === "loaded") return "detailed"
+  if (revision.status === "missing") return "legacy"
+  if (revision.status === "skipped")
+    return caps.issueRevision ? "unknown" : "legacy"
+  return "unknown"
+}
+
+function draftBlockReason(block: DraftSaveBlock): string | undefined {
+  if (block === "incomplete") return "Complete every line first."
+  if (block === "conflict") return "Review the change made elsewhere first."
+  if (block === "failed") return "Save the latest changes first."
+  return undefined
+}
+
+/** The one header action for this state, or null when none applies. */
+export function quotePrimaryAction({
+  work,
+  path,
+  revision,
+  caps,
+  draftBlock = null,
+}: {
+  work: WorkFacts
+  path: QuotePath
+  revision: RevisionRead
+  caps: QuoteCapabilities
+  draftBlock?: DraftSaveBlock
+}): QuoteAction | null {
+  const availabilityBlock = work.has_availability_changes
+    ? REFRESH_FIRST
+    : undefined
+  if (work.status === "draft") {
+    if (work.kind === "quotation")
+      return {
+        id: "issue",
+        label: "Issue quotation",
+        disabledReason: draftBlockReason(draftBlock) ?? availabilityBlock,
+      }
+    if (work.kind === "sales_order" && caps.books)
+      return {
+        id: "accept-order",
+        label: "Accept order",
+        disabledReason: draftBlockReason(draftBlock) ?? availabilityBlock,
+      }
+    return null
+  }
+  if (work.status === "issued" && work.kind === "quotation") {
+    if (path === "unknown") return null
+    if (path === "detailed") {
+      if (revision.status !== "loaded" || revision.state !== "pending")
+        return null
+      if (caps.send) return { id: "send", label: "Send approval link" }
+      return caps.books
+        ? { id: "record-acceptance", label: "Record acceptance" }
+        : null
+    }
+    return caps.books
+      ? {
+          id: "record-acceptance",
+          label: "Record acceptance",
+          disabledReason: availabilityBlock,
+        }
+      : null
+  }
+  if (work.status === "accepted")
+    return { id: "convert", label: "Convert to invoice" }
+  if (work.status === "partially_fulfilled")
+    return { id: "invoice-remaining", label: "Invoice remaining" }
+  return null
+}
+
+/** Secondary actions for the Actions menu, in display order. */
+export function quoteMenuActions({
+  work,
+  path,
+  revision,
+  caps,
+  primary,
+}: {
+  work: WorkFacts
+  path: QuotePath
+  revision: RevisionRead
+  caps: QuoteCapabilities
+  primary: QuoteAction | null
+}): QuoteAction[] {
+  const actions: QuoteAction[] = []
+  const pendingRevision =
+    revision.status === "loaded" && revision.state === "pending"
+  if (
+    work.status === "issued" &&
+    work.kind === "quotation" &&
+    path === "detailed" &&
+    pendingRevision
+  ) {
+    actions.push({
+      id: "record-acceptance",
+      label: "Record acceptance",
+      disabledReason: caps.books ? undefined : BOOKS_ONLY,
+    })
+    actions.push({
+      id: "revise",
+      label: "Revise quotation",
+      disabledReason: caps.books
+        ? undefined
+        : "Owners and accountants revise quotations.",
+    })
+  }
+  if (
+    work.status === "issued" &&
+    work.kind === "quotation" &&
+    path === "legacy" &&
+    !caps.books
+  )
+    actions.push({
+      id: "record-acceptance",
+      label: "Record acceptance",
+      disabledReason: BOOKS_ONLY,
+    })
+  if (path === "detailed" && revision.status === "loaded")
+    actions.push({
+      id: "download-pdf",
+      label: "Download PDF…",
+      disabledReason: caps.exportPdf
+        ? undefined
+        : "Your role cannot export documents.",
+    })
+  actions.push({ id: "reload", label: "Reload" })
+  if (work.status !== "fulfilled" && work.status !== "cancelled")
+    actions.push({
+      id: "cancel",
+      label: work.kind === "quotation" ? "Cancel quotation" : "Cancel",
+      destructive: true,
+    })
+  return actions.filter((action) => action.id !== primary?.id)
+}
+
+/** Notice shown instead of a primary action when the path is unknown. */
+export function quotePathNotice(
+  work: Pick<SalesWorkItem, "kind" | "status">,
+  path: QuotePath,
+  revision: RevisionRead
+): string | null {
+  return work.kind === "quotation" &&
+    work.status === "issued" &&
+    path === "unknown" &&
+    revision.status !== "pending"
+    ? "Quotation revision unavailable — Reload"
+    : null
+}

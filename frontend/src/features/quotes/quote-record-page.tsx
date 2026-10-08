@@ -1,0 +1,513 @@
+import { useState, type ReactNode } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+
+import { DocumentActionsMenu } from "@/components/document-actions-menu"
+import { QuoteStatusBadge } from "@/components/document-status-badges"
+import { MoneyText } from "@/components/money-text"
+import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { TaskActionBar } from "@/components/task-action-bar"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
+import { PaperPreview } from "@/features/sales-documents/paper-preview"
+import { SalesReservationsPanel } from "@/features/sales/sales-reservations-panel"
+import { fetchSalesWorkItem, fetchSettings } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
+import type { QuoteRevisionState } from "@/lib/document-status"
+import { formatQatar } from "@/lib/qatar"
+import { keys } from "@/lib/query-keys"
+import { isBooksRole } from "@/lib/roles"
+import type { SalesWorkFulfillmentResult, SalesWorkItem } from "@/lib/types"
+import { ConvertToInvoiceSheet } from "./convert-to-invoice-sheet"
+import { QuoteCommandDialog } from "./quote-command-dialog"
+import {
+  useQuoteRevisionCommand,
+  type QuoteCommandAction,
+} from "./use-quote-revision-command"
+import { QuoteDeliveryHistory } from "./quote-delivery-history"
+import {
+  quoteMenuActions,
+  quotePath,
+  quotePathNotice,
+  quotePrimaryAction,
+  type QuoteActionId,
+} from "./quote-lifecycle"
+import { kindLabel } from "./quote-lines"
+import { QuotePdfDialog } from "./quote-pdf-dialog"
+import { QuoteRevisionPaper } from "./quote-revision-paper"
+import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
+import { useQuoteTransition } from "./use-quote-transition"
+import { quoteCapabilities, useQuoteRevision } from "./use-quote-revision"
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="text-sm break-words" dir="auto">
+        {children}
+      </dd>
+    </div>
+  )
+}
+
+/**
+ * Saved (non-draft) quotation, sales order or held cart: a summary column
+ * beside the customer paper. The frozen revision paper is shown when one
+ * exists; otherwise the saved lines, marked as not a frozen revision. One
+ * primary action per state; everything else is in the Actions menu.
+ */
+export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
+  const { user } = useAuth()
+  const books = user ? isBooksRole(user.role) : false
+  const caps = quoteCapabilities(user, books)
+  const queryClient = useQueryClient()
+  const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
+  const revision = useQuoteRevision(work, caps.readRevision)
+  const quote = revision.quote
+  const path = quotePath(work, revision.read, caps)
+  const primary = quotePrimaryAction({
+    work,
+    path,
+    revision: revision.read,
+    caps,
+  })
+  const menu = quoteMenuActions({
+    work,
+    path,
+    revision: revision.read,
+    caps,
+    primary,
+  })
+  const pathNotice = quotePathNotice(work, path, revision.read)
+  const transition = useQuoteTransition()
+  const command = useQuoteRevisionCommand(work.id)
+  const [commandAction, setCommandAction] = useState<QuoteCommandAction | null>(
+    null
+  )
+  const [dialog, setDialog] = useState<
+    "accept" | "cancel" | "pdf" | "convert" | null
+  >(null)
+  const [notice, setNotice] = useState("")
+  const [reloadError, setReloadError] = useState<unknown>(null)
+  const [reloading, setReloading] = useState(false)
+  const busy = transition.pending || command.pending || reloading
+
+  async function reloadWork() {
+    const latest = await fetchSalesWorkItem(work.id)
+    queryClient.setQueryData(keys.salesWorkItem(latest.id), latest)
+  }
+
+  async function reload() {
+    setReloading(true)
+    setReloadError(null)
+    try {
+      await reloadWork()
+      if (caps.readRevision && work.kind === "quotation")
+        await revision.query.refetch()
+      setNotice("")
+    } catch (error) {
+      setReloadError(error)
+    } finally {
+      setReloading(false)
+    }
+  }
+
+  function runAction(id: QuoteActionId) {
+    if (transition.isLocked() || command.pending) return
+    if (id === "send") setCommandAction("send")
+    else if (id === "record-acceptance") {
+      if (path === "detailed") setCommandAction("accept")
+      else {
+        transition.reset()
+        setDialog("accept")
+      }
+    } else if (id === "revise") setCommandAction("revise")
+    else if (id === "convert" || id === "invoice-remaining")
+      setDialog("convert")
+    else if (id === "download-pdf") setDialog("pdf")
+    else if (id === "reload") void reload()
+    else if (id === "cancel") {
+      transition.reset()
+      setDialog("cancel")
+    }
+  }
+
+  async function posted(result: SalesWorkFulfillmentResult) {
+    queryClient.setQueryData(keys.salesWorkItem(work.id), result.work_item)
+    await queryClient.invalidateQueries({ queryKey: keys.salesWork })
+  }
+
+  const revisionState = (quote?.state ?? null) as QuoteRevisionState | null
+  const primaryButton = primary ? (
+    <Button
+      size="header-action"
+      disabled={busy || Boolean(primary.disabledReason)}
+      aria-describedby={
+        primary.disabledReason ? "quote-record-primary-reason" : undefined
+      }
+      onClick={() => runAction(primary.id)}
+    >
+      {primary.label}
+    </Button>
+  ) : null
+  const liveConditionsChanged =
+    work.has_price_changes || work.has_availability_changes
+  const openForChanges = work.status === "draft" || work.status === "issued"
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <WorkspaceHeader className="md:flex-nowrap">
+        <Link
+          to="/quotes"
+          aria-label="Back to quotes"
+          aria-disabled={busy || undefined}
+          onClick={(event) => {
+            if (transition.isLocked()) event.preventDefault()
+          }}
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "icon" }),
+            "shrink-0"
+          )}
+        >
+          <HugeiconsIcon
+            icon={ArrowLeft01Icon}
+            aria-hidden="true"
+            className="rtl:rotate-180"
+          />
+        </Link>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <WorkspaceTitle compact>{work.work_number}</WorkspaceTitle>
+          <QuoteStatusBadge
+            status={work.status}
+            revisionState={revisionState}
+          />
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <DocumentActionsMenu
+            disabled={busy}
+            groups={[
+              {
+                id: "record",
+                actions: menu.map((action) => ({
+                  id: action.id,
+                  label: action.label,
+                  disabledReason: action.disabledReason,
+                  variant: action.destructive ? "destructive" : undefined,
+                  onSelect: () => runAction(action.id),
+                })),
+              },
+            ]}
+          />
+          <span className="max-md:hidden">{primaryButton}</span>
+        </div>
+      </WorkspaceHeader>
+      <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-5">
+          {primary?.disabledReason ? (
+            <p
+              id="quote-record-primary-reason"
+              className="text-sm text-muted-foreground"
+            >
+              {primary.label}: {primary.disabledReason}
+            </p>
+          ) : null}
+          {pathNotice ? (
+            <Alert variant="warning">
+              <AlertTitle>{pathNotice}</AlertTitle>
+              <AlertDescription>
+                The frozen revision could not be read, so issue and acceptance
+                actions are paused.
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  disabled={busy}
+                  onClick={() => void reload()}
+                >
+                  Reload
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {notice ? (
+            <p role="status" className="text-sm">
+              {notice}
+            </p>
+          ) : null}
+          {transition.error && dialog === null ? (
+            <ErrorAlert error={transition.error} />
+          ) : null}
+          {reloadError ? (
+            <ErrorAlert error={reloadError} title="Could not reload" />
+          ) : null}
+          {quote && revision.query.isError ? (
+            <ErrorAlert
+              error={revision.query.error}
+              title="Latest quote state unavailable"
+              onRetry={() => void revision.query.refetch()}
+            />
+          ) : null}
+          <dl className="grid min-w-0 grid-cols-2 gap-4">
+            <Fact label="Customer">
+              {work.party_name ?? "Walk-in customer"}
+            </Fact>
+            <Fact label="Type">{kindLabel(work.kind)}</Fact>
+            {quote ? (
+              <Fact label="Valid until (Qatar)">
+                {formatQatar(quote.expires_at)}
+              </Fact>
+            ) : null}
+            {quote?.snapshot.customer_reference ? (
+              <Fact label="Customer reference">
+                {quote.snapshot.customer_reference}
+              </Fact>
+            ) : null}
+            {quote?.snapshot.terms ? (
+              <Fact label="Offered terms">{quote.snapshot.terms}</Fact>
+            ) : null}
+            <Fact label="Captured total">
+              <MoneyText value={work.total} />
+            </Fact>
+            <Fact label="Version">
+              {work.version} · updated{" "}
+              {new Date(work.updated_at).toLocaleString()}
+            </Fact>
+          </dl>
+          {liveConditionsChanged ? (
+            <Alert variant={openForChanges ? "destructive" : "warning"}>
+              <AlertTitle>
+                {openForChanges
+                  ? "Current catalog differs"
+                  : "Live conditions changed"}
+              </AlertTitle>
+              <AlertDescription>
+                {openForChanges
+                  ? "Review every highlighted line. Acceptance asks whether to keep the captured prices or refresh to current prices."
+                  : "The accepted snapshot remains fixed. Availability is checked again when an invoice posts."}
+                {openForChanges && work.has_availability_changes ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    disabled={busy}
+                    onClick={() => void reload()}
+                  >
+                    Refresh current conditions
+                  </Button>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <section aria-label="Lines" className="flex min-w-0 flex-col gap-2">
+            <h2 className="text-sm font-medium">Lines</h2>
+            <ul className="flex flex-col divide-y text-sm">
+              {work.lines.map((line) => (
+                <li key={line.id} className="flex flex-col gap-1 py-2">
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 font-medium" dir="auto">
+                      {line.item_name}
+                    </span>
+                    <MoneyText value={line.line_amount} />
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {line.remaining_quantity} {line.base_unit_symbol ?? ""}{" "}
+                    remaining · captured <MoneyText value={line.unit_price} />
+                    {line.price_changed ? (
+                      <>
+                        {" "}
+                        · now{" "}
+                        {line.current_unit_price ? (
+                          <MoneyText value={line.current_unit_price} />
+                        ) : (
+                          "no saved price"
+                        )}
+                      </>
+                    ) : null}
+                  </span>
+                  <span>
+                    <Badge
+                      variant={line.available ? "secondary" : "destructive"}
+                    >
+                      {line.available
+                        ? "Available now"
+                        : (line.availability_reason ?? "Unavailable")}
+                    </Badge>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <p className="text-sm text-muted-foreground">
+            Non-reserving: saving or accepting does not reserve stock or post
+            accounting. Availability is guaranteed only when an invoice posts.
+          </p>
+          {quote && caps.send ? (
+            <Collapsible className="min-w-0">
+              <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>
+                Email delivery history
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="pt-3">
+                  <QuoteDeliveryHistory
+                    key={`${quote.revision_id}:${quote.snapshot_hash}`}
+                    quote={quote}
+                    canReadHistory={caps.send}
+                  />
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          ) : null}
+          <SalesReservationsPanel
+            work={work}
+            canReserve={books}
+            disabled={busy}
+            onChanged={() => reloadWork().catch(setReloadError)}
+          />
+          {work.fulfillments.length ? (
+            <section
+              aria-label="Invoices"
+              className="flex min-w-0 flex-col gap-2"
+            >
+              <h2 className="text-sm font-medium">Invoices</h2>
+              {work.fulfillments.map((item) => (
+                <Link
+                  key={item.id}
+                  to="/documents/$documentId"
+                  params={{ documentId: item.document_id }}
+                  aria-disabled={busy || undefined}
+                  tabIndex={busy ? -1 : undefined}
+                  onClick={(event) => {
+                    if (transition.isLocked()) event.preventDefault()
+                  }}
+                  className="flex items-center justify-between rounded-lg border p-3 text-sm hover:bg-muted"
+                >
+                  <span>{item.document_number}</span>
+                  <MoneyText value={item.total} />
+                </Link>
+              ))}
+            </section>
+          ) : null}
+        </div>
+        <div className="flex min-w-0 flex-col gap-3">
+          {work.kind === "quotation" &&
+          work.status !== "draft" &&
+          revision.read.status === "pending" ? (
+            <LoadingBlock label="Loading frozen quote revision" />
+          ) : quote ? (
+            <PaperPreview label="Quotation revision">
+              <QuoteRevisionPaper quote={quote} />
+            </PaperPreview>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">
+                Not a frozen revision. The paper shows the saved lines.
+              </p>
+              <PaperPreview label={`${kindLabel(work.kind)} preview`}>
+                <DraftDocumentPaper
+                  kind="quotation"
+                  title={kindLabel(work.kind)}
+                  record={{
+                    number: work.work_number,
+                    state: "Not a frozen revision",
+                  }}
+                  issuerName={settings.data?.shop_name || "Your shop"}
+                  customer={work.party_name ? { name: work.party_name } : null}
+                  lines={work.lines.map((line) => ({
+                    key: line.id,
+                    title: line.item_name,
+                    identity: line.sku ? [line.sku] : [],
+                    quantityLabel: `${line.transaction_quantity ?? line.quantity}${(line.pack_symbol ?? line.base_unit_symbol) ? ` ${line.pack_symbol ?? line.base_unit_symbol}` : ""}`,
+                    unitPrice: line.unit_price,
+                    amount: line.line_amount,
+                  }))}
+                  totals={{
+                    subtotal: work.total,
+                    discount: "0.00",
+                    total: work.total,
+                  }}
+                  footnote="Captured lines. Prices and availability are checked again when the sale is invoiced."
+                />
+              </PaperPreview>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="md:hidden">
+        {primaryButton ? <TaskActionBar>{primaryButton}</TaskActionBar> : null}
+      </div>
+      <QuoteAcceptanceDialog
+        open={dialog === "accept"}
+        onOpenChange={(open) => setDialog(open ? "accept" : null)}
+        work={work}
+        transition={transition}
+        title="Record acceptance"
+      />
+      <QuoteConfirmDialog
+        open={dialog === "cancel"}
+        onOpenChange={(open) => setDialog(open ? "cancel" : null)}
+        title={`Cancel ${work.work_number}?`}
+        description="Cancelling closes this record. It cannot be accepted or invoiced afterward; posted invoices stay unchanged."
+        confirmLabel="Cancel record"
+        destructive
+        transition={transition}
+        onConfirm={() =>
+          transition.run(work, { action: "cancel" }, () => setDialog(null))
+        }
+      />
+      <QuoteCommandDialog
+        work={work}
+        quote={quote}
+        action={commandAction}
+        onActionChange={setCommandAction}
+        command={command}
+        onChanged={async () => {
+          await reloadWork()
+          await queryClient.invalidateQueries({ queryKey: keys.salesWork })
+        }}
+        refetchRevision={async () => {
+          const latest = await revision.query.refetch()
+          return { error: latest.error }
+        }}
+        onNotice={setNotice}
+      />
+      {quote ? (
+        <QuotePdfDialog
+          key={`${quote.revision_id}:${quote.snapshot_hash}`}
+          open={dialog === "pdf"}
+          onOpenChange={(open) => setDialog(open ? "pdf" : null)}
+          quote={quote}
+          onReload={async () => {
+            const latest = await revision.query.refetch()
+            if (latest.error) throw latest.error
+            if (!latest.data)
+              throw new Error("The quotation revision could not be loaded.")
+            return latest.data
+          }}
+        />
+      ) : null}
+      {work.status === "accepted" ||
+      work.status === "partially_fulfilled" ||
+      work.status === "fulfilled" ? (
+        <ConvertToInvoiceSheet
+          open={dialog === "convert"}
+          onOpenChange={(open) => setDialog(open ? "convert" : null)}
+          work={work}
+          onPosted={posted}
+        />
+      ) : null}
+    </div>
+  )
+}

@@ -3,6 +3,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useMemo, useRef } from "react"
 import { GridViewIcon, InboxIcon, KanbanIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { Link } from "@tanstack/react-router"
 
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
@@ -113,11 +114,11 @@ function PlanningEmpty({
           <HugeiconsIcon icon={InboxIcon} aria-hidden="true" />
         </EmptyMedia>
         <EmptyTitle role="heading" aria-level={2}>
-          {hasItems ? "No matching plans" : "No planned sales yet"}
+          {hasItems ? "No matching quotes" : "No quotes yet"}
         </EmptyTitle>
         <EmptyDescription>
           {hasItems
-            ? "Try another plan number, customer, type, or stage."
+            ? "Try another number, customer, type, or stage."
             : "No held carts, quotations, or sales orders yet."}
         </EmptyDescription>
       </EmptyHeader>
@@ -137,7 +138,6 @@ export function QuotesBrowser({
   pending,
   error,
   onRetry,
-  onOpen,
   planningView,
   onPlanningViewChange,
   search,
@@ -151,7 +151,6 @@ export function QuotesBrowser({
   pending: boolean
   error: unknown
   onRetry: () => void
-  onOpen: (item: SalesWorkSummary) => void | Promise<void>
   planningView: PlanningView
   onPlanningViewChange: (view: PlanningView) => void
   search: string
@@ -195,7 +194,7 @@ export function QuotesBrowser({
 
   const viewSwitch = (
     <ToggleGroup
-      aria-label="Planning view"
+      aria-label="Quotes view"
       value={[planningView]}
       variant="outline"
       spacing={0}
@@ -229,8 +228,8 @@ export function QuotesBrowser({
     <SearchField
       className="min-w-0 lg:max-w-md lg:flex-1"
       inputRef={searchRef}
-      aria-label="Search planned sales"
-      placeholder="Search plans or customers"
+      aria-label="Search quotes"
+      placeholder="Search numbers or customers"
       value={search}
       onValueChange={onSearchChange}
     />
@@ -299,10 +298,7 @@ export function QuotesBrowser({
   )
 
   return (
-    <section
-      className="flex min-w-0 flex-1 flex-col gap-4"
-      aria-label="Planned sales"
-    >
+    <section className="flex min-w-0 flex-1 flex-col gap-4" aria-label="Quotes">
       <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
         {searchField}
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 lg:ms-auto lg:w-[28rem] lg:shrink-0">
@@ -317,7 +313,7 @@ export function QuotesBrowser({
         ) : planningView === "table" ? (
           <div className="min-w-0" role="region" aria-label="Table view">
             <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)] gap-4 px-3 py-3 text-xs font-medium text-foreground/75 lg:grid">
-              <span>Plan / customer</span>
+              <span>Number / customer</span>
               <span>Type</span>
               <span>Status</span>
               <span>Items</span>
@@ -326,10 +322,10 @@ export function QuotesBrowser({
             <ul className="flex flex-col gap-1">
               {visible.map((item) => (
                 <li key={item.id}>
-                  <button
-                    type="button"
+                  <Link
+                    to="/quotes/$workId"
+                    params={{ workId: item.id }}
                     aria-label={`Open ${item.work_number}, ${kindLabel(item.kind)} for ${item.party_name ?? "Walk-in customer"}`}
-                    onClick={() => void onOpen(item)}
                     className="grid min-h-20 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-lg px-3 py-3 text-start text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)]"
                   >
                     <span className="min-w-0">
@@ -364,7 +360,7 @@ export function QuotesBrowser({
                         {salesWorkStatusLabel(item.status)}
                       </Badge>
                     </span>
-                  </button>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -398,10 +394,10 @@ export function QuotesBrowser({
                       <ul className="flex flex-col gap-2">
                         {stageItems.map((item) => (
                           <li key={item.id}>
-                            <button
-                              type="button"
+                            <Link
+                              to="/quotes/$workId"
+                              params={{ workId: item.id }}
                               aria-label={`Open ${item.work_number}, ${kindLabel(item.kind)} for ${item.party_name ?? "Walk-in customer"}`}
-                              onClick={() => void onOpen(item)}
                               className="flex min-h-32 w-full flex-col gap-2 rounded-lg border bg-background p-3 text-start text-sm transition-colors outline-none hover:border-primary/50 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                             >
                               <span className="flex w-full items-start justify-between gap-2">
@@ -428,13 +424,13 @@ export function QuotesBrowser({
                               <span className="mt-auto font-semibold">
                                 <MoneyText value={item.total} />
                               </span>
-                            </button>
+                            </Link>
                           </li>
                         ))}
                       </ul>
                     ) : (
                       <p className="rounded-md bg-background px-3 py-5 text-sm text-foreground/70">
-                        No plans at this stage.
+                        Nothing at this stage.
                       </p>
                     )}
                   </section>
@@ -446,7 +442,7 @@ export function QuotesBrowser({
       </QueryGate>
       {!pending && !error && visible.length ? (
         <p className="text-xs text-foreground/70" aria-live="polite">
-          {visible.length} {visible.length === 1 ? "plan" : "plans"}
+          {visible.length} {visible.length === 1 ? "record" : "records"}
         </p>
       ) : null}
     </section>

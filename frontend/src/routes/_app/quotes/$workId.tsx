@@ -1,17 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import { SalesPlanningWorkspace } from "@/features/quotes/quotes-workspace"
-import { prefetchPosWorkspace } from "@/lib/prefetch"
+import { QuoteWorkPage } from "@/features/quotes/quote-work-page"
+import { prefetchSell } from "@/lib/prefetch"
 
 /** `/quotes/$workId`: one saved quotation, sales order or held cart. */
 export const Route = createFileRoute("/_app/quotes/$workId")({
-  loader: ({ context }) => prefetchPosWorkspace(context.queryClient),
+  loader: ({ context }) => prefetchSell(context.queryClient),
   component: QuoteRoute,
 })
 
 function QuoteRoute() {
   const { workId } = Route.useParams()
-  return (
-    <SalesPlanningWorkspace key={workId} start={{ mode: "work", id: workId }} />
-  )
+  return <QuoteWorkPage key={workId} workId={workId} />
 }

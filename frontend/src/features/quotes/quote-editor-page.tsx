@@ -1,0 +1,807 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+
+import { AppSelect } from "@/components/app-select"
+import { AutosaveIndicator } from "@/components/autosave-indicator"
+import { DocumentActionsMenu } from "@/components/document-actions-menu"
+import { DocumentEditorLayout } from "@/components/document-editor-layout"
+import { QuoteStatusBadge } from "@/components/document-status-badges"
+import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
+import { MoneyText } from "@/components/money-text"
+import { ErrorAlert } from "@/components/query-state"
+import { TaskActionBar } from "@/components/task-action-bar"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Spinner } from "@/components/ui/spinner"
+import { Textarea } from "@/components/ui/textarea"
+import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { CustomerCombobox } from "@/features/parties/customer-combobox"
+import { DocumentTotals } from "@/features/sales-documents/document-totals"
+import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
+import { ItemSearchField } from "@/features/sales-documents/item-search-field"
+import {
+  LineItemsTable,
+  type LineItemRow,
+} from "@/features/sales-documents/line-items-table"
+import { PaperPreview } from "@/features/sales-documents/paper-preview"
+import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
+import { useAutosave, type AutosaveStatus } from "@/hooks/use-autosave"
+import { autosaveNeedsLeaveGuard, useLeaveGuard } from "@/hooks/use-leave-guard"
+import {
+  createSalesWork,
+  fetchSalesWorkItem,
+  fetchSettings,
+  resolvePrice,
+  updateSalesWork,
+} from "@/lib/api"
+import { useAuth } from "@/lib/auth"
+import { useIdempotencyKey } from "@/lib/idempotency"
+import { keys } from "@/lib/query-keys"
+import { isBooksRole } from "@/lib/roles"
+import { businessQueryKey } from "@/lib/session-runtime"
+import type { ResolvedPrice, SalesWorkItem, SalesWorkKind } from "@/lib/types"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { QuoteCommandDialog } from "./quote-command-dialog"
+import {
+  useQuoteRevisionCommand,
+  type QuoteCommandAction,
+} from "./use-quote-revision-command"
+import {
+  addResolvedLine,
+  applyCustomerPrices,
+  editorDraftFromWork,
+  editorDraftTotal,
+  editorLineAmount,
+  editorLineError,
+  editorPaperRows,
+  emptyEditorDraft,
+  linesFollowingCustomerPrice,
+  newDocumentTitle,
+  quoteDraftPayload,
+  withEnteredPrice,
+  type QuoteDraftPayload,
+  type QuoteEditorDraft,
+} from "./quote-editor-model"
+import { quotePath, quotePrimaryAction } from "./quote-lifecycle"
+import { draftValid } from "./quote-lines"
+import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
+import { useQuoteTransition } from "./use-quote-transition"
+import { useQuoteCatalog } from "./use-quote-catalog"
+import { quoteCapabilities } from "./use-quote-revision"
+
+const KIND_OPTIONS: { value: SalesWorkKind; label: string }[] = [
+  { value: "quotation", label: "Quotation" },
+  { value: "sales_order", label: "Sales order" },
+  { value: "held_cart", label: "Held cart" },
+]
+
+const SALES_WORK_PAGES = () => businessQueryKey(["sales-work", "pages"])
+
+/**
+ * Edits made while the first save was in flight, handed to the saved
+ * record's editor so they are kept (and autosaved) after the address change.
+ */
+const createdDraftHandoffs = new Map<string, QuoteEditorDraft>()
+
+function draftBlock(status: AutosaveStatus) {
+  return status === "incomplete"
+    ? "incomplete"
+    : status === "conflict"
+      ? "conflict"
+      : status === "failed"
+        ? "failed"
+        : null
+}
+
+/**
+ * Document editor for a new or draft quotation, sales order or held cart:
+ * customer → lines → memo beside a live draft paper. A new draft is created
+ * on its first complete discrete change (or Save draft) and then autosaved
+ * with its expected version; a conflict is reviewed explicitly. Nothing
+ * here reserves stock or posts accounting.
+ */
+export function QuoteEditorPage({
+  work,
+  initialKind = "quotation",
+  initialCustomerId = null,
+}: {
+  /** The saved draft, or null for a new one. */
+  work: SalesWorkItem | null
+  initialKind?: SalesWorkKind
+  initialCustomerId?: string | null
+}) {
+  const { user } = useAuth()
+  const books = user ? isBooksRole(user.role) : false
+  const caps = quoteCapabilities(user, books)
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const catalog = useQuoteCatalog({ editingDraft: true })
+  const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
+  const [mountedWork] = useState(work)
+  const [draft, setDraft] = useState<QuoteEditorDraft>(() => {
+    if (!work) return emptyEditorDraft(initialKind, initialCustomerId)
+    return createdDraftHandoffs.get(work.id) ?? editorDraftFromWork(work)
+  })
+  useEffect(() => {
+    if (work) createdDraftHandoffs.delete(work.id)
+  }, [work])
+  const latestDraft = useRef(draft)
+  useEffect(() => {
+    latestDraft.current = draft
+  })
+  const [actionError, setActionError] = useState<unknown>(null)
+  const [preparing, setPreparing] = useState(false)
+  const [freshWork, setFreshWork] = useState<SalesWorkItem | null>(null)
+  const [dialog, setDialog] = useState<
+    "legacy-issue" | "accept-order" | "cancel" | "conflict" | null
+  >(null)
+  const [commandAction, setCommandAction] = useState<QuoteCommandAction | null>(
+    null
+  )
+  const [notice, setNotice] = useState("")
+  const command = useQuoteRevisionCommand(work?.id ?? "new")
+  const transition = useQuoteTransition()
+
+  const payload = quoteDraftPayload(draft)
+  const valid = draftValid(draft.lines, catalog.stockCatalog)
+  const [savedPayload] = useState<QuoteDraftPayload>(() =>
+    quoteDraftPayload(
+      mountedWork
+        ? editorDraftFromWork(mountedWork)
+        : emptyEditorDraft(initialKind, initialCustomerId)
+    )
+  )
+  const autosave = useAutosave<QuoteDraftPayload>({
+    value: payload,
+    savedValue: savedPayload,
+    savedVersion: mountedWork?.version ?? 0,
+    enabled: Boolean(work) && valid,
+    draftKey: work?.id ?? "new",
+    save: async ({ value, expectedVersion }) => {
+      if (!work) throw new Error("Save the draft before autosaving.")
+      const updated = await updateSalesWork(work.id, {
+        ...value,
+        expected_version: expectedVersion,
+      })
+      queryClient.setQueryData(keys.salesWorkItem(updated.id), updated)
+      void queryClient.invalidateQueries({ queryKey: SALES_WORK_PAGES() })
+      return { version: updated.version }
+    },
+  })
+
+  // First save of a new draft.
+  const createKey = useIdempotencyKey("sales-work")
+  const createdPath = useRef<string | null>(null)
+  const create = useMutation({
+    mutationFn: (body: QuoteDraftPayload) =>
+      createSalesWork({ ...body, idempotency_key: createKey.key }),
+    onSuccess: (item, sent) => {
+      createKey.rotate()
+      queryClient.setQueryData(keys.salesWorkItem(item.id), item)
+      void queryClient.invalidateQueries({ queryKey: SALES_WORK_PAGES() })
+      const current = latestDraft.current
+      if (JSON.stringify(quoteDraftPayload(current)) !== JSON.stringify(sent))
+        createdDraftHandoffs.set(item.id, current)
+      createdPath.current = `/quotes/${item.id}`
+      void navigate({
+        to: "/quotes/$workId",
+        params: { workId: item.id },
+        replace: true,
+      })
+    },
+  })
+
+  function createIfReady(next: QuoteEditorDraft) {
+    if (work || create.isPending || create.isSuccess) return
+    if (!draftValid(next.lines, catalog.stockCatalog)) return
+    create.mutate(quoteDraftPayload(next))
+  }
+
+  /** Applies an edit; discrete edits may create a new draft. */
+  function commit(next: QuoteEditorDraft, discrete: boolean) {
+    setDraft(next)
+    if (discrete) createIfReady(next)
+  }
+
+  const hasContent = Boolean(
+    draft.lines.length || draft.party_id || draft.memo.trim()
+  )
+  const leaveGuard = useLeaveGuard({
+    when: work
+      ? autosaveNeedsLeaveGuard(autosave.status)
+      : hasContent && !create.isSuccess,
+    allows: useCallback(
+      (pathname: string) => pathname === createdPath.current,
+      []
+    ),
+  })
+
+  async function changeCustomer(partyId: string | null) {
+    const following = linesFollowingCustomerPrice(draft.lines)
+    let lines = draft.lines
+    if (following.length) {
+      try {
+        const prices = new Map<string, ResolvedPrice>()
+        await Promise.all(
+          following.map(async (line) => {
+            if (!line.price_ref) return
+            prices.set(
+              line.local_id,
+              await resolvePrice(
+                line.price_ref.kind,
+                line.price_ref.id,
+                partyId ?? undefined
+              )
+            )
+          })
+        )
+        lines = applyCustomerPrices(latestDraft.current.lines, prices)
+      } catch (error) {
+        setActionError(error)
+        lines = latestDraft.current.lines
+      }
+    }
+    commit({ ...latestDraft.current, party_id: partyId, lines }, true)
+  }
+
+  function addItem(item: ResolvedItem) {
+    commit(
+      {
+        ...latestDraft.current,
+        lines: addResolvedLine(latestDraft.current.lines, item),
+      },
+      true
+    )
+  }
+
+  function patchLine(
+    key: string,
+    patch: (
+      line: QuoteEditorDraft["lines"][number]
+    ) => QuoteEditorDraft["lines"][number],
+    discrete = false
+  ) {
+    commit(
+      {
+        ...draft,
+        lines: draft.lines.map((line) =>
+          line.local_id === key ? patch(line) : line
+        ),
+      },
+      discrete
+    )
+  }
+
+  const rows: LineItemRow[] = draft.lines.map((line) => {
+    const packs =
+      books && line.kind === "accessory"
+        ? ((catalog.unitProfiles.data ?? [])
+            .find((profile) => profile.variant_id === line.variant_id)
+            ?.packs.filter((pack) => pack.is_active)
+            .map((pack) => ({
+              value: pack.id,
+              label: `${pack.name} (${pack.symbol})`,
+            })) ?? [])
+        : []
+    const baseSymbol = line.variant_id
+      ? (catalog.variantById.get(line.variant_id)?.base_unit_symbol ?? null)
+      : null
+    return {
+      key: line.local_id,
+      kind:
+        line.kind === "device"
+          ? "device"
+          : line.kind === "service"
+            ? "service"
+            : "variant",
+      title: line.title,
+      identifiers: line.identifiers,
+      quantity: line.quantity ?? "1",
+      unitLabel: line.pack_version_id
+        ? line.unit_symbol
+        : (baseSymbol ?? line.unit_symbol),
+      packOptions: packs,
+      packValue: line.pack_version_id ?? "",
+      unitPrice: line.unit_price,
+      amount: editorLineAmount(line),
+      error: editorLineError(line, catalog.stockCatalog),
+      needsConfirmation: false,
+    }
+  })
+  const total = editorDraftTotal(draft.lines)
+  const parties = catalog.parties.data ?? []
+  const customer = draft.party_id
+    ? parties.find((party) => party.id === draft.party_id)
+    : undefined
+
+  // Lifecycle: one primary action for the saved draft.
+  const serverWork = work
+  const path = serverWork
+    ? quotePath(serverWork, { status: "skipped" }, caps)
+    : "legacy"
+  const primary = serverWork
+    ? quotePrimaryAction({
+        work: serverWork,
+        path,
+        revision: { status: "skipped" },
+        caps,
+        draftBlock: draftBlock(autosave.status),
+      })
+    : null
+  const busy =
+    preparing || transition.pending || command.pending || create.isPending
+
+  /** Saves pending edits, then reloads the record for current tokens. */
+  async function prepareAction(open: (fresh: SalesWorkItem) => void) {
+    if (!work || busy) return
+    setPreparing(true)
+    setActionError(null)
+    try {
+      await autosave.flush()
+      const fresh = await fetchSalesWorkItem(work.id)
+      queryClient.setQueryData(keys.salesWorkItem(fresh.id), fresh)
+      if (fresh.status !== "draft") return
+      if (fresh.has_availability_changes) {
+        setNotice(
+          "Current availability changed. Review the lines, then try again."
+        )
+        return
+      }
+      setFreshWork(fresh)
+      open(fresh)
+    } catch (error) {
+      setActionError(error)
+    } finally {
+      setPreparing(false)
+    }
+  }
+
+  function runPrimary() {
+    if (!primary || primary.disabledReason) return
+    transition.reset()
+    if (primary.id === "issue")
+      void prepareAction(() =>
+        path === "detailed"
+          ? setCommandAction("issue")
+          : setDialog("legacy-issue")
+      )
+    else if (primary.id === "accept-order")
+      void prepareAction(() => setDialog("accept-order"))
+  }
+
+  async function refreshConditions() {
+    if (!work) return
+    try {
+      const fresh = await fetchSalesWorkItem(work.id)
+      queryClient.setQueryData(keys.salesWorkItem(fresh.id), fresh)
+      setNotice("")
+    } catch (error) {
+      setActionError(error)
+    }
+  }
+
+  async function resolveConflict(keepMine: boolean) {
+    if (!work) return
+    try {
+      const latest = await fetchSalesWorkItem(work.id)
+      queryClient.setQueryData(keys.salesWorkItem(latest.id), latest)
+      setDialog(null)
+      if (latest.status !== "draft") return
+      const serverDraft = editorDraftFromWork(latest)
+      autosave.rebase(quoteDraftPayload(serverDraft), latest.version)
+      if (keepMine) void autosave.flush().catch(() => undefined)
+      else setDraft(serverDraft)
+    } catch (error) {
+      setActionError(error)
+    }
+  }
+
+  const statusForIndicator: AutosaveStatus = work
+    ? autosave.status
+    : create.isPending
+      ? "saving"
+      : create.isError
+        ? "failed"
+        : valid
+          ? "unsaved"
+          : "incomplete"
+  const title = work ? work.work_number : newDocumentTitle(draft.kind)
+  const primaryButton = work ? (
+    primary ? (
+      <Button
+        size="header-action"
+        disabled={busy || Boolean(primary.disabledReason)}
+        aria-describedby={
+          primary.disabledReason ? "quote-primary-reason" : undefined
+        }
+        onClick={runPrimary}
+      >
+        {preparing ? <Spinner data-icon="inline-start" /> : null}
+        {primary.label}
+      </Button>
+    ) : null
+  ) : (
+    <Button
+      size="header-action"
+      disabled={!valid || create.isPending}
+      onClick={() => createIfReady(draft)}
+    >
+      {create.isPending ? "Saving…" : "Save draft"}
+    </Button>
+  )
+
+  const header = (
+    <WorkspaceHeader className="md:flex-nowrap">
+      <Link
+        to="/quotes"
+        aria-label="Back to quotes"
+        className={cn(
+          buttonVariants({ variant: "ghost", size: "icon" }),
+          "shrink-0"
+        )}
+      >
+        <HugeiconsIcon
+          icon={ArrowLeft01Icon}
+          aria-hidden="true"
+          className="rtl:rotate-180"
+        />
+      </Link>
+      <div className="flex min-w-0 flex-1 flex-col gap-1 md:flex-row md:items-center md:gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <WorkspaceTitle compact>{title}</WorkspaceTitle>
+          {work ? <QuoteStatusBadge status={work.status} /> : null}
+        </div>
+        <AutosaveIndicator
+          status={statusForIndicator}
+          onRetry={() =>
+            work
+              ? void autosave.flush().catch(() => undefined)
+              : createIfReady(draft)
+          }
+          onReview={() => setDialog("conflict")}
+        />
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {work ? (
+          <DocumentActionsMenu
+            disabled={busy}
+            groups={[
+              {
+                id: "record",
+                actions: [
+                  {
+                    id: "reload",
+                    label: "Refresh current conditions",
+                    onSelect: () => void refreshConditions(),
+                  },
+                  {
+                    id: "cancel",
+                    label:
+                      work.kind === "quotation" ? "Cancel quotation" : "Cancel",
+                    variant: "destructive",
+                    onSelect: () => {
+                      transition.reset()
+                      setDialog("cancel")
+                    },
+                  },
+                ],
+              },
+            ]}
+          />
+        ) : null}
+        <span className="max-md:hidden">{primaryButton}</span>
+      </div>
+    </WorkspaceHeader>
+  )
+
+  const form = (
+    <div
+      className="flex min-w-0 flex-col gap-5 pb-4"
+      onBlur={() => createIfReady(latestDraft.current)}
+    >
+      {primary?.disabledReason ? (
+        <p id="quote-primary-reason" className="text-sm text-muted-foreground">
+          {primary.label}: {primary.disabledReason}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className="text-sm">
+          {notice}
+        </p>
+      ) : null}
+      {actionError ? (
+        <ErrorAlert error={actionError} title="Could not continue" />
+      ) : null}
+      {create.error ? (
+        <ErrorAlert
+          error={create.error}
+          title="Could not save draft"
+          onRetry={() => createIfReady(draft)}
+        />
+      ) : null}
+      {work && autosave.status === "failed" && autosave.error ? (
+        <ErrorAlert
+          error={autosave.error}
+          title="Latest changes not saved"
+          recovery="Your edits are kept. Retry sends the same change again."
+          onRetry={() => void autosave.flush().catch(() => undefined)}
+        />
+      ) : null}
+      {work?.has_availability_changes || work?.has_price_changes ? (
+        <Alert variant="warning">
+          <AlertTitle>Current catalog differs</AlertTitle>
+          <AlertDescription>
+            {work.has_availability_changes
+              ? "Some lines are not available now. Review them before issuing or accepting."
+              : "Some saved prices differ from current prices; acceptance asks which to keep."}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-3"
+              onClick={() => void refreshConditions()}
+            >
+              Refresh current conditions
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {catalog.variants.error ||
+      catalog.baseUnits.error ||
+      catalog.unitProfiles.error ? (
+        <ErrorAlert
+          error={
+            catalog.variants.error ||
+            catalog.baseUnits.error ||
+            catalog.unitProfiles.error
+          }
+          title="Catalog choices unavailable"
+          onRetry={catalog.refreshCatalogChoices}
+        />
+      ) : null}
+      <FieldGroup density="form-compact">
+        <Field>
+          <FieldLabel htmlFor="quote-kind">Type</FieldLabel>
+          <AppSelect
+            id="quote-kind"
+            value={draft.kind}
+            placeholder="Type"
+            options={KIND_OPTIONS}
+            onChange={(value) => {
+              const kind = KIND_OPTIONS.find(
+                (option) => option.value === value
+              )?.value
+              if (kind) commit({ ...draft, kind }, true)
+            }}
+          />
+        </Field>
+        <CustomerCombobox
+          value={draft.party_id}
+          onChange={(partyId) => void changeCustomer(partyId)}
+          parties={parties}
+        />
+        <ItemSearchField
+          customerId={draft.party_id}
+          existingDeviceIds={draft.lines.flatMap((line) =>
+            line.device_id ? [line.device_id] : []
+          )}
+          onResolved={addItem}
+        />
+      </FieldGroup>
+      <LineItemsTable
+        rows={rows}
+        onQuantityChange={(key, quantity) =>
+          patchLine(key, (line) => ({ ...line, quantity }))
+        }
+        onUnitPriceChange={
+          books
+            ? (key, price) =>
+                patchLine(key, (line) => withEnteredPrice(line, price))
+            : undefined
+        }
+        onPackChange={
+          books
+            ? (key, packVersionId) =>
+                patchLine(
+                  key,
+                  (line) => {
+                    const pack = (catalog.unitProfiles.data ?? [])
+                      .find((profile) => profile.variant_id === line.variant_id)
+                      ?.packs.find((item) => item.id === packVersionId)
+                    return {
+                      ...line,
+                      pack_version_id: packVersionId || null,
+                      unit_symbol: pack?.symbol ?? null,
+                      price_overridden: Boolean(packVersionId),
+                    }
+                  },
+                  true
+                )
+            : undefined
+        }
+        onRemove={(key) =>
+          commit(
+            {
+              ...draft,
+              lines: draft.lines.filter((line) => line.local_id !== key),
+            },
+            true
+          )
+        }
+      />
+      {rows.some((row) => row.error?.includes("base unit")) ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="self-start"
+          onClick={catalog.refreshCatalogChoices}
+          disabled={
+            catalog.variants.isFetching ||
+            catalog.baseUnits.isFetching ||
+            catalog.unitProfiles.isFetching
+          }
+        >
+          Refresh catalog choices
+        </Button>
+      ) : null}
+      <DocumentTotals
+        subtotal={total}
+        total={total}
+        note="Captured line total. Promotions and discounts apply when the quotation is issued or the order is accepted."
+      />
+      <Field>
+        <FieldLabel htmlFor="quote-memo">Memo</FieldLabel>
+        <Textarea
+          id="quote-memo"
+          value={draft.memo}
+          maxLength={500}
+          onChange={(event) =>
+            commit({ ...draft, memo: event.target.value }, false)
+          }
+        />
+      </Field>
+      <p className="text-sm text-muted-foreground">
+        Saving does not reserve stock or post accounting. Prices and
+        availability are checked again before acceptance and invoicing.
+      </p>
+    </div>
+  )
+
+  const preview = (
+    <PaperPreview label="Quotation preview">
+      <DraftDocumentPaper
+        kind="quotation"
+        issuerName={settings.data?.shop_name || "Your shop"}
+        customer={customer ? { name: customer.display_name } : null}
+        lines={editorPaperRows(draft.lines)}
+        totals={total ? { subtotal: total, discount: "0.00", total } : null}
+        expectedTermsDays={
+          customer ? customer.effective_customer_payment_terms_days : null
+        }
+      />
+    </PaperPreview>
+  )
+
+  const actionBar = (
+    <div className="md:hidden">
+      <TaskActionBar layout="paired">
+        <span className="flex flex-col px-2 text-sm">
+          <span className="text-xs text-muted-foreground">Total</span>
+          {total ? <MoneyText value={total} /> : "—"}
+        </span>
+        {primaryButton}
+      </TaskActionBar>
+    </div>
+  )
+
+  const conflictWork = freshWork ?? work
+  return (
+    <>
+      <DocumentEditorLayout
+        header={header}
+        form={form}
+        preview={preview}
+        actionBar={actionBar}
+      />
+      <LeaveGuardDialog guard={leaveGuard} />
+      <Dialog
+        open={dialog === "conflict"}
+        onOpenChange={(open) => {
+          if (!open) setDialog(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>This draft changed elsewhere</DialogTitle>
+            <DialogDescription>
+              Someone saved a newer version. Reload it and keep your edits on
+              top, or discard your edits and use the saved version.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => void resolveConflict(false)}
+            >
+              Discard mine
+            </Button>
+            <Button onClick={() => void resolveConflict(true)}>
+              Reload and keep my edits
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {conflictWork ? (
+        <>
+          <QuoteConfirmDialog
+            open={dialog === "legacy-issue"}
+            onOpenChange={(open) => setDialog(open ? "legacy-issue" : null)}
+            title="Issue quotation?"
+            description="Issuing locks the draft and records the offer for acceptance. It does not reserve stock or post accounting."
+            confirmLabel="Issue quotation"
+            transition={transition}
+            onConfirm={() =>
+              transition.run(conflictWork, { action: "issue" }, () =>
+                setDialog(null)
+              )
+            }
+          />
+          <QuoteConfirmDialog
+            open={dialog === "cancel"}
+            onOpenChange={(open) => setDialog(open ? "cancel" : null)}
+            title={`Cancel ${conflictWork.work_number}?`}
+            description="Cancelling closes this draft. It cannot be issued, accepted or invoiced afterward."
+            confirmLabel="Cancel draft"
+            destructive
+            transition={transition}
+            onConfirm={() =>
+              transition.run(
+                queryClient.getQueryData<SalesWorkItem>(
+                  keys.salesWorkItem(conflictWork.id)
+                ) ?? conflictWork,
+                { action: "cancel" },
+                () => setDialog(null)
+              )
+            }
+          />
+          <QuoteAcceptanceDialog
+            open={dialog === "accept-order"}
+            onOpenChange={(open) => setDialog(open ? "accept-order" : null)}
+            work={conflictWork}
+            transition={transition}
+            title={`Accept ${conflictWork.work_number}`}
+          />
+          <QuoteCommandDialog
+            work={conflictWork}
+            quote={undefined}
+            action={commandAction}
+            onActionChange={setCommandAction}
+            command={command}
+            onChanged={async () => {
+              const latest = await fetchSalesWorkItem(conflictWork.id)
+              queryClient.setQueryData(keys.salesWorkItem(latest.id), latest)
+              await queryClient.invalidateQueries({
+                queryKey: SALES_WORK_PAGES(),
+              })
+            }}
+            refetchRevision={async () => ({ error: null })}
+            onNotice={setNotice}
+          />
+        </>
+      ) : null}
+    </>
+  )
+}

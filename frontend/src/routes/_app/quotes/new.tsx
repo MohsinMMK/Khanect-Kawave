@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router"
 
+import { QuoteEditorPage } from "@/features/quotes/quote-editor-page"
 import { validateNewQuoteSearch } from "@/features/quotes/quote-search"
-import { SalesPlanningWorkspace } from "@/features/quotes/quotes-workspace"
-import { prefetchPosWorkspace } from "@/lib/prefetch"
+import { prefetchSell } from "@/lib/prefetch"
 
 /** `/quotes/new`: a new quotation (or `type` sales order / held cart). */
 export const Route = createFileRoute("/_app/quotes/new")({
-  loader: ({ context }) => prefetchPosWorkspace(context.queryClient),
+  loader: ({ context }) => prefetchSell(context.queryClient),
   validateSearch: validateNewQuoteSearch,
   component: NewQuoteRoute,
 })
@@ -14,8 +14,11 @@ export const Route = createFileRoute("/_app/quotes/new")({
 function NewQuoteRoute() {
   const search = Route.useSearch()
   return (
-    <SalesPlanningWorkspace
-      start={{ mode: "new", kind: search.type ?? "quotation" }}
+    <QuoteEditorPage
+      key={`${search.type ?? "quotation"}:${search.customer ?? ""}`}
+      work={null}
+      initialKind={search.type ?? "quotation"}
+      initialCustomerId={search.customer ?? null}
     />
   )
 }
