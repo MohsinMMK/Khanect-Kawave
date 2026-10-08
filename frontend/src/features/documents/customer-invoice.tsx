@@ -43,6 +43,12 @@ export type CustomerInvoiceProps = {
    * keeps a single level-one heading; section headings follow one level down.
    */
   headingLevel?: PaperHeadingLevel
+  /**
+   * Frozen-logo source override. Staff pages omit it (the staff asset URL is
+   * used); the anonymous public page passes its bearer-fetched object URL, or
+   * null while none is available so no staff-only URL is requested.
+   */
+  logoSrc?: string | null
 }
 
 export function InvoiceItems({
@@ -75,6 +81,7 @@ export function CustomerInvoice({
   shopName,
   template = "detailed",
   headingLevel = 1,
+  logoSrc,
 }: CustomerInvoiceProps) {
   const documentNumber =
     document.render_document?.document_number ?? document.doc_number
@@ -86,7 +93,7 @@ export function CustomerInvoice({
   )
   // Frozen at issue (0079); absent → the paper renders exactly as before.
   const frozen = document.render_document?.issuer_presentation
-  const presentation = frozenPaperPresentation(frozen)
+  const presentation = frozenPaperPresentation(frozen, logoSrc)
   return (
     <article className="customer-invoice" aria-label="Customer invoice">
       <PaperHeader
