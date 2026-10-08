@@ -1,11 +1,9 @@
 import { useState } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
   Dialog,
@@ -15,31 +13,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { ErrorAlert } from "@/components/query-state"
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
+import { sessionRuntime } from "@/lib/session-runtime"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import {
-  assertArtifactIdentity,
-  requestPdfDownload,
-  createDocumentArtifact,
-  deliveryCanRetry,
   deliveryStatusLabel,
-  downloadDocumentArtifact,
-  listDocumentDeliveries,
   requestDocumentDelivery,
-  retryDocumentDelivery,
-  verifyArtifactBlob,
-  type ArtifactCommand,
   type ArtifactSelection,
   type DeliveryCommand,
-  type DocumentDelivery,
 } from "@/lib/document-delivery"
 import type { DocumentView } from "@/lib/types"
 import type { DocumentPrintPreference } from "@/lib/document-print-preferences"
-type Operation =
-  | { kind: "artifact"; body: ArtifactCommand }
-  | { kind: "delivery"; body: DeliveryCommand }
+import { DeliveryRecords } from "./delivery-history"
+import { documentDeliveriesQueryKey } from "./document-query-keys"
+import { useDocumentPdfDownload } from "./use-document-pdf-download"
+
+/**
+ * PDF and email delivery for non-sale documents. Sales invoices use the
+ * Print / PDF dialog, EmailDocumentDialog and DeliveryHistory instead.
+ */
 export function DocumentDeliveryPanel({
   document,
   canExport,
@@ -67,102 +60,54 @@ export function DocumentDeliveryPanel({
   )
   const [sendOpen, setSendOpen] = useState(false)
   const [validation, setValidation] = useState<string | null>(null)
-  const [downloadError, setDownloadError] = useState<unknown>(null)
-  const [notice, setNotice] = useState("")
-  const query = useQuery({
-    queryKey: businessQueryKey(["document-deliveries", document.id]),
-    queryFn: ({ signal }) => listDocumentDeliveries(document.id, signal),
-    enabled: canSend,
-    retry: false,
-  })
-  const command = useRetainedCommand(async (operation: Operation) =>
-    operation.kind === "artifact"
-      ? createDocumentArtifact(document.id, operation.body)
-      : requestDocumentDelivery(document.id, operation.body)
+  const [sendNotice, setSendNotice] = useState("")
+  const pdf = useDocumentPdfDownload(document, onReload)
+  const delivery = useRetainedCommand((body: DeliveryCommand) =>
+    requestDocumentDelivery(document.id, body)
   )
-  async function complete(
-    result: Awaited<ReturnType<typeof command.run>>,
-    capture: ReturnType<typeof sessionRuntime.capture>
-  ) {
-    if (!result) return
-    if ("pdf_checksum" in result) {
-      try {
-        capture.assertCurrent()
-        assertArtifactIdentity(result, {
-          documentId: document.id,
-          revision: document.render_document!.snapshot_version,
-          checksum: document.render_document_sha256!,
-          selection,
-        })
-        const blob = await downloadDocumentArtifact(document.id, result.id, {
-          assertCurrent: capture.assertCurrent,
-          headers: capture.contextKey
-            ? { "X-Kawave-Business-Context": capture.contextKey }
-            : undefined,
-        })
-        await verifyArtifactBlob(blob, result)
-        capture.assertCurrent()
-        requestPdfDownload(
-          blob,
-          `${document.doc_number}-${result.selection.paper}`
-        )
-        setNotice(
-          "Verified PDF download requested. Artifact bytes preserve this issued snapshot."
-        )
-      } catch (failure) {
-        setDownloadError(failure)
-      }
-    } else {
-      capture.assertCurrent()
-      setSendOpen(false)
-      setNotice(
-        `${deliveryStatusLabel(result)}. PDF preparation, provider acceptance and receipt are separate states.`
-      )
-      await client.invalidateQueries({
-        queryKey: businessQueryKey(["document-deliveries", document.id]),
-      })
-    }
-  }
-  async function request(kind: Operation["kind"]) {
+  // One reviewed operation at a time: the PDF and email requests lock each
+  // other while pending or uncertain, and a conflict on either needs a refresh.
+  const frozen = pdf.frozen || delivery.frozen
+  const needsReview = pdf.needsReview || delivery.needsReview
+  const commandError = delivery.error ?? pdf.error
+  const notice = sendNotice || pdf.notice
+  const snapshotAvailable = pdf.snapshotAvailable
+
+  async function requestDelivery() {
     if (!document.render_document || !document.render_document_sha256) return
     const capture = sessionRuntime.capture()
     setValidation(null)
-    setDownloadError(null)
-    setNotice("")
-    if (command.uncertain) {
-      await complete(await command.retry(), capture)
-      return
+    pdf.clearMessages()
+    setSendNotice("")
+    let result: Awaited<ReturnType<typeof delivery.run>>
+    if (delivery.uncertain) {
+      result = await delivery.retry()
+    } else {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        setValidation("Enter the recipient email before queuing delivery.")
+        return
+      }
+      result = await delivery.run({
+        expected_snapshot_version: document.render_document.snapshot_version,
+        selection,
+        idempotency_key: newIdempotencyKey("document-delivery"),
+        recipient: {
+          email: email.trim(),
+          display_name: name.trim() || null,
+        },
+      })
     }
-    if (
-      kind === "delivery" &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-    ) {
-      setValidation("Enter the recipient email before queuing delivery.")
-      return
-    }
-    const body = {
-      expected_snapshot_version: document.render_document.snapshot_version,
-      selection,
-      idempotency_key: newIdempotencyKey(`document-${kind}`),
-    }
-    const operation: Operation =
-      kind === "artifact"
-        ? { kind, body }
-        : {
-            kind,
-            body: {
-              ...body,
-              recipient: {
-                email: email.trim(),
-                display_name: name.trim() || null,
-              },
-            },
-          }
-    await complete(await command.run(operation), capture)
+    if (!result) return
+    capture.assertCurrent()
+    setSendOpen(false)
+    setSendNotice(
+      `${deliveryStatusLabel(result)}. PDF preparation, provider acceptance and receipt are separate states.`
+    )
+    await client.invalidateQueries({
+      queryKey: documentDeliveriesQueryKey(document.id),
+    })
   }
-  const snapshotAvailable = Boolean(
-    document.render_document && document.render_document_sha256
-  )
+
   return (
     <Card>
       <CardHeader>
@@ -175,21 +120,21 @@ export function DocumentDeliveryPanel({
             optional for walk-in sales. Current contact profiles do not change
             past documents.
           </p>
-          {command.error ? (
+          {commandError ? (
             <ErrorAlert
-              error={command.error}
+              error={commandError}
               recovery={
-                command.uncertain
+                pdf.uncertain || delivery.uncertain
                   ? "The response is uncertain. Retry preserves the original document, recipient, selection and request key."
-                  : command.needsReview
+                  : needsReview
                     ? "Refresh and review the current document before continuing."
                     : undefined
               }
             />
           ) : null}
-          {downloadError ? (
+          {pdf.downloadError ? (
             <ErrorAlert
-              error={downloadError}
+              error={pdf.downloadError}
               title="PDF download unavailable"
             />
           ) : null}
@@ -198,22 +143,23 @@ export function DocumentDeliveryPanel({
               {notice}
             </p>
           ) : null}
-          {command.needsReview ? (
+          {needsReview ? (
             <Button
               variant="outline"
               onClick={async () => {
                 try {
                   await onReload()
-                  command.reviewed()
+                  pdf.reviewed()
+                  delivery.reviewed()
                 } catch (failure) {
-                  setDownloadError(failure)
+                  pdf.setDownloadError(failure)
                 }
               }}
             >
               Refresh document for review
             </Button>
           ) : null}
-          <fieldset disabled={command.frozen} className="flex flex-wrap gap-4">
+          <fieldset disabled={frozen} className="flex flex-wrap gap-4">
             <Field>
               <FieldLabel htmlFor="artifact-template">PDF style</FieldLabel>
               <NativeSelect
@@ -262,15 +208,19 @@ export function DocumentDeliveryPanel({
                 variant="outline"
                 disabled={
                   !snapshotAvailable ||
-                  command.pending ||
-                  command.needsReview ||
-                  (command.uncertain && sendOpen)
+                  pdf.pending ||
+                  needsReview ||
+                  delivery.frozen
                 }
-                onClick={() => void request("artifact")}
+                onClick={() => {
+                  setValidation(null)
+                  setSendNotice("")
+                  void pdf.download(selection)
+                }}
               >
-                {command.pending && !sendOpen
+                {pdf.pending
                   ? "Preparing…"
-                  : command.uncertain && !sendOpen
+                  : pdf.uncertain
                     ? "Retry original PDF request"
                     : "Download verified PDF"}
               </Button>
@@ -278,9 +228,7 @@ export function DocumentDeliveryPanel({
             {canSend ? (
               <Button
                 variant="outline"
-                disabled={
-                  !snapshotAvailable || command.frozen || command.needsReview
-                }
+                disabled={!snapshotAvailable || frozen || needsReview}
                 onClick={() => setSendOpen(true)}
               >
                 Review email delivery
@@ -293,48 +241,11 @@ export function DocumentDeliveryPanel({
               requesting an artifact.
             </p>
           ) : null}
-          {canSend ? (
-            <>
-              {query.isPending ? (
-                <LoadingBlock label="Loading delivery records" />
-              ) : query.isError ? (
-                <ErrorAlert
-                  error={query.error}
-                  title="Delivery records unavailable"
-                  onRetry={() => void query.refetch()}
-                />
-              ) : query.data.length ? (
-                <ul className="flex flex-col gap-3">
-                  {query.data.map((delivery) => (
-                    <li key={delivery.id}>
-                      <DeliveryRecord
-                        delivery={delivery}
-                        onChanged={async () => {
-                          const latest = await query.refetch()
-                          if (latest.error) throw latest.error
-                        }}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm">
-                  No email delivery requests are recorded.
-                </p>
-              )}
-              <Button
-                variant="outline"
-                disabled={query.isFetching}
-                onClick={() => void query.refetch()}
-              >
-                Refresh deliveries
-              </Button>
-            </>
-          ) : null}
+          {canSend ? <DeliveryRecords documentId={document.id} /> : null}
           <Dialog
             open={sendOpen}
             onOpenChange={(open) => {
-              if (!command.frozen) setSendOpen(open)
+              if (!delivery.frozen) setSendOpen(open)
             }}
           >
             <DialogContent>
@@ -347,7 +258,7 @@ export function DocumentDeliveryPanel({
                   reconciliation.
                 </DialogDescription>
               </DialogHeader>
-              {command.error ? <ErrorAlert error={command.error} /> : null}
+              {delivery.error ? <ErrorAlert error={delivery.error} /> : null}
               {validation ? (
                 <p role="alert" className="text-sm text-destructive">
                   {validation}
@@ -363,7 +274,7 @@ export function DocumentDeliveryPanel({
                     type="email"
                     value={email}
                     maxLength={254}
-                    disabled={command.frozen}
+                    disabled={delivery.frozen}
                     onChange={(event) => setEmail(event.target.value)}
                   />
                 </Field>
@@ -375,7 +286,7 @@ export function DocumentDeliveryPanel({
                     id="document-recipient-name"
                     value={name}
                     maxLength={256}
-                    disabled={command.frozen}
+                    disabled={delivery.frozen}
                     onChange={(event) => setName(event.target.value)}
                   />
                 </Field>
@@ -394,18 +305,18 @@ export function DocumentDeliveryPanel({
               <DialogFooter>
                 <Button
                   variant="outline"
-                  disabled={command.frozen}
+                  disabled={delivery.frozen}
                   onClick={() => setSendOpen(false)}
                 >
                   Back
                 </Button>
                 <Button
-                  disabled={command.pending || command.needsReview}
-                  onClick={() => void request("delivery")}
+                  disabled={delivery.pending || needsReview}
+                  onClick={() => void requestDelivery()}
                 >
-                  {command.pending
+                  {delivery.pending
                     ? "Queuing…"
-                    : command.uncertain
+                    : delivery.uncertain
                       ? "Retry original email request"
                       : "Queue email"}
                 </Button>
@@ -415,134 +326,5 @@ export function DocumentDeliveryPanel({
         </div>
       </CardContent>
     </Card>
-  )
-}
-function DeliveryRecord({
-  delivery,
-  onChanged,
-}: {
-  delivery: DocumentDelivery
-  onChanged: () => Promise<void>
-}) {
-  const [open, setOpen] = useState(false)
-  const [reason, setReason] = useState("")
-  const command = useRetainedCommand(
-    (body: {
-      expected_delivery_version: number
-      idempotency_key: string
-      reason: string
-    }) => retryDocumentDelivery(delivery.document_id, delivery.id, body)
-  )
-  return (
-    <div className="flex flex-col gap-2 text-sm">
-      <Badge variant="outline">{deliveryStatusLabel(delivery)}</Badge>
-      <p className="break-all">
-        {delivery.recipient.display_name
-          ? `${delivery.recipient.display_name} · `
-          : ""}
-        {delivery.recipient.email}
-      </p>
-      <p className="text-muted-foreground">
-        {delivery.attempts} / {delivery.max_attempts} attempts ·{" "}
-        {new Date(delivery.updated_at).toLocaleString()}
-      </p>
-      {delivery.status === "uncertain" ? (
-        <p>
-          Do not resend automatically. Reconcile the recorded request with the
-          provider before another send.
-        </p>
-      ) : null}
-      {deliveryCanRetry(delivery) ? (
-        <Button variant="outline" onClick={() => setOpen(true)}>
-          Review delivery retry
-        </Button>
-      ) : null}
-      <Dialog
-        open={open}
-        onOpenChange={(value) => {
-          if (!command.frozen) setOpen(value)
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Retry this delivery</DialogTitle>
-            <DialogDescription>
-              The server rechecks current authority, state, limits and the
-              original recipient. This does not change the document or create a
-              new recipient.
-            </DialogDescription>
-          </DialogHeader>
-          {command.error ? (
-            <ErrorAlert
-              error={command.error}
-              recovery="Reload the latest delivery before another action."
-            />
-          ) : null}
-          {command.needsReview ? (
-            <Button
-              variant="outline"
-              onClick={async () => {
-                try {
-                  await onChanged()
-                  command.reviewed()
-                  setOpen(false)
-                } catch {
-                  // The records query shows the refresh error; do not unlock review.
-                }
-              }}
-            >
-              Reload delivery for review
-            </Button>
-          ) : null}
-          <Field>
-            <FieldLabel htmlFor={`delivery-reason-${delivery.id}`}>
-              Reason
-            </FieldLabel>
-            <Textarea
-              id={`delivery-reason-${delivery.id}`}
-              value={reason}
-              maxLength={1000}
-              disabled={command.frozen}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </Field>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={command.frozen}
-              onClick={() => setOpen(false)}
-            >
-              Back
-            </Button>
-            <Button
-              disabled={
-                command.pending ||
-                command.needsReview ||
-                (!command.uncertain && !reason.trim())
-              }
-              onClick={async () => {
-                const result = command.uncertain
-                  ? await command.retry()
-                  : await command.run({
-                      expected_delivery_version: delivery.version,
-                      idempotency_key: newIdempotencyKey("delivery-retry"),
-                      reason: reason.trim(),
-                    })
-                if (result) {
-                  setOpen(false)
-                  await onChanged().catch(() => undefined)
-                }
-              }}
-            >
-              {command.pending
-                ? "Working…"
-                : command.uncertain
-                  ? "Retry original command"
-                  : "Confirm retry"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
   )
 }
