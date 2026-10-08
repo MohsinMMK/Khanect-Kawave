@@ -19,6 +19,7 @@ import type {
   DevicePage,
   DueQueueRow,
   DeviceWarrantyView,
+  DocumentSettingsPatch,
   AdjustmentSummary,
   DocumentSummary,
   DocumentPage,
@@ -171,6 +172,70 @@ export function patchSettings(body: {
   capabilities?: RetailCapabilities
 }) {
   return apiRequest<ShopSettings>("PATCH", "/api/settings", { body })
+}
+
+/** Owner/accountant "Invoices & quotes" settings; 409 `version_conflict` when stale. */
+export function patchDocumentSettings(body: DocumentSettingsPatch) {
+  return apiRequest<ShopSettings>("PATCH", "/api/settings/documents", { body })
+}
+
+/** Owner/accountant logo upload: PNG/JPEG/WebP base64 (no data: prefix), ≤256 KiB, no SVG. */
+export function uploadBusinessLogo(body: {
+  expected_version: number
+  logo_base64: string
+  logo_mime: "image/png" | "image/jpeg" | "image/webp"
+}) {
+  return apiRequest<ShopSettings>("POST", "/api/settings/logo", { body })
+}
+
+/** Clears the current logo; issued documents keep their frozen asset. */
+export function removeBusinessLogo(expectedVersion: number) {
+  return apiRequest<ShopSettings>("DELETE", "/api/settings/logo", {
+    body: { expected_version: expectedVersion },
+  })
+}
+
+/** Current logo bytes (staff cookie). Append `?v=${logo.sha256}` to bust caches. */
+export function businessLogoUrl() {
+  return "/api/settings/logo"
+}
+
+/** An immutable logo asset, e.g. the one frozen in an issued invoice. */
+export function businessLogoAssetUrl(assetId: string) {
+  return `/api/business-logos/${encodeURIComponent(assetId)}`
+}
+
+/**
+ * Logo frozen in the customer's quote revision, via the link's bearer token
+ * (anonymous; never a staff cookie). Returns null when the revision has none.
+ */
+export async function fetchCustomerQuoteLogo(
+  business: string,
+  quoteId: string,
+  token: string,
+  signal?: AbortSignal
+): Promise<Blob | null> {
+  const response = await fetch(
+    `/api/public/businesses/${encodeURIComponent(business)}/quotes/${encodeURIComponent(quoteId)}/logo`,
+    {
+      method: "GET",
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      signal,
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  )
+  if (response.status === 404) return null
+  const type = response.headers.get("Content-Type") ?? ""
+  if (!response.ok || !/^image\/(png|jpeg|webp)$/.test(type)) {
+    throw new ApiRequestError(
+      "The quotation logo is unavailable.",
+      response.status,
+      "quote_logo_unavailable"
+    )
+  }
+  return response.blob()
 }
 
 export function fetchInventoryLocations() {

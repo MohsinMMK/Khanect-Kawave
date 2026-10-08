@@ -5,6 +5,7 @@ import type {
   DocumentDelivery,
 } from "./document-delivery"
 import type { RenderDocument } from "./render-document"
+import type { RenderIssuerPresentation } from "./types"
 export type QuoteParty = {
   contact_name?: string | null
   display_name: string
@@ -37,6 +38,8 @@ export type QuoteSnapshot = {
   gross: string
   discount: string
   net: string
+  /** Payment details, footer, return policy and logo frozen with this revision (0079). */
+  issuer_presentation?: RenderIssuerPresentation | null
 }
 export type QuoteRevision = {
   render_document: RenderDocument

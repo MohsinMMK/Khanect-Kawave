@@ -1,4 +1,4 @@
-import type { PartyEntityType } from "./types"
+import type { PartyEntityType, RenderIssuerPresentation } from "./types"
 
 /** Frozen S2 document-contract v1; live settlement/capability/delivery states are separate. */
 export type DocumentIdentity = {
@@ -73,6 +73,8 @@ export type RenderDocument = {
     customer_reference?: string | null
     customer_notes?: string | null
   } | null
+  /** Frozen payment details, footer, return policy and logo (0079); absent when unset. */
+  issuer_presentation?: RenderIssuerPresentation | null
   /** S2 frozen date v1: absent/null on old snapshots; never derive from issued_at. */
   transaction_date?: string | null
   transaction_date_source?: "explicit" | "server_today" | null

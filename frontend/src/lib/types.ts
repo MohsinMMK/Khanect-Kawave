@@ -59,6 +59,75 @@ export type ShopSettings = {
   warranty_terms_text: string
   warranty_duration_days: number | null
   updated_at: string
+  /** Invoices & quotes settings (0078). UI prefill for Valid until (days, 1–365). */
+  quote_validity_days?: number | null
+  /** UI prefill for new invoice customer notes (≤2000). */
+  invoice_default_notes?: string | null
+  /** UI prefill for offered quote terms (≤4000). */
+  quote_default_terms?: string | null
+  /** Bank/payment instructions frozen into new invoices and quotes (≤2000). */
+  payment_details_text?: string | null
+  /** Thank-you/footer line frozen into new invoices and quotes (≤500). */
+  receipt_footer_text?: string | null
+  /** Return policy frozen into new invoices and quotes (≤2000). */
+  return_policy_text?: string | null
+  /** Simple receipt also shows customer reference/notes (frozen per sale). */
+  receipt_shows_reference_notes?: boolean
+  /** Null keeps `KW-SI-00000042`; set → `{prefix}-00000042` for new sale invoices. */
+  invoice_number_prefix?: string | null
+  /** Null keeps `QT-000042`; set → `{prefix}-000042` for new quotations. */
+  quote_number_prefix?: string | null
+  /** Current business logo (0079); bytes via `businessLogoUrl()`. */
+  logo?: BusinessLogo | null
+}
+
+export type BusinessLogo = {
+  asset_id: string
+  sha256: string
+  mime: "image/png" | "image/jpeg" | "image/webp"
+  byte_size: number
+  width: number | null
+  height: number | null
+  uploaded_at: string
+}
+
+/** `PATCH /api/settings/documents`: omit to keep, `null`/blank to clear. */
+export type DocumentSettingsPatch = {
+  expected_version: number
+  quote_validity_days?: number | null
+  invoice_default_notes?: string | null
+  quote_default_terms?: string | null
+  payment_details_text?: string | null
+  receipt_footer_text?: string | null
+  return_policy_text?: string | null
+  receipt_shows_reference_notes?: boolean
+  invoice_number_prefix?: string | null
+  quote_number_prefix?: string | null
+  document_template_default?: "simple" | "detailed"
+  document_paper_default?: "a4" | "a5" | "thermal"
+}
+
+/** Frozen logo reference inside an issued invoice or quote revision. */
+export type RenderLogo = {
+  asset_id: string
+  sha256: string
+  mime: "image/png" | "image/jpeg" | "image/webp"
+  width?: number
+  height?: number
+}
+
+/**
+ * Business presentation frozen at sale issue / quote revision freeze (0079).
+ * Absent when nothing was configured; members are omitted when unset. Never
+ * substitute current settings for an issued document.
+ */
+export type RenderIssuerPresentation = {
+  logo?: RenderLogo
+  payment_details?: string
+  footer_text?: string
+  return_policy?: string
+  /** Sales only: Simple receipt shows customer reference and notes. */
+  receipt_shows_reference_notes?: boolean
 }
 
 export type RetailCapabilities = {
