@@ -348,7 +348,7 @@ describe("ItemSearchField", () => {
       .mockResolvedValueOnce({
         items: [
           phoneUnit("unit-1", "990000000000010"),
-          phoneUnit("other", "990000000000099", "tablet"),
+          phoneUnit("unit-3", "990000000000036"),
         ],
         next_cursor: "next",
       })
@@ -363,16 +363,34 @@ describe("ItemSearchField", () => {
 
     const picker = await screen.findByRole("dialog", { name: "Choose a unit" })
     expect(picker).toHaveTextContent("Phone 17 is sold by IMEI or serial")
-    const unit = await screen.findByRole("button", { name: /990000000000028/ })
+    // The server filters by model and availability before paging.
+    expect(fetchDevicePage).toHaveBeenCalledWith({
+      status: "available",
+      variant_id: "phone",
+      cursor: null,
+      limit: 100,
+    })
+    expect(
+      await screen.findByRole("button", { name: /990000000000036/ })
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: /990000000000010/ })
     ).not.toBeInTheDocument()
+    expect(screen.getByText("1+ available")).toBeInTheDocument()
+
+    // More than one page: Load more reads the next page with the cursor.
+    await user.click(screen.getByRole("button", { name: "Load more units" }))
+    const unit = await screen.findByRole("button", { name: /990000000000028/ })
+    expect(fetchDevicePage).toHaveBeenLastCalledWith({
+      status: "available",
+      variant_id: "phone",
+      cursor: "next",
+      limit: 100,
+    })
     expect(
-      screen.queryByRole("button", { name: /990000000000099/ })
+      screen.queryByRole("button", { name: "Load more units" })
     ).not.toBeInTheDocument()
-    expect(fetchDevicePage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: "available", cursor: "next" })
-    )
+    expect(screen.getByText("2 available")).toBeInTheDocument()
     expect(screen.queryByText(/Device tab/)).not.toBeInTheDocument()
 
     await user.click(unit)

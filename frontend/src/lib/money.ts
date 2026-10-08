@@ -139,6 +139,25 @@ export function multiplyMoneyByQuantity(
   return fromScaled(roundHalfAwayFromZero(product, 6, 2), 2)
 }
 
+/** A percent with at most 2 decimals (e.g. "10", "12.5"), or null. */
+export function parsePercent(value: string): string | null {
+  const canonical = parseStaffMoney(value)
+  return canonical && !canonical.startsWith("-") ? canonical : null
+}
+
+/**
+ * `amount × percent / 100`, rounded half away from zero to 2 decimals: the
+ * server's conversion of a line discount percent to money.
+ */
+export function percentOfMoney(amount: string, percent: string): string {
+  const rate = parsePercent(percent)
+  if (!isMoneyString(amount) || !rate) {
+    throw new Error("invalid amount or percent")
+  }
+  const product = toScaled(amount, 2) * toScaled(rate, 2)
+  return fromScaled(roundHalfAwayFromZero(product, 6, 2), 2)
+}
+
 export function addQuantity(left: string, right: string): string {
   if (!isQuantityString(left) || !isQuantityString(right)) {
     throw new Error("quantity must be a decimal string up to 4 places")

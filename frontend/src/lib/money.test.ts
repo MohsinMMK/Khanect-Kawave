@@ -8,7 +8,9 @@ import {
   isWholeQuantity,
   moneyEqual,
   multiplyMoneyByQuantity,
+  parsePercent,
   parseStaffMoney,
+  percentOfMoney,
   quantityGreater,
   subMoney,
   subQuantity,
@@ -60,5 +62,24 @@ describe("money strings", () => {
     expect(moneyEqual("050.00", "50.00")).toBe(true)
     expect(moneyEqual("50", "50.00")).toBe(true)
     expect(moneyEqual("50.001", "50.00")).toBe(false)
+  })
+})
+
+describe("line discount percent", () => {
+  it("parses non-negative percents with at most 2 decimals", () => {
+    expect(parsePercent("10")).toBe("10.00")
+    expect(parsePercent("12.5")).toBe("12.50")
+    expect(parsePercent("-1")).toBeNull()
+    expect(parsePercent("1.234")).toBeNull()
+    expect(parsePercent("")).toBeNull()
+  })
+
+  it("converts a percent to money with half-away rounding like the server", () => {
+    expect(percentOfMoney("100.00", "10")).toBe("10.00")
+    expect(percentOfMoney("33.33", "12.5")).toBe("4.17")
+    expect(percentOfMoney("0.05", "10")).toBe("0.01")
+    expect(percentOfMoney("0.04", "10")).toBe("0.00")
+    expect(percentOfMoney("250.00", "100")).toBe("250.00")
+    expect(() => percentOfMoney("10", "5")).toThrow()
   })
 })

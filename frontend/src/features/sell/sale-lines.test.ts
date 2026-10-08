@@ -6,12 +6,16 @@ import {
   buildSaleCommand,
   cartPreviewKey,
   editedLinePrice,
+  hasLineDiscounts,
   isStalePromotionPreview,
   lineAmount,
+  lineDiscountAmount,
+  lineNetAmount,
   promotionPreviewLines,
   saleCanPost,
   saleDraftGross,
   saleDraftNet,
+  saleLineDiscountTotal,
   saleReviewItems,
   toSaleLineInputs,
   type CartLine,
@@ -292,6 +296,175 @@ describe("sale command", () => {
       money: true,
     })
     expect(items[9].value).toBe("cash QAR 995.00")
+  })
+})
+
+describe("POS sale command stays identical (0081 editor fields)", () => {
+  const posInput = {
+    transactionDate: {},
+    idempotencyKey: "si-pos",
+    periodId: "period-1",
+    partyId: "customer-1",
+    memo: "",
+    discount: "0.00",
+    warrantyPolicyId: "",
+    promotionPreviewToken: "token-1",
+    manualDiscountReason: "",
+    creditOverrideReason: "",
+    lines: [device, packAccessory, service],
+    settlements: [{ method: "cash", amount: "1051.00", cash_session_id: null }],
+  }
+
+  it("serializes a POS command exactly as before line discounts and terms", () => {
+    const command = buildSaleCommand(posInput)
+    // Exact JSON (keys and order) of the pre-0081 POS command.
+    expect(JSON.stringify(command)).toBe(
+      JSON.stringify({
+        idempotency_key: "si-pos",
+        period_id: "period-1",
+        party_id: "customer-1",
+        memo: null,
+        discount_amount: "0.00",
+        warranty_policy_id: null,
+        promotion_preview_token: "token-1",
+        lines: [
+          { kind: "device", device_id: "device-1", unit_price: "1000.00" },
+          {
+            kind: "accessory",
+            variant_id: "variant-case",
+            quantity: "2",
+            unit_price: "15.50",
+            pack_version_id: "pack-1",
+          },
+          { kind: "service", service_id: "service-1", unit_price: "20.00" },
+        ],
+        settlements: [
+          { method: "cash", amount: "1051.00", cash_session_id: null },
+        ],
+      })
+    )
+    expect(
+      JSON.stringify(buildSaleCommand({ ...posInput, paymentTerms: null }))
+    ).toBe(JSON.stringify(command))
+  })
+
+  it("keeps the POS preview key, preview lines and review facts unchanged", () => {
+    expect(cartPreviewKey([device, accessory, service])).toBe(
+      "device:variant-phone:1000.00|accessory:variant-case:31.00|service:service-1:20.00"
+    )
+    for (const line of promotionPreviewLines([device, accessory, service])) {
+      expect(Object.keys(line)).toEqual(["item_kind", "item_id", "gross"])
+    }
+    expect(saleLineDiscountTotal([device, accessory, service])).toBe("0.00")
+    expect(hasLineDiscounts([device, accessory, service])).toBe(false)
+  })
+})
+
+describe("editor line discounts and terms", () => {
+  const discountedService: CartLine = { ...service, discount_percent: "10.00" }
+  const discountedAccessory: CartLine = {
+    ...accessory,
+    discount_amount: "1.00",
+  }
+
+  it("converts percents like the server and nets each line", () => {
+    expect(lineDiscountAmount(discountedService)).toBe("2.00")
+    expect(lineNetAmount(discountedService)).toBe("18.00")
+    expect(lineDiscountAmount(discountedAccessory)).toBe("1.00")
+    expect(lineNetAmount(discountedAccessory)).toBe("30.00")
+    expect(lineDiscountAmount(device)).toBe("0.00")
+    expect(
+      saleLineDiscountTotal([device, discountedAccessory, discountedService])
+    ).toBe("3.00")
+  })
+
+  it("replaces promotions with line discounts and combines the manual discount", () => {
+    const base = {
+      gross: "100.00",
+      promotionNet: "90.00",
+      promotionPending: false,
+      promotionError: false,
+    }
+    expect(saleDraftNet({ ...base, discount: "", lineDiscount: "10.00" })).toBe(
+      "90.00"
+    )
+    expect(
+      saleDraftNet({ ...base, discount: "5", lineDiscount: "10.00" })
+    ).toBe("85.00")
+    expect(saleDraftNet({ ...base, discount: "", lineDiscount: null })).toBe(
+      null
+    )
+  })
+
+  it("sends discounts on lines, previews and keys only where present", () => {
+    expect(toSaleLineInputs([discountedService, discountedAccessory])).toEqual([
+      {
+        kind: "service",
+        service_id: "service-1",
+        unit_price: "20.00",
+        discount_percent: "10.00",
+      },
+      {
+        kind: "accessory",
+        variant_id: "variant-case",
+        quantity: "2",
+        unit_price: "15.50",
+        discount_amount: "1.00",
+      },
+    ])
+    expect(promotionPreviewLines([discountedService])).toEqual([
+      {
+        item_kind: "service",
+        item_id: "service-1",
+        gross: "20.00",
+        discount_percent: "10.00",
+      },
+    ])
+    expect(cartPreviewKey([discountedService, discountedAccessory])).toBe(
+      "service:service-1:20.00:p10.00|accessory:variant-case:31.00:d1.00"
+    )
+  })
+
+  it("adds exactly one payment-terms field and lists line discounts in review", () => {
+    const input = {
+      transactionDate: {},
+      idempotencyKey: "si-2",
+      periodId: "period-1",
+      partyId: "customer-1",
+      memo: "",
+      discount: "0.00",
+      warrantyPolicyId: "",
+      promotionPreviewToken: "token-1",
+      manualDiscountReason: "",
+      creditOverrideReason: "",
+      lines: [discountedService],
+      settlements: [],
+    }
+    const days = buildSaleCommand({
+      ...input,
+      paymentTerms: { payment_terms_days: 45 },
+    })
+    expect(days).toMatchObject({ payment_terms_days: 45 })
+    expect(days).not.toHaveProperty("due_on")
+    const date = buildSaleCommand({
+      ...input,
+      paymentTerms: { due_on: "2026-11-14" },
+    })
+    expect(date).toMatchObject({ due_on: "2026-11-14" })
+    expect(date).not.toHaveProperty("payment_terms_days")
+    expect(
+      buildSaleCommand({ ...input, paymentTerms: { payment_terms_days: 0 } })
+    ).toMatchObject({ payment_terms_days: 0 })
+    const items = saleReviewItems(days, {
+      reviewDate: "Today",
+      periodLabel: "October",
+      customerLabel: "Maya",
+      lines: [discountedService],
+      draftGross: "20.00",
+      draftNet: "18.00",
+      tenderTotal: "18.00",
+    })
+    expect(items[4].value).toBe("1 × QAR 20.00 · line discount QAR 2.00 (10%)")
   })
 })
 

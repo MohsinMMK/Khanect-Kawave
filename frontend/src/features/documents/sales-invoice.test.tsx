@@ -837,3 +837,36 @@ describe("frozen issuer presentation (0079)", () => {
     expect(facts).toHaveTextContent("NotesCall first.")
   })
 })
+
+describe("invoice terms override and line discounts (0081)", () => {
+  it("prints a frozen line discount under the price and says when terms were changed", async () => {
+    const document = frozenInvoice()
+    const snapshot = document.render_document!
+    snapshot.lines[0] = {
+      ...snapshot.lines[0],
+      net_amount: "18.90",
+      line_discount_amount: "2.10",
+      line_discount_percent: "10.00",
+    }
+    snapshot.terms = {
+      payment_terms_days: 45,
+      due_on: "2026-10-28",
+      provenance: "invoice_override",
+    }
+    const paper = render(
+      <CustomerInvoice document={document} template="detailed" />
+    )
+    expect(
+      screen.getByText("Line discount −QAR 2.10 (10%)")
+    ).toBeInTheDocument()
+    expect(paper.container).toHaveTextContent("QAR 18.90")
+    paper.unmount()
+
+    await renderScreen(document)
+    expect(
+      screen.getByRole("region", { name: "Invoice facts" })
+    ).toHaveTextContent(
+      "Due 28 Oct 2026 · 45-day terms (changed for this invoice)"
+    )
+  })
+})

@@ -302,6 +302,66 @@ describe("QuoteEditorPage", () => {
     await waitFor(() => expect(autosaveStatus()).toBe("saved"))
   })
 
+  it("shows saved device lines as product and variant with the unit's IMEI", async () => {
+    const item: SalesWorkItem = {
+      ...draftQuote(),
+      lines: [
+        {
+          ...draftQuote().lines[0],
+          id: "line-device",
+          kind: "device",
+          device_id: "device-7",
+          variant_id: "variant-phone",
+          product_name: "iPhone 15",
+          item_name: "256 GB Black",
+          sku: "IP15-256-BLK",
+          base_unit_symbol: null,
+          quantity: "1.0000",
+          unit_price: "3000.00",
+          line_amount: "3000.00",
+          current_unit_price: "3000.00",
+        },
+      ],
+    }
+    const deviceReads: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.endsWith("/api/devices/device-7")) {
+          deviceReads.push(url)
+          return json({
+            id: "device-7",
+            variant_id: "variant-phone",
+            condition_at_acquisition: "new",
+            status: "available",
+            identifiers: [
+              {
+                id: "i-7",
+                identifier_type: "imei",
+                value: "356000000000777",
+                manufacturer_scope: null,
+              },
+            ],
+          })
+        }
+        if (url.includes("/api/sales-work/page")) return page([])
+        return json([])
+      })
+    )
+    renderQuotes("/quotes/work-1")
+    const table = await screen.findByRole("table", { name: "Line items" })
+    expect(
+      within(table).getByText("iPhone 15 · 256 GB Black")
+    ).toBeInTheDocument()
+    expect(
+      await within(table).findByText("356000000000777")
+    ).toBeInTheDocument()
+    expect(within(table).queryByText("IP15-256-BLK")).not.toBeInTheDocument()
+    expect(deviceReads).toHaveLength(1)
+  })
+
   it("reviews a conflicting save and retries on the reloaded version", async () => {
     const item = draftQuote()
     const puts: { expected_version: number }[] = []

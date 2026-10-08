@@ -3,8 +3,9 @@
  * sold once, so device lines are never copied: staff scan new units. The
  * customer, accessory and service lines (quantity and unit price) and the
  * customer-visible notes are copied; the customer reference (PO) and the
- * internal memo are cleared, and a manual discount is not copied (promotions
- * are chosen again for the new invoice). Copied prices are rechecked when the new draft
+ * internal memo are cleared, and neither the manual discount, line discounts
+ * nor changed payment terms are copied (promotions and the customer's terms
+ * apply again to the new invoice). Copied prices are rechecked when the new draft
  * loads: one that differs from today's saved price needs confirmation.
  */
 import type {
@@ -96,7 +97,13 @@ export function duplicateInvoiceFromDraft(
   const source = content.lines ?? []
   const lines = source
     .filter((line) => line.kind !== "device")
-    .map((line) => ({ ...line, client_line_id: newLineId() }))
+    // Line discounts, like the manual discount, are not copied.
+    .map(
+      ({ discount_amount: _amount, discount_percent: _percent, ...line }) => ({
+        ...line,
+        client_line_id: newLineId(),
+      })
+    )
   return {
     content: {
       party_id: content.party_id ?? null,

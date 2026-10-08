@@ -17,7 +17,10 @@ import type {
   VariantUnitProfile,
 } from "@/lib/types"
 import { transactionUnitPriceSource } from "@/features/sell/sale-lines"
-import type { InvoiceEditorLine } from "./invoice-editor-model"
+import {
+  invoiceLineDiscountFields,
+  type InvoiceEditorLine,
+} from "./invoice-editor-model"
 
 export type DraftCatalog = {
   variants: readonly (SellVariant | Variant)[]
@@ -92,6 +95,7 @@ async function hydrateLine(
     price_needs_confirmation: false,
     price_basis: unitPrice,
     attention: null,
+    ...invoiceLineDiscountFields(line),
   }
 
   if (line.kind === "device") {

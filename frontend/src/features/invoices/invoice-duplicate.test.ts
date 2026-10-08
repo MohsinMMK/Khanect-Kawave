@@ -107,6 +107,36 @@ describe("duplicateInvoiceFromDraft", () => {
     ])
     expect(copy.content.lines?.[0].client_line_id).not.toBe("b")
   })
+
+  it("copies neither line discounts nor changed payment terms", () => {
+    const copy = duplicateInvoiceFromDraft({
+      party_id: "customer-1",
+      payment_terms_days: 45,
+      lines: [
+        {
+          client_line_id: "b",
+          kind: "service",
+          service_id: "s1",
+          unit_price: "100.00",
+          discount_percent: "10.00",
+        },
+        {
+          client_line_id: "c",
+          kind: "accessory",
+          variant_id: "v1",
+          quantity: "1",
+          unit_price: "50.00",
+          discount_amount: "5.00",
+        },
+      ],
+    })
+    expect(copy.content).not.toHaveProperty("payment_terms_days")
+    expect(copy.content).not.toHaveProperty("due_on")
+    for (const line of copy.content.lines ?? []) {
+      expect(line).not.toHaveProperty("discount_amount")
+      expect(line).not.toHaveProperty("discount_percent")
+    }
+  })
 })
 
 describe("duplicate helpers", () => {

@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import {
   buildSaleCommand,
+  hasLineDiscounts,
   isStalePromotionPreview,
   saleCanPost,
   saleReviewItems,
@@ -39,7 +40,7 @@ import { useAuth } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { INVOICE_DRAFT_POSTING_REJECTIONS } from "@/lib/invoice-drafts"
-import { moneyEqual } from "@/lib/money"
+import { moneyEqual, moneyPositive } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import {
@@ -53,12 +54,22 @@ import type { TransactionDateInput } from "@/lib/transaction-date"
 import type { DocumentView } from "@/lib/types"
 import { newInvoiceLink } from "./invoice-links"
 import { PostedInvoiceActions } from "./posted-invoice-actions"
-import type { InvoiceEditorState } from "./invoice-editor-model"
+import {
+  invoiceTermsOverride,
+  type InvoiceEditorState,
+} from "./invoice-editor-model"
+import {
+  invoiceTermsError,
+  plannedInvoiceTerms,
+  plannedTermsText,
+} from "./invoice-terms"
 
 /** Live totals from the editor's shared sale totals hook. */
 export type InvoiceReviewTotals = {
   draftGross: string | null
   draftNet: string | null
+  /** Total staff line discounts ("0.00" for none). */
+  lineDiscount?: string | null
   cartSettled: boolean
   promotionToken: string | null | undefined
   promotionPending: boolean
@@ -80,6 +91,7 @@ export function InvoiceReviewSheet({
   lines,
   customerLabel,
   customerHasOverdue,
+  customerTermsDays = null,
   totals,
   onPosted,
   onRejected,
@@ -93,6 +105,8 @@ export function InvoiceReviewSheet({
   lines: readonly CartLine[]
   customerLabel: string | undefined
   customerHasOverdue: boolean
+  /** The customer's effective terms in days; null for a walk-in invoice. */
+  customerTermsDays?: number | null
   totals: InvoiceReviewTotals
   onPosted: (document: DocumentView) => void
   onRejected: (error: unknown) => void
@@ -157,21 +171,40 @@ export function InvoiceReviewSheet({
   const tenderTotal = settlementsDraftTotal(settlement, true)
   const hasOnAccount = Boolean(settlement.on_account.trim())
   const zeroNet = totals.draftNet === "0.00"
-  const canPost = saleCanPost({
-    transactionDateCanPost: transactionDate.canPost,
-    periodId,
-    lines,
-    draftNet: totals.draftNet,
-    cartSettled: totals.cartSettled,
-    promotionToken: totals.promotionToken,
-    promotionPending: totals.promotionPending,
-    promotionError: totals.promotionError,
-    promotionReviewRequired: promotionChanged,
-    settlement,
-    tenderTotal,
-    partyId,
-    pendingPartyId: null,
-  })
+  const lineDiscounts = hasLineDiscounts(lines)
+  const staffDiscounted =
+    lineDiscounts || moneyPositive(state.discount.trim() || "0.00")
+  // Terms follow the transaction date chosen here (Qatar business date).
+  const invoiceDate =
+    transactionDate.state.effectiveDate ??
+    transactionDate.rules?.businessToday ??
+    null
+  const customerInvoice = Boolean(partyId) && customerTermsDays !== null
+  const termsError = customerInvoice
+    ? invoiceTermsError(state.terms, invoiceDate)
+    : null
+  const termsText = customerInvoice
+    ? plannedTermsText(
+        plannedInvoiceTerms(customerTermsDays ?? 0, state.terms, invoiceDate)
+      )
+    : null
+  const canPost =
+    !termsError &&
+    saleCanPost({
+      transactionDateCanPost: transactionDate.canPost,
+      periodId,
+      lines,
+      draftNet: totals.draftNet,
+      cartSettled: totals.cartSettled,
+      promotionToken: totals.promotionToken,
+      promotionPending: totals.promotionPending,
+      promotionError: totals.promotionError,
+      promotionReviewRequired: promotionChanged,
+      settlement,
+      tenderTotal,
+      partyId,
+      pendingPartyId: null,
+    })
   const locked = posting.isPending || posting.uncertain
   const periodLabel = periods.data?.find((item) => item.id === periodId)?.name
 
@@ -185,13 +218,16 @@ export function InvoiceReviewSheet({
       discount: state.discount,
       warrantyPolicyId: state.warranty_policy_id,
       promotionPreviewToken: totals.promotionToken ?? null,
-      manualDiscountReason: books ? state.manual_discount_reason : "",
+      // The server rejects a reason when line discounts replace promotions.
+      manualDiscountReason:
+        books && !lineDiscounts ? state.manual_discount_reason : "",
       creditOverrideReason:
         hasOnAccount && user?.role === "owner" ? creditOverrideReason : "",
       lines,
       settlements: buildSettlements(settlement, true),
       customerReference: state.customer_reference,
       customerNotes: state.customer_notes,
+      paymentTerms: invoiceTermsOverride(state),
       draftLink,
     })
   }
@@ -207,6 +243,16 @@ export function InvoiceReviewSheet({
         draftNet: totals.draftNet ?? "0.00",
         tenderTotal: tenderTotal ?? "0.00",
       }),
+      ...(lineDiscounts && totals.lineDiscount
+        ? [
+            {
+              label: "Line discounts",
+              value: totals.lineDiscount,
+              money: true,
+            },
+          ]
+        : []),
+      ...(termsText ? [{ label: "Payment terms", value: termsText }] : []),
       {
         label: "Customer reference",
         value: command.customer_reference ?? "None",
@@ -266,19 +312,21 @@ export function InvoiceReviewSheet({
     onOpenChange(false)
   }
 
-  const paymentHint = !periodId
-    ? "Choose an open period."
-    : hasOnAccount && !partyId
-      ? "On-account invoices need a customer. Close this review and choose one."
-      : lines.some((line) => line.price_needs_confirmation)
-        ? "Confirm changed prices in the editor first."
-        : totals.draftNet &&
-            tenderTotal &&
-            !moneyEqual(totals.draftNet, tenderTotal)
-          ? `Payment must equal QAR ${totals.draftNet}.`
-          : zeroNet
-            ? "Choose an open period."
-            : "Record how the invoice is paid; the amounts must equal the total."
+  const paymentHint = termsError
+    ? `Payment terms: ${termsError}`
+    : !periodId
+      ? "Choose an open period."
+      : hasOnAccount && !partyId
+        ? "On-account invoices need a customer. Close this review and choose one."
+        : lines.some((line) => line.price_needs_confirmation)
+          ? "Confirm changed prices in the editor first."
+          : totals.draftNet &&
+              tenderTotal &&
+              !moneyEqual(totals.draftNet, tenderTotal)
+            ? `Payment must equal QAR ${totals.draftNet}.`
+            : zeroNet
+              ? "Choose an open period."
+              : "Record how the invoice is paid; the amounts must equal the total."
 
   return (
     <FormSheet
@@ -393,6 +441,18 @@ export function InvoiceReviewSheet({
                   idPrefix="invoice"
                   pending={locked}
                 />
+                {termsText ? (
+                  <div className="flex flex-col gap-1 text-sm">
+                    <span className="font-medium">Payment terms</span>
+                    <span>{termsText}</span>
+                    {termsError ? (
+                      <p role="alert" className="text-destructive">
+                        {termsError} Close this review and change the due date,
+                        or choose another transaction date.
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 {customerHasOverdue ? (
                   <Alert variant="warning">
                     <AlertTitle>Customer has overdue receivables</AlertTitle>
@@ -404,7 +464,8 @@ export function InvoiceReviewSheet({
                 ) : null}
                 {zeroNet ? (
                   <p className="text-sm text-foreground/80">
-                    Promotion covers the full invoice. No payment is needed.
+                    {staffDiscounted ? "Discounts cover" : "Promotion covers"}{" "}
+                    the full invoice. No payment is needed.
                   </p>
                 ) : (
                   <SettlementFields

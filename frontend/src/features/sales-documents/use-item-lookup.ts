@@ -180,37 +180,24 @@ export function itemSuggestions(
   return [...variantSuggestions, ...serviceSuggestions].slice(0, limit)
 }
 
-/** Available-device pages read for one unit picker (100 devices each). */
-export const UNIT_PICKER_PAGE_LIMIT = 20
-const UNIT_PICKER_PAGE_SIZE = 100
-
-export type AvailableUnits = {
-  units: DeviceView[]
-  /** More available devices exist beyond the pages read. */
-  truncated: boolean
-}
+/** Available devices per unit-picker page (the device API maximum). */
+export const UNIT_PICKER_PAGE_SIZE = 100
 
 /**
- * Available devices of one serialized model. The device API filters by
- * status but not by model, so this pages the available devices and keeps
- * the model's units, stopping after `UNIT_PICKER_PAGE_LIMIT` pages.
+ * One page of available devices of a serialized model, filtered by the
+ * server (`variant_id` and `status=available` before paging, 0081). Pass
+ * the returned cursor to read the next page.
  */
-export async function fetchAvailableUnits(
-  variantId: string
-): Promise<AvailableUnits> {
-  const units: DeviceView[] = []
-  let cursor: string | null = null
-  for (let page = 0; page < UNIT_PICKER_PAGE_LIMIT; page += 1) {
-    const result = await fetchDevicePage({
-      status: "available",
-      cursor,
-      limit: UNIT_PICKER_PAGE_SIZE,
-    })
-    units.push(...result.items.filter((item) => item.variant_id === variantId))
-    if (!result.next_cursor) return { units, truncated: false }
-    cursor = result.next_cursor
-  }
-  return { units, truncated: true }
+export function fetchAvailableUnitPage(
+  variantId: string,
+  cursor: string | null = null
+) {
+  return fetchDevicePage({
+    status: "available",
+    variant_id: variantId,
+    cursor,
+    limit: UNIT_PICKER_PAGE_SIZE,
+  })
 }
 
 /** Exact catalog barcode; a missing barcode is null, other failures throw. */

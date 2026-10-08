@@ -8,9 +8,14 @@ import {
   addInvoiceLine,
   applyRepricedLine,
   confirmInvoiceLinePrice,
+  CUSTOMER_TERMS,
   emptyInvoiceEditorState,
   invoiceCartLines,
   invoiceDraftContent,
+  invoiceEditorFields,
+  invoiceLineAmount,
+  invoiceLineDiscountError,
+  invoiceLineDiscountLabel,
   invoiceLineError,
   invoiceLineFromResolved,
   invoicePaperRows,
@@ -113,6 +118,138 @@ describe("invoice draft content", () => {
       expect.objectContaining({ kind: "service", unit_price: "120.00" }),
     ])
     expect(invoicePaperRows([line({ quantity: "x" })])[0].amount).toBeNull()
+  })
+})
+
+describe("payment terms and line discounts (0081)", () => {
+  // 2 × 50.00 = 100.00 gross.
+  const priced = (overrides: Partial<InvoiceEditorLine> = {}) =>
+    line({ quantity: "2", unit_price: "50.00", ...overrides })
+
+  it("saves terms and discounts only when set and round-trips them", async () => {
+    const state = {
+      ...emptyInvoiceEditorState("customer-1"),
+      terms: { mode: "days" as const, days: "45", dueOn: "2026-11-14" },
+      lines: [
+        priced({ discount_mode: "percent", discount_value: "12.5" }),
+        {
+          ...invoiceLineFromResolved(repair),
+          key: "l2",
+          unit_price: "80.00",
+          discount_value: "5",
+        },
+        { ...priced(), key: "l3", discount_value: "0" },
+      ],
+    }
+    const content = invoiceDraftContent(state)
+    expect(content.payment_terms_days).toBe(45)
+    expect(content).not.toHaveProperty("due_on")
+    expect(content.lines?.[0]).toMatchObject({ discount_percent: "12.50" })
+    expect(content.lines?.[0]).not.toHaveProperty("discount_amount")
+    expect(content.lines?.[1]).toMatchObject({ discount_amount: "5.00" })
+    // Zero means no discount and is left out.
+    expect(content.lines?.[2]).not.toHaveProperty("discount_amount")
+    expect(content.lines?.[2]).not.toHaveProperty("discount_percent")
+
+    const dated = invoiceDraftContent({
+      ...state,
+      terms: { ...state.terms, mode: "date" },
+    })
+    expect(dated.due_on).toBe("2026-11-14")
+    expect(dated).not.toHaveProperty("payment_terms_days")
+    // Customer terms and walk-in invoices save no override.
+    expect(
+      invoiceDraftContent({ ...state, terms: CUSTOMER_TERMS })
+    ).not.toHaveProperty("payment_terms_days")
+    expect(
+      invoiceDraftContent({ ...state, party_id: null })
+    ).not.toHaveProperty("payment_terms_days")
+    expect(
+      invoiceDraftContent({
+        ...state,
+        terms: { ...state.terms, days: "4000" },
+      })
+    ).not.toHaveProperty("payment_terms_days")
+
+    const fields = invoiceEditorFields(content, null)
+    expect(fields.terms).toEqual({ mode: "days", days: "45", dueOn: "" })
+    expect(invoiceEditorFields(dated, null).terms).toEqual({
+      mode: "date",
+      days: "",
+      dueOn: "2026-11-14",
+    })
+    const [hydrated] = await hydrateInvoiceDraftLines(
+      [content.lines![0]],
+      "customer-1",
+      { variants: [cable.variant], services: [], profiles: [] },
+      {
+        fetchDevice: vi.fn(),
+        resolvePrice: vi.fn(async () => saved("50.00")),
+      }
+    )
+    expect(hydrated).toMatchObject({
+      discount_mode: "percent",
+      discount_value: "12.5",
+    })
+  })
+
+  it("nets valid discounts and shows them on the line and paper", () => {
+    const percent = priced({ discount_mode: "percent", discount_value: "10" })
+    expect(invoiceLineAmount(percent)).toBe("90.00")
+    expect(invoiceLineDiscountLabel(percent)).toBe("−QAR 10.00 (10%)")
+    expect(invoiceCartLines([percent])).toEqual([
+      expect.objectContaining({ discount_percent: "10.00" }),
+    ])
+    expect(invoicePaperRows([percent])[0]).toMatchObject({
+      amount: "90.00",
+      discountNote: "Line discount −QAR 10.00 (10%)",
+    })
+    const amount = priced({ discount_value: "15" })
+    expect(invoiceLineAmount(amount)).toBe("85.00")
+    expect(invoiceLineDiscountLabel(amount)).toBe("−QAR 15.00")
+    const none = priced({ discount_value: "0.00" })
+    expect(invoiceCartLines([none])?.[0]).not.toHaveProperty("discount_amount")
+    expect(invoiceLineDiscountLabel(none)).toBeNull()
+  })
+
+  it("validates line discounts like the server", () => {
+    expect(invoiceLineDiscountError(priced({ discount_value: "100" }))).toBe(
+      null
+    )
+    expect(invoiceLineDiscountError(priced({ discount_value: "100.01" }))).toBe(
+      "The discount cannot be more than the line amount (QAR 100.00)."
+    )
+    expect(invoiceLineDiscountError(priced({ discount_value: "-1" }))).toBe(
+      "Enter a discount in QAR above zero with up to 2 decimals."
+    )
+    expect(invoiceLineDiscountError(priced({ discount_value: "1.234" }))).toBe(
+      "Enter a discount in QAR above zero with up to 2 decimals."
+    )
+    const percent = (value: string, overrides = {}) =>
+      invoiceLineDiscountError(
+        priced({
+          discount_mode: "percent",
+          discount_value: value,
+          ...overrides,
+        })
+      )
+    expect(percent("100")).toBeNull()
+    expect(percent("100.01")).toBe(
+      "Enter a discount percent above 0 and at most 100, with up to 2 decimals."
+    )
+    expect(percent("1.234")).toBe(
+      "Enter a discount percent above 0 and at most 100, with up to 2 decimals."
+    )
+    expect(percent("0.01", { quantity: "1", unit_price: "0.40" })).toBe(
+      "This percent rounds to QAR 0.00 on this line. Enter a larger discount."
+    )
+    // An invalid discount blocks the line from posting.
+    expect(invoiceLineError(priced({ discount_value: "500" }))).toMatch(
+      /cannot be more than the line amount/
+    )
+    expect(invoiceCartLines([priced({ discount_value: "500" })])).toBeNull()
+    // The amount shown stays the gross while the discount needs fixing.
+    expect(invoiceLineAmount(priced({ discount_value: "500" }))).toBe("100.00")
   })
 })
 

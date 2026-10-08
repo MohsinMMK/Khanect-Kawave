@@ -21,6 +21,11 @@ export function DatePickerField({
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
   className,
+  placeholder = "Any date",
+  clearable = true,
+  minDate,
+  maxDate,
+  disabled = false,
 }: {
   id: string
   label: string
@@ -29,17 +34,33 @@ export function DatePickerField({
   "aria-describedby"?: string
   "aria-invalid"?: boolean
   className?: string
+  /** Trigger text while no date is chosen. */
+  placeholder?: string
+  /** Offers Clear date in the calendar (default true). */
+  clearable?: boolean
+  /** Earliest and latest choosable YYYY-MM-DD dates; the calendar opens on the earliest when empty. */
+  minDate?: string
+  maxDate?: string
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const selectedDate = useMemo(() => parseDateOnly(value), [value])
+  const earliest = useMemo(
+    () => (minDate ? parseDateOnly(minDate) : undefined),
+    [minDate]
+  )
+  const latest = useMemo(
+    () => (maxDate ? parseDateOnly(maxDate) : undefined),
+    [maxDate]
+  )
   const formattedDate = selectedDate
     ? new Intl.DateTimeFormat(undefined, {
         day: "2-digit",
         month: "short",
         year: "numeric",
       }).format(selectedDate)
-    : "Any date"
+    : placeholder
   const closePicker = () => {
     setOpen(false)
     requestAnimationFrame(() => triggerRef.current?.focus())
@@ -68,6 +89,7 @@ export function DatePickerField({
               className="w-full justify-start text-start"
               aria-describedby={ariaDescribedBy}
               aria-invalid={ariaInvalid}
+              disabled={disabled}
             />
           }
         >
@@ -90,7 +112,11 @@ export function DatePickerField({
           <Calendar
             mode="single"
             selected={selectedDate}
-            defaultMonth={selectedDate}
+            defaultMonth={selectedDate ?? earliest}
+            disabled={[
+              ...(earliest ? [{ before: earliest }] : []),
+              ...(latest ? [{ after: latest }] : []),
+            ]}
             onSelect={(date) => {
               if (!date) return
               onChange(formatDateOnly(date))
@@ -98,7 +124,7 @@ export function DatePickerField({
             }}
             timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone}
           />
-          {selectedDate ? (
+          {selectedDate && clearable ? (
             <div className="border-t p-2">
               <Button
                 type="button"

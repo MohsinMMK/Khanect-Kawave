@@ -1,5 +1,7 @@
 import { useId, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useInfiniteQuery } from "@tanstack/react-query"
+
+import { LoadMoreRecords } from "@/components/load-more-records"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -33,7 +35,9 @@ import { ApiRequestError } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DeviceView } from "@/lib/types"
-import { fetchAvailableUnits, type DeviceModel } from "./use-item-lookup"
+import { fetchAvailableUnitPage, type DeviceModel } from "./use-item-lookup"
+
+type AvailableUnitPage = Awaited<ReturnType<typeof fetchAvailableUnitPage>>
 
 /** Above this many units the picker offers an identifier filter. */
 const FILTER_THRESHOLD = 6
@@ -53,8 +57,10 @@ function unitDetails(device: DeviceView): string {
 
 /**
  * Chooses one available unit of a serialized model (scanned box barcode,
- * SKU or a model suggestion). Units already on the document are left out;
- * the server still checks availability when the document is posted.
+ * SKU or a model suggestion). The server filters by model and availability
+ * (100 units a page, Load more for the rest). Units already on the document
+ * are left out; the server still checks availability when the document is
+ * posted.
  */
 export function UnitPickerDialog({
   model,
@@ -70,11 +76,15 @@ export function UnitPickerDialog({
   const isMobile = useIsMobile()
   const filterId = useId()
   const [filter, setFilter] = useState("")
-  const available = useQuery({
+  const available = useInfiniteQuery({
     queryKey: keys.devices(`available-units:${model.variantId}`),
-    queryFn: () => fetchAvailableUnits(model.variantId),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page: AvailableUnitPage) => page.next_cursor,
+    queryFn: ({ pageParam }) =>
+      fetchAvailableUnitPage(model.variantId, pageParam),
   })
-  const units = available.data?.units ?? []
+  const units = available.data?.pages.flatMap((page) => page.items) ?? []
+  const hasMore = Boolean(available.hasNextPage)
   const choices = units.filter((unit) => !existingDeviceIds.includes(unit.id))
   const needle = filter.trim().toLocaleLowerCase()
   const shown = needle
@@ -107,7 +117,7 @@ export function UnitPickerDialog({
         </AlertDescription>
       </Alert>
     )
-  } else if (!choices.length) {
+  } else if (!choices.length && !hasMore) {
     body = (
       <Empty variant="compact">
         <EmptyHeader>
@@ -141,8 +151,8 @@ export function UnitPickerDialog({
         ) : null}
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {shown.length === choices.length
-            ? `${choices.length} available`
-            : `${shown.length} of ${choices.length} available`}
+            ? `${choices.length}${hasMore ? "+" : ""} available`
+            : `${shown.length} of ${choices.length}${hasMore ? " loaded" : ""} available`}
         </p>
         <ul aria-label={`Available ${model.title} units`}>
           {shown.map((unit) => (
@@ -165,10 +175,26 @@ export function UnitPickerDialog({
             </li>
           ))}
         </ul>
-        {available.data?.truncated ? (
-          <p className="text-xs text-muted-foreground">
-            Only the first available devices are listed. Scan or type the IMEI
-            or serial to add another unit.
+        {hasMore ? (
+          <>
+            {needle ? (
+              <p className="text-xs text-muted-foreground">
+                The filter covers the units loaded so far. Load more, or scan or
+                type the IMEI or serial to add another unit.
+              </p>
+            ) : null}
+            <LoadMoreRecords
+              hasMore={hasMore}
+              pending={available.isFetchingNextPage}
+              onLoad={() => void available.fetchNextPage()}
+              label="Load more units"
+              pendingLabel="Loading units…"
+            />
+          </>
+        ) : null}
+        {available.isFetchNextPageError ? (
+          <p role="alert" className="text-sm text-destructive">
+            Could not load more units. Try Load more again.
           </p>
         ) : null}
       </div>
