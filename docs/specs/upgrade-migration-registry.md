@@ -15,6 +15,7 @@ Parent approved 2 October 2026. Baseline business migrations remain through 0046
 | S2 party entity type, S4 transaction dates, S2 document dates, S2 contact details | 0071–0074 | — |
 | Invoice and quotation redesign (B2 drafts, B3 quote decline, B4 sale presentation) | 0075–0077 | — |
 | Invoice and quotation round 2 (R2-BA settings/numbering, logo/issuer presentation) | 0078–0079 | — |
+| Invoice and quotation redesign round 2, R2-BB (reminders, public invoice links, register filter index) | 0080 | — |
 
 Only the assigned lane writes its reserved SQL. Unused ordinals remain gaps. S1 owns shared route/module/dependency registration. Control migrations are replayed only in kawave_control; every registered business replays business migrations in its pinned schema, including legacy public compatibility. No protected database migration is authorized by this registry.
 
@@ -40,3 +41,9 @@ Round 2 of the same plan reserves **0078–0079** to lane R2-BA (0080 and 0081 b
 | `0079_business_logo_and_issue_presentation.sql` | New immutable `business_logo_assets` (PNG/JPEG/WebP ≤256 KiB, unique SHA-256, no update/delete/truncate), `shop_settings.current_logo_asset_id`, nullable `document_issue_snapshots.issuer_presentation`, and a `build_document_render_snapshot` replacement that appends `issuer_presentation` only when captured. Sealed snapshots are never rebuilt; documents without it render byte-for-byte as before. |
 
 Each applies once per business schema (legacy public plus every managed tenant). Managed tenants need the migrate CLI before the frontend uses these features. Evidence is the disposable-database runs recorded in the plan; no protected database is migrated.
+
+Round 2 of the same plan reserves **0080** to lane R2-BB (0078–0079 belong to R2-BA):
+
+| Migration | Content |
+| --- | --- |
+| `0080_invoice_followup.sql` | Partial index `subledger_entries_open_receivable_document_idx` (document, open receivables) for the register `payment_state` filter; immutable `invoice_payment_reminders` (one row per staff reminder, bound to a `reminder`-purpose document delivery, frozen subject/body/outstanding amount); `invoice_share_links` (SHA-256 token hash only, bound to business, sale and frozen render digest, 1–90 day expiry) with a guard trigger: no delete/truncate, identity and expiry immutable, revocation final, view/download counters only advance. No existing row is changed. |

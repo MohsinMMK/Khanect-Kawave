@@ -42,6 +42,8 @@ mod live_tests_fulfillment;
 #[cfg(test)]
 mod live_tests_invoice_drafts;
 #[cfg(test)]
+mod live_tests_invoice_followup;
+#[cfg(test)]
 mod live_tests_lifecycle;
 #[cfg(test)]
 mod live_tests_lots_expiry;

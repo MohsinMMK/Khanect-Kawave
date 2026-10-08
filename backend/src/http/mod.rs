@@ -24,6 +24,7 @@ mod fulfillment;
 mod health;
 mod inventory;
 mod invoice_drafts;
+mod invoice_followup;
 mod journals;
 mod locations;
 mod lots;
@@ -558,6 +559,7 @@ pub(crate) fn router_with_document_dependencies(
             get(business::warranty_claims_get).patch(business::warranty_claims_patch),
         )
         .merge(quote_approval::staff_routes())
+        .merge(invoice_followup::staff_routes())
         .layer(middleware::from_fn(reject_unmounted_transaction_dates))
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -567,6 +569,7 @@ pub(crate) fn router_with_document_dependencies(
         // Their owned router bounds commands and wraps every error in private
         // no-store/no-referrer/nosniff headers. Staff AuthUser still enforces CSRF.
         .merge(quote_approval::public_routes())
+        .merge(invoice_followup::public_routes())
         .layer(axum::Extension(dependencies))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(CompressionLayer::new().gzip(true))

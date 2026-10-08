@@ -113,6 +113,8 @@ Idempotency: mutating business posts take `idempotency_key` (1–80 chars). Boun
 | Pricing groups and item pricing write | Y | Y | N |
 | Sales, sale returns, customer receipts/deposits | Y | Y | Y |
 | Invoice drafts: every open draft | Y | Y | N (own drafts only) |
+| Sales summary cards, invoice/quote activity | Y | Y | Y |
+| Payment reminders, public invoice links (create/list/revoke) | Y | Y | Y |
 | Purchases, purchase returns, trade-ins, supplier payments/advances | Y | Y | N |
 | Expenses, opening balances, reversal, card settlement, write-off, identifier correction, hold release | Y | Y | N |
 | Cash sessions | Y | Y | Y |
@@ -257,7 +259,43 @@ The page also returns `business_date` (`YYYY-MM-DD`, Asia/Qatar), the day used t
 | `reversed` | A posted reversal references this document (or its status is `reversed`). |
 | `has_returns` | At least one posted sale return references this sale. |
 
-`payment_state` rules, in order: non-sale, reversed or zero-total documents are `not_applicable` (reversal zeroes the original open amount, so a reversed sale is never `paid`); a sale with no receivable entry or a fully settled one is `paid`; an open receivable past `due_on` is `overdue`; an open amount at least the sale total is `unpaid`; otherwise `partially_paid`. "Paid" means the receivable is settled by receipts, deposits, credit notes, returns or trade-in offsets, not proof of cash. These are live facts, unlike the frozen `render_document`. Cashiers receive the same values. Payment-state filters before paging are deferred.
+`payment_state` rules, in order: non-sale, reversed or zero-total documents are `not_applicable` (reversal zeroes the original open amount, so a reversed sale is never `paid`); a sale with no receivable entry or a fully settled one is `paid`; an open receivable past `due_on` is `overdue`; an open amount at least the sale total is `unpaid`; otherwise `partially_paid`. "Paid" means the receivable is settled by receipts, deposits, credit notes, returns or trade-in offsets, not proof of cash. These are live facts, unlike the frozen `render_document`. Cashiers receive the same values.
+
+`GET /api/documents/page` also accepts `payment_state=open|overdue|paid` (sale scope only; any other scope or value is `400 validation`). The filter runs in SQL before `OFFSET/LIMIT`, so pages and `has_more` are exact slices of the filtered register. `open` is `unpaid` plus `partially_paid` (never `overdue`); reversed and zero-total sales match no filter. Migration `0080` adds a partial index on open receivables by document for this predicate.
+
+`GET /api/documents/sales-summary?date_from=&date_to=` returns the invoice register cards: `{business_date, currency: "QAR", date_from, date_to, open: {count, amount}, overdue: {count, amount}, paid: {count, amount}}`. Buckets follow the `payment_state` rules above with the same inclusive Asia/Qatar date filter as the register (search is not applied). `amount` is the summed outstanding for `open`/`overdue` and the summed invoice totals for `paid`; reversed and zero-total sales are excluded. Requires `sales_document_read`; cashiers receive the same values.
+
+#### Activity timelines
+
+`GET /api/documents/{id}/activity` (sale invoices only; other types are `404`) and `GET /api/sales-work/{id}/activity` (quotes and orders; held carts are `404`) return `ActivityEvent[]` oldest first: `{at, kind, label, actor_name?, detail?, document_id?}`. Events are derived from existing records, never stored separately:
+
+| Invoice `kind` | Source |
+| --- | --- |
+| `draft_created`, `posted` | Consumed invoice draft; document posting (detail: total, "from a saved draft", "from quote Q-…") |
+| `pdf_generated`, `emailed` | Staff artifact requests; document deliveries with purpose `document` (detail: Queued/Sent/Delivered/Bounced/Failed/Not sent) |
+| `reminder_sent` | Payment reminders (detail: outstanding at request and delivery state) |
+| `public_link_created`, `public_link_viewed`, `public_pdf_downloaded`, `public_link_revoked` | Share links and their view/download counters |
+| `payment_received`, `deposit_applied`, `credit_applied` | Allocations against this invoice's receivable |
+| `return_posted`, `credit_note_issued`, `reversed` | Posted returns, issued credit notes and the reversal linked to this invoice |
+
+Quote kinds are `created`, `issued` (detail `Revision n`), `sent` (quote approval deliveries), `accepted` ("Accepted by customer" for a customer receipt), `declined` (staff see the recipient and reason), `revised`, `link_revoked`, `cancelled`, `converted` (with the invoice number) and `pdf_generated`. Customer views of a quote link are not recorded, so there is no quote `viewed` event. No cost, journal, internal memo or audit payload is returned. `document_id` links a related document only when the viewer's role may open it (cashiers get no link to credit notes or reversals). Requires `sales_document_read`.
+
+#### Payment reminders
+
+`POST /api/documents/{id}/reminders` `{idempotency_key, recipient_email, message?}` queues one reminder email for a posted, unreversed sale invoice with an open receivable. It returns `201` with `PaymentReminder` `{id, document_id, delivery_id, recipient_email, outstanding_amount, due_on, message, created_at, created_by_name, delivery_status, replayed}`; an exact replay returns `200` with `replayed: true`, and a changed payload under the same key is `409 idempotency_mismatch`. The recipient is normalized to lower case; `message` is trimmed, at most 1000 characters, newlines only. Refusals: `409 reminder_not_eligible` (paid, reversed, unposted or no receivable) and `409 reminder_too_soon` (a reminder to the same recipient for this invoice within the last hour). `GET /api/documents/{id}/reminders` lists the latest 100. Both require `sales_document_read` and `delivery_request` (all roles).
+
+The reminder is an ordinary document delivery with purpose `reminder`: the invoice PDF (business default template and paper) is rendered and attached by the existing worker, and nothing is sent synchronously. The frozen plain-text body names the invoice number, the outstanding amount and the due date (with the optional staff message and shop name). Immediately before the provider call the dispatch guard rechecks the invoice and suppresses the delivery (`invoice_paid`, `reminder_outdated` when the outstanding amount changed since the request, or `document_no_longer_eligible`).
+
+#### Public invoice links
+
+`POST /api/documents/{id}/share-links` `{idempotency_key, expires_in_days?}` (1–90, default 30) creates a bearer link for a posted, unreversed sale invoice and returns `201` with `InvoiceShareLink` plus `url` = `{KHANECT_PUBLIC_APP_URL origin}/invoices/{business}/{invoice}#token={secret}` and `replayed: false`. The secret is returned only once: an exact replay returns `200`, the same link and `url: null` (revoke and create a new link if the response was lost); a changed payload is `409 idempotency_mismatch`. Reversed or non-sale documents are `409 share_link_not_eligible`; a missing or invalid public app URL is `503`. `GET /api/documents/{id}/share-links` lists the latest 100 `{id, document_id, state: active|expired|revoked, created_at, expires_at, created_by_name, revoked_at, revoked_by_name, first_viewed_at, last_viewed_at, view_count, last_downloaded_at, download_count}`; `POST /api/documents/{id}/share-links/{link}/revoke` (no body) revokes permanently and is idempotent. All three require `sales_document_read` and `delivery_request` (all roles, including cashiers, who can already read and email sale invoices).
+
+Public routes (no staff cookie or CSRF; exactly one `Authorization: Bearer {secret}`):
+
+- `GET /api/public/businesses/{business}/invoices/{id}` → `{business_id, invoice_id, document_number, render_document, render_document_sha256, payment_state, outstanding_amount, due_on, business_date, currency, link_expires_at, pdf: {template, paper}}`. `render_document` is the frozen issued snapshot (no staff memo, costs, journal or settlement detail); payment fields are live. Each call increments the view counter.
+- `GET /api/public/businesses/{business}/invoices/{id}/pdf` → the verified immutable PDF artifact for the business default template and paper (`attachment; filename="invoice-{number}.pdf"`), rendered once through the shared bounded renderer and reused afterwards; `503 document_delivery_unavailable` when no renderer is configured and no artifact exists. Each call increments the download counter.
+
+Unknown, malformed, duplicate, expired, revoked, other-business or other-invoice tokens, and invoices reversed after the link was created, all return the same `404 invoice_link_unavailable`. Every public response, including errors, carries `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
 
 `GET /api/documents/{id}/returns` returns every posted return linked to a sale or purchase origin as full document views, newest first. This is the source for return-form remaining-quantity previews; a capped register page must never be used to infer that an origin has no prior returns. Staff may read sale returns; purchase-origin history remains unavailable to cashiers. As with posting, the server revalidates entitlements transactionally.
 

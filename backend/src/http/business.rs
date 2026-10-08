@@ -23,8 +23,8 @@ use crate::domain::devices::{
 use crate::domain::home_summary::home_summary;
 use crate::domain::invoice_drafts::{DraftLinkedSale, DraftPostingLink};
 use crate::domain::ledger::{
-    DocumentSummary, DocumentView, list_document_register_page, list_documents,
-    list_origin_returns, load_document_pool,
+    DocumentSummary, DocumentView, RegisterPageFilter, RegisterPaymentFilter,
+    list_document_register_page_filtered, list_documents, list_origin_returns, load_document_pool,
 };
 use crate::domain::opening::{OpeningRequest, post_opening_dated};
 use crate::domain::operational_reports::{
@@ -120,6 +120,8 @@ pub struct DocumentPageQuery {
     pub oldest_first: Option<bool>,
     pub offset: Option<i64>,
     pub limit: Option<i64>,
+    /// `open | overdue | paid`, sale scope only; filtered before paging.
+    pub payment_state: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -433,16 +435,24 @@ pub async fn documents_page(
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     let pool = &__tenant_pool;
-    let page = list_document_register_page(
+    let payment_state = query
+        .payment_state
+        .as_deref()
+        .map(RegisterPaymentFilter::parse)
+        .transpose()?;
+    let page = list_document_register_page_filtered(
         pool,
-        &query.scope,
-        user.role == Role::Cashier,
-        query.search.as_deref(),
-        query.date_from,
-        query.date_to,
-        query.oldest_first.unwrap_or(false),
-        query.offset.unwrap_or(0),
-        query.limit.unwrap_or(50),
+        &RegisterPageFilter {
+            scope: &query.scope,
+            cashier_only: user.role == Role::Cashier,
+            search: query.search.as_deref(),
+            date_from: query.date_from,
+            date_to: query.date_to,
+            oldest_first: query.oldest_first.unwrap_or(false),
+            offset: query.offset.unwrap_or(0),
+            limit: query.limit.unwrap_or(50),
+            payment_state,
+        },
     )
     .await?;
     Ok(Json(serde_json::to_value(page).unwrap()))

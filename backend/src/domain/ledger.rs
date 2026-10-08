@@ -1204,13 +1204,14 @@ pub async fn list_documents(
     pool: &sqlx::PgPool,
     doc_type: Option<&str>,
 ) -> Result<Vec<DocumentSummary>, AppError> {
-    Ok(
-        list_documents_page(pool, doc_type, None, false, 200, 0, None, None, None, false)
-            .await?
-            .0,
+    Ok(list_documents_page(
+        pool, doc_type, None, false, 200, 0, None, None, None, false, None,
     )
+    .await?
+    .0)
 }
 
+#[cfg(test)]
 pub async fn list_document_register_page(
     pool: &sqlx::PgPool,
     scope: &str,
@@ -1222,6 +1223,98 @@ pub async fn list_document_register_page(
     offset: i64,
     limit: i64,
 ) -> Result<DocumentPage, AppError> {
+    list_document_register_page_filtered(
+        pool,
+        &RegisterPageFilter {
+            scope,
+            cashier_only,
+            search,
+            date_from,
+            date_to,
+            oldest_first,
+            offset,
+            limit,
+            payment_state: None,
+        },
+    )
+    .await
+}
+
+/// Register summary-card bucket. `Open` is unpaid or partially paid and not
+/// yet overdue; `Overdue` and `Paid` follow [`derive_payment_state`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegisterPaymentFilter {
+    Open,
+    Overdue,
+    Paid,
+}
+
+impl RegisterPaymentFilter {
+    pub fn parse(value: &str) -> Result<Self, AppError> {
+        match value {
+            "open" => Ok(Self::Open),
+            "overdue" => Ok(Self::Overdue),
+            "paid" => Ok(Self::Paid),
+            _ => Err(AppError::validation(
+                "payment_state must be open, overdue or paid",
+            )),
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Overdue => "overdue",
+            Self::Paid => "paid",
+        }
+    }
+    /// Summary bucket of a register row `payment_state`. `None` (reversed,
+    /// zero-total and non-sale rows) is excluded from cards and filters.
+    #[cfg(test)]
+    pub fn bucket(payment_state: &str) -> Option<Self> {
+        match payment_state {
+            "unpaid" | "partially_paid" => Some(Self::Open),
+            "overdue" => Some(Self::Overdue),
+            "paid" => Some(Self::Paid),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct RegisterPageFilter<'a> {
+    pub scope: &'a str,
+    pub cashier_only: bool,
+    pub search: Option<&'a str>,
+    pub date_from: Option<chrono::NaiveDate>,
+    pub date_to: Option<chrono::NaiveDate>,
+    pub oldest_first: bool,
+    pub offset: i64,
+    pub limit: i64,
+    /// Applied in SQL before OFFSET/LIMIT, so every page is a true slice of
+    /// the filtered register. Only valid for the `sale` scope.
+    pub payment_state: Option<RegisterPaymentFilter>,
+}
+
+pub async fn list_document_register_page_filtered(
+    pool: &sqlx::PgPool,
+    filter: &RegisterPageFilter<'_>,
+) -> Result<DocumentPage, AppError> {
+    let RegisterPageFilter {
+        scope,
+        cashier_only,
+        search,
+        date_from,
+        date_to,
+        oldest_first,
+        offset,
+        limit,
+        payment_state,
+    } = *filter;
+    if payment_state.is_some() && scope != "sale" {
+        return Err(AppError::validation(
+            "payment_state applies only to the sale scope",
+        ));
+    }
     if !matches!(
         scope,
         "sale"
@@ -1262,6 +1355,7 @@ pub async fn list_document_register_page(
         date_from,
         date_to,
         oldest_first,
+        payment_state,
     )
     .await?;
     let has_more = rows.len() > limit as usize;
@@ -1271,6 +1365,114 @@ pub async fn list_document_register_page(
         has_more,
         business_date,
     })
+}
+
+/// One summary card: invoice count and amount (outstanding for open/overdue,
+/// invoice total for paid).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct SalesSummaryBucket {
+    pub count: i64,
+    pub amount: String,
+}
+
+/// Server totals for the invoice register cards. Buckets follow
+/// [`derive_payment_state`] exactly; reversed and zero-total sales are
+/// excluded and `open` never includes `overdue`.
+#[derive(Debug, Clone, Serialize)]
+pub struct SalesSummary {
+    pub business_date: chrono::NaiveDate,
+    pub currency: &'static str,
+    pub date_from: Option<chrono::NaiveDate>,
+    pub date_to: Option<chrono::NaiveDate>,
+    pub open: SalesSummaryBucket,
+    pub overdue: SalesSummaryBucket,
+    pub paid: SalesSummaryBucket,
+}
+
+pub async fn sales_summary(
+    pool: &sqlx::PgPool,
+    date_from: Option<chrono::NaiveDate>,
+    date_to: Option<chrono::NaiveDate>,
+) -> Result<SalesSummary, AppError> {
+    if date_from.zip(date_to).is_some_and(|(from, to)| from > to) {
+        return Err(AppError::validation("date_from must not exceed date_to"));
+    }
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let business_date: chrono::NaiveDate =
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date")
+            .fetch_one(&mut *tx)
+            .await?;
+    // Same date predicate as the register; the CASE mirrors
+    // derive_payment_state (reversal before paid, MIN(due_on) for overdue).
+    let rows = sqlx::query(
+        "WITH facts AS (
+            SELECT (d.status = 'reversed' OR EXISTS (
+                        SELECT 1 FROM documents rev
+                        WHERE rev.originating_document_id = d.id
+                          AND rev.doc_type = 'reversal' AND rev.status = 'posted')) AS reversed,
+                   (SELECT COALESCE(SUM(CASE WHEN dl.line_kind = 'account'
+                                             THEN -dl.line_amount ELSE dl.line_amount END), 0)
+                    FROM document_lines dl WHERE dl.document_id = d.id) AS total,
+                   ar.ar_open, ar.ar_due_on, ar.ar_entries
+            FROM documents d
+            LEFT JOIN LATERAL (
+                SELECT SUM(se.open_amount) AS ar_open, MIN(se.due_on) AS ar_due_on,
+                       COUNT(*) AS ar_entries
+                FROM subledger_entries se
+                WHERE se.document_id = d.id AND se.entry_kind = 'receivable'
+            ) ar ON TRUE
+            WHERE d.doc_type = 'sale'
+              AND ($1::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $1)
+              AND ($2::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $2)
+         ), classified AS (
+            SELECT CASE
+                     WHEN reversed OR total = 0 THEN 'not_applicable'
+                     WHEN ar_entries = 0 OR COALESCE(ar_open, 0) <= 0 THEN 'paid'
+                     WHEN COALESCE(ar_due_on < $3, FALSE) THEN 'overdue'
+                     ELSE 'open'
+                   END AS bucket,
+                   total, COALESCE(ar_open, 0) AS outstanding
+            FROM facts
+         )
+         SELECT bucket, COUNT(*) AS invoices,
+                COALESCE(SUM(CASE WHEN bucket = 'paid' THEN total ELSE outstanding END), 0) AS amount
+         FROM classified WHERE bucket <> 'not_applicable' GROUP BY bucket",
+    )
+    .bind(date_from)
+    .bind(date_to)
+    .bind(business_date)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let empty = || SalesSummaryBucket {
+        count: 0,
+        amount: money_string(Decimal::ZERO),
+    };
+    let mut summary = SalesSummary {
+        business_date,
+        currency: "QAR",
+        date_from,
+        date_to,
+        open: empty(),
+        overdue: empty(),
+        paid: empty(),
+    };
+    for row in rows {
+        let bucket = SalesSummaryBucket {
+            count: row.try_get("invoices")?,
+            amount: money_string(row.try_get::<Decimal, _>("amount")?),
+        };
+        match row.try_get::<String, _>("bucket")?.as_str() {
+            "open" => summary.open = bucket,
+            "overdue" => summary.overdue = bucket,
+            "paid" => summary.paid = bucket,
+            _ => return Err(AppError::internal()),
+        }
+    }
+    Ok(summary)
 }
 
 pub async fn list_party_documents(
@@ -1291,6 +1493,7 @@ pub async fn list_party_documents(
         None,
         None,
         false,
+        None,
     )
     .await?
     .0)
@@ -1307,6 +1510,7 @@ async fn list_documents_page(
     date_from: Option<chrono::NaiveDate>,
     date_to: Option<chrono::NaiveDate>,
     oldest_first: bool,
+    payment_state: Option<RegisterPaymentFilter>,
 ) -> Result<(Vec<DocumentSummary>, chrono::NaiveDate), AppError> {
     // One business date per page so every row is classified consistently.
     let business_date: chrono::NaiveDate =
@@ -1417,6 +1621,26 @@ async fn list_documents_page(
                                 AND strpos(lower(search_line.identity_snapshot::text), lower($6)) > 0))
               AND ($7::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $7)
               AND ($8::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $8)
+              AND ($11::text IS NULL OR (
+                  doc_type = 'sale' AND status <> 'reversed'
+                  AND NOT EXISTS (SELECT 1 FROM documents filter_rev
+                                  WHERE filter_rev.originating_document_id = documents.id
+                                    AND filter_rev.doc_type = 'reversal' AND filter_rev.status = 'posted')
+                  AND (SELECT COALESCE(SUM(CASE WHEN filter_line.line_kind = 'account'
+                                               THEN -filter_line.line_amount ELSE filter_line.line_amount END), 0)
+                       FROM document_lines filter_line WHERE filter_line.document_id = documents.id) <> 0
+                  AND (CASE WHEN EXISTS (SELECT 1 FROM subledger_entries filter_open
+                                         WHERE filter_open.document_id = documents.id
+                                           AND filter_open.entry_kind = 'receivable'
+                                           AND filter_open.open_amount > 0)
+                                 AND (SELECT SUM(filter_ar.open_amount) FROM subledger_entries filter_ar
+                                      WHERE filter_ar.document_id = documents.id
+                                        AND filter_ar.entry_kind = 'receivable') > 0
+                            THEN CASE WHEN COALESCE((SELECT MIN(filter_due.due_on) FROM subledger_entries filter_due
+                                                     WHERE filter_due.document_id = documents.id
+                                                       AND filter_due.entry_kind = 'receivable') < $10, FALSE)
+                                      THEN 'overdue' ELSE 'open' END
+                            ELSE 'paid' END) = $11))
             ORDER BY CASE WHEN $9::boolean THEN COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) END ASC NULLS LAST,
                      CASE WHEN NOT $9 THEN COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) END DESC NULLS LAST,
                      CASE WHEN $9 THEN transaction_sequence END ASC NULLS FIRST,
@@ -1461,6 +1685,8 @@ async fn list_documents_page(
     .bind(date_from)
     .bind(date_to)
     .bind(oldest_first)
+    .bind(business_date)
+    .bind(payment_state.map(RegisterPaymentFilter::as_str))
     .fetch_all(pool)
     .await?;
     let rows = rows

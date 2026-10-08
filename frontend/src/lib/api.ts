@@ -1,6 +1,13 @@
-import { apiRequest, apiText, ApiRequestError } from "@/lib/http"
+import { apiBlob, apiRequest, apiText, ApiRequestError } from "@/lib/http"
 import type {
   Account,
+  ActivityEvent,
+  InvoiceShareLink,
+  InvoiceShareLinkCreated,
+  PaymentReminder,
+  PublicInvoice,
+  RegisterPaymentFilter,
+  SalesSummary,
   AuthUser,
   BalanceSheet,
   Brand,
@@ -1387,12 +1394,113 @@ export function fetchDocumentPage(filters: {
   oldest_first?: boolean
   offset?: number
   limit?: number
+  /** Sale scope only; applied by the server before paging. */
+  payment_state?: RegisterPaymentFilter
 }) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(filters)) {
     if (value !== undefined && value !== "") params.set(key, String(value))
   }
   return apiRequest<DocumentPage>("GET", `/api/documents/page?${params}`)
+}
+
+export function fetchSalesSummary(
+  filters: { date_from?: string; date_to?: string } = {}
+) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value)
+  }
+  const query = params.toString()
+  return apiRequest<SalesSummary>(
+    "GET",
+    `/api/documents/sales-summary${query ? `?${query}` : ""}`
+  )
+}
+
+export function fetchInvoiceActivity(id: string, signal?: AbortSignal) {
+  return apiRequest<ActivityEvent[]>(
+    "GET",
+    `/api/documents/${encodeURIComponent(id)}/activity`,
+    { signal }
+  )
+}
+
+export function fetchQuoteActivity(id: string, signal?: AbortSignal) {
+  return apiRequest<ActivityEvent[]>(
+    "GET",
+    `/api/sales-work/${encodeURIComponent(id)}/activity`,
+    { signal }
+  )
+}
+
+export function fetchPaymentReminders(id: string) {
+  return apiRequest<PaymentReminder[]>(
+    "GET",
+    `/api/documents/${encodeURIComponent(id)}/reminders`
+  )
+}
+
+export function sendPaymentReminder(
+  id: string,
+  body: { idempotency_key: string; recipient_email: string; message?: string }
+) {
+  return apiRequest<PaymentReminder>(
+    "POST",
+    `/api/documents/${encodeURIComponent(id)}/reminders`,
+    { body }
+  )
+}
+
+export function fetchInvoiceShareLinks(id: string) {
+  return apiRequest<InvoiceShareLink[]>(
+    "GET",
+    `/api/documents/${encodeURIComponent(id)}/share-links`
+  )
+}
+
+export function createInvoiceShareLink(
+  id: string,
+  body: { idempotency_key: string; expires_in_days?: number }
+) {
+  return apiRequest<InvoiceShareLinkCreated>(
+    "POST",
+    `/api/documents/${encodeURIComponent(id)}/share-links`,
+    { body }
+  )
+}
+
+export function revokeInvoiceShareLink(id: string, linkId: string) {
+  return apiRequest<InvoiceShareLink>(
+    "POST",
+    `/api/documents/${encodeURIComponent(id)}/share-links/${encodeURIComponent(linkId)}/revoke`
+  )
+}
+
+const publicInvoicePath = (business: string, id: string) =>
+  `/api/public/businesses/${encodeURIComponent(business)}/invoices/${encodeURIComponent(id)}`
+
+/** Token-bound customer view: no staff cookies or CSRF token are sent. */
+export function fetchPublicInvoice(
+  business: string,
+  id: string,
+  token: string
+) {
+  return apiRequest<PublicInvoice>("GET", publicInvoicePath(business, id), {
+    anonymous: true,
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
+export function downloadPublicInvoicePdf(
+  business: string,
+  id: string,
+  token: string
+) {
+  return apiBlob(`${publicInvoicePath(business, id)}/pdf`, {
+    anonymous: true,
+    headers: { Authorization: `Bearer ${token}` },
+  })
 }
 
 export function fetchDocument(id: string) {

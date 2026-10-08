@@ -131,6 +131,37 @@ pub async fn enqueue(
     request: &DeliveryRequest,
     sealed: Option<&SealedNotification>,
 ) -> DeliveryResult<DeliveryView> {
+    let purpose = if sealed.is_some() {
+        "quote_approval"
+    } else {
+        "document"
+    };
+    enqueue_with_purpose(tx, access, snapshot, request, sealed, purpose).await
+}
+
+/// Staff payment reminder (R2-BB): an ordinary attached-PDF delivery with
+/// purpose `reminder`. The caller records the frozen reminder text in the same
+/// transaction; the dispatch guard rechecks live payment facts before sending.
+pub async fn enqueue_payment_reminder(
+    tx: &mut Transaction<'_, Postgres>,
+    access: &DeliveryAccess,
+    snapshot: &RenderSnapshot,
+    request: &DeliveryRequest,
+) -> DeliveryResult<DeliveryView> {
+    enqueue_with_purpose(tx, access, snapshot, request, None, "reminder").await
+}
+
+async fn enqueue_with_purpose(
+    tx: &mut Transaction<'_, Postgres>,
+    access: &DeliveryAccess,
+    snapshot: &RenderSnapshot,
+    request: &DeliveryRequest,
+    sealed: Option<&SealedNotification>,
+    purpose: &'static str,
+) -> DeliveryResult<DeliveryView> {
+    if (purpose == "quote_approval") != sealed.is_some() {
+        return Err(DeliveryError::Validation("delivery purpose"));
+    }
     access.validate()?;
     snapshot.validate()?;
     request.selection.validate()?;
@@ -151,11 +182,6 @@ pub async fn enqueue(
     {
         return Err(DeliveryError::Validation("sealed notification"));
     }
-    let purpose = if sealed.is_some() {
-        "quote_approval"
-    } else {
-        "document"
-    };
     let hash = request_hash(
         &serde_json::json!({"business_id":access.business_id,"document_id":snapshot.document_id,"snapshot_version":snapshot.snapshot_version,"snapshot_checksum":snapshot.snapshot_checksum,"input_checksum":request_hash(snapshot)?,"selection":request.selection,"recipient":request.recipient,"purpose":purpose,"grant_id":sealed.map(|s| &s.grant_id),"quote_revision":sealed.map(|s| s.revision)}),
     )?;
