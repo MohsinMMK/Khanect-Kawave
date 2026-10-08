@@ -1,5 +1,12 @@
 # Current project status
 
+## 8 October production release
+
+Application `7ec3c3ecc4b04db4d94b0a6410b0cdc1a81b6609` (phases 6–15 and Gate B/C
+fixes) is live from `main`. No migrations or environment variables were added;
+hashes, readiness, closed signup and before/after encrypted restores of all 116
+tables passed. Production remains empty. See [release status](release.md).
+
 ## 8 October Gate B/C browser acceptance
 
 On `main` baseline `d362c03`, the supervisor-owned disposable runtime recorded **Gate B: 11 pass / 0 fail / 1 hardware gap** and **Gate C: 11 pass / 2 fail / 5 gaps**. Gate B's exercised software cases are accepted; Gate C remains incomplete. One discovery/fix/confirmation batch repaired party keys, navigation semantics, planning unit prerequisites, posted stocktake state and repeated staff creation. Logout's provider repair passed its seam, but session-request retirement still causes an error page. Till conflict guidance is source/unit-tested and needs a supervisor API rebuild before browser confirmation.
@@ -76,7 +83,7 @@ hardware, provider and owner/accountant acceptance remain pending.
 
 ## 3 October IMEI intake and copying
 
-Application `e2787923dffaf7f2e63088f3b0f810106b925bfa` is live from `main`.
+Application `e2787923dffaf7f2e63088f3b0f810106b925bfa` was released from `main` (superseded on 8 October by `7ec3c3e`; see [release status](release.md)).
 [GitHub run 37119875665](https://github.com/MohsinMMK/khanect-kawave/actions/runs/37119875665)
 passed all 1,178 full checks/tests, audits and Linux release compilation. Live
 binary, index, entry and feature-asset hashes, readiness, closed signup and an

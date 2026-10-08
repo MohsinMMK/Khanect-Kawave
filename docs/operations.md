@@ -137,8 +137,9 @@ Official references: [Hostinger A records](https://www.hostinger.com/support/446
 The earlier infrastructure checkpoint above is historical. The official private
 source repository is now <https://github.com/MohsinMMK/khanect-kawave>, containing
 only `main`; the Mac has one primary worktree. Application
-`7698a8aa15e559b6ef6f3db7642d866c45521530` is deployed under
-`/opt/khanect-kawave/releases/20261003-main-7698a8a`, selected by `current`.
+`7698a8aa15e559b6ef6f3db7642d866c45521530` was deployed under
+`/opt/khanect-kawave/releases/20261003-main-7698a8a` at that checkpoint; the
+current release is recorded in [release status](release.md).
 The prior immutable release and encrypted backups remain available. See
 [official release status](release.md) for exact verification commands and the
 branch preservation record.

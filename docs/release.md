@@ -20,9 +20,39 @@ retain exact-SHA release artifacts; version tags must reference main history.
 PR feedback uses conservative routing; PR and merge-group events exclude optimized packaging. Release
 artifacts require the separate release job to succeed; verification is not deployment.
 
-## 3 October IMEI intake release
+## 8 October POS refinement release
 
 The current deployed application source is
+`7ec3c3ecc4b04db4d94b0a6410b0cdc1a81b6609`, built by successful [GitHub run
+37726525865](https://github.com/MohsinMMK/khanect-kawave/actions/runs/37726525865)
+(full gate, four integration shards, audits and release packaging). Production
+selects `/opt/khanect-kawave/releases/20261008-main-7ec3c3e`; the previous
+`20261003-main-e278792` release remains installed for a binary rollback. The
+release delivers POS refinement phases 6–15 and the Gate B/C browser fixes.
+
+The downloaded artifact SHA-256 was
+`db3d5dd893eae8d9cf63c151501be7b6790ef23dbaf83922de621d47f2c7a6da`; all 187
+packaged file hashes passed with no extra files before installation. The running
+unprivileged `kawave` API executable matches manifest SHA-256
+`282193bfd3bb21470ab9237778e82e11e837b6a43400771fb11758f7e2f31cb1`. The release
+adds no migrations and no environment-variable names; both migration ledgers
+(63 business rows through 74, six control rows) and every table count are
+unchanged. Trusted HTTPS, HTTP→HTTPS redirect, readiness, closed
+registration/email, 401 for unauthenticated business routes, the live index and
+all 161 built assets matched the release manifest. All 13 other containers kept
+their IDs; Caddy and the backup timer stayed active. Browser review of the
+production login was not performed in this pass.
+
+Pre-release backup `20261008T052311Z` and post-release backup `20261008T052546Z`
+each restored all 116 tables into an owned temporary database with matching
+counts and row digests; both temporary databases were removed. Production still
+contains no users, businesses or documents. Local normal and full verification
+of the same source passed (`./scripts/verify-local.sh`, and
+`./scripts/verify-local.sh full` with the Chrome renderer configured).
+
+## 3 October IMEI intake release
+
+The 3 October application source was
 `e2787923dffaf7f2e63088f3b0f810106b925bfa`, built by successful [GitHub run
 37119875665](https://github.com/MohsinMMK/khanect-kawave/actions/runs/37119875665).
 Production selects `/opt/khanect-kawave/releases/20261003-main-e278792`.
