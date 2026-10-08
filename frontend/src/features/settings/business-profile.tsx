@@ -39,9 +39,16 @@ function profile(configuration: BusinessConfiguration): BusinessProfilePatch {
 export function BusinessProfileSection({
   canConfigure,
   onboarding = false,
+  onOpenDocumentSettings,
 }: {
   canConfigure: boolean
   onboarding?: boolean
+  /**
+   * Inside Settings the default document style and paper live in Invoices &
+   * quotes; this opens that section instead of editing them here. Onboarding
+   * (no Settings sections) keeps the two selects.
+   */
+  onOpenDocumentSettings?: (origin: HTMLElement) => void
 }) {
   const query = useQuery({
     queryKey: businessQueryKey(["business", "configuration"]),
@@ -71,6 +78,7 @@ export function BusinessProfileSection({
     <ProfileEditor
       initial={query.data}
       onboarding={onboarding}
+      onOpenDocumentSettings={onboarding ? undefined : onOpenDocumentSettings}
       reload={async () => {
         const result = await query.refetch()
         if (!result.data || result.error)
@@ -83,10 +91,12 @@ export function BusinessProfileSection({
 function ProfileEditor({
   initial,
   onboarding,
+  onOpenDocumentSettings,
   reload,
 }: {
   initial: BusinessConfiguration
   onboarding: boolean
+  onOpenDocumentSettings?: (origin: HTMLElement) => void
   reload: () => Promise<BusinessConfiguration>
 }) {
   const [saved, setSaved] = useState(initial)
@@ -320,51 +330,68 @@ function ProfileEditor({
             ) : null}
           </Field>
         ))}
-        <Field>
-          <FieldLabel htmlFor="profile-template">
-            Default document style
-          </FieldLabel>
-          <NativeSelect
-            id="profile-template"
-            value={draft.document_template_default}
-            disabled={frozen}
-            onChange={(event) => {
-              const value = event.target.value
-              if (value === "simple" || value === "detailed")
-                setDraft({ ...draft, document_template_default: value })
-            }}
-          >
-            <NativeSelectOption value="simple">
-              Simple receipt
-            </NativeSelectOption>
-            <NativeSelectOption value="detailed">
-              Detailed invoice
-            </NativeSelectOption>
-          </NativeSelect>
-          <FieldDescription>
-            Browser print preferences can override this default for each staff
-            member.
-          </FieldDescription>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="profile-paper">Default paper</FieldLabel>
-          <NativeSelect
-            id="profile-paper"
-            value={draft.document_paper_default}
-            disabled={frozen}
-            onChange={(event) => {
-              const value = event.target.value
-              if (value === "a4" || value === "a5" || value === "thermal")
-                setDraft({ ...draft, document_paper_default: value })
-            }}
-          >
-            <NativeSelectOption value="a4">A4</NativeSelectOption>
-            <NativeSelectOption value="a5">A5</NativeSelectOption>
-            <NativeSelectOption value="thermal">
-              80 mm thermal
-            </NativeSelectOption>
-          </NativeSelect>
-        </Field>
+        {onOpenDocumentSettings ? (
+          <p className="text-sm text-muted-foreground">
+            Default document style and paper are in{" "}
+            <Button
+              type="button"
+              variant="link"
+              size="text-link"
+              onClick={(event) => onOpenDocumentSettings(event.currentTarget)}
+            >
+              Invoices & quotes
+            </Button>
+            , with numbering, payment details and the logo.
+          </p>
+        ) : (
+          <>
+            <Field>
+              <FieldLabel htmlFor="profile-template">
+                Default document style
+              </FieldLabel>
+              <NativeSelect
+                id="profile-template"
+                value={draft.document_template_default}
+                disabled={frozen}
+                onChange={(event) => {
+                  const value = event.target.value
+                  if (value === "simple" || value === "detailed")
+                    setDraft({ ...draft, document_template_default: value })
+                }}
+              >
+                <NativeSelectOption value="simple">
+                  Simple receipt
+                </NativeSelectOption>
+                <NativeSelectOption value="detailed">
+                  Detailed invoice
+                </NativeSelectOption>
+              </NativeSelect>
+              <FieldDescription>
+                Browser print preferences can override this default for each
+                staff member.
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="profile-paper">Default paper</FieldLabel>
+              <NativeSelect
+                id="profile-paper"
+                value={draft.document_paper_default}
+                disabled={frozen}
+                onChange={(event) => {
+                  const value = event.target.value
+                  if (value === "a4" || value === "a5" || value === "thermal")
+                    setDraft({ ...draft, document_paper_default: value })
+                }}
+              >
+                <NativeSelectOption value="a4">A4</NativeSelectOption>
+                <NativeSelectOption value="a5">A5</NativeSelectOption>
+                <NativeSelectOption value="thermal">
+                  80 mm thermal
+                </NativeSelectOption>
+              </NativeSelect>
+            </Field>
+          </>
+        )}
         <Button
           type="submit"
           disabled={mutation.isPending || blocked || reloading}

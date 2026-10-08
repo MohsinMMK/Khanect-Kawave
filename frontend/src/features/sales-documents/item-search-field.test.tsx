@@ -403,6 +403,27 @@ describe("ItemSearchField", () => {
       await screen.findByText("No Phone 17 units in stock")
     ).toBeInTheDocument()
     expect(onResolved).not.toHaveBeenCalled()
+    // Choosing never fills the field with the option label.
+    expect(input).toHaveValue("phone 17")
+  })
+
+  it("closes the suggestion list after a choice, leaving no empty popup", async () => {
+    const user = userEvent.setup()
+    const { onResolved, input } = renderField()
+    await waitFor(() => expect(fetchServices).toHaveBeenCalled())
+    await user.type(input, "usb")
+    await user.click(
+      await screen.findByRole("option", { name: /USB-C charger/ })
+    )
+    await waitFor(() => expect(onResolved).toHaveBeenCalledOnce())
+    expect(input).toHaveValue("")
+    expect(input).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("listbox")).toBeNull()
+    expect(screen.queryByText("No matching items")).toBeNull()
+    // Focus stays for the next item; the list reopens only with matches.
+    await user.type(input, "zz")
+    expect(screen.queryByRole("listbox")).toBeNull()
+    expect(screen.queryByText("No matching items")).toBeNull()
   })
 
   it("says when every available unit is already on the document", async () => {

@@ -27,22 +27,39 @@ export function PaperHeading({
   return <h4 dir={dir}>{children}</h4>
 }
 
+/**
+ * Issuer heading and document title. With `logoSrc` the logo sits above the
+ * issuer name inside an issuer block; without it the markup is unchanged.
+ */
 export function PaperHeader({
   issuerName,
   title,
   documentNumber,
   headingLevel = 1,
+  logoSrc,
 }: {
   issuerName: string
   title: string
   documentNumber: ReactNode
   headingLevel?: PaperHeadingLevel
+  logoSrc?: string
 }) {
+  const issuer = (
+    <PaperHeading level={headingLevel} dir="auto">
+      {issuerName}
+    </PaperHeading>
+  )
   return (
     <header className="invoice-paper-header">
-      <PaperHeading level={headingLevel} dir="auto">
-        {issuerName}
-      </PaperHeading>
+      {logoSrc ? (
+        <div className="invoice-paper-issuer">
+          {/* Decorative: the issuer name follows as text. */}
+          <img className="invoice-paper-logo" src={logoSrc} alt="" />
+          {issuer}
+        </div>
+      ) : (
+        issuer
+      )}
       <div>
         <PaperHeading level={headingLevel + 1}>{title}</PaperHeading>
         <p dir="auto">{documentNumber}</p>
@@ -226,5 +243,42 @@ export function PaperTotals({
         </dd>
       </div>
     </dl>
+  )
+}
+
+/**
+ * Payment details and return policy sections, shown where the PDF shows
+ * them (after items and payment). Renders nothing when neither is set.
+ */
+export function PaperPresentationSections({
+  paymentDetails,
+  returnPolicy,
+  headingLevel,
+}: {
+  paymentDetails?: string
+  returnPolicy?: string
+  /** Level of these section headings. */
+  headingLevel: number
+}) {
+  const sections = [
+    { title: "Payment details", text: paymentDetails },
+    { title: "Return policy", text: returnPolicy },
+  ].filter((section): section is { title: string; text: string } =>
+    Boolean(section.text)
+  )
+  if (!sections.length) return null
+  return (
+    <>
+      {sections.map((section) => (
+        <section
+          key={section.title}
+          className="invoice-paper-presentation"
+          aria-label={section.title}
+        >
+          <PaperHeading level={headingLevel}>{section.title}</PaperHeading>
+          <p dir="auto">{section.text}</p>
+        </section>
+      ))}
+    </>
   )
 }

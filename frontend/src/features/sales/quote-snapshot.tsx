@@ -7,6 +7,9 @@ export function QuoteSnapshotView({
   quote: QuoteRevision | Omit<QuoteRevision, "issued_at">
 }) {
   const snapshot = quote.snapshot
+  // Frozen with this revision (0079); never the business's current settings.
+  const presentation =
+    snapshot.issuer_presentation ?? quote.render_document?.issuer_presentation
   const parties: { label: string; party: typeof snapshot.customer }[] = [
     { label: "Business", party: snapshot.business },
     { label: "Customer", party: snapshot.customer },
@@ -143,10 +146,38 @@ export function QuoteSnapshotView({
           </div>
         ) : null}
       </dl>
+      {presentation?.payment_details || presentation?.return_policy ? (
+        <dl className="flex flex-col gap-2 text-sm">
+          {presentation.payment_details ? (
+            <div>
+              <dt className="font-medium">Payment details</dt>
+              <dd className="break-words whitespace-pre-line" dir="auto">
+                {presentation.payment_details}
+              </dd>
+            </div>
+          ) : null}
+          {presentation.return_policy ? (
+            <div>
+              <dt className="font-medium">Return policy</dt>
+              <dd className="break-words whitespace-pre-line" dir="auto">
+                {presentation.return_policy}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      ) : null}
       <p className="text-sm text-muted-foreground">
         Acceptance records this revision. It does not reserve stock, post a sale
         or record payment. Fulfillment and payment follow separately.
       </p>
+      {presentation?.footer_text ? (
+        <p
+          className="text-sm break-words whitespace-pre-line text-muted-foreground"
+          dir="auto"
+        >
+          {presentation.footer_text}
+        </p>
+      ) : null}
     </div>
   )
 }

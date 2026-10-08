@@ -46,6 +46,8 @@ import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { DocumentTotals } from "@/features/sales-documents/document-totals"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
+import { currentPaperPresentation } from "@/features/sales-documents/document-branding"
+import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
 import { ItemSearchField } from "@/features/sales-documents/item-search-field"
 import {
   LineItemsTable,
@@ -97,6 +99,7 @@ import {
   confirmInvoiceLinePrice,
   CUSTOMER_NOTES_MAX_LENGTH,
   CUSTOMER_REFERENCE_MAX_LENGTH,
+  defaultInvoiceNotes,
   invoiceCartLines,
   invoiceDeviceIds,
   invoiceDraftContent,
@@ -184,6 +187,8 @@ export function InvoiceEditorPage({
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
+  const settingsActions = useDocumentSettingsActionGroup()
+  const defaultNotes = defaultInvoiceNotes(settings.data?.invoice_default_notes)
   const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
   const unitProfiles = useQuery({
     queryKey: keys.catalogUnitProfiles,
@@ -644,7 +649,7 @@ export function InvoiceEditorPage({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <EditorShortcutsHelp primaryLabel="Review invoice" />
-        {draft ? (
+        {draft || settingsActions ? (
           <DocumentActionsMenu
             disabled={
               busy ||
@@ -656,27 +661,30 @@ export function InvoiceEditorPage({
             groups={[
               {
                 id: "draft",
-                actions: [
-                  {
-                    id: "duplicate",
-                    label: "Duplicate draft",
-                    onSelect: () => void duplicateDraft(),
-                    disabledReason: !state.lines.some(
-                      (line) => line.kind !== "device"
-                    )
-                      ? "Only device lines — a device is sold once"
-                      : duplicate.pending || duplicatePreparing
-                        ? "Creating the new draft…"
-                        : undefined,
-                  },
-                  {
-                    id: "discard",
-                    label: "Discard draft",
-                    variant: "destructive",
-                    onSelect: () => setDialog("discard"),
-                  },
-                ],
+                actions: !draft
+                  ? []
+                  : [
+                      {
+                        id: "duplicate",
+                        label: "Duplicate draft",
+                        onSelect: () => void duplicateDraft(),
+                        disabledReason: !state.lines.some(
+                          (line) => line.kind !== "device"
+                        )
+                          ? "Only device lines — a device is sold once"
+                          : duplicate.pending || duplicatePreparing
+                            ? "Creating the new draft…"
+                            : undefined,
+                      },
+                      {
+                        id: "discard",
+                        label: "Discard draft",
+                        variant: "destructive",
+                        onSelect: () => setDialog("discard"),
+                      },
+                    ],
               },
+              ...(settingsActions ? [settingsActions] : []),
             ]}
           />
         ) : null}
@@ -882,7 +890,9 @@ export function InvoiceEditorPage({
             onChange={(event) => patch({ customer_notes: event.target.value })}
           />
           <FieldDescription>
-            Printed on the invoice exactly as written.
+            {defaultNotes && state.customer_notes.trim() === defaultNotes
+              ? "Default notes from Invoices & quotes settings. Edit or clear them for this invoice; they print exactly as written."
+              : "Printed on the invoice exactly as written."}
           </FieldDescription>
         </Field>
         <Field>
@@ -927,6 +937,7 @@ export function InvoiceEditorPage({
         expectedTermsDays={
           customer ? customer.effective_customer_payment_terms_days : null
         }
+        presentation={currentPaperPresentation(settings.data)}
       />
     </PaperPreview>
   )
