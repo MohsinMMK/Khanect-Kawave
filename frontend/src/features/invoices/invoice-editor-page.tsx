@@ -1,0 +1,1005 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+import { toast } from "sonner"
+
+import { AppSelect } from "@/components/app-select"
+import { AutosaveIndicator } from "@/components/autosave-indicator"
+import { DocumentActionsMenu } from "@/components/document-actions-menu"
+import { DocumentEditorLayout } from "@/components/document-editor-layout"
+import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
+import { MoneyText } from "@/components/money-text"
+import { ErrorAlert } from "@/components/query-state"
+import { TaskActionBar } from "@/components/task-action-bar"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Button, buttonVariants } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Spinner } from "@/components/ui/spinner"
+import { Textarea } from "@/components/ui/textarea"
+import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { CustomerCombobox } from "@/features/parties/customer-combobox"
+import { DocumentTotals } from "@/features/sales-documents/document-totals"
+import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
+import { ItemSearchField } from "@/features/sales-documents/item-search-field"
+import {
+  LineItemsTable,
+  type LineItemRow,
+} from "@/features/sales-documents/line-items-table"
+import { PaperPreview } from "@/features/sales-documents/paper-preview"
+import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
+import { repriceLinesForCustomer } from "@/features/sell/sale-item-lookup"
+import type { CartLine } from "@/features/sell/sale-lines"
+import { useSaleTotals } from "@/features/sell/use-sale-totals"
+import { useAutosave, type AutosaveStatus } from "@/hooks/use-autosave"
+import { autosaveNeedsLeaveGuard, useLeaveGuard } from "@/hooks/use-leave-guard"
+import {
+  fetchParties,
+  fetchSettings,
+  fetchVariantUnitProfiles,
+  fetchWarrantyPolicies,
+} from "@/lib/api"
+import { useAuth } from "@/lib/auth"
+import { ApiRequestError } from "@/lib/http"
+import { useIdempotencyKey } from "@/lib/idempotency"
+import {
+  createInvoiceDraft,
+  discardInvoiceDraft,
+  fetchInvoiceDraft,
+  isInvoiceDraftClosed,
+  updateInvoiceDraft,
+  type InvoiceDraftContent,
+  type InvoiceDraftView,
+} from "@/lib/invoice-drafts"
+import { moneyEqual, parseStaffMoney, subMoney } from "@/lib/money"
+import { keys } from "@/lib/query-keys"
+import { isBooksRole } from "@/lib/roles"
+import { businessQueryKey } from "@/lib/session-runtime"
+import type { DocumentView } from "@/lib/types"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { cn } from "@/lib/utils"
+import { InvoiceDraftClosed } from "./invoice-draft-closed"
+import {
+  createdInvoiceDraftHandoffs,
+  editorStateFromDraft,
+  loadDraftCatalog,
+} from "./invoice-draft-handoff"
+import {
+  addInvoiceLine,
+  applyRepricedLine,
+  confirmInvoiceLinePrice,
+  CUSTOMER_NOTES_MAX_LENGTH,
+  CUSTOMER_REFERENCE_MAX_LENGTH,
+  invoiceCartLines,
+  invoiceDeviceIds,
+  invoiceDraftContent,
+  invoiceLineAmount,
+  invoiceLineError,
+  invoiceLineRepriceable,
+  invoicePaperRows,
+  invoiceRepriceShape,
+  MEMO_MAX_LENGTH,
+  singleLine,
+  withEnteredInvoicePrice,
+  withInvoicePack,
+  type InvoiceEditorLine,
+  type InvoiceEditorState,
+} from "./invoice-editor-model"
+import { invoiceDraftsLink } from "./invoice-links"
+import { InvoiceReviewSheet } from "./invoice-review-sheet"
+
+const NO_CART_LINES: CartLine[] = []
+
+/** Promotion amount between gross and net, when both are known. */
+function promotionDiscount(
+  gross: string | null,
+  net: string | null
+): string | null {
+  if (!gross || !net) return null
+  try {
+    return subMoney(gross, net)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Why the invoice cannot be reviewed yet, or null when it can. Every rule
+ * is rechecked by the server when the invoice is posted.
+ */
+function reviewBlock({
+  saved,
+  lines,
+  autosaveStatus,
+  customerPending,
+}: {
+  saved: boolean
+  lines: readonly InvoiceEditorLine[]
+  autosaveStatus: AutosaveStatus
+  customerPending: boolean
+}): string | null {
+  if (!lines.length) return "Add at least one item."
+  if (!saved) return "Saving the draft…"
+  if (customerPending) return "Updating prices for the customer…"
+  if (lines.some((line) => invoiceLineError(line)))
+    return "Fix the lines that need attention."
+  if (lines.some((line) => line.price_needs_confirmation))
+    return "Confirm the changed prices."
+  if (autosaveStatus === "conflict")
+    return "This draft changed elsewhere. Review it first."
+  if (autosaveStatus === "failed")
+    return "The latest changes are not saved. Retry first."
+  return null
+}
+
+/**
+ * Full-page invoice editor: customer → lines → reference and notes → internal
+ * memo, beside a live draft paper. The draft is created on the first
+ * discrete change (choosing a customer or adding an item), then autosaved
+ * with its expected version. Review invoice opens a guided sheet for payment
+ * and date; only Post invoice there posts stock and accounting.
+ */
+export function InvoiceEditorPage({
+  draft,
+  initialState,
+  savedContent,
+}: {
+  /** The saved draft, or null on `/invoices/new`. */
+  draft: InvoiceDraftView | null
+  initialState: InvoiceEditorState
+  /** Content saved as `draft.version`; defaults to the initial state. */
+  savedContent?: InvoiceDraftContent
+}) {
+  const { user } = useAuth()
+  const books = Boolean(user && isBooksRole(user.role))
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
+  const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
+  const unitProfiles = useQuery({
+    queryKey: keys.catalogUnitProfiles,
+    queryFn: fetchVariantUnitProfiles,
+  })
+  const [state, setState] = useState(initialState)
+  const latest = useRef(state)
+  useEffect(() => {
+    latest.current = state
+  })
+  const [actionError, setActionError] = useState<unknown>(null)
+  const [lineMessage, setLineMessage] = useState("")
+  const [customerPending, setCustomerPending] = useState(false)
+  const customerSequence = useRef(0)
+  const [dialog, setDialog] = useState<"conflict" | "discard" | null>(null)
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [reviewVersion, setReviewVersion] = useState<number | null>(null)
+  const [preparing, setPreparing] = useState(false)
+  const [posted, setPosted] = useState<DocumentView | null>(null)
+  const [closed, setClosed] = useState<{
+    view: InvoiceDraftView | null
+  } | null>(null)
+  const [leaving, setLeaving] = useState(false)
+  const versionRef = useRef(draft?.version ?? 0)
+
+  const hasDevice = state.lines.some((line) => line.kind === "device")
+  const warrantiesEnabled =
+    settings.data?.capabilities?.warranties !== false && hasDevice
+  const warranties = useQuery({
+    queryKey: keys.warranties,
+    queryFn: fetchWarrantyPolicies,
+    enabled: warrantiesEnabled,
+  })
+
+  // Autosave of a saved draft (paused while reviewing or once closed).
+  const content = invoiceDraftContent(state)
+  const [baseline] = useState<InvoiceDraftContent>(
+    () => savedContent ?? invoiceDraftContent(initialState)
+  )
+  const autosave = useAutosave<InvoiceDraftContent>({
+    value: content,
+    savedValue: baseline,
+    savedVersion: draft?.version ?? 0,
+    enabled: Boolean(draft) && !reviewOpen && !posted && !closed && !leaving,
+    draftKey: draft?.id ?? "new",
+    save: async ({ value, expectedVersion }) => {
+      if (!draft) throw new Error("Save the draft before autosaving.")
+      const updated = await updateInvoiceDraft(draft.id, {
+        expected_version: expectedVersion,
+        content: value,
+      })
+      versionRef.current = updated.version
+      queryClient.setQueryData(keys.invoiceDraft(updated.id), updated)
+      void queryClient.invalidateQueries({ queryKey: keys.invoiceDraftPages })
+      return { version: updated.version }
+    },
+  })
+
+  // A posted or discarded draft can no longer be saved: show it as closed.
+  const closedError = isInvoiceDraftClosed(autosave.error)
+  const closedDraft = useQuery({
+    queryKey: businessQueryKey(["invoice-drafts", "closed", draft?.id ?? ""]),
+    queryFn: () => fetchInvoiceDraft(draft?.id ?? ""),
+    enabled: Boolean(closedError && draft),
+    retry: false,
+  })
+
+  // First save of a new draft: one attempt, resent unchanged after a failure.
+  const createKey = useIdempotencyKey("invoice-draft")
+  const createAttempt = useRef<{
+    key: string
+    content: InvoiceDraftContent
+  } | null>(null)
+  const createdPath = useRef<string | null>(null)
+  const create = useMutation({
+    mutationFn: (attempt: { key: string; content: InvoiceDraftContent }) =>
+      createInvoiceDraft({
+        idempotency_key: attempt.key,
+        content: attempt.content,
+      }),
+    onSuccess: (view, attempt) => {
+      createAttempt.current = null
+      createKey.rotate()
+      queryClient.setQueryData(keys.invoiceDraft(view.id), view)
+      void queryClient.invalidateQueries({ queryKey: keys.invoiceDraftPages })
+      createdInvoiceDraftHandoffs.set(view.id, {
+        state: latest.current,
+        savedContent: attempt.content,
+      })
+      createdPath.current = `/invoices/drafts/${view.id}`
+      void navigate({
+        to: "/invoices/drafts/$draftId",
+        params: { draftId: view.id },
+        replace: true,
+      })
+    },
+  })
+
+  function createIfReady(next: InvoiceEditorState) {
+    if (draft || create.isPending || create.isSuccess) return
+    if (!next.party_id && !next.lines.length) return
+    createAttempt.current ??= {
+      key: createKey.key,
+      content: invoiceDraftContent(next),
+    }
+    create.mutate(createAttempt.current)
+  }
+
+  /** Applies an edit; discrete edits may create the draft. */
+  function commit(next: InvoiceEditorState, discrete: boolean) {
+    latest.current = next
+    setState(next)
+    if (discrete) createIfReady(next)
+  }
+
+  function patch(fields: Partial<InvoiceEditorState>) {
+    commit({ ...latest.current, ...fields }, false)
+  }
+
+  function patchLine(
+    key: string,
+    change: (line: InvoiceEditorLine) => InvoiceEditorLine,
+    discrete = false
+  ) {
+    commit(
+      {
+        ...latest.current,
+        lines: latest.current.lines.map((line) =>
+          line.key === key ? change(line) : line
+        ),
+      },
+      discrete
+    )
+  }
+
+  const hasContent = Boolean(
+    state.lines.length ||
+    state.party_id ||
+    state.memo.trim() ||
+    state.customer_reference.trim() ||
+    state.customer_notes.trim()
+  )
+  const leaveGuard = useLeaveGuard({
+    when:
+      posted || closed || closedError || leaving
+        ? false
+        : draft
+          ? reviewOpen || autosaveNeedsLeaveGuard(autosave.status)
+          : hasContent && !create.isSuccess,
+    allows: useCallback(
+      (pathname: string) => pathname === createdPath.current,
+      []
+    ),
+  })
+
+  async function changeCustomer(partyId: string | null) {
+    const sequence = customerSequence.current + 1
+    customerSequence.current = sequence
+    setActionError(null)
+    const targets = latest.current.lines.filter(invoiceLineRepriceable)
+    if (!targets.length) {
+      commit({ ...latest.current, party_id: partyId }, true)
+      return
+    }
+    setCustomerPending(true)
+    try {
+      const repriced = await repriceLinesForCustomer(
+        targets.map(invoiceRepriceShape),
+        partyId ?? ""
+      )
+      if (customerSequence.current !== sequence) return
+      const byKey = new Map(repriced.map((line) => [line.key, line]))
+      commit(
+        {
+          ...latest.current,
+          party_id: partyId,
+          lines: latest.current.lines.map((line) => {
+            const next = byKey.get(line.key)
+            return next ? applyRepricedLine(line, next) : line
+          }),
+        },
+        true
+      )
+    } catch (error) {
+      if (customerSequence.current !== sequence) return
+      setActionError(
+        error instanceof ApiRequestError
+          ? error
+          : new Error("Could not refresh customer pricing")
+      )
+    } finally {
+      if (customerSequence.current === sequence) setCustomerPending(false)
+    }
+  }
+
+  function addItem(item: ResolvedItem) {
+    const profile =
+      item.kind === "variant"
+        ? (unitProfiles.data ?? []).find(
+            (entry) => entry.variant_id === item.id
+          )
+        : undefined
+    const result = addInvoiceLine(
+      latest.current.lines,
+      item,
+      profile?.stock_precision_class ?? null
+    )
+    setLineMessage(result.message ?? "")
+    commit({ ...latest.current, lines: result.lines }, true)
+  }
+
+  // Live totals through the shared sale totals (gross, promotions, net).
+  const cartLines = useMemo(() => invoiceCartLines(state.lines), [state.lines])
+  const totals = useSaleTotals({
+    lines: cartLines ?? NO_CART_LINES,
+    partyId: state.party_id ?? "",
+    discount: state.discount,
+  })
+  const complete = Boolean(cartLines && cartLines.length)
+  const gross = complete ? totals.draftGross : null
+  const net = complete ? totals.draftNet : null
+  const manualDiscount = parseStaffMoney(state.discount.trim() || "0.00")
+  const manualDiscountActive = Boolean(
+    manualDiscount && !moneyEqual(manualDiscount, "0.00")
+  )
+  const shownDiscount = manualDiscountActive
+    ? manualDiscount
+    : promotionDiscount(gross, net)
+  const totalsPending =
+    complete &&
+    (!totals.cartSettled ||
+      (totals.promotionPreview.isFetching && !manualDiscountActive))
+
+  const partyList = parties.data ?? []
+  const customer = state.party_id
+    ? partyList.find((party) => party.id === state.party_id)
+    : undefined
+
+  const block = reviewBlock({
+    saved: Boolean(draft),
+    lines: state.lines,
+    autosaveStatus: autosave.status,
+    customerPending,
+  })
+  const busy = preparing || create.isPending || customerPending
+
+  async function openReview() {
+    if (!draft || block || busy) return
+    setPreparing(true)
+    setActionError(null)
+    try {
+      const version = await autosave.flush()
+      versionRef.current = version
+      setReviewVersion(version)
+      setReviewOpen(true)
+    } catch (error) {
+      setActionError(error)
+    } finally {
+      setPreparing(false)
+    }
+  }
+
+  async function resolveConflict(keepMine: boolean) {
+    if (!draft) return
+    try {
+      const fresh = await fetchInvoiceDraft(draft.id)
+      queryClient.setQueryData(keys.invoiceDraft(fresh.id), fresh)
+      setDialog(null)
+      if (fresh.status !== "open") {
+        setClosed({ view: fresh })
+        return
+      }
+      versionRef.current = fresh.version
+      if (keepMine) {
+        autosave.rebase(fresh.content, fresh.version)
+        void autosave.flush().catch(() => undefined)
+        return
+      }
+      const serverState = await editorStateFromDraft(
+        fresh,
+        await loadDraftCatalog(queryClient)
+      )
+      autosave.rebase(invoiceDraftContent(serverState), fresh.version)
+      latest.current = serverState
+      setState(serverState)
+    } catch (error) {
+      setActionError(error)
+    }
+  }
+
+  const discard = useMutation({
+    mutationFn: async () => {
+      if (!draft) return
+      const version = await autosave.flush().catch(() => versionRef.current)
+      await discardInvoiceDraft(draft.id, version)
+    },
+    onSuccess: () => {
+      setDialog(null)
+      setLeaving(true)
+      toast.success("Draft discarded")
+      void queryClient.invalidateQueries({ queryKey: keys.invoiceDraftPages })
+      void navigate({ ...invoiceDraftsLink(), replace: true })
+    },
+    onError: (error) => {
+      if (!isInvoiceDraftClosed(error) || !draft) return
+      setDialog(null)
+      void fetchInvoiceDraft(draft.id)
+        .then((view) => setClosed({ view }))
+        .catch(() => setClosed({ view: null }))
+    },
+  })
+
+  if (closed || closedError)
+    return (
+      <InvoiceDraftClosed draft={closed?.view ?? closedDraft.data ?? null} />
+    )
+
+  const indicatorStatus: AutosaveStatus = reviewOpen
+    ? "saved"
+    : draft
+      ? autosave.status
+      : create.isPending
+        ? "saving"
+        : create.isError
+          ? "failed"
+          : hasContent
+            ? "unsaved"
+            : "incomplete"
+
+  const rows: LineItemRow[] = state.lines.map((line) => {
+    const profile =
+      line.kind === "accessory"
+        ? (unitProfiles.data ?? []).find(
+            (entry) => entry.variant_id === line.variant_id
+          )
+        : undefined
+    const packs =
+      books && profile
+        ? profile.packs
+            .filter((pack) => pack.is_active)
+            .map((pack) => ({
+              value: pack.id,
+              label: `${pack.name} (${pack.symbol})`,
+            }))
+        : []
+    return {
+      key: line.key,
+      kind:
+        line.kind === "device"
+          ? "device"
+          : line.kind === "service"
+            ? "service"
+            : "variant",
+      title: line.title,
+      identifiers: line.identifiers,
+      quantity: line.kind === "accessory" ? line.quantity : "1",
+      unitLabel:
+        line.kind === "accessory"
+          ? (line.pack_symbol ?? line.base_unit_symbol)
+          : null,
+      packOptions: packs,
+      packValue: line.pack_version_id ?? "",
+      unitPrice: line.unit_price,
+      priceEditable:
+        !line.attention &&
+        (books ||
+          (!line.pack_version_id && !line.price_source?.price) ||
+          false),
+      amount: invoiceLineAmount(line),
+      error: invoiceLineError(line),
+      needsConfirmation: line.price_needs_confirmation,
+    }
+  })
+
+  const primaryButton = (
+    <Button
+      size="header-action"
+      disabled={Boolean(block) || busy || reviewOpen}
+      aria-describedby={block ? "invoice-review-reason" : undefined}
+      onClick={() => void openReview()}
+    >
+      {preparing ? <Spinner data-icon="inline-start" /> : null}
+      Review invoice
+    </Button>
+  )
+
+  const header = (
+    <WorkspaceHeader className="md:flex-nowrap">
+      <Link
+        {...(draft ? invoiceDraftsLink() : { to: "/invoices" as const })}
+        aria-label="Back to invoices"
+        className={cn(
+          buttonVariants({ variant: "ghost", size: "icon" }),
+          "shrink-0"
+        )}
+      >
+        <HugeiconsIcon
+          icon={ArrowLeft01Icon}
+          aria-hidden="true"
+          className="rtl:rotate-180"
+        />
+      </Link>
+      <div className="flex min-w-0 flex-1 flex-col gap-1 md:flex-row md:items-center md:gap-3">
+        <WorkspaceTitle compact>
+          {draft ? "Invoice draft" : "New invoice"}
+        </WorkspaceTitle>
+        <AutosaveIndicator
+          status={indicatorStatus}
+          onRetry={() =>
+            draft
+              ? void autosave.flush().catch(() => undefined)
+              : createIfReady(latest.current)
+          }
+          onReview={() => setDialog("conflict")}
+        />
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {draft ? (
+          <DocumentActionsMenu
+            disabled={busy || discard.isPending}
+            compactOnPhone
+            groups={[
+              {
+                id: "draft",
+                actions: [
+                  {
+                    id: "discard",
+                    label: "Discard draft",
+                    variant: "destructive",
+                    onSelect: () => setDialog("discard"),
+                  },
+                ],
+              },
+            ]}
+          />
+        ) : null}
+        <span className="max-md:hidden">{primaryButton}</span>
+      </div>
+    </WorkspaceHeader>
+  )
+
+  const form = (
+    <fieldset
+      disabled={reviewOpen || discard.isPending}
+      className="flex min-w-0 flex-col gap-5 pb-4"
+    >
+      <legend className="sr-only">Invoice details</legend>
+      {block && state.lines.length ? (
+        <p id="invoice-review-reason" className="text-sm text-muted-foreground">
+          Review invoice: {block}
+        </p>
+      ) : null}
+      {actionError ? (
+        <ErrorAlert error={actionError} title="Could not continue" />
+      ) : null}
+      {create.error ? (
+        <ErrorAlert
+          error={create.error}
+          title="Could not save draft"
+          recovery="Your entries are kept. Retry sends the same draft again."
+          onRetry={() => createIfReady(latest.current)}
+        />
+      ) : null}
+      {draft && autosave.status === "failed" && autosave.error ? (
+        <ErrorAlert
+          error={autosave.error}
+          title="Latest changes not saved"
+          recovery="Your edits are kept. Retry sends the same change again."
+          onRetry={() => void autosave.flush().catch(() => undefined)}
+        />
+      ) : null}
+      <FieldGroup density="form-compact">
+        <CustomerCombobox
+          value={state.party_id}
+          onChange={(partyId) => void changeCustomer(partyId)}
+          parties={partyList}
+          disabled={customerPending}
+        />
+        {customerPending ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Updating prices for the customer…
+          </p>
+        ) : null}
+        <ItemSearchField
+          customerId={state.party_id}
+          existingDeviceIds={invoiceDeviceIds(state.lines)}
+          onResolved={addItem}
+          disabled={customerPending}
+        />
+        <p role="status" className="text-xs font-medium text-primary">
+          {lineMessage}
+        </p>
+      </FieldGroup>
+      <LineItemsTable
+        rows={rows}
+        disabled={customerPending}
+        onQuantityChange={(key, quantity) =>
+          patchLine(key, (line) => ({ ...line, quantity }))
+        }
+        onUnitPriceChange={(key, price) =>
+          patchLine(key, (line) => withEnteredInvoicePrice(line, price))
+        }
+        onConfirmPrice={(key) => patchLine(key, confirmInvoiceLinePrice)}
+        onPackChange={
+          books
+            ? (key, packVersionId) =>
+                patchLine(
+                  key,
+                  (line) => {
+                    const pack = (unitProfiles.data ?? [])
+                      .find((profile) => profile.variant_id === line.variant_id)
+                      ?.packs.find((item) => item.id === packVersionId)
+                    return withInvoicePack(
+                      line,
+                      pack ? { id: pack.id, symbol: pack.symbol } : null
+                    )
+                  },
+                  true
+                )
+            : undefined
+        }
+        onRemove={(key) =>
+          commit(
+            {
+              ...latest.current,
+              lines: latest.current.lines.filter((line) => line.key !== key),
+            },
+            true
+          )
+        }
+      />
+      <DocumentTotals
+        subtotal={gross}
+        discount={shownDiscount}
+        discountLabel={manualDiscountActive ? "Manual discount" : "Promotions"}
+        total={net}
+        pending={totalsPending}
+        note="Estimated from current prices and promotions. The posted invoice is authoritative."
+      />
+      {complete && totals.promotionPreview.isError && !manualDiscountActive ? (
+        <ErrorAlert
+          error={totals.promotionPreview.error}
+          title="Promotions unavailable"
+          onRetry={() => void totals.promotionPreview.refetch()}
+        />
+      ) : null}
+      <FieldGroup density="form-compact">
+        <Field>
+          <FieldLabel htmlFor="invoice-discount">
+            Manual discount (QAR)
+          </FieldLabel>
+          <Input
+            id="invoice-discount"
+            value={state.discount}
+            inputMode="decimal"
+            autoComplete="off"
+            onChange={(event) => patch({ discount: event.target.value })}
+          />
+          <FieldDescription>
+            Automatic promotions are chosen by the server. A manual discount
+            replaces them; they never stack.
+          </FieldDescription>
+        </Field>
+        {books && manualDiscountActive ? (
+          <Field>
+            <FieldLabel htmlFor="invoice-discount-reason">
+              Promotion replacement reason
+            </FieldLabel>
+            <Input
+              id="invoice-discount-reason"
+              value={state.manual_discount_reason}
+              maxLength={500}
+              autoComplete="off"
+              onChange={(event) =>
+                patch({ manual_discount_reason: event.target.value })
+              }
+            />
+            <FieldDescription>
+              Required only when replacing an automatic promotion.
+            </FieldDescription>
+          </Field>
+        ) : null}
+        {warrantiesEnabled ? (
+          <Field>
+            <FieldLabel htmlFor="invoice-warranty">Warranty policy</FieldLabel>
+            <AppSelect
+              id="invoice-warranty"
+              value={state.warranty_policy_id}
+              onChange={(value) => patch({ warranty_policy_id: value })}
+              placeholder="Shop default terms"
+              clearLabel={
+                state.warranty_policy_id ? "Use shop default terms" : undefined
+              }
+              options={(warranties.data ?? []).map((policy) => ({
+                value: policy.id,
+                label: policy.name,
+              }))}
+            />
+            <FieldDescription>
+              Saved with each sold device when the invoice is posted.
+            </FieldDescription>
+          </Field>
+        ) : null}
+        <Field>
+          <FieldLabel htmlFor="invoice-reference">
+            Customer reference (PO)
+          </FieldLabel>
+          <Input
+            id="invoice-reference"
+            value={state.customer_reference}
+            maxLength={CUSTOMER_REFERENCE_MAX_LENGTH}
+            autoComplete="off"
+            dir="auto"
+            onChange={(event) =>
+              patch({ customer_reference: singleLine(event.target.value) })
+            }
+          />
+          <FieldDescription>Printed on the invoice. Optional.</FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="invoice-notes">
+            Notes shown to customer
+          </FieldLabel>
+          <Textarea
+            id="invoice-notes"
+            value={state.customer_notes}
+            maxLength={CUSTOMER_NOTES_MAX_LENGTH}
+            dir="auto"
+            onChange={(event) => patch({ customer_notes: event.target.value })}
+          />
+          <FieldDescription>
+            Printed on the invoice exactly as written.
+          </FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="invoice-memo">Internal memo</FieldLabel>
+          <Textarea
+            id="invoice-memo"
+            value={state.memo}
+            maxLength={MEMO_MAX_LENGTH}
+            dir="auto"
+            onChange={(event) => patch({ memo: event.target.value })}
+          />
+          <FieldDescription>
+            Staff only. Never printed on the invoice.
+          </FieldDescription>
+        </Field>
+      </FieldGroup>
+      <p className="text-sm text-muted-foreground">
+        Saving a draft does not reserve stock or post accounting. Prices, stock
+        and credit are checked again when the invoice is posted.
+      </p>
+    </fieldset>
+  )
+
+  const preview = (
+    <PaperPreview label="Invoice preview">
+      <DraftDocumentPaper
+        kind="invoice"
+        issuerName={settings.data?.shop_name || "Your shop"}
+        customer={customer ? { name: customer.display_name } : null}
+        lines={invoicePaperRows(state.lines)}
+        totals={
+          gross && net
+            ? {
+                subtotal: gross,
+                discount: shownDiscount ?? "0.00",
+                total: net,
+              }
+            : null
+        }
+        reference={state.customer_reference}
+        notes={state.customer_notes}
+        expectedTermsDays={
+          customer ? customer.effective_customer_payment_terms_days : null
+        }
+      />
+    </PaperPreview>
+  )
+
+  const actionBar = (
+    <div className="md:hidden">
+      <TaskActionBar layout="paired">
+        <span className="flex flex-col px-2 text-sm">
+          <span className="text-xs text-muted-foreground">Total</span>
+          {net ? <MoneyText value={net} /> : "—"}
+        </span>
+        {primaryButton}
+      </TaskActionBar>
+    </div>
+  )
+
+  return (
+    <>
+      <DocumentEditorLayout
+        header={header}
+        form={form}
+        preview={preview}
+        actionBar={actionBar}
+      />
+      <LeaveGuardDialog guard={leaveGuard} />
+      {draft ? (
+        <InvoiceReviewSheet
+          open={reviewOpen}
+          onOpenChange={setReviewOpen}
+          draftLink={
+            reviewVersion !== null
+              ? { id: draft.id, version: reviewVersion }
+              : null
+          }
+          state={state}
+          lines={cartLines ?? NO_CART_LINES}
+          customerLabel={customer?.display_name}
+          customerHasOverdue={Boolean(customer?.has_overdue_receivables)}
+          totals={{
+            draftGross: gross,
+            draftNet: net,
+            cartSettled: totals.cartSettled,
+            promotionToken: totals.promotionPreview.data?.token,
+            promotionPending: totals.promotionPreview.isPending,
+            promotionError: totals.promotionPreview.isError,
+          }}
+          onPosted={(document) => {
+            setPosted(document)
+            queryClient.setQueryData(
+              keys.invoiceDraft(draft.id),
+              (current: InvoiceDraftView | undefined) =>
+                current
+                  ? {
+                      ...current,
+                      status: "consumed" as const,
+                      consumed_document_id: document.id,
+                      consumed_document_number: document.doc_number,
+                    }
+                  : current
+            )
+            void Promise.all([
+              queryClient.invalidateQueries({
+                queryKey: keys.invoiceDraftPages,
+              }),
+              queryClient.invalidateQueries({
+                queryKey: businessQueryKey(["documents"]),
+              }),
+            ])
+          }}
+          onRejected={(error) => {
+            if (isInvoiceDraftClosed(error))
+              void fetchInvoiceDraft(draft.id)
+                .then((view) => {
+                  if (view.status !== "open") {
+                    setReviewOpen(false)
+                    setClosed({ view })
+                  }
+                })
+                .catch(() => undefined)
+          }}
+          onClose={() => {
+            setLeaving(true)
+            setReviewOpen(false)
+            void navigate({ to: "/invoices", replace: true })
+          }}
+        />
+      ) : null}
+      <Dialog
+        open={dialog === "conflict"}
+        onOpenChange={(open) => {
+          if (!open) setDialog(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>This draft changed elsewhere</DialogTitle>
+            <DialogDescription>
+              Someone saved a newer version. Reload it and keep your edits on
+              top, or discard your edits and use the saved version.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => void resolveConflict(false)}
+            >
+              Discard mine
+            </Button>
+            <Button onClick={() => void resolveConflict(true)}>
+              Reload and keep my edits
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog
+        open={dialog === "discard"}
+        onOpenChange={(open) => {
+          if (!open && !discard.isPending) setDialog(null)
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard this draft?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The draft is closed for everyone and leaves the Drafts list.
+              Nothing has been posted.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {discard.error && !isInvoiceDraftClosed(discard.error) ? (
+            <ErrorAlert error={discard.error} title="Draft not discarded" />
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={discard.isPending}>
+              Keep draft
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={discard.isPending}
+              onClick={() => discard.mutate()}
+            >
+              {discard.isPending ? "Discarding…" : "Discard draft"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}

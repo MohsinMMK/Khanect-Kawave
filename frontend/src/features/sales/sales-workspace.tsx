@@ -17,7 +17,8 @@ import { toast } from "sonner"
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
 import { MoneyText } from "@/components/money-text"
-import { InvoiceBrowser } from "./invoice-browser"
+import { InvoiceBrowser, InvoiceRegisterTabs } from "./invoice-browser"
+import { InvoiceDraftsList } from "@/features/invoices/invoice-drafts-list"
 import { PeriodField } from "@/components/period-field"
 import { PostingReview } from "@/components/posting-review"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
@@ -113,21 +114,21 @@ function postedItemName(identity: LineIdentityView, unavailable: string) {
 
 /** `/invoices` search: defaults (Invoices tab, all dates) stay out of the URL. */
 export type InvoicesSearch = {
-  tab?: "returns"
+  tab?: "returns" | "drafts"
   q?: string
   date?: "today"
   /** Opens the guided return for this original invoice. */
   returnFor?: string
 }
 
-type RegisterTab = "invoices" | "returns" | "new-return"
+type RegisterTab = "invoices" | "returns" | "drafts" | "new-return"
+
+function listTab(tab: InvoicesSearch["tab"]): RegisterTab {
+  return tab ?? "invoices"
+}
 
 function registerTab(search: InvoicesSearch): RegisterTab {
-  return search.returnFor
-    ? "new-return"
-    : search.tab === "returns"
-      ? "returns"
-      : "invoices"
+  return search.returnFor ? "new-return" : listTab(search.tab)
 }
 
 export function SalesWorkspace({
@@ -155,7 +156,7 @@ export function SalesWorkspace({
       next === "new-return"
         ? { returnFor: originalForReturn }
         : {
-            tab: next === "returns" ? "returns" : undefined,
+            tab: next === "returns" || next === "drafts" ? next : undefined,
             returnFor: undefined,
           }
     )
@@ -232,8 +233,7 @@ export function SalesWorkspace({
       setDebouncedReaderSearch(urlQuery)
     }
     if (urlDate !== readerDateRange) setReaderDateRange(urlDate)
-    if (activeTab !== "new-return")
-      setActiveTabState(search.tab === "returns" ? "returns" : "invoices")
+    if (activeTab !== "new-return") setActiveTabState(listTab(search.tab))
   }
   const todayInQatar = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Qatar",
@@ -264,7 +264,7 @@ export function SalesWorkspace({
       lastPage.has_more
         ? pages.reduce((count, page) => count + page.rows.length, 0)
         : undefined,
-    enabled: activeTab !== "new-return",
+    enabled: activeTab !== "new-return" && activeTab !== "drafts",
   })
   const readerDocuments =
     documentPages.data?.pages.flatMap((page) => page.rows) ?? []
@@ -293,7 +293,7 @@ export function SalesWorkspace({
       }
       setActiveTabState("new-return")
     } else if (activeTab === "new-return") {
-      setActiveTabState(search.tab === "returns" ? "returns" : "invoices")
+      setActiveTabState(listTab(search.tab))
     }
   }
 
@@ -577,43 +577,60 @@ export function SalesWorkspace({
           </div>
         }
       />
-      <InvoiceBrowser
-        showEmptyNewSaleAction={false}
-        documents={readerDocuments}
-        parties={parties.data ?? []}
-        kind={activeTab === "returns" ? "returns" : "invoices"}
-        onKindChange={(kind) =>
-          setActiveTab(kind === "returns" ? "returns" : "invoices")
-        }
-        onReturn={(id) => {
-          clearDependent(id)
-          setActiveTab("new-return", id)
-        }}
-        search={readerSearch}
-        dateRange={readerDateRange}
-        pending={documentPages.isPending || parties.isPending}
-        error={
-          (documentPages.isPending ? documentPages.error : null) ||
-          parties.error
-        }
-        onRetry={() => {
-          void documentPages.refetch()
-          void parties.refetch()
-        }}
-        onFiltersChange={(nextSearch, dateRange) => {
-          setReaderSearch(nextSearch)
-          if (dateRange !== readerDateRange) {
-            setReaderDateRange(dateRange)
-            latestSearchChange.current?.({
-              date: dateRange === "today" ? "today" : undefined,
-            })
+      {activeTab === "drafts" ? (
+        <InvoiceDraftsList
+          tabs={
+            <InvoiceRegisterTabs
+              value="drafts"
+              onValueChange={(value) =>
+                setActiveTab(
+                  value === "returns" || value === "drafts" ? value : "invoices"
+                )
+              }
+            />
           }
-        }}
-        hasMore={Boolean(documentPages.hasNextPage)}
-        onLoadMore={() => void documentPages.fetchNextPage()}
-        loadingMore={documentPages.isFetchingNextPage}
-        loadMoreError={documentPages.isFetchNextPageError}
-      />
+        />
+      ) : (
+        <InvoiceBrowser
+          showEmptyNewSaleAction={false}
+          documents={readerDocuments}
+          parties={parties.data ?? []}
+          kind={activeTab === "returns" ? "returns" : "invoices"}
+          onKindChange={(kind) =>
+            setActiveTab(
+              kind === "returns" || kind === "drafts" ? kind : "invoices"
+            )
+          }
+          onReturn={(id) => {
+            clearDependent(id)
+            setActiveTab("new-return", id)
+          }}
+          search={readerSearch}
+          dateRange={readerDateRange}
+          pending={documentPages.isPending || parties.isPending}
+          error={
+            (documentPages.isPending ? documentPages.error : null) ||
+            parties.error
+          }
+          onRetry={() => {
+            void documentPages.refetch()
+            void parties.refetch()
+          }}
+          onFiltersChange={(nextSearch, dateRange) => {
+            setReaderSearch(nextSearch)
+            if (dateRange !== readerDateRange) {
+              setReaderDateRange(dateRange)
+              latestSearchChange.current?.({
+                date: dateRange === "today" ? "today" : undefined,
+              })
+            }
+          }}
+          hasMore={Boolean(documentPages.hasNextPage)}
+          onLoadMore={() => void documentPages.fetchNextPage()}
+          loadingMore={documentPages.isFetchingNextPage}
+          loadMoreError={documentPages.isFetchNextPageError}
+        />
+      )}
       <FormSheet
         open={activeTab === "new-return"}
         onOpenChange={(open) => {

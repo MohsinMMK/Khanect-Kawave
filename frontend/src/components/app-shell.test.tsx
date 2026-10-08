@@ -225,6 +225,16 @@ function renderShell({
     path: "/quotes/new",
     component: page("New quote body"),
   })
+  const newInvoiceRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/invoices/new",
+    component: page("New invoice body"),
+  })
+  const invoiceDraftRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/invoices/drafts/$draftId",
+    component: page("Invoice draft body"),
+  })
   const quoteRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/quotes/$workId",
@@ -368,6 +378,8 @@ function renderShell({
       salesPlanningRoute,
       newQuoteRoute,
       quoteRoute,
+      newInvoiceRoute,
+      invoiceDraftRoute,
       warrantiesRoute,
       moneyRoute,
       accountingRoute,
@@ -1288,6 +1300,31 @@ describe("AppShell Sales mobile dock", () => {
     await user.click(await screen.findByRole("menuitem", { name: "New quote" }))
     expect(await screen.findByText("New quote body")).toBeInTheDocument()
     expect(history.location.pathname).toBe("/quotes/new")
+  })
+
+  it("opens a new invoice from the Sales create menu, listed between sale and quote", async () => {
+    setViewport(390)
+    const user = userEvent.setup()
+    const { history } = renderShell({ path: "/invoices" })
+    await screen.findByRole("navigation", { name: "Sales pages" })
+    await user.click(screen.getByRole("button", { name: "Create in Sales" }))
+    const items = await screen.findAllByRole("menuitem")
+    expect(items.map((item) => item.textContent)).toEqual([
+      "New sale",
+      "New invoice",
+      "New quote",
+    ])
+    await user.click(screen.getByRole("menuitem", { name: "New invoice" }))
+    expect(await screen.findByText("New invoice body")).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/invoices/new")
+    expect(screen.queryByRole("navigation", { name: "Sales pages" })).toBeNull()
+  })
+
+  it("hides the Sales dock on invoice editor pages", async () => {
+    setViewport(390)
+    renderShell({ path: "/invoices/drafts/draft-1" })
+    expect(await screen.findByText("Invoice draft body")).toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: "Sales pages" })).toBeNull()
   })
 
   it("hides the Sales dock on quote editor and record subpages", async () => {

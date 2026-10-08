@@ -212,6 +212,38 @@ describe("sale command", () => {
     expect(Object.isFrozen(command.settlements[0])).toBe(true)
   })
 
+  it("adds a draft link, reference and notes only when supplied", () => {
+    const counter = buildSaleCommand(commandInput)
+    expect(Object.keys(counter)).not.toEqual(
+      expect.arrayContaining(["draft_id", "customer_reference"])
+    )
+    expect(counter).not.toHaveProperty("draft_version")
+    expect(counter).not.toHaveProperty("customer_notes")
+    expect(
+      JSON.stringify(
+        buildSaleCommand({
+          ...commandInput,
+          customerReference: "  ",
+          customerNotes: "",
+          draftLink: null,
+        })
+      )
+    ).toBe(JSON.stringify(counter))
+    expect(
+      buildSaleCommand({
+        ...commandInput,
+        customerReference: " PO-1 ",
+        customerNotes: "Gate 2\nCall first ",
+        draftLink: { id: "draft-1", version: 4 },
+      })
+    ).toMatchObject({
+      customer_reference: "PO-1",
+      customer_notes: "Gate 2\nCall first",
+      draft_id: "draft-1",
+      draft_version: 4,
+    })
+  })
+
   it("keeps an unparseable discount verbatim for server rejection", () => {
     expect(
       buildSaleCommand({ ...commandInput, discount: "1.234" }).discount_amount

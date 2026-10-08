@@ -1,0 +1,82 @@
+import type { QueryClient } from "@tanstack/react-query"
+
+import {
+  fetchServices,
+  fetchVariantUnitProfiles,
+  fetchVariants,
+} from "@/lib/api"
+import type { InvoiceDraftContent } from "@/lib/invoice-drafts"
+import { keys } from "@/lib/query-keys"
+import type {
+  SellService,
+  SellVariant,
+  Variant,
+  VariantUnitProfile,
+} from "@/lib/types"
+import type { InvoiceDraftView } from "@/lib/invoice-drafts"
+import {
+  hydrateInvoiceDraftLines,
+  type DraftCatalog,
+} from "./invoice-draft-hydration"
+import {
+  invoiceEditorFields,
+  type InvoiceEditorState,
+} from "./invoice-editor-model"
+
+/**
+ * The editor state of a draft created on `/invoices/new`, handed to the
+ * saved draft's address so edits made while the first save was in flight
+ * are kept (and autosaved) without reloading every line.
+ */
+export type CreatedDraftHandoff = {
+  state: InvoiceEditorState
+  /** Content the server saved as version 1. */
+  savedContent: InvoiceDraftContent
+}
+
+export const createdInvoiceDraftHandoffs = new Map<
+  string,
+  CreatedDraftHandoff
+>()
+
+/**
+ * Catalog lists used to rebuild saved lines, read from the caches shared
+ * with Sell and item search. Missing unit profiles only drop pack names.
+ */
+export async function loadDraftCatalog(
+  queryClient: QueryClient
+): Promise<DraftCatalog> {
+  const [variants, services, profiles] = await Promise.all([
+    queryClient.ensureQueryData<(SellVariant | Variant)[]>({
+      queryKey: keys.sellVariants,
+      queryFn: () => fetchVariants(),
+    }),
+    queryClient.ensureQueryData<SellService[]>({
+      queryKey: keys.sellServices,
+      queryFn: fetchServices,
+    }),
+    queryClient
+      .ensureQueryData<VariantUnitProfile[]>({
+        queryKey: keys.catalogUnitProfiles,
+        queryFn: fetchVariantUnitProfiles,
+      })
+      .catch(() => [] as VariantUnitProfile[]),
+  ])
+  return { variants, services, profiles }
+}
+
+/** Editor state rebuilt from a saved draft (titles and prices read again). */
+export async function editorStateFromDraft(
+  draft: InvoiceDraftView,
+  catalog: DraftCatalog
+): Promise<InvoiceEditorState> {
+  const fields = invoiceEditorFields(draft.content, draft.party_id)
+  return {
+    ...fields,
+    lines: await hydrateInvoiceDraftLines(
+      draft.content.lines ?? [],
+      fields.party_id,
+      catalog
+    ),
+  }
+}
