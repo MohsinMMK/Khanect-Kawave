@@ -89,7 +89,10 @@ Backend phases B1–B4 and frontend phases F0–F5 are independent and may run i
 | Phase | State | Evidence |
 | --- | --- | --- |
 | Research and plan | Done | This document |
-| B1–B4 | Not started | |
+| B1 | Done 8 Oct | `49fe67a`: register rows carry `outstanding_amount`, `due_on`, `payment_state`, `reversed`, `has_returns`; page carries `business_date`. Unit test + `live_tests_document_paging::document_register_reports_live_payment_state`. |
+| B2 | Done 8 Oct | `48a3d79`, migration 0075: `/api/invoice-drafts` CRUD, draft-linked `POST /api/sales` consumed in the posting transaction. `live_tests_invoice_drafts` (2), golden idempotency-hash test. Deviation: stored `line_count`/`estimated_gross` columns. |
+| B3 | Done 8 Oct | `d6da3e8`, migration 0076: public decline, revision state `declined`, staff `decline` facts, `SalesWorkSummary.quote_state`, revise from declined. Live quote-approval decline test. Deviation: receipts also store `recipient_email`. |
+| B4 | Done 8 Oct | `b4bab66`, migration 0077: `customer_reference`/`customer_notes` on sales, frozen as `render_document.presentation`, shown on the Detailed PDF (Simple receipt still hides references). Fixture digests unchanged. Full ignored suite 258/259; the failure is the renderer-dependent `chrome_renders_real_pdf` (no renderer configured locally). |
 | F0 | Done 8 Oct | 13 commits `beeb63b`…`ce2afa3`: public-route fix; Sell pure/lookup/totals/posting extraction (Sell suite unchanged, 59/59); planning split into `features/quotes/` + draft-view Add customer fix; badges, Actions menu, autosave/leave guard, editor layout, paper parts (innerHTML identical on 13 fixtures), line table, totals, Combobox, CustomerCombobox, ItemSearchField. `verify-local.sh` passed (1093 tests); no browser check yet. |
 | F1–F6 | Not started | |
 
