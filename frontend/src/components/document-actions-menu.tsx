@@ -1,6 +1,6 @@
 import { Fragment, useId } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { ArrowDown01Icon } from "@hugeicons/core-free-icons"
+import { ArrowDown01Icon, MoreVerticalIcon } from "@hugeicons/core-free-icons"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -54,10 +54,16 @@ export function DocumentActionsMenu({
   label = "Actions",
   groups,
   disabled = false,
+  compactOnPhone = false,
 }: {
   label?: string
   groups: readonly DocumentActionGroup[]
   disabled?: boolean
+  /**
+   * Below 640px show a labelled three-dot icon instead of the text trigger,
+   * leaving room for a record number in a single-row phone header.
+   */
+  compactOnPhone?: boolean
 }) {
   const ordered = orderDocumentActionGroups(groups)
   if (!ordered.length) return null
@@ -67,12 +73,31 @@ export function DocumentActionsMenu({
         disabled={disabled}
         render={<Button type="button" variant="outline" size="header-action" />}
       >
-        {label}
-        <HugeiconsIcon
-          icon={ArrowDown01Icon}
-          data-icon="inline-end"
-          aria-hidden="true"
-        />
+        {compactOnPhone ? (
+          <>
+            <HugeiconsIcon
+              icon={MoreVerticalIcon}
+              aria-hidden="true"
+              className="sm:hidden"
+            />
+            <span className="max-sm:sr-only">{label}</span>
+            <HugeiconsIcon
+              icon={ArrowDown01Icon}
+              data-icon="inline-end"
+              aria-hidden="true"
+              className="max-sm:hidden"
+            />
+          </>
+        ) : (
+          <>
+            {label}
+            <HugeiconsIcon
+              icon={ArrowDown01Icon}
+              data-icon="inline-end"
+              aria-hidden="true"
+            />
+          </>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
         {ordered.map((group, index) => (

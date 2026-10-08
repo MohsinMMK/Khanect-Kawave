@@ -125,6 +125,19 @@ describe("DocumentActionsMenu", () => {
     expect(item).toHaveAttribute("href", "/parties/customer-1")
   })
 
+  it("keeps the Actions name when the phone trigger is icon-only", async () => {
+    const user = userEvent.setup()
+    render(<DocumentActionsMenu groups={groups()} compactOnPhone />)
+    const trigger = screen.getByRole("button", { name: "Actions" })
+    expect(trigger.querySelector(".max-sm\\:sr-only")).toHaveTextContent(
+      "Actions"
+    )
+    await user.click(trigger)
+    expect(
+      await screen.findByRole("menuitem", { name: "Duplicate" })
+    ).toBeInTheDocument()
+  })
+
   it("renders nothing without actions", () => {
     const { container } = render(<DocumentActionsMenu groups={[]} />)
     expect(container).toBeEmptyDOMElement()

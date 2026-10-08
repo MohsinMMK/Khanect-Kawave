@@ -91,7 +91,8 @@ Backend phases B1–B4 and frontend phases F0–F5 are independent and may run i
 | Research and plan | Done | This document |
 | B1–B4 | Not started | |
 | F0 | Done 8 Oct | 13 commits `beeb63b`…`ce2afa3`: public-route fix; Sell pure/lookup/totals/posting extraction (Sell suite unchanged, 59/59); planning split into `features/quotes/` + draft-view Add customer fix; badges, Actions menu, autosave/leave guard, editor layout, paper parts (innerHTML identical on 13 fixtures), line table, totals, Combobox, CustomerCombobox, ItemSearchField. `verify-local.sh` passed (1093 tests); no browser check yet. |
-| F1–F6 | Not started | |
+| F3 | Done 8 Oct (branch) | Sale detail moved to `features/invoices/invoice-detail.tsx`: header h1 + document/current-payment badges, one Print / PDF dialog (print and verified PDF share style/paper; `use-document-pdf-download.ts` keeps retained-command semantics), one Actions menu with visible reasons (`invoice-actions.ts`, routes in `invoice-links.ts`), due date/terms facts, summary column beside print-hidden paper from 1280px, duplicate Start return removed, `EmailDocumentDialog` + `DeliveryHistory` for sales only. `verify-local.sh` passed; browser check on an isolated sandbox (55240/18140/15240) at 1440, 1024 and 390 px including the Print / PDF dialog. Verified-PDF download and physical print not exercised. |
+| F1, F2, F4–F6 | Not started | |
 
 ## Deferred
 

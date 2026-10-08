@@ -170,7 +170,11 @@ export function InvoiceDetail({
       <WorkspaceHeader className="max-md:gap-2">
         {back}
         <div className="min-w-0 flex-1">
-          <WorkspaceTitle compact>Invoice {document.doc_number}</WorkspaceTitle>
+          <WorkspaceTitle compact>
+            {/* Phones show the number alone so it is not truncated; the name stays complete. */}
+            <span className="max-sm:sr-only">Invoice</span>{" "}
+            {document.doc_number}
+          </WorkspaceTitle>
           <div className="mt-1 flex flex-wrap items-center gap-2 md:mt-2">
             <DocumentStatusBadge state={reversed ? "reversed" : "posted"} />
             {paymentState && paymentState !== "not_applicable" ? (
@@ -191,8 +195,8 @@ export function InvoiceDetail({
             preferenceScope={preferenceScope}
             pdf={{ canExport, onReload }}
           />
-          <Separator orientation="vertical" className="my-2" />
-          <DocumentActionsMenu groups={actions} />
+          <Separator orientation="vertical" className="my-2 max-sm:hidden" />
+          <DocumentActionsMenu groups={actions} compactOnPhone />
         </div>
       </WorkspaceHeader>
       <div className="grid min-w-0 gap-6 xl:grid-cols-2 xl:items-start">
