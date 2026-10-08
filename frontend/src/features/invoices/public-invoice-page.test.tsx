@@ -397,6 +397,27 @@ describe("PublicInvoicePage", () => {
 })
 
 describe("publicInvoiceDocument", () => {
+  it("keeps frozen payment details but drops the staff-only logo", () => {
+    const document = publicInvoiceDocument(
+      publicInvoice({
+        render_document: snapshot({
+          issuer_presentation: {
+            logo: {
+              asset_id: "logo-1",
+              sha256: "b".repeat(64),
+              mime: "image/png",
+            },
+            payment_details: "IBAN QA00 TEST",
+          },
+        }),
+      })
+    )
+    expect(document.render_document?.issuer_presentation).toEqual({
+      logo: undefined,
+      payment_details: "IBAN QA00 TEST",
+    })
+  })
+
   it("adapts the frozen snapshot without inventing settlement detail", () => {
     const fullyOnAccount = publicInvoiceDocument(
       publicInvoice({

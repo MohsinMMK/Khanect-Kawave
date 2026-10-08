@@ -34,9 +34,21 @@ function settledAtSale(invoice: PublicInvoice): SettlementView[] {
   ]
 }
 
-/** The frozen snapshot as a read-only posted `DocumentView` for the paper. */
+/**
+ * The frozen snapshot as a read-only posted `DocumentView` for the paper.
+ * The frozen logo is dropped: it is served only to staff (there is no public
+ * invoice logo route yet), so an anonymous page would show a broken image.
+ * Payment details, return policy and footer stay.
+ */
 export function publicInvoiceDocument(invoice: PublicInvoice): DocumentView {
-  const snapshot = invoice.render_document
+  const frozen = invoice.render_document
+  const presentation = frozen.issuer_presentation
+  const snapshot = presentation?.logo
+    ? {
+        ...frozen,
+        issuer_presentation: { ...presentation, logo: undefined },
+      }
+    : frozen
   return {
     render_document: snapshot,
     render_document_sha256: invoice.render_document_sha256,
