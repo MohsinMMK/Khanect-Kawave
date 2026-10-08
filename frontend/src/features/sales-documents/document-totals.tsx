@@ -1,0 +1,62 @@
+import { MoneyText } from "@/components/money-text"
+import { Spinner } from "@/components/ui/spinner"
+import { moneyEqual } from "@/lib/money"
+
+function Amount({ value }: { value: string | null }) {
+  return value ? <MoneyText value={value} /> : <span>—</span>
+}
+
+/**
+ * Live draft totals beside a document editor. A null amount is shown as "—"
+ * (never as zero); `pending` marks a server preview (for example promotions)
+ * still settling. The posted or issued document remains authoritative.
+ */
+export function DocumentTotals({
+  subtotal,
+  discount = null,
+  discountLabel = "Discount",
+  total,
+  pending = false,
+  note,
+}: {
+  subtotal: string | null
+  discount?: string | null
+  discountLabel?: string
+  total: string | null
+  pending?: boolean
+  note?: string
+}) {
+  const showDiscount = discount !== null && !moneyEqual(discount, "0.00")
+  return (
+    <section
+      aria-label="Document totals"
+      data-slot="document-totals"
+      className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted/60 px-3 py-2"
+    >
+      <dl className="flex flex-col gap-1 text-sm" aria-live="polite">
+        <div className="flex items-center justify-between gap-3">
+          <dt className="text-muted-foreground">Subtotal</dt>
+          <dd>
+            <Amount value={subtotal} />
+          </dd>
+        </div>
+        {showDiscount ? (
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-muted-foreground">{discountLabel}</dt>
+            <dd>
+              <MoneyText value={discount} />
+            </dd>
+          </div>
+        ) : null}
+        <div className="flex items-center justify-between gap-3">
+          <dt className="font-medium">Total</dt>
+          <dd className="flex items-center gap-2 font-heading text-lg font-semibold tabular-nums">
+            {pending ? <Spinner aria-label="Updating total" /> : null}
+            <Amount value={total} />
+          </dd>
+        </div>
+      </dl>
+      {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
+    </section>
+  )
+}

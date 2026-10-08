@@ -90,6 +90,7 @@ function TableRow({
     | "group-detail"
     | "tree-item"
     | "total"
+    | "line-item"
 }) {
   return (
     <tr
@@ -105,6 +106,10 @@ function TableRow({
         variant === "tree-item" && "border-0 hover:bg-transparent",
         variant === "total" &&
           "font-heading font-semibold hover:bg-transparent",
+        // Document line items stack into a two-column grid in narrow
+        // @container parents and stay a table row at wide widths.
+        variant === "line-item" &&
+          "hover:bg-transparent @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-x-3 @max-2xl:gap-y-2 @max-2xl:py-3",
         className
       )}
       {...props}
@@ -181,6 +186,10 @@ function TableCell({
     | "records"
     | "row-actions"
     | "catalog-actions"
+    | "line-item"
+    | "line-item-identity"
+    | "line-item-amount"
+    | "line-item-action"
   treeLevel?: 1 | 2
   treeLast?: boolean
   parentContinues?: boolean
@@ -208,6 +217,13 @@ function TableCell({
         variant === "catalog-branch" && treeLevel === 2 && "ps-20",
         variant === "nested-empty" && "ps-12 whitespace-normal",
         variant === "tree-action" && "py-2 ps-8",
+        // Cells of a stacked `line-item` row (see TableRow).
+        variant === "line-item" && "@max-2xl:p-0",
+        variant === "line-item-identity" &&
+          "whitespace-normal @max-2xl:col-span-2 @max-2xl:p-0",
+        variant === "line-item-amount" &&
+          "text-end tabular-nums @max-2xl:p-0 @max-2xl:text-start",
+        variant === "line-item-action" && "text-end @max-2xl:p-0",
         variant === "records" && !wrap && "max-w-[16rem] truncate",
         variant === "records" && hideOnMobile && "hidden md:table-cell",
         wrap && "whitespace-normal",
