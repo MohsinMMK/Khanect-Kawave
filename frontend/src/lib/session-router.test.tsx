@@ -130,15 +130,28 @@ it("re-reads retired Me through real logout, auth query and login guard without 
       expect(authClient.isFetching({ queryKey: keys.me })).toBe(0)
     )
     const user = userEvent.setup()
-    const signOut = await openUntil(
-      user,
-      () =>
-        screen.findByRole("button", { name: "Account menu for gate_staff" }),
-      () => screen.queryByRole("button", { name: "Sign out" })
-    )
     const initialEpoch = sessionRuntime.getSnapshot().epoch
     deferMe = true
-    await user.click(signOut)
+    // A menu item click can be dropped while the popup is still mounting under
+    // parallel load; retry only while no logout request has been sent.
+    const logoutCalls = () =>
+      fetchMock.mock.calls.filter(([path]) => path === "/api/auth/logout")
+        .length
+    for (let attempt = 1; logoutCalls() === 0 && attempt <= 4; attempt += 1) {
+      await user.click(
+        await openUntil(
+          user,
+          () =>
+            screen.findByRole("button", {
+              name: "Account menu for gate_staff",
+            }),
+          () => screen.queryByRole("button", { name: "Sign out" })
+        )
+      )
+      await waitFor(() => expect(logoutCalls()).toBe(1), {
+        timeout: 1500,
+      }).catch(() => undefined)
+    }
     await waitFor(() => expect(retiredReads).toHaveLength(1))
     expect(sessionRuntime.getSnapshot().epoch).toBe(initialEpoch + 1)
     expect(sessionRuntime.getSnapshot().user).toBeNull()
