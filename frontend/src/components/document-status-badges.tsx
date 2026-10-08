@@ -4,7 +4,6 @@ import {
   paymentStatusPresentation,
   quoteStatusPresentation,
   type DocumentState,
-  type PaymentState,
   type QuoteRevisionState,
   type StatusPresentation,
 } from "@/lib/document-status"
@@ -32,7 +31,8 @@ export function DocumentStatusBadge({ state }: { state: DocumentState }) {
 export function PaymentStatusBadge({
   state,
 }: {
-  state: PaymentState | string | null | undefined
+  /** A `PaymentState`; other or missing values read Unavailable. */
+  state: string | null | undefined
 }) {
   const presentation = paymentStatusPresentation(state)
   return presentation ? (

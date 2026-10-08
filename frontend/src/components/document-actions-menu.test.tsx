@@ -1,0 +1,132 @@
+import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vite-plus/test"
+import {
+  orderDocumentActionGroups,
+  type DocumentActionGroup,
+} from "@/lib/document-actions"
+import { DocumentActionsMenu } from "./document-actions-menu"
+
+function groups(onDuplicate = vi.fn(), onReverse = vi.fn()) {
+  return [
+    {
+      id: "document",
+      actions: [
+        {
+          id: "reverse",
+          label: "Reverse",
+          onSelect: onReverse,
+          variant: "destructive",
+        },
+        { id: "duplicate", label: "Duplicate", onSelect: onDuplicate },
+        {
+          id: "return",
+          label: "Start return",
+          disabledReason: "Nothing left to return",
+        },
+      ],
+    },
+    {
+      id: "share",
+      label: "Share",
+      actions: [{ id: "email", label: "Email customer", onSelect: vi.fn() }],
+    },
+  ] satisfies DocumentActionGroup[]
+}
+
+describe("DocumentActionsMenu", () => {
+  it("orders destructive actions into a final group", () => {
+    const ordered = orderDocumentActionGroups(groups())
+    expect(ordered.map((group) => group.id)).toEqual([
+      "document",
+      "share",
+      "destructive",
+    ])
+    expect(ordered[0].actions.map((action) => action.id)).toEqual([
+      "duplicate",
+      "return",
+    ])
+    expect(orderDocumentActionGroups([{ id: "empty", actions: [] }])).toEqual(
+      []
+    )
+  })
+
+  it("shows unavailable actions with a visible, described reason", async () => {
+    const user = userEvent.setup()
+    const onDuplicate = vi.fn()
+    const onReverse = vi.fn()
+    render(<DocumentActionsMenu groups={groups(onDuplicate, onReverse)} />)
+    await user.click(screen.getByRole("button", { name: "Actions" }))
+    const items = await screen.findAllByRole("menuitem")
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Duplicate",
+      "Start returnNothing left to return",
+      "Email customer",
+      "Reverse",
+    ])
+    const unavailable = items[1]
+    expect(unavailable).toHaveAttribute("aria-disabled", "true")
+    expect(unavailable).toHaveAccessibleDescription("Nothing left to return")
+    expect(screen.getByText("Nothing left to return")).toBeVisible()
+    expect(items[3]).toHaveAttribute("data-variant", "destructive")
+
+    await user.click(items[0])
+    expect(onDuplicate).toHaveBeenCalledOnce()
+    expect(onReverse).not.toHaveBeenCalled()
+  })
+
+  it("ignores selection of an unavailable action", async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    render(
+      <DocumentActionsMenu
+        label="More"
+        groups={[
+          {
+            id: "only",
+            actions: [
+              {
+                id: "issue",
+                label: "Issue",
+                onSelect,
+                disabledReason: "Add a line first",
+              },
+            ],
+          },
+        ]}
+      />
+    )
+    await user.click(screen.getByRole("button", { name: "More" }))
+    await user.click(await screen.findByRole("menuitem", { name: /Issue/ }))
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it("renders a link action as a link", async () => {
+    const user = userEvent.setup()
+    render(
+      <DocumentActionsMenu
+        groups={[
+          {
+            id: "open",
+            actions: [
+              {
+                id: "customer",
+                label: "View customer",
+                link: <a href="/parties/customer-1" />,
+              },
+            ],
+          },
+        ]}
+      />
+    )
+    await user.click(screen.getByRole("button", { name: "Actions" }))
+    const item = await screen.findByRole("menuitem", { name: "View customer" })
+    expect(item.tagName).toBe("A")
+    expect(item).toHaveAttribute("href", "/parties/customer-1")
+  })
+
+  it("renders nothing without actions", () => {
+    const { container } = render(<DocumentActionsMenu groups={[]} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+})
