@@ -16,6 +16,9 @@ use super::cost::accessory_issue_value;
 use super::credit::{
     CreditDecision, decide as decide_credit, record_override as record_credit_override,
 };
+use super::invoice_drafts::{
+    DraftPostingLink, InvoiceDraftLink, consume_draft_tx, lock_draft_for_posting_tx,
+};
 use super::ledger::{
     DocumentView, LedgerPost, chart_account, credit, debit, hash_payload, insert_document_line,
     insert_document_line_with_pricing, load_document, load_purpose_chart, lock_idempotency,
@@ -128,6 +131,54 @@ pub async fn post_sale_authorized_dated(
     request: SaleRequest,
     date_input: super::transaction_date::DateInput,
 ) -> Result<DocumentView, AppError> {
+    post_sale_authorized_dated_with_draft(
+        pool,
+        actor_id,
+        can_override_price,
+        can_override_credit,
+        request,
+        date_input,
+        None,
+    )
+    .await
+}
+
+/// Idempotency hash for a direct sale. Date keys and the draft link are added
+/// only when present, so an unlinked, undated request keeps its old hash.
+pub fn sale_payload_hash(
+    request: &SaleRequest,
+    date_input: &super::transaction_date::DateInput,
+    draft: Option<&InvoiceDraftLink>,
+) -> Result<String, AppError> {
+    let mut payload = super::transaction_date::dated_payload(
+        serde_json::to_value(request).map_err(|_| AppError::internal())?,
+        date_input,
+    )?;
+    if let Some(link) = draft {
+        let object = payload.as_object_mut().ok_or_else(AppError::internal)?;
+        object.insert("draft_id".into(), serde_json::json!(link.draft_id));
+        object.insert(
+            "draft_version".into(),
+            serde_json::json!(link.draft_version),
+        );
+    }
+    Ok(hash_payload(&payload))
+}
+
+/// Direct sale, optionally posting an invoice draft. Order: idempotency lock
+/// (an exact replay returns the same document before any draft check), then
+/// the draft row lock with visibility/open/version checks, then date admission
+/// and the full sale revalidation, then the draft consume CAS, all in one
+/// transaction. Any failure rolls back and leaves the draft open.
+pub async fn post_sale_authorized_dated_with_draft(
+    pool: &PgPool,
+    actor_id: &str,
+    can_override_price: bool,
+    can_override_credit: bool,
+    request: SaleRequest,
+    date_input: super::transaction_date::DateInput,
+    draft: Option<DraftPostingLink>,
+) -> Result<DocumentView, AppError> {
     require_idempotency_key(&request.idempotency_key)?;
     if request
         .lines
@@ -136,10 +187,11 @@ pub async fn post_sale_authorized_dated(
     {
         return Err(AppError::forbidden());
     }
-    let hash = hash_payload(&super::transaction_date::dated_payload(
-        serde_json::to_value(&request).map_err(|_| AppError::internal())?,
+    let hash = sale_payload_hash(
+        &request,
         &date_input,
-    )?);
+        draft.as_ref().map(|posting| &posting.link),
+    )?;
     let mut tx = pool.begin().await?;
     if let Some((document_id, _)) =
         lock_idempotency(&mut tx, actor_id, &request.idempotency_key, &hash).await?
@@ -147,6 +199,9 @@ pub async fn post_sale_authorized_dated(
         let view = load_document(&mut tx, &document_id).await?;
         tx.commit().await?;
         return Ok(view);
+    }
+    if let Some(posting) = draft.as_ref() {
+        lock_draft_for_posting_tx(&mut tx, actor_id, posting).await?;
     }
     let date_context = super::transaction_date::admit(&mut tx, actor_id, &date_input, true).await?;
     if date_context.is_historical {
@@ -166,6 +221,9 @@ pub async fn post_sale_authorized_dated(
         true,
     )
     .await?;
+    if let Some(posting) = draft.as_ref() {
+        consume_draft_tx(&mut tx, actor_id, &posting.link, &view.id).await?;
+    }
     tx.commit().await?;
     Ok(view)
 }
@@ -1298,5 +1356,64 @@ mod tests {
         assert_eq!(snapshot.source_type, "transaction_unit_manual");
         assert!(snapshot.overridden);
         assert_eq!(snapshot.final_unit_price, "100.00");
+    }
+
+    fn golden_sale_body() -> serde_json::Value {
+        serde_json::json!({
+            "idempotency_key": "golden-sale", "period_id": "period-1", "party_id": "party-1",
+            "memo": "Counter", "discount_amount": "5.00", "warranty_policy_id": null,
+            "lines": [
+                {"kind": "device", "device_id": "device-1", "unit_price": "300.00"},
+                {"kind": "accessory", "variant_id": "variant-1", "quantity": "2", "unit_price": "10.00"},
+                {"kind": "service", "service_id": "service-1", "unit_price": "25.00"}
+            ],
+            "settlements": [
+                {"method": "cash", "amount": "100.00"},
+                {"method": "on_account", "amount": "240.00"}
+            ],
+        })
+    }
+
+    #[test]
+    fn golden_sale_idempotency_hash_is_unchanged() {
+        let dated = super::super::transaction_date::DatedRequest::<SaleRequest>::from_value(
+            golden_sale_body(),
+        )
+        .unwrap();
+        let legacy = hash_payload(
+            &super::super::transaction_date::dated_payload(
+                serde_json::to_value(&dated.command).unwrap(),
+                &dated.date,
+            )
+            .unwrap(),
+        );
+        // Computed from the pre-draft-link formula; must never change.
+        const GOLDEN: &str = "7ff0efa7b59fa3f26e49c9e31a242c5ea66dd74f3cbb6f0b317e2c306f95ff23";
+        assert_eq!(legacy, GOLDEN);
+        assert_eq!(
+            sale_payload_hash(&dated.command, &dated.date, None).unwrap(),
+            GOLDEN
+        );
+        let linked =
+            super::super::invoice_drafts::DraftLinkedSale::from_value(golden_sale_body()).unwrap();
+        assert!(linked.draft.is_none());
+        assert_eq!(
+            sale_payload_hash(&linked.sale.command, &linked.sale.date, None).unwrap(),
+            GOLDEN
+        );
+        let link = InvoiceDraftLink {
+            draft_id: "draft-1".into(),
+            draft_version: 3,
+        };
+        let with_link = sale_payload_hash(&dated.command, &dated.date, Some(&link)).unwrap();
+        assert_ne!(with_link, GOLDEN);
+        let next_version = InvoiceDraftLink {
+            draft_version: 4,
+            ..link
+        };
+        assert_ne!(
+            sale_payload_hash(&dated.command, &dated.date, Some(&next_version)).unwrap(),
+            with_link
+        );
     }
 }

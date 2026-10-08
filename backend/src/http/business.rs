@@ -21,6 +21,7 @@ use crate::domain::devices::{
     list_device_page, list_devices, release_hold, write_off,
 };
 use crate::domain::home_summary::home_summary;
+use crate::domain::invoice_drafts::{DraftLinkedSale, DraftPostingLink};
 use crate::domain::ledger::{
     DocumentSummary, DocumentView, list_document_register_page, list_documents,
     list_origin_returns, load_document_pool,
@@ -46,7 +47,7 @@ use crate::domain::returns::{
     post_purchase_return, post_sale_return, preview_sale_return,
 };
 use crate::domain::reversal::{ReverseRequest, reverse_document};
-use crate::domain::sale::{SaleRequest, post_sale_authorized_dated};
+use crate::domain::sale::post_sale_authorized_dated_with_draft;
 use crate::domain::stock_movements::{
     StockMovementFilter, list_stock_movements, stock_movements_csv,
 };
@@ -200,7 +201,7 @@ pub async fn create_purchase(
 pub async fn create_sale(
     State(state): State<AppState>,
     user: AuthUser,
-    body: DatedRequest<SaleRequest>,
+    body: DraftLinkedSale,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
@@ -208,13 +209,20 @@ pub async fn create_sale(
     // token is required only when an automatic promotion actually applies,
     // so plain walk-in sales without promotions stay token-free.
     let pool = &__tenant_pool;
-    let view = post_sale_authorized_dated(
+    // A linked invoice draft carries no authority: the sale is fully
+    // revalidated and the draft is consumed in the same transaction.
+    let draft = body.draft.map(|link| DraftPostingLink {
+        link,
+        sees_all: user.role != Role::Cashier,
+    });
+    let view = post_sale_authorized_dated_with_draft(
         pool,
         &user.id,
         user.role != Role::Cashier,
         user.role == Role::Owner,
-        body.command,
-        body.date,
+        body.sale.command,
+        body.sale.date,
+        draft,
     )
     .await?;
     Ok(created_document(view, user.role))

@@ -108,6 +108,7 @@ Idempotency: mutating business posts take `idempotency_key` (1–80 chars). Boun
 | Catalog write | Y | Y | N |
 | Pricing groups and item pricing write | Y | Y | N |
 | Sales, sale returns, customer receipts/deposits | Y | Y | Y |
+| Invoice drafts: every open draft | Y | Y | N (own drafts only) |
 | Purchases, purchase returns, trade-ins, supplier payments/advances | Y | Y | N |
 | Expenses, opening balances, reversal, card settlement, write-off, identifier correction, hold release | Y | Y | N |
 | Cash sessions | Y | Y | Y |
@@ -318,6 +319,37 @@ Posts device rows + identifiers, stock_cost_events, inventory GL, AP/cash/card/b
 ```
 
 On-account requires a customer party. Discount is explicit contra-revenue; settlements equal gross − discount. Pack accessory prices never reuse stock-unit price groups. No pack-specific saved-price contract exists yet, so a cashier pack-price request fails `403` before any document, stock, journal, or settlement write. Owner/accountant may enter an authorized transaction-unit price; its immutable pricing snapshot is `transaction_unit_manual`, `overridden: true`, and document posting records actor audit. Accessory COGS uses **provisional** moving weighted average (review before real business use). Device COGS uses the device `current_cost`. Services do not move stock. Sold devices snapshot warranty text/duration from settings or `warranty_policy_id` (not legal guidance). Concurrent double-sale of one device is rejected (`conflict`). Duplicate `device_id`, accessory `variant_id`, or `service_id` in one sale request is `validation_failed`. Accessory issue that exhausts on-hand quantity posts the remaining aggregate value as COGS/stock (not rounded average × qty).
+
+**Posting an invoice draft.** The body may also carry top-level `"draft_id": "…"` and `"draft_version": 3` (both or neither; otherwise `400 invoice_draft_link_invalid`). They are removed before the strict `SaleRequest`, and they join the idempotency payload only when present, so unlinked requests keep their existing hashes. Order inside one transaction: idempotency lock (an exact replay returns the original document before any draft check), then the draft row lock with visibility, open status and version checks, then date admission and the full sale validation, then the draft consume. A missing or out-of-scope draft is `404`; a posted or discarded draft is `409 invoice_draft_closed`; a different version is `409 invoice_draft_changed`. Any failure (price, credit, stock, period, date) rolls back and leaves the draft open. The draft carries no authority: the submitted sale is what posts, and the server never reads draft content while posting.
+
+### Invoice drafts
+
+Server-saved, non-posting working state for the invoice editor. Owner and accountant see and edit every draft; a cashier sees and edits only drafts they created, and other drafts are `404`. Reads need `SalesDocumentRead`; writes need `SalesDocumentWrite`. Only create, discard and consume are audited; autosave updates are not.
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/invoice-drafts/page?mine=&search=&cursor=&limit=` | `{items: InvoiceDraftSummary[], next_cursor}`; open drafts only, newest save first; default 50, max 100; `mine=true` narrows owner/accountant lists; search covers party name, customer reference and creator username |
+| POST | `/api/invoice-drafts` | `{idempotency_key, content}` → `201 InvoiceDraftView`; same creator + key + content replays, changed content is `409 idempotency_mismatch` |
+| GET | `/api/invoice-drafts/{id}` | `InvoiceDraftView` (any status) |
+| PUT | `/api/invoice-drafts/{id}` | `{expected_version, content}` → `InvoiceDraftView` with `version + 1`; stale version `409 invoice_draft_changed`, closed draft `409 invoice_draft_closed` |
+| DELETE | `/api/invoice-drafts/{id}?expected_version=` | Soft discard → `204`; repeating a discard is `204`; a consumed draft is `409 invoice_draft_closed` |
+
+`content` (unknown fields rejected; every field optional except a line's `kind`):
+
+```json
+{
+  "party_id": "…", "memo": "internal", "discount_amount": "5.00",
+  "manual_discount_reason": null, "warranty_policy_id": null,
+  "customer_reference": "PO-1234", "customer_notes": "Deliver to gate 2",
+  "lines": [{"client_line_id": "l1", "kind": "service", "service_id": "…",
+             "device_id": null, "variant_id": null, "quantity": "1",
+             "unit_price": "100.00", "pack_version_id": null}]
+}
+```
+
+Validation is syntax only: ids are non-empty, money/quantity strings parse, memo ≤500, customer reference ≤200 (single line), notes ≤2000, at most 200 lines, content ≤256 KiB. There are no catalog, price or stock lookups; `party_id` must exist. Drafts never store period, settlements, `transaction_date`/`backdate_reason`, promotion tokens or credit override reasons; those are chosen at review and sent with the sale.
+
+`InvoiceDraftView`: `id, status (open|consumed|discarded), version, party_id, party_name (current), content, line_count, estimated_gross (sum of complete lines before discount, null while any line is incomplete), created_by_user_id, created_by_name, updated_by_user_id, created_at, updated_at, consumed_document_id, consumed_document_number, consumed_at, discarded_at`. `InvoiceDraftSummary`: `id, status, version, party_id, party_name, customer_reference, line_count, estimated_gross, created_by_user_id, created_by_name, created_at, updated_at`. Continue a page with the returned cursor and unchanged filters.
 
 ### Returns
 
