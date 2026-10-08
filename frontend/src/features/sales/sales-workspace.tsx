@@ -111,17 +111,55 @@ function postedItemName(identity: LineIdentityView, unavailable: string) {
   )
 }
 
+/** `/invoices` search: defaults (Invoices tab, all dates) stay out of the URL. */
+export type InvoicesSearch = {
+  tab?: "returns"
+  q?: string
+  date?: "today"
+  /** Opens the guided return for this original invoice. */
+  returnFor?: string
+}
+
+type RegisterTab = "invoices" | "returns" | "new-return"
+
+function registerTab(search: InvoicesSearch): RegisterTab {
+  return search.returnFor
+    ? "new-return"
+    : search.tab === "returns"
+      ? "returns"
+      : "invoices"
+}
+
 export function SalesWorkspace({
-  initialOriginalId,
+  search = {},
+  onSearchChange,
 }: {
-  initialOriginalId?: string
+  search?: InvoicesSearch
+  /** Writes changed register state back to the URL (replacing history). */
+  onSearchChange?: (patch: Partial<InvoicesSearch>) => void
 } = {}) {
   const { openSale, warmSale } = useNewSale()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [activeTab, setActiveTab] = useState(
-    initialOriginalId ? "new-return" : "invoices"
+  const initialOriginalId = search.returnFor
+  const [activeTab, setActiveTabState] = useState<RegisterTab>(() =>
+    registerTab(search)
   )
+  const latestSearchChange = useRef(onSearchChange)
+  useEffect(() => {
+    latestSearchChange.current = onSearchChange
+  })
+  function setActiveTab(next: RegisterTab, originalForReturn?: string) {
+    setActiveTabState(next)
+    latestSearchChange.current?.(
+      next === "new-return"
+        ? { returnFor: originalForReturn }
+        : {
+            tab: next === "returns" ? "returns" : undefined,
+            returnFor: undefined,
+          }
+    )
+  }
   const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
   const variants = useQuery({
     queryKey: keys.variants,
@@ -154,16 +192,49 @@ export function SalesWorkspace({
     queryFn: () => fetchDocuments("sale"),
     enabled: activeTab === "new-return",
   })
-  const [readerSearch, setReaderSearch] = useState("")
-  const [debouncedReaderSearch, setDebouncedReaderSearch] = useState("")
-  const [readerDateRange, setReaderDateRange] = useState("all")
+  const [readerSearch, setReaderSearch] = useState(search.q ?? "")
+  const [debouncedReaderSearch, setDebouncedReaderSearch] = useState(
+    search.q ?? ""
+  )
+  const [readerDateRange, setReaderDateRange] = useState<string>(
+    search.date ?? "all"
+  )
+  const urlQuery = search.q ?? ""
+  const latestUrlQuery = useRef(urlQuery)
   useEffect(() => {
-    const timer = window.setTimeout(
-      () => setDebouncedReaderSearch(readerSearch),
-      250
-    )
+    latestUrlQuery.current = urlQuery
+  })
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedReaderSearch(readerSearch)
+      const next = readerSearch.trim()
+      if (next !== latestUrlQuery.current.trim())
+        latestSearchChange.current?.({ q: next || undefined })
+    }, 250)
     return () => window.clearTimeout(timer)
   }, [readerSearch])
+  // Adopt filters changed from outside the page (for example a link to plain
+  // /invoices); this page's own debounced writes already match its state.
+  const urlDate = search.date ?? "all"
+  const [previousUrlFilters, setPreviousUrlFilters] = useState({
+    q: urlQuery,
+    date: urlDate,
+    tab: search.tab,
+  })
+  if (
+    previousUrlFilters.q !== urlQuery ||
+    previousUrlFilters.date !== urlDate ||
+    previousUrlFilters.tab !== search.tab
+  ) {
+    setPreviousUrlFilters({ q: urlQuery, date: urlDate, tab: search.tab })
+    if (urlQuery.trim() !== debouncedReaderSearch.trim()) {
+      setReaderSearch(urlQuery)
+      setDebouncedReaderSearch(urlQuery)
+    }
+    if (urlDate !== readerDateRange) setReaderDateRange(urlDate)
+    if (activeTab !== "new-return")
+      setActiveTabState(search.tab === "returns" ? "returns" : "invoices")
+  }
   const todayInQatar = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Qatar",
     year: "numeric",
@@ -212,13 +283,17 @@ export function SalesWorkspace({
   if (previousOriginalId !== initialOriginalId) {
     setPreviousOriginalId(initialOriginalId)
     if (initialOriginalId) {
-      setOriginalId(initialOriginalId)
-      setSelectedDevices([])
-      setAccQty({})
-      setSelectedServices([])
-      setCapError(null)
-      setSettlement(EMPTY_SETTLEMENT)
-      setActiveTab("new-return")
+      if (initialOriginalId !== originalId || activeTab !== "new-return") {
+        setOriginalId(initialOriginalId)
+        setSelectedDevices([])
+        setAccQty({})
+        setSelectedServices([])
+        setCapError(null)
+        setSettlement(EMPTY_SETTLEMENT)
+      }
+      setActiveTabState("new-return")
+    } else if (activeTab === "new-return") {
+      setActiveTabState(search.tab === "returns" ? "returns" : "invoices")
     }
   }
 
@@ -476,7 +551,7 @@ export function SalesWorkspace({
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <CenteredWorkspaceHeader
-        title="Sales & returns"
+        title="Invoices"
         leading={<SidebarTrigger className="relative z-10 size-11 shrink-0" />}
         trailing={
           <div className="relative z-10 ms-auto flex items-center gap-4">
@@ -507,11 +582,15 @@ export function SalesWorkspace({
         documents={readerDocuments}
         parties={parties.data ?? []}
         kind={activeTab === "returns" ? "returns" : "invoices"}
-        onKindChange={setActiveTab}
+        onKindChange={(kind) =>
+          setActiveTab(kind === "returns" ? "returns" : "invoices")
+        }
         onReturn={(id) => {
           clearDependent(id)
-          setActiveTab("new-return")
+          setActiveTab("new-return", id)
         }}
+        search={readerSearch}
+        dateRange={readerDateRange}
         pending={documentPages.isPending || parties.isPending}
         error={
           (documentPages.isPending ? documentPages.error : null) ||
@@ -521,9 +600,14 @@ export function SalesWorkspace({
           void documentPages.refetch()
           void parties.refetch()
         }}
-        onFiltersChange={(search, dateRange) => {
-          setReaderSearch(search)
-          setReaderDateRange(dateRange)
+        onFiltersChange={(nextSearch, dateRange) => {
+          setReaderSearch(nextSearch)
+          if (dateRange !== readerDateRange) {
+            setReaderDateRange(dateRange)
+            latestSearchChange.current?.({
+              date: dateRange === "today" ? "today" : undefined,
+            })
+          }
         }}
         hasMore={Boolean(documentPages.hasNextPage)}
         onLoadMore={() => void documentPages.fetchNextPage()}

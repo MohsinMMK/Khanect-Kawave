@@ -298,8 +298,8 @@ export function SalesInvoice({
             {document.status === "posted" && (
               <Link
                 className={buttonVariants({ variant: "outline" })}
-                to="/sales"
-                search={{ original: document.id }}
+                to="/invoices"
+                search={{ returnFor: document.id }}
               >
                 Start return
               </Link>

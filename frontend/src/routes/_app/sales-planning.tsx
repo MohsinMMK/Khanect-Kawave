@@ -1,9 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, redirect } from "@tanstack/react-router"
 
-import { SalesPlanningWorkspace } from "@/features/quotes/quotes-workspace"
-import { prefetchPosWorkspace } from "@/lib/prefetch"
-
+/** Former Sales planning address; saved links continue to Quotes. */
 export const Route = createFileRoute("/_app/sales-planning")({
-  loader: ({ context }) => prefetchPosWorkspace(context.queryClient),
-  component: SalesPlanningWorkspace,
+  beforeLoad: () => {
+    throw redirect({ to: "/quotes", replace: true })
+  },
 })

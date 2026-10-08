@@ -46,34 +46,55 @@ import {
 } from "./quote-lines"
 import { QuoteListView } from "./quote-list-view"
 import type { PlanningView, StageFilter } from "./quotes-browser"
+import type { QuotesSearch } from "./quote-search"
 import { useQuoteCatalog } from "./use-quote-catalog"
 
+/** How the workspace opens: the list, a new draft, or one saved record. */
+export type QuotesWorkspaceStart =
+  | { mode: "list"; filters?: QuotesSearch }
+  | { mode: "new"; kind: SalesWorkKind }
+  | { mode: "work"; id: string }
+
 /**
- * Sales planning (held carts, quotations and sales orders) mounted at
- * `/sales-planning`: list, draft editor and saved detail in one workspace.
+ * Quotes (held carts, quotations and sales orders) mounted at `/quotes`,
+ * `/quotes/new` and `/quotes/$workId`: list, draft editor and saved detail.
  */
-export function SalesPlanningWorkspace() {
+export function SalesPlanningWorkspace({
+  start = { mode: "list" },
+}: {
+  start?: QuotesWorkspaceStart
+} = {}) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const createKey = useIdempotencyKey("sales-work")
   const fulfillmentKey = useIdempotencyKey("sales-work-fulfillment")
   const canAccept = user ? isBooksRole(user.role) : false
-  const [view, setView] = useState<"list" | "draft" | "detail">("list")
-  const [planningView, setPlanningView] = useState<PlanningView>("table")
-  const [planningSearch, setPlanningSearch] = useState("")
-  const [settledSearch, setSettledSearch] = useState("")
+  const startFilters = start.mode === "list" ? start.filters : undefined
+  const [view, setView] = useState<"list" | "draft" | "detail">(
+    start.mode === "new" ? "draft" : "list"
+  )
+  const [planningView, setPlanningView] = useState<PlanningView>(
+    startFilters?.view ?? "table"
+  )
+  const [planningSearch, setPlanningSearch] = useState(startFilters?.q ?? "")
+  const [settledSearch, setSettledSearch] = useState(
+    startFilters?.q?.trim() ?? ""
+  )
   const [planningKindFilter, setPlanningKindFilter] = useState<
     SalesWorkKind | "all"
-  >("all")
-  const [planningStageFilter, setPlanningStageFilter] =
-    useState<StageFilter>("all")
+  >(startFilters?.type ?? "all")
+  const [planningStageFilter, setPlanningStageFilter] = useState<StageFilter>(
+    startFilters?.stage ?? "all"
+  )
   const [revisionAvailability, setRevisionAvailability] = useState<{
     id: string
     availability: RevisionAvailability
   } | null>(null)
   const [selected, setSelected] = useState<SalesWorkItem | null>(null)
   const [editing, setEditing] = useState<SalesWorkItem | null>(null)
-  const [kind, setKind] = useState<SalesWorkKind>("held_cart")
+  const [kind, setKind] = useState<SalesWorkKind>(
+    start.mode === "new" ? start.kind : "held_cart"
+  )
   const [partyId, setPartyId] = useState("")
   const [quickCustomerOpen, setQuickCustomerOpen] = useState(false)
   const [memo, setMemo] = useState("")
@@ -148,6 +169,25 @@ export function SalesPlanningWorkspace() {
       setActionError(error)
     }
   }
+
+  const startWorkId = start.mode === "work" ? start.id : null
+  useEffect(() => {
+    if (!startWorkId) return
+    let active = true
+    fetchSalesWorkItem(startWorkId).then(
+      (full) => {
+        if (!active) return
+        setSelected(full)
+        setView("detail")
+      },
+      (error: unknown) => {
+        if (active) setActionError(error)
+      }
+    )
+    return () => {
+      active = false
+    }
+  }, [startWorkId])
 
   const save = useMutation({
     mutationFn: () => {

@@ -235,7 +235,7 @@ export function AfterSalesPanel({ documentId }: { documentId: string }) {
         <Button
           nativeButton={false}
           variant="outline"
-          render={<Link to="/sales" search={{ original: documentId }} />}
+          render={<Link to="/invoices" search={{ returnFor: documentId }} />}
         >
           Start return
         </Button>

@@ -117,7 +117,7 @@ function renderPanel() {
   })
   const sales = createRoute({
     getParentRoute: () => root,
-    path: "/sales",
+    path: "/invoices",
     component: () => <p>Sales</p>,
   })
   const sell = createRoute({
@@ -151,7 +151,7 @@ describe("AfterSalesPanel", () => {
     ).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Start return" })
-    ).toHaveAttribute("href", "/sales?original=sale-1")
+    ).toHaveAttribute("href", "/invoices?returnFor=sale-1")
     await user.click(
       screen.getByRole("button", { name: "Start separate replacement sale" })
     )

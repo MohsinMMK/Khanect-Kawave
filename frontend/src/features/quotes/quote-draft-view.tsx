@@ -121,7 +121,7 @@ export function QuoteDraftView({
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <QuotePlanningHeader
-        title="Sales planning"
+        title="Quotes"
         description="Save work without posting stock or accounting. Prices and availability are checked again before acceptance."
         action={
           <Button

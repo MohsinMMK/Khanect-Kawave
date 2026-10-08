@@ -26,7 +26,7 @@ export function QuoteListView({
   return (
     <>
       <QuotePlanningHeader
-        title="Sales planning"
+        title="Quotes"
         action={
           <Button
             type="button"

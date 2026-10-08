@@ -87,7 +87,13 @@ function TaskLink({
   description: string
   icon: typeof ShoppingCart01Icon
   onAction?: () => void
-  to?: "/sales" | "/money" | "/parties" | "/purchases" | "/devices" | "/catalog"
+  to?:
+    | "/invoices"
+    | "/money"
+    | "/parties"
+    | "/purchases"
+    | "/devices"
+    | "/catalog"
   search?: { task: "receipt"; party: undefined }
 }) {
   const className =
@@ -570,7 +576,7 @@ export function HomePage() {
               title="Receipts and returns"
               description="View, print or return a sale"
               icon={Invoice01Icon}
-              to="/sales"
+              to="/invoices"
             />
             <TaskLink
               title="Receive payment"

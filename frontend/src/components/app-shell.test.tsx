@@ -187,9 +187,7 @@ function renderShell({
     component: () => (
       <>
         <p>Home body</p>
-        <Link to="/sales" search={{ original: undefined }}>
-          Start sale from home
-        </Link>
+        <Link to="/invoices">Start sale from home</Link>
       </>
     ),
   })
@@ -207,10 +205,10 @@ function renderShell({
   })
   const salesRoute = createRoute({
     getParentRoute: () => rootRoute,
-    path: "/sales",
+    path: "/invoices",
     component: () => (
       <>
-        <p>Sales and returns body</p>
+        <p>Invoices body</p>
         <Link to="/documents/$documentId" params={{ documentId: "sale-1" }}>
           Open invoice
         </Link>
@@ -219,8 +217,18 @@ function renderShell({
   })
   const salesPlanningRoute = createRoute({
     getParentRoute: () => rootRoute,
-    path: "/sales-planning",
-    component: page("Sales planning body"),
+    path: "/quotes",
+    component: page("Quotes body"),
+  })
+  const newQuoteRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/quotes/new",
+    component: page("New quote body"),
+  })
+  const quoteRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/quotes/$workId",
+    component: page("Quote record body"),
   })
   const warrantiesRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -358,6 +366,8 @@ function renderShell({
       sellRoute,
       salesRoute,
       salesPlanningRoute,
+      newQuoteRoute,
+      quoteRoute,
       warrantiesRoute,
       moneyRoute,
       accountingRoute,
@@ -451,15 +461,9 @@ describe("AppShell role nav", () => {
     ).not.toBeInTheDocument()
 
     await user.click(sales)
-    expect(
-      screen.getByRole("link", { name: "Sales & returns" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("link", { name: "Sales & returns" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("link", { name: "Sales planning" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Invoices" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Invoices" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Quotes" })).toBeInTheDocument()
     expect(
       screen.queryByRole("link", { name: "Checks" })
     ).not.toBeInTheDocument()
@@ -515,8 +519,8 @@ describe("AppShell role nav", () => {
       {
         name: "Sales",
         links: [
-          ["Sales & returns", "/sales"],
-          ["Sales planning", "/sales-planning"],
+          ["Invoices", "/invoices"],
+          ["Quotes", "/quotes"],
           ["Warranties", "/warranties"],
         ],
       },
@@ -611,7 +615,7 @@ describe("AppShell active nested routes", () => {
       "false"
     )
     expect(
-      screen.queryByRole("link", { name: "Sales & returns" })
+      screen.queryByRole("link", { name: "Invoices" })
     ).not.toBeInTheDocument()
   })
 })
@@ -620,7 +624,7 @@ describe("AppShell grouped navigation", () => {
   it("marks only the open section containing the current page", async () => {
     setViewport(1024)
     const user = userEvent.setup()
-    renderShell({ path: "/sales" })
+    renderShell({ path: "/invoices" })
     const sales = await screen.findByRole("button", { name: "Sales" })
     const inventory = screen.getByRole("button", { name: "Inventory" })
     const salesSection = sales.closest('[data-sidebar="menu-item"]')
@@ -650,7 +654,7 @@ describe("AppShell grouped navigation", () => {
     expect(sales).toHaveAttribute("aria-expanded", "false")
     expect(sidebarMenu).not.toHaveAttribute("data-has-open-section")
     expect(
-      screen.queryByRole("link", { name: "Sales & returns" })
+      screen.queryByRole("link", { name: "Invoices" })
     ).not.toBeInTheDocument()
     await user.click(inventory)
     expect(inventory).toHaveAttribute("aria-expanded", "true")
@@ -670,19 +674,18 @@ describe("AppShell grouped navigation", () => {
     expect(sidebarMenu).not.toHaveAttribute("data-has-open-section")
     await user.click(sales)
 
-    await user.click(screen.getByRole("link", { name: "Sales & returns" }))
-    expect(
-      await screen.findByText("Sales and returns body")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("link", { name: "Sales & returns" })
-    ).toHaveAttribute("aria-current", "page")
+    await user.click(screen.getByRole("link", { name: "Invoices" }))
+    expect(await screen.findByText("Invoices body")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Invoices" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
   })
 
   it("reopens the active Sales section after browser Back", async () => {
     setViewport(1024)
     const user = userEvent.setup()
-    const { history } = renderShell({ path: "/sales" })
+    const { history } = renderShell({ path: "/invoices" })
     const sales = await screen.findByRole("button", { name: "Sales" })
     const inventory = screen.getByRole("button", { name: "Inventory" })
     expect(sales).toHaveAttribute("aria-expanded", "true")
@@ -693,14 +696,13 @@ describe("AppShell grouped navigation", () => {
     expect(await screen.findByText("Reports body")).toBeInTheDocument()
 
     await act(async () => history.back())
-    expect(
-      await screen.findByText("Sales and returns body")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Invoices body")).toBeInTheDocument()
     expect(sales).toHaveAttribute("aria-expanded", "true")
     expect(inventory).toHaveAttribute("aria-expanded", "true")
-    expect(
-      screen.getByRole("link", { name: "Sales & returns" })
-    ).toHaveAttribute("aria-current", "page")
+    expect(screen.getByRole("link", { name: "Invoices" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
   })
 
   it("reopens the active Sales section after browser Forward", async () => {
@@ -709,23 +711,20 @@ describe("AppShell grouped navigation", () => {
     const { history } = renderShell({ path: "/reports" })
     const sales = await screen.findByRole("button", { name: "Sales" })
     await user.click(sales)
-    await user.click(screen.getByRole("link", { name: "Sales & returns" }))
-    expect(
-      await screen.findByText("Sales and returns body")
-    ).toBeInTheDocument()
+    await user.click(screen.getByRole("link", { name: "Invoices" }))
+    expect(await screen.findByText("Invoices body")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Inventory" }))
     expect(sales).toHaveAttribute("aria-expanded", "true")
     await act(async () => history.back())
     expect(await screen.findByText("Reports body")).toBeInTheDocument()
     await act(async () => history.forward())
-    expect(
-      await screen.findByText("Sales and returns body")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Invoices body")).toBeInTheDocument()
     expect(sales).toHaveAttribute("aria-expanded", "true")
-    expect(
-      screen.getByRole("link", { name: "Sales & returns" })
-    ).toHaveAttribute("aria-current", "page")
+    expect(screen.getByRole("link", { name: "Invoices" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
   })
 
   it("keeps Sales open on an invoice reached without using the sidebar", async () => {
@@ -735,9 +734,7 @@ describe("AppShell grouped navigation", () => {
     await user.click(
       await screen.findByRole("link", { name: "Start sale from home" })
     )
-    expect(
-      await screen.findByText("Sales and returns body")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Invoices body")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Sales" })).toHaveAttribute(
       "aria-expanded",
       "true"
@@ -754,7 +751,7 @@ describe("AppShell grouped navigation", () => {
   it("preserves an open Sales section while visiting Reports and a document", async () => {
     setViewport(1024)
     const user = userEvent.setup()
-    renderShell({ path: "/sales" })
+    renderShell({ path: "/invoices" })
     const sales = await screen.findByRole("button", { name: "Sales" })
     expect(sales).toHaveAttribute("aria-expanded", "true")
 
@@ -766,21 +763,19 @@ describe("AppShell grouped navigation", () => {
     )
     expect(await screen.findByText("Document body")).toBeInTheDocument()
     expect(sales).toHaveAttribute("aria-expanded", "true")
-    expect(
-      screen.getByRole("link", { name: "Sales & returns" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Invoices" })).toBeInTheDocument()
   })
 
   it("marks the current section when its child page is closed", async () => {
     setViewport(1024)
     const user = userEvent.setup()
-    renderShell({ path: "/sales" })
+    renderShell({ path: "/invoices" })
     const sales = await screen.findByRole("button", { name: "Sales" })
     await user.click(sales)
 
     expect(sales).toHaveAttribute("aria-expanded", "false")
     expect(
-      screen.queryByRole("link", { name: "Sales & returns" })
+      screen.queryByRole("link", { name: "Invoices" })
     ).not.toBeInTheDocument()
     expect(sales).toHaveAttribute("aria-current", "location")
     expect(sales.closest('[data-sidebar="menu-item"]')).not.toHaveAttribute(
@@ -873,7 +868,7 @@ describe("AppShell desktop collapse", () => {
   it("closes Settings when a dialog link opens another page", async () => {
     setViewport(1024)
     const user = userEvent.setup()
-    const { history } = renderShell({ role: "owner", path: "/sales" })
+    const { history } = renderShell({ role: "owner", path: "/invoices" })
     await user.click(
       await screen.findByRole("button", { name: "Account menu for owner" })
     )
@@ -944,7 +939,7 @@ describe("AppShell desktop collapse", () => {
         sidebar: "collapsed",
       })
     )
-    renderShell({ path: "/sales" })
+    renderShell({ path: "/invoices" })
     const sales = await screen.findByRole("button", { name: "Sales" })
 
     expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
@@ -984,7 +979,7 @@ describe("AppShell desktop collapse", () => {
       )
     })
     expect(sales).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByRole("link", { name: "Sales & returns" })).toBeVisible()
+    expect(screen.getByRole("link", { name: "Invoices" })).toBeVisible()
   })
 
   it("keeps the toggle before the brand in expanded and icon-only mode", async () => {
@@ -1113,14 +1108,14 @@ describe("AppShell mobile drawer", () => {
     await user.click(sales)
     expect(sales).toHaveAttribute("aria-expanded", "true")
     const newSale = within(dialog).getByRole("link", {
-      name: "Sales & returns",
+      name: "Invoices",
     })
     expect(newSale).toBeVisible()
     await user.click(newSale)
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     })
-    expect(screen.getByText("Sales and returns body")).toBeInTheDocument()
+    expect(screen.getByText("Invoices body")).toBeInTheDocument()
   })
 
   it("closes on Escape", async () => {
@@ -1246,15 +1241,15 @@ describe("AppShell Sales mobile dock", () => {
   it("keeps three Sales destinations and opens New sale over the current page", async () => {
     setViewport(320)
     const user = userEvent.setup()
-    const { history } = renderShell({ path: "/sales" })
+    const { history } = renderShell({ path: "/invoices" })
     const dock = await screen.findByRole("navigation", { name: "Sales pages" })
     expect(within(dock).getAllByRole("link")).toHaveLength(3)
     expect(
-      within(dock).getByRole("link", { name: "Sales & returns" })
+      within(dock).getByRole("link", { name: "Invoices" })
     ).toHaveAttribute("aria-current", "page")
     expect(
-      within(dock).getByRole("link", { name: "Sales planning" })
-    ).toHaveTextContent("Planning")
+      within(dock).getByRole("link", { name: "Quotes" })
+    ).toHaveTextContent("Quotes")
 
     await user.click(within(dock).getByRole("link", { name: "Warranties" }))
     expect(await screen.findByText("Warranties body")).toBeInTheDocument()
@@ -1263,7 +1258,8 @@ describe("AppShell Sales mobile dock", () => {
       within(dock).getByRole("link", { name: "Warranties" })
     ).toHaveAttribute("aria-current", "page")
 
-    await user.click(screen.getByRole("button", { name: "Create new sale" }))
+    await user.click(screen.getByRole("button", { name: "Create in Sales" }))
+    await user.click(await screen.findByRole("menuitem", { name: "New sale" }))
     expect(
       await screen.findByRole("dialog", { name: "New sale" })
     ).toBeInTheDocument()
@@ -1274,27 +1270,52 @@ describe("AppShell Sales mobile dock", () => {
     )
     await user.click(screen.getByRole("button", { name: "Close" }))
     expect(history.location.pathname).toBe("/warranties")
-    await user.click(within(dock).getByRole("link", { name: "Sales planning" }))
-    await user.click(screen.getByRole("button", { name: "Create new sale" }))
+    await user.click(within(dock).getByRole("link", { name: "Quotes" }))
+    await user.click(screen.getByRole("button", { name: "Create in Sales" }))
+    await user.click(await screen.findByRole("menuitem", { name: "New sale" }))
     expect(
       await screen.findByRole("textbox", { name: "IMEI or serial" })
     ).toHaveValue("Saved draft")
-    expect(history.location.pathname).toBe("/sales-planning")
+    expect(history.location.pathname).toBe("/quotes")
+  })
+
+  it("opens a new quote from the Sales create menu", async () => {
+    setViewport(390)
+    const user = userEvent.setup()
+    const { history } = renderShell({ path: "/quotes" })
+    await screen.findByRole("navigation", { name: "Sales pages" })
+    await user.click(screen.getByRole("button", { name: "Create in Sales" }))
+    await user.click(await screen.findByRole("menuitem", { name: "New quote" }))
+    expect(await screen.findByText("New quote body")).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/quotes/new")
+  })
+
+  it("hides the Sales dock on quote editor and record subpages", async () => {
+    setViewport(390)
+    const editor = renderShell({ path: "/quotes/new" })
+    expect(await screen.findByText("New quote body")).toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: "Sales pages" })).toBeNull()
+    editor.unmount()
+
+    renderShell({ path: "/quotes/work-1" })
+    expect(await screen.findByText("Quote record body")).toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: "Sales pages" })).toBeNull()
   })
 
   it("respects warranty capability and stays off non-Sales pages and desktop", async () => {
     setViewport(390)
     capabilitiesMock.value = { ...capabilitiesMock.value, warranties: false }
-    const mobileView = renderShell({ path: "/sales-planning" })
+    const mobileView = renderShell({ path: "/quotes" })
     const dock = await screen.findByRole("navigation", { name: "Sales pages" })
     await waitFor(() => {
       expect(
         within(dock).queryByRole("link", { name: "Warranties" })
       ).toBeNull()
     })
-    expect(
-      within(dock).getByRole("link", { name: "Sales planning" })
-    ).toHaveAttribute("aria-current", "page")
+    expect(within(dock).getByRole("link", { name: "Quotes" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
     mobileView.unmount()
 
     const purchasingView = renderShell({ path: "/purchases", role: "owner" })
@@ -1303,7 +1324,7 @@ describe("AppShell Sales mobile dock", () => {
     purchasingView.unmount()
 
     setViewport(1024)
-    renderShell({ path: "/sales" })
+    renderShell({ path: "/invoices" })
     await screen.findByRole("button", { name: "Sales" })
     expect(screen.queryByRole("navigation", { name: "Sales pages" })).toBeNull()
   })

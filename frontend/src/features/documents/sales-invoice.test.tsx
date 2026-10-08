@@ -236,7 +236,7 @@ describe("SalesInvoice", () => {
     ).toHaveAttribute("href", "/money?task=receipt&party=customer-1")
     expect(screen.getByRole("link", { name: "Start return" })).toHaveAttribute(
       "href",
-      "/sales?original=sale-test"
+      "/invoices?returnFor=sale-test"
     )
   })
 

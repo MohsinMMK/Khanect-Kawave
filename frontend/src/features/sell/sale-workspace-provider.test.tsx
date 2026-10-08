@@ -126,7 +126,7 @@ function DirectSaleEntry() {
   return <BackgroundPage />
 }
 
-function renderWorkspace(path = "/sales?original=keep-context") {
+function renderWorkspace(path = "/invoices?q=keep-context") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -152,7 +152,7 @@ function renderWorkspace(path = "/sales?original=keep-context") {
   })
   const sales = createRoute({
     getParentRoute: () => root,
-    path: "/sales",
+    path: "/invoices",
     component: BackgroundPage,
   })
   const reports = createRoute({
@@ -197,8 +197,8 @@ describe("global sale workspace", () => {
     const user = userEvent.setup()
     await startService(user)
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
-    expect(history.location.pathname).toBe("/sales")
-    expect(history.location.search).toBe("?original=keep-context")
+    expect(history.location.pathname).toBe("/invoices")
+    expect(history.location.search).toBe("?q=keep-context")
     await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -326,7 +326,7 @@ describe("global sale workspace", () => {
       await screen.findByRole("heading", { name: "Sale posted" })
     ).toBeInTheDocument()
     expect(client.getQueryState(keys.homeSummary)?.isInvalidated).toBe(true)
-    expect(history.location.pathname).toBe("/sales")
+    expect(history.location.pathname).toBe("/invoices")
     await user.click(
       await within(screen.getByRole("dialog")).findByRole("button", {
         name: "New sale",

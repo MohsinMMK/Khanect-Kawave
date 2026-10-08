@@ -1,17 +1,17 @@
-import { createFileRoute, useSearch } from "@tanstack/react-router"
+import { createFileRoute, redirect } from "@tanstack/react-router"
 
-import { SalesWorkspace } from "@/features/sales/sales-workspace"
-import { prefetchDocumentRegisters } from "@/lib/prefetch"
+import { optionalSearchText } from "@/lib/route-search"
 
+/** Former Sales & returns address; saved links continue to Invoices. */
 export const Route = createFileRoute("/_app/sales")({
-  loader: ({ context }) => prefetchDocumentRegisters(context.queryClient),
   validateSearch: (search: Record<string, unknown>) => ({
-    original: typeof search.original === "string" ? search.original : undefined,
+    original: optionalSearchText(search.original),
   }),
-  component: SalesRoute,
+  beforeLoad: ({ search }) => {
+    throw redirect({
+      to: "/invoices",
+      search: { returnFor: search.original },
+      replace: true,
+    })
+  },
 })
-
-function SalesRoute() {
-  const search = useSearch({ from: "/_app/sales" })
-  return <SalesWorkspace initialOriginalId={search.original} />
-}

@@ -117,7 +117,7 @@ describe("InvoiceBrowser", () => {
       })
       const salesRoute = createRoute({
         getParentRoute: () => rootRoute,
-        path: "/sales",
+        path: "/invoices",
         component: () => (
           <InvoiceBrowser
             documents={[]}
@@ -138,7 +138,7 @@ describe("InvoiceBrowser", () => {
       })
       const router = createRouter({
         routeTree: rootRoute.addChildren([salesRoute, sellRoute]),
-        history: createMemoryHistory({ initialEntries: ["/sales"] }),
+        history: createMemoryHistory({ initialEntries: ["/invoices"] }),
       })
 
       render(<RouterProvider router={router} />)

@@ -126,7 +126,7 @@ function renderWorkspace() {
   })
   const planningRoute = createRoute({
     getParentRoute: () => rootRoute,
-    path: "/sales-planning",
+    path: "/quotes",
     component: SalesPlanningWorkspace,
   })
   const documentRoute = createRoute({
@@ -136,7 +136,7 @@ function renderWorkspace() {
   })
   const router = createRouter({
     routeTree: rootRoute.addChildren([planningRoute, documentRoute]),
-    history: createMemoryHistory({ initialEntries: ["/sales-planning"] }),
+    history: createMemoryHistory({ initialEntries: ["/quotes"] }),
   })
   return render(<RouterProvider router={router} />)
 }

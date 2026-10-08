@@ -6,12 +6,13 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useNavigate,
 } from "@tanstack/react-router"
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { SalesWorkspace } from "./sales-workspace"
+import { SalesWorkspace, type InvoicesSearch } from "./sales-workspace"
 import {
   unrecordedLineIdentity,
   type DocumentLineView,
@@ -97,7 +98,7 @@ const sale = {
   settlements: [],
 }
 
-function renderSales() {
+function renderSales(path = "/invoices") {
   const legacyFetch = globalThis.fetch
   vi.stubGlobal(
     "fetch",
@@ -159,8 +160,30 @@ function renderSales() {
   })
   const salesRoute = createRoute({
     getParentRoute: () => rootRoute,
-    path: "/sales",
-    component: SalesWorkspace,
+    path: "/invoices",
+    validateSearch: (search: Record<string, unknown>): InvoicesSearch => ({
+      tab: search.tab === "returns" ? "returns" : undefined,
+      q: typeof search.q === "string" ? search.q : undefined,
+      date: search.date === "today" ? "today" : undefined,
+      returnFor:
+        typeof search.returnFor === "string" ? search.returnFor : undefined,
+    }),
+    component: function InvoicesFixture() {
+      const search = salesRoute.useSearch()
+      const navigate = useNavigate()
+      return (
+        <SalesWorkspace
+          search={search}
+          onSearchChange={(patch) =>
+            void navigate({
+              to: "/invoices",
+              search: (previous: InvoicesSearch) => ({ ...previous, ...patch }),
+              replace: true,
+            })
+          }
+        />
+      )
+    },
   })
   const documentRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -169,9 +192,13 @@ function renderSales() {
   })
   const router = createRouter({
     routeTree: rootRoute.addChildren([salesRoute, documentRoute]),
-    history: createMemoryHistory({ initialEntries: ["/sales"] }),
+    history: createMemoryHistory({ initialEntries: [path] }),
   })
-  return { ...render(<RouterProvider router={router} />), queryClient }
+  return {
+    ...render(<RouterProvider router={router} />),
+    queryClient,
+    router,
+  }
 }
 
 type ReturnTestSale = Omit<typeof sale, "lines" | "originating_document_id"> & {
@@ -1609,5 +1636,60 @@ describe("SalesWorkspace", () => {
     await waitFor(() => expect(keys).toHaveLength(2))
     expect(keys[0]).toBe(keys[1])
     expect(await screen.findByText("Document page")).toBeInTheDocument()
+  })
+  it("keeps the register tab, search and date in the URL", async () => {
+    stubReturnFlow(frozenReturnSale())
+    const user = userEvent.setup()
+    const { router } = renderSales("/invoices?tab=returns&q=SR")
+    const search = await screen.findByRole("textbox", {
+      name: "Search invoices or customers",
+    })
+    expect(search).toHaveValue("SR")
+    expect(screen.getByRole("tab", { name: "Returns" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    await user.click(screen.getByRole("tab", { name: "Invoices" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ q: "SR" })
+    )
+    await user.clear(search)
+    await user.type(search, "SI-1")
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ q: "SI-1" })
+    )
+    await user.click(screen.getByRole("combobox", { name: "Filter by date" }))
+    await user.click(await screen.findByRole("option", { name: "Today" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        q: "SI-1",
+        date: "today",
+      })
+    )
+    await act(async () => {
+      await router.navigate({ to: "/invoices", search: {} })
+    })
+    await waitFor(() => expect(search).toHaveValue(""))
+    expect(
+      screen.getByRole("combobox", { name: "Filter by date" })
+    ).toHaveTextContent("All dates")
+  })
+
+  it("opens the guided return for returnFor and clears it when closed", async () => {
+    const original = frozenReturnSale()
+    stubReturnFlow(original)
+    const user = userEvent.setup()
+    const { router } = renderSales(`/invoices?returnFor=${original.id}`)
+    const dialog = await screen.findByRole("dialog", {
+      name: "Return for SI-1",
+    })
+    expect(dialog).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Return for SI-1" })
+      ).not.toBeInTheDocument()
+    )
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
   })
 })
