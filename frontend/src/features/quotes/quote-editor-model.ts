@@ -3,7 +3,10 @@
  * payload autosave compares and sends, and customer repricing rules. No
  * React state or API calls.
  */
-import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
+import {
+  catalogItemTitle,
+  type ResolvedItem,
+} from "@/features/sales-documents/use-item-lookup"
 import type { PaperItemRow } from "@/features/sales-documents/paper-parts"
 import {
   addMoney,
@@ -14,6 +17,7 @@ import {
   parseStaffMoney,
 } from "@/lib/money"
 import type {
+  DeviceView,
   ResolvedPrice,
   SalesWorkItem,
   SalesWorkKind,
@@ -89,8 +93,11 @@ export function editorDraftFromWork(work: SalesWorkItem): QuoteEditorDraft {
       quantity: line.transaction_quantity ?? line.quantity,
       unit_price: line.unit_price,
       pack_version_id: line.pack_version_id ?? null,
-      title: line.item_name,
-      identifiers: line.sku ? [line.sku] : [],
+      // Saved lines read like lines added by search: “Product · Variant”;
+      // a device's IMEI/serial comes from `withDeviceIdentifiers`.
+      title: catalogItemTitle(line.item_name, line.product_name ?? undefined),
+      identifiers:
+        line.kind !== "device" && line.sku ? [`SKU ${line.sku}`] : [],
       unit_symbol: line.pack_symbol ?? line.base_unit_symbol,
       price_ref:
         line.kind === "service" && line.service_id
@@ -196,6 +203,37 @@ export function addResolvedLine(
     }
   }
   return [...lines, editorLineFromResolved(item)]
+}
+
+/** Device ids of saved device lines that still need their identifiers. */
+export function deviceIdsNeedingIdentifiers(
+  lines: readonly EditorLine[]
+): string[] {
+  return lines.flatMap((line) =>
+    line.kind === "device" && line.device_id && !line.identifiers.length
+      ? [line.device_id]
+      : []
+  )
+}
+
+/**
+ * Saved device lines show the unit's IMEI/serial (read by device id), like a
+ * unit added by scan or the unit picker. Lines whose device is not loaded
+ * keep what they have.
+ */
+export function withDeviceIdentifiers(
+  lines: readonly EditorLine[],
+  devices: ReadonlyMap<string, DeviceView>
+): EditorLine[] {
+  return lines.map((line) => {
+    const device =
+      line.kind === "device" && line.device_id && !line.identifiers.length
+        ? devices.get(line.device_id)
+        : undefined
+    return device
+      ? { ...line, identifiers: device.identifiers.map((item) => item.value) }
+      : line
+  })
 }
 
 export function editorLineAmount(line: EditorLine): string | null {

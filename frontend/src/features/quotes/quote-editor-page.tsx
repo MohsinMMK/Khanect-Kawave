@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -48,6 +48,7 @@ import { useAutosave, type AutosaveStatus } from "@/hooks/use-autosave"
 import { autosaveNeedsLeaveGuard, useLeaveGuard } from "@/hooks/use-leave-guard"
 import {
   createSalesWork,
+  fetchDevice,
   fetchSalesWorkItem,
   fetchSettings,
   resolvePrice,
@@ -58,7 +59,12 @@ import { useIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import { businessQueryKey } from "@/lib/session-runtime"
-import type { ResolvedPrice, SalesWorkItem, SalesWorkKind } from "@/lib/types"
+import type {
+  DeviceView,
+  ResolvedPrice,
+  SalesWorkItem,
+  SalesWorkKind,
+} from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { QuoteCommandDialog } from "./quote-command-dialog"
 import {
@@ -68,6 +74,7 @@ import {
 import {
   addResolvedLine,
   applyCustomerPrices,
+  deviceIdsNeedingIdentifiers,
   editorDraftFromWork,
   editorDraftTotal,
   editorLineAmount,
@@ -77,6 +84,7 @@ import {
   linesFollowingCustomerPrice,
   newDocumentTitle,
   quoteDraftPayload,
+  withDeviceIdentifiers,
   withEnteredPrice,
   type QuoteDraftPayload,
   type QuoteEditorDraft,
@@ -297,7 +305,23 @@ export function QuoteEditorPage({
     )
   }
 
-  const rows: LineItemRow[] = draft.lines.map((line) => {
+  // Saved device lines carry only the device id: read each unit's IMEI or
+  // serial so they look like units added by scan.
+  const savedDevices = useQueries({
+    queries: deviceIdsNeedingIdentifiers(draft.lines).map((id) => ({
+      queryKey: keys.device(id),
+      queryFn: () => fetchDevice(id),
+      staleTime: 60_000,
+    })),
+  })
+  const deviceById = new Map<string, DeviceView>(
+    savedDevices.flatMap((query) =>
+      query.data ? [[query.data.id, query.data] as const] : []
+    )
+  )
+  const displayLines = withDeviceIdentifiers(draft.lines, deviceById)
+
+  const rows: LineItemRow[] = displayLines.map((line) => {
     const packs =
       books && line.kind === "accessory"
         ? ((catalog.unitProfiles.data ?? [])
@@ -759,7 +783,7 @@ export function QuoteEditorPage({
         kind="quotation"
         issuerName={settings.data?.shop_name || "Your shop"}
         customer={customer ? { name: customer.display_name } : null}
-        lines={editorPaperRows(draft.lines)}
+        lines={editorPaperRows(displayLines)}
         totals={total ? { subtotal: total, discount: "0.00", total } : null}
         expectedTermsDays={
           customer ? customer.effective_customer_payment_terms_days : null
