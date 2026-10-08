@@ -34,6 +34,11 @@ export type LineItemRow = {
   /** Selected pack version id, or "" for the base unit. */
   packValue?: string
   unitPrice: string
+  /**
+   * False shows the price read-only even when a price handler is set, for
+   * example a saved price the current role may not override. Default true.
+   */
+  priceEditable?: boolean
   /** Line amount, or null while quantity or price is invalid. */
   amount: string | null
   error: string | null
@@ -149,7 +154,7 @@ function LineItemRowView({
         <Label htmlFor={`${id}-price`} className="sr-only @max-2xl:not-sr-only">
           Unit price (QAR)
         </Label>
-        {handlers.onUnitPriceChange ? (
+        {handlers.onUnitPriceChange && row.priceEditable !== false ? (
           <Input
             id={`${id}-price`}
             inputMode="decimal"

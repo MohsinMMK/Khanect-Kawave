@@ -175,6 +175,26 @@ function stubRegister({
       if (url.includes("/api/documents?doc_type=sale")) return json([])
       if (url.endsWith("/returns")) return json([])
       if (url.endsWith("/api/parties")) return json([])
+      if (url.includes("/api/invoice-drafts/page"))
+        return json({
+          items: [
+            {
+              id: "draft-1",
+              status: "open",
+              version: 3,
+              party_id: "cust1",
+              party_name: "Maya Stores",
+              customer_reference: "PO-77",
+              line_count: 2,
+              estimated_gross: "1015.00",
+              created_by_user_id: "u1",
+              created_by_name: "Sara",
+              created_at: "2026-10-08T07:00:00Z",
+              updated_at: "2026-10-08T08:30:00Z",
+            },
+          ],
+          next_cursor: null,
+        })
       const documentMatch = url.match(/\/api\/documents\/([^/?]+)$/)
       if (documentMatch) {
         const row = sales.find((item) => item.id === documentMatch[1])
@@ -236,6 +256,11 @@ function renderInvoices(path = "/invoices") {
     path: "/documents/$documentId",
     component: () => <p>Document page</p>,
   })
+  const draftRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/invoices/drafts/$draftId",
+    component: () => <p>Draft editor</p>,
+  })
   const partyRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/parties/$partyId",
@@ -245,6 +270,7 @@ function renderInvoices(path = "/invoices") {
     routeTree: rootRoute.addChildren([
       invoicesRoute,
       documentRoute,
+      draftRoute,
       partyRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -316,12 +342,13 @@ describe("invoice register helpers", () => {
     expect(validateInvoicesSearch({})).toEqual({})
     expect(
       validateInvoicesSearch({
-        tab: "drafts",
+        tab: "archive",
         payment: "late",
         date: "yesterday",
         q: " ",
       })
     ).toEqual({})
+    expect(validateInvoicesSearch({ tab: "drafts" })).toEqual({ tab: "drafts" })
     expect(
       validateInvoicesSearch({
         tab: "returns",
@@ -546,6 +573,39 @@ describe("InvoicesPage", () => {
     ).toHaveTextContent("All dates")
   })
 
+  it("shows open drafts in the Drafts tab with its own search and the same tabs", async () => {
+    const { pageRequests } = stubRegister()
+    const user = userEvent.setup()
+    const { router } = renderInvoices("/invoices?payment=overdue")
+    await screen.findByRole("link", { name: "SI-3" })
+    await user.click(screen.getByRole("tab", { name: "Drafts" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ tab: "drafts" })
+    )
+    expect(
+      await screen.findByRole("link", { name: "Maya Stores" })
+    ).toHaveAttribute("href", "/invoices/drafts/draft-1")
+    expect(
+      screen.getByRole("textbox", { name: "Search drafts" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("textbox", { name: "Search invoices or customers" })
+    ).toBeNull()
+    expect(screen.queryByRole("group", { name: "Payment" })).toBeNull()
+    expect(
+      screen.queryByRole("combobox", { name: "Filter by date" })
+    ).toBeNull()
+    const requestsBefore = pageRequests.length
+    await user.click(screen.getByRole("tab", { name: "Returns" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ tab: "returns" })
+    )
+    expect(
+      await screen.findByRole("link", { name: "SR-1" })
+    ).toBeInTheDocument()
+    expect(pageRequests.length).toBeGreaterThan(requestsBefore)
+  })
+
   it("separates an empty register from a search with no matches", async () => {
     stubRegister({ sales: [] })
     const user = userEvent.setup()
@@ -626,6 +686,7 @@ describe("InvoicesPage", () => {
   })
 
   it("links New invoice to the editor and keeps the counter sale in More actions", async () => {
+    // Tabs: Invoices, Drafts, Returns in that order.
     stubRegister()
     const user = userEvent.setup()
     renderInvoices()

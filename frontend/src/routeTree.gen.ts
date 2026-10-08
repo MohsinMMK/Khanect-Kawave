@@ -40,12 +40,14 @@ import { Route as AppDevicesIndexRouteImport } from './routes/_app/devices/index
 import { Route as AppDevicesDeviceIdRouteImport } from './routes/_app/devices/$deviceId'
 import { Route as AppDocumentsDocumentIdRouteImport } from './routes/_app/documents/$documentId'
 import { Route as AppInvoicesIndexRouteImport } from './routes/_app/invoices/index'
+import { Route as AppInvoicesNewRouteImport } from './routes/_app/invoices/new'
 import { Route as AppPartiesIndexRouteImport } from './routes/_app/parties/index'
 import { Route as AppPartiesPartyIdRouteImport } from './routes/_app/parties/$partyId'
 import { Route as AppQuotesIndexRouteImport } from './routes/_app/quotes/index'
 import { Route as AppQuotesWorkIdRouteImport } from './routes/_app/quotes/$workId'
 import { Route as AppQuotesNewRouteImport } from './routes/_app/quotes/new'
 import { Route as QuotesBusinessIdQuoteIdRouteImport } from './routes/quotes.$businessId.$quoteId'
+import { Route as AppInvoicesDraftsDraftIdRouteImport } from './routes/_app/invoices/drafts/$draftId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -201,6 +203,11 @@ const AppInvoicesIndexRoute = AppInvoicesIndexRouteImport.update({
   path: '/invoices/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppInvoicesNewRoute = AppInvoicesNewRouteImport.update({
+  id: '/invoices/new',
+  path: '/invoices/new',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppPartiesIndexRoute = AppPartiesIndexRouteImport.update({
   id: '/parties/',
   path: '/parties/',
@@ -231,6 +238,12 @@ const QuotesBusinessIdQuoteIdRoute = QuotesBusinessIdQuoteIdRouteImport.update({
   path: '/quotes/$businessId/$quoteId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppInvoicesDraftsDraftIdRoute =
+  AppInvoicesDraftsDraftIdRouteImport.update({
+    id: '/invoices/drafts/$draftId',
+    path: '/invoices/drafts/$draftId',
+    getParentRoute: () => AppRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -261,6 +274,7 @@ export interface FileRoutesByFullPath {
   '/warranties': typeof AppWarrantiesRoute
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
+  '/invoices/new': typeof AppInvoicesNewRoute
   '/parties/$partyId': typeof AppPartiesPartyIdRoute
   '/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/quotes/new': typeof AppQuotesNewRoute
@@ -269,6 +283,7 @@ export interface FileRoutesByFullPath {
   '/invoices/': typeof AppInvoicesIndexRoute
   '/parties/': typeof AppPartiesIndexRoute
   '/quotes/': typeof AppQuotesIndexRoute
+  '/invoices/drafts/$draftId': typeof AppInvoicesDraftsDraftIdRoute
 }
 export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
@@ -299,6 +314,7 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
+  '/invoices/new': typeof AppInvoicesNewRoute
   '/parties/$partyId': typeof AppPartiesPartyIdRoute
   '/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/quotes/new': typeof AppQuotesNewRoute
@@ -307,6 +323,7 @@ export interface FileRoutesByTo {
   '/invoices': typeof AppInvoicesIndexRoute
   '/parties': typeof AppPartiesIndexRoute
   '/quotes': typeof AppQuotesIndexRoute
+  '/invoices/drafts/$draftId': typeof AppInvoicesDraftsDraftIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -339,6 +356,7 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
+  '/_app/invoices/new': typeof AppInvoicesNewRoute
   '/_app/parties/$partyId': typeof AppPartiesPartyIdRoute
   '/_app/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/_app/quotes/new': typeof AppQuotesNewRoute
@@ -347,6 +365,7 @@ export interface FileRoutesById {
   '/_app/invoices/': typeof AppInvoicesIndexRoute
   '/_app/parties/': typeof AppPartiesIndexRoute
   '/_app/quotes/': typeof AppQuotesIndexRoute
+  '/_app/invoices/drafts/$draftId': typeof AppInvoicesDraftsDraftIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -379,6 +398,7 @@ export interface FileRouteTypes {
     | '/warranties'
     | '/devices/$deviceId'
     | '/documents/$documentId'
+    | '/invoices/new'
     | '/parties/$partyId'
     | '/quotes/$workId'
     | '/quotes/new'
@@ -387,6 +407,7 @@ export interface FileRouteTypes {
     | '/invoices/'
     | '/parties/'
     | '/quotes/'
+    | '/invoices/drafts/$draftId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/forgot-password'
@@ -417,6 +438,7 @@ export interface FileRouteTypes {
     | '/'
     | '/devices/$deviceId'
     | '/documents/$documentId'
+    | '/invoices/new'
     | '/parties/$partyId'
     | '/quotes/$workId'
     | '/quotes/new'
@@ -425,6 +447,7 @@ export interface FileRouteTypes {
     | '/invoices'
     | '/parties'
     | '/quotes'
+    | '/invoices/drafts/$draftId'
   id:
     | '__root__'
     | '/_app'
@@ -456,6 +479,7 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/devices/$deviceId'
     | '/_app/documents/$documentId'
+    | '/_app/invoices/new'
     | '/_app/parties/$partyId'
     | '/_app/quotes/$workId'
     | '/_app/quotes/new'
@@ -464,6 +488,7 @@ export interface FileRouteTypes {
     | '/_app/invoices/'
     | '/_app/parties/'
     | '/_app/quotes/'
+    | '/_app/invoices/drafts/$draftId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -697,6 +722,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppInvoicesIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/invoices/new': {
+      id: '/_app/invoices/new'
+      path: '/invoices/new'
+      fullPath: '/invoices/new'
+      preLoaderRoute: typeof AppInvoicesNewRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/parties/': {
       id: '/_app/parties/'
       path: '/parties'
@@ -739,6 +771,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof QuotesBusinessIdQuoteIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/invoices/drafts/$draftId': {
+      id: '/_app/invoices/drafts/$draftId'
+      path: '/invoices/drafts/$draftId'
+      fullPath: '/invoices/drafts/$draftId'
+      preLoaderRoute: typeof AppInvoicesDraftsDraftIdRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -764,6 +803,7 @@ interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
   AppDevicesDeviceIdRoute: typeof AppDevicesDeviceIdRoute
   AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
+  AppInvoicesNewRoute: typeof AppInvoicesNewRoute
   AppPartiesPartyIdRoute: typeof AppPartiesPartyIdRoute
   AppQuotesWorkIdRoute: typeof AppQuotesWorkIdRoute
   AppQuotesNewRoute: typeof AppQuotesNewRoute
@@ -771,6 +811,7 @@ interface AppRouteChildren {
   AppInvoicesIndexRoute: typeof AppInvoicesIndexRoute
   AppPartiesIndexRoute: typeof AppPartiesIndexRoute
   AppQuotesIndexRoute: typeof AppQuotesIndexRoute
+  AppInvoicesDraftsDraftIdRoute: typeof AppInvoicesDraftsDraftIdRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -795,6 +836,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
   AppDevicesDeviceIdRoute: AppDevicesDeviceIdRoute,
   AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
+  AppInvoicesNewRoute: AppInvoicesNewRoute,
   AppPartiesPartyIdRoute: AppPartiesPartyIdRoute,
   AppQuotesWorkIdRoute: AppQuotesWorkIdRoute,
   AppQuotesNewRoute: AppQuotesNewRoute,
@@ -802,6 +844,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppInvoicesIndexRoute: AppInvoicesIndexRoute,
   AppPartiesIndexRoute: AppPartiesIndexRoute,
   AppQuotesIndexRoute: AppQuotesIndexRoute,
+  AppInvoicesDraftsDraftIdRoute: AppInvoicesDraftsDraftIdRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

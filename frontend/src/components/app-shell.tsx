@@ -78,6 +78,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { errorMessage } from "@/components/form-utils"
+import { newInvoiceLink } from "@/features/invoices/invoice-links"
 import { MONEY_ACTIONS, type MoneyActionId } from "@/features/money/money-model"
 import type { SettingsSection } from "@/features/settings/settings-model"
 import { useAuth } from "@/lib/auth"
@@ -319,8 +320,9 @@ type DockSection = "sales" | "purchasing" | "inventory" | "finance"
 
 /**
  * Whether a section's phone dock shows on this page. Sales editor and record
- * subpages (for example /quotes/new or /quotes/<id>) have their own task
- * actions, so only the Sales list pages themselves show its dock.
+ * subpages (for example /invoices/new, /invoices/drafts/<id>, /quotes/new or
+ * /quotes/<id>) have their own task actions, so only the Sales list pages
+ * themselves show its dock.
  */
 function dockVisible(
   section: DockSection,
@@ -1103,6 +1105,14 @@ function MobileSectionDock({
                   aria-hidden="true"
                 />
                 New sale
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => void navigate(newInvoiceLink())}>
+                <HugeiconsIcon
+                  icon={Invoice01Icon}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                New invoice
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => void navigate({ to: "/quotes/new", search: {} })}

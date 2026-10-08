@@ -241,6 +241,20 @@ function InvoiceSnapshotDetails({ document }: { document: DocumentView }) {
           </p>
         </div>
       ) : null}
+      {snapshot.presentation?.customer_reference ? (
+        <div>
+          <strong>Customer reference</strong>
+          <p dir="auto">{snapshot.presentation.customer_reference}</p>
+        </div>
+      ) : null}
+      {snapshot.presentation?.customer_notes ? (
+        <div>
+          <strong>Notes</strong>
+          <p dir="auto" className="whitespace-pre-line">
+            {snapshot.presentation.customer_notes}
+          </p>
+        </div>
+      ) : null}
       {snapshot.references.originating_document_id ? (
         <div>
           <strong>Original document</strong>

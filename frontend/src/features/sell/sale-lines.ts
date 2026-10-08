@@ -55,9 +55,19 @@ export type SaleCommand = TransactionDateInput & {
   promotion_preview_token: string | null
   manual_discount_reason?: string
   credit_override_reason?: string
+  /** Customer PO or reference frozen on the invoice (direct invoices only). */
+  customer_reference?: string
+  /** Customer-visible notes frozen on the invoice (direct invoices only). */
+  customer_notes?: string
   lines: SaleLineInput[]
   settlements: SaleSettlements
+  /** Invoice draft consumed by this posting; sent with `draft_version`. */
+  draft_id?: string
+  draft_version?: number
 }
+
+/** Invoice draft linked to a posting; the server consumes it atomically. */
+export type SaleDraftLink = { id: string; version: number }
 
 /** Line gross in QAR, or null when the stored amount cannot be computed. */
 export function lineAmount(line: CartLine): string | null {
@@ -226,6 +236,9 @@ export function buildSaleCommand({
   creditOverrideReason,
   lines,
   settlements,
+  customerReference = "",
+  customerNotes = "",
+  draftLink = null,
 }: {
   transactionDate: TransactionDateInput
   idempotencyKey: string
@@ -239,6 +252,10 @@ export function buildSaleCommand({
   creditOverrideReason: string
   lines: readonly CartLine[]
   settlements: SaleSettlements
+  /** Optional; blank values are omitted so unlinked sales keep their payload. */
+  customerReference?: string
+  customerNotes?: string
+  draftLink?: SaleDraftLink | null
 }): Readonly<SaleCommand> {
   const command: SaleCommand = {
     ...transactionDate,
@@ -256,8 +273,15 @@ export function buildSaleCommand({
     ...(creditOverrideReason.trim()
       ? { credit_override_reason: creditOverrideReason.trim() }
       : {}),
+    ...(customerReference.trim()
+      ? { customer_reference: customerReference.trim() }
+      : {}),
+    ...(customerNotes.trim() ? { customer_notes: customerNotes.trim() } : {}),
     lines: toSaleLineInputs(lines),
     settlements,
+    ...(draftLink
+      ? { draft_id: draftLink.id, draft_version: draftLink.version }
+      : {}),
   }
   command.lines.forEach(Object.freeze)
   command.settlements.forEach(Object.freeze)

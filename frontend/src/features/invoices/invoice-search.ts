@@ -1,15 +1,16 @@
 /**
- * URL search contract for the Invoices register (`/invoices`). Defaults
- * (Invoices tab, all dates, every payment state) stay out of the URL.
+ * URL search contracts for the Invoices register (`/invoices`) and the new
+ * invoice editor (`/invoices/new`). Defaults (Invoices tab, all dates, every
+ * payment state, no customer) stay out of the URL.
  */
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 
 /**
  * Register tabs that appear in the URL. The default Invoices tab is omitted;
- * a new tab (for example Drafts) adds its value here and an entry in
- * `INVOICE_REGISTER_TABS` (invoices-page.tsx).
+ * a new tab adds its value here, an entry in `INVOICE_REGISTER_TABS` and a
+ * case in `RegisterTabContent` (invoices-page.tsx).
  */
-export const INVOICE_URL_TABS = ["returns"] as const
+export const INVOICE_URL_TABS = ["drafts", "returns"] as const
 export type InvoiceUrlTab = (typeof INVOICE_URL_TABS)[number]
 export type InvoiceRegisterTab = "invoices" | InvoiceUrlTab
 
@@ -44,4 +45,15 @@ export function validateInvoicesSearch(
 
 export function invoiceRegisterTab(search: InvoicesSearch): InvoiceRegisterTab {
   return search.tab ?? "invoices"
+}
+
+export type NewInvoiceSearch = {
+  /** Preselected customer id. */
+  customer?: string
+}
+
+export function validateNewInvoiceSearch(
+  search: Record<string, unknown>
+): NewInvoiceSearch {
+  return { customer: optionalSearchText(search.customer) }
 }

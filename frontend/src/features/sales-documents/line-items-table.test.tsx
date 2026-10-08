@@ -79,6 +79,20 @@ describe("LineItemsTable", () => {
     expect(screen.getByRole("combobox", { name: "Unit" })).toBeInTheDocument()
   })
 
+  it("shows a price read-only for a row that may not be edited", () => {
+    render(
+      <LineItemsTable
+        rows={[{ ...rows[0], priceEditable: false }, rows[1]]}
+        onUnitPriceChange={vi.fn()}
+      />
+    )
+    expect(
+      screen.getAllByRole("textbox", { name: "Unit price (QAR)" })
+    ).toHaveLength(1)
+    // The read-only price plus the amount of the same device row.
+    expect(screen.getAllByText("QAR 4,200.00")).toHaveLength(2)
+  })
+
   it("shows an empty state", () => {
     render(<LineItemsTable rows={[]} emptyText="Nothing here" />)
     expect(screen.getByText("Nothing here")).toBeInTheDocument()

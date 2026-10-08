@@ -186,6 +186,37 @@ describe("CustomerInvoice", () => {
     expect(screen.getByText("No item lines recorded.")).toBeInTheDocument()
   })
 
+  it("prints frozen customer reference and notes on the detailed paper only", () => {
+    const plain = render(<CustomerInvoice document={frozenInvoice()} />)
+    const withoutPresentation = plain.container.innerHTML
+    plain.unmount()
+    const nullDocument = frozenInvoice()
+    nullDocument.render_document!.presentation = null
+    const nulled = render(<CustomerInvoice document={nullDocument} />)
+    // Absent presentation keeps the paper byte-identical.
+    expect(nulled.container.innerHTML).toBe(withoutPresentation)
+    nulled.unmount()
+
+    const document = frozenInvoice()
+    document.render_document!.presentation = {
+      customer_reference: "PO-7781",
+      customer_notes: "Deliver to the back office.\nCall first.",
+    }
+    const detailed = render(<CustomerInvoice document={document} />)
+    const details = screen.getByRole("region", {
+      name: "Details recorded at issue",
+    })
+    expect(details).toHaveTextContent("Customer referencePO-7781")
+    expect(details).toHaveTextContent(
+      "NotesDeliver to the back office. Call first."
+    )
+    detailed.unmount()
+
+    render(<CustomerInvoice document={document} template="simple" />)
+    expect(screen.queryByText("PO-7781")).not.toBeInTheDocument()
+    expect(screen.queryByText(/Deliver to the back office/)).toBeNull()
+  })
+
   it("prints the unit captured with a quantity line", () => {
     const document = invoice({ original_on_account: "0.00", settlements: [] })
     document.lines = [

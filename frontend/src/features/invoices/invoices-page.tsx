@@ -58,20 +58,21 @@ import {
   type InvoiceRegisterTab,
   type InvoicesSearch,
 } from "./invoice-search"
+import { InvoiceDraftsList } from "./invoice-drafts-list"
 import { SaleReturnSheet } from "./sale-return-sheet"
 
 const PAGE_SIZE = 50
 
 /**
- * Register tabs in display order. Each tab names its server scope and
- * wording; adding a tab (for example Drafts) is one entry here, its URL value
- * in `INVOICE_URL_TABS` and a case in `RegisterTabContent`.
+ * Register tabs in display order. Adding a tab is one entry here, its URL
+ * value in `INVOICE_URL_TABS` and a case in `RegisterTabContent`.
  */
 const INVOICE_REGISTER_TABS: readonly {
   value: InvoiceRegisterTab
   label: string
 }[] = [
   { value: "invoices", label: "Invoices" },
+  { value: "drafts", label: "Drafts" },
   { value: "returns", label: "Returns" },
 ]
 
@@ -100,9 +101,10 @@ function qatarToday(): string {
 }
 
 /**
- * `/invoices`: posted sales invoices and returns. Search, tab, date and the
- * payment filter live in the URL (defaults omitted); rows open the full
- * document. `returnFor` opens the guided return for that invoice.
+ * `/invoices`: posted sales invoices, open invoice drafts and returns.
+ * Search, tab, date and the payment filter live in the URL (defaults
+ * omitted); rows open the full document or the draft editor. `returnFor`
+ * opens the guided return for that invoice.
  */
 export function InvoicesPage({
   search,
@@ -140,6 +142,67 @@ export function InvoicesPage({
     setText("")
     onSearchChange({ q: undefined, date: undefined, payment: undefined })
   }
+
+  const registerTabs = (
+    <Tabs
+      value={tab}
+      onValueChange={(value) => {
+        const next = INVOICE_REGISTER_TABS.find((item) => item.value === value)
+        if (!next) return
+        onSearchChange({
+          tab: next.value === "invoices" ? undefined : next.value,
+          // The payment filter applies to the Invoices tab only.
+          payment: undefined,
+        })
+      }}
+    >
+      <TabsList aria-label="Register">
+        {INVOICE_REGISTER_TABS.map((item) => (
+          <TabsTrigger key={item.value} value={item.value}>
+            {item.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
+  )
+  // Search, tabs, date and payment for the posted-document tabs; Drafts owns
+  // its own search beside the same tabs.
+  const toolbar = (
+    <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
+      <SearchField
+        className="min-w-0 lg:max-w-md lg:flex-1"
+        aria-label="Search invoices or customers"
+        placeholder="Find invoice number or customer"
+        value={text}
+        onValueChange={setText}
+      />
+      <div className="flex min-w-0 flex-wrap items-center gap-2 lg:ms-auto lg:flex-nowrap">
+        {registerTabs}
+        <div className="min-w-32 flex-1 sm:flex-none">
+          <label htmlFor="invoice-date-filter" className="sr-only">
+            Filter by date
+          </label>
+          <AppSelect
+            id="invoice-date-filter"
+            placeholder="All dates"
+            value={search.date ?? "all"}
+            onChange={(value) =>
+              onSearchChange({
+                date: value === "today" ? "today" : undefined,
+              })
+            }
+            options={DATE_OPTIONS}
+          />
+        </div>
+        {tab === "invoices" ? (
+          <PaymentFilter
+            value={search.payment}
+            onChange={(payment) => onSearchChange({ payment })}
+          />
+        ) : null}
+      </div>
+    </div>
+  )
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -192,61 +255,6 @@ export function InvoicesPage({
           </div>
         }
       />
-      <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
-        <SearchField
-          className="min-w-0 lg:max-w-md lg:flex-1"
-          aria-label="Search invoices or customers"
-          placeholder="Find invoice number or customer"
-          value={text}
-          onValueChange={setText}
-        />
-        <div className="flex min-w-0 flex-wrap items-center gap-2 lg:ms-auto lg:flex-nowrap">
-          <Tabs
-            value={tab}
-            onValueChange={(value) => {
-              const next = INVOICE_REGISTER_TABS.find(
-                (item) => item.value === value
-              )
-              if (!next) return
-              onSearchChange({
-                tab: next.value === "invoices" ? undefined : next.value,
-                // The payment filter applies to the Invoices tab only.
-                payment: undefined,
-              })
-            }}
-          >
-            <TabsList aria-label="Register">
-              {INVOICE_REGISTER_TABS.map((item) => (
-                <TabsTrigger key={item.value} value={item.value}>
-                  {item.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-          <div className="min-w-32 flex-1 sm:flex-none">
-            <label htmlFor="invoice-date-filter" className="sr-only">
-              Filter by date
-            </label>
-            <AppSelect
-              id="invoice-date-filter"
-              placeholder="All dates"
-              value={search.date ?? "all"}
-              onChange={(value) =>
-                onSearchChange({
-                  date: value === "today" ? "today" : undefined,
-                })
-              }
-              options={DATE_OPTIONS}
-            />
-          </div>
-          {tab === "invoices" ? (
-            <PaymentFilter
-              value={search.payment}
-              onChange={(payment) => onSearchChange({ payment })}
-            />
-          ) : null}
-        </div>
-      </div>
       <RegisterTabContent
         tab={tab}
         search={search}
@@ -254,6 +262,8 @@ export function InvoicesPage({
         typing={text.trim() !== urlQuery.trim()}
         onSearchChange={onSearchChange}
         onClearFilters={clearFilters}
+        registerTabs={registerTabs}
+        toolbar={toolbar}
       />
       <SaleReturnSheet
         originalId={search.returnFor}
@@ -302,13 +312,29 @@ function PaymentFilter({
   )
 }
 
-/** Renders the active tab's records; one case per register tab. */
-function RegisterTabContent(props: RegisterListProps) {
+/** Renders the active tab's controls and records; one case per tab. */
+function RegisterTabContent({
+  registerTabs,
+  toolbar,
+  ...props
+}: RegisterListProps & { registerTabs: ReactNode; toolbar: ReactNode }) {
   switch (props.tab) {
     case "invoices":
-      return <RegisterList {...props} scope="sale" />
+      return (
+        <>
+          {toolbar}
+          <RegisterList {...props} scope="sale" />
+        </>
+      )
+    case "drafts":
+      return <InvoiceDraftsList tabs={registerTabs} />
     case "returns":
-      return <RegisterList {...props} scope="sale_return" />
+      return (
+        <>
+          {toolbar}
+          <RegisterList {...props} scope="sale_return" />
+        </>
+      )
   }
 }
 

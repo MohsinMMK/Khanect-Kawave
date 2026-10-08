@@ -9,8 +9,8 @@ import { prefetchDocumentRegisters } from "@/lib/prefetch"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**
- * `/invoices`: the sales invoice and return register. Defaults stay out of
- * the URL; `returnFor` opens the guided return for that original invoice.
+ * `/invoices`: the sales invoice, draft and return register. Defaults stay
+ * out of the URL; `returnFor` opens the guided return for that invoice.
  */
 export const Route = createFileRoute("/_app/invoices/")({
   loader: ({ context }) => prefetchDocumentRegisters(context.queryClient),
