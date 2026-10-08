@@ -15,9 +15,9 @@ export type InvoiceUrlTab = (typeof INVOICE_URL_TABS)[number]
 export type InvoiceRegisterTab = "invoices" | InvoiceUrlTab
 
 /**
- * Payment filter over loaded invoice rows. `open` is unpaid, partly paid or
- * overdue. The server has no payment-state filter before paging, so this
- * narrows only rows already loaded.
+ * Server payment filter (`payment_state` on `/api/documents/page`), set by the
+ * register summary cards. `open` is unpaid or partly paid and not overdue;
+ * overdue and paid are separate. Applied before paging, so pages are exact.
  */
 export const INVOICE_PAYMENT_FILTERS = ["open", "overdue", "paid"] as const
 export type InvoicePaymentFilter = (typeof INVOICE_PAYMENT_FILTERS)[number]

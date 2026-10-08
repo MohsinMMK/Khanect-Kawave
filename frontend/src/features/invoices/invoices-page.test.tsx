@@ -15,11 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import type { DocumentSummary } from "@/lib/types"
 import { InvoicesPage } from "./invoices-page"
 import { validateInvoicesSearch, type InvoicesSearch } from "./invoice-search"
-import {
-  matchesPaymentFilter,
-  paymentFilterScope,
-  registerBusinessDay,
-} from "./invoice-register"
+import { registerBusinessDay } from "./invoice-register"
 
 const saleAction = vi.hoisted(() => ({ open: vi.fn() }))
 vi.mock("@/features/sell/use-new-sale", () => ({
@@ -133,37 +129,69 @@ type PageRequest = {
   scope: string
   search: string
   date_from: string | null
+  payment_state: string | null
   offset: number
+}
+
+const SALES_SUMMARY = {
+  business_date: "2026-10-08",
+  currency: "QAR",
+  date_from: null,
+  date_to: null,
+  open: { count: 1, amount: "150.00" },
+  overdue: { count: 1, amount: "30.00" },
+  paid: { count: 1, amount: "100.00" },
+}
+
+/** Server payment filter rules: open is unpaid or partly paid, never overdue. */
+function matchesServerPayment(row: DocumentSummary, filter: string | null) {
+  if (!filter) return true
+  if (filter === "open")
+    return (
+      row.payment_state === "unpaid" || row.payment_state === "partially_paid"
+    )
+  return row.payment_state === filter
 }
 
 function stubRegister({
   sales = [unpaid, overdue, paid, reversed],
   returns = [saleReturn],
+  salesSummary = () => json(SALES_SUMMARY),
 }: {
   sales?: DocumentSummary[]
   returns?: DocumentSummary[]
+  salesSummary?: (url: URL) => Response | Promise<Response>
 } = {}) {
   const pageRequests: PageRequest[] = []
+  const summaryRequests: URL[] = []
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
       const url = String(input)
+      if (url.startsWith("/api/documents/sales-summary")) {
+        const parsed = new URL(url, "http://localhost")
+        summaryRequests.push(parsed)
+        return salesSummary(parsed)
+      }
       if (url.includes("/api/documents/page?")) {
         const params = new URL(url, "http://localhost").searchParams
         const scope = params.get("scope") ?? "sale"
         const search = (params.get("search") ?? "").toLowerCase()
         const offset = Number(params.get("offset") ?? 0)
         const limit = Number(params.get("limit") ?? 50)
+        const paymentState = params.get("payment_state")
         pageRequests.push({
           scope,
           search,
           date_from: params.get("date_from"),
+          payment_state: paymentState,
           offset,
         })
-        const rows = (scope === "sale_return" ? returns : sales).filter((row) =>
-          `${row.doc_number} ${row.party_name ?? "walk-in customer"}`
-            .toLowerCase()
-            .includes(search)
+        const rows = (scope === "sale_return" ? returns : sales).filter(
+          (row) =>
+            `${row.doc_number} ${row.party_name ?? "walk-in customer"}`
+              .toLowerCase()
+              .includes(search) && matchesServerPayment(row, paymentState)
         )
         return json({
           rows: rows.slice(offset, offset + limit),
@@ -216,7 +244,7 @@ function stubRegister({
       return json([])
     })
   )
-  return { pageRequests }
+  return { pageRequests, summaryRequests }
 }
 
 function renderInvoices(path = "/invoices") {
@@ -286,40 +314,6 @@ function rowFor(number: string) {
 }
 
 describe("invoice register helpers", () => {
-  it("treats open as unpaid, partly paid or overdue and leaves all unfiltered", () => {
-    const states = [
-      "paid",
-      "partially_paid",
-      "unpaid",
-      "overdue",
-      "not_applicable",
-    ] as const
-    expect(
-      states.filter((state) =>
-        matchesPaymentFilter({ payment_state: state }, "open")
-      )
-    ).toEqual(["partially_paid", "unpaid", "overdue"])
-    expect(
-      states.filter((state) =>
-        matchesPaymentFilter({ payment_state: state }, undefined)
-      )
-    ).toEqual([...states])
-    expect(
-      states.filter((state) =>
-        matchesPaymentFilter({ payment_state: state }, "paid")
-      )
-    ).toEqual(["paid"])
-  })
-
-  it("words the payment scope as loaded rows, never a total", () => {
-    expect(paymentFilterScope("overdue", 1, 4, false)).toBe(
-      "Showing 1 of 4 loaded invoices that is overdue. All invoices for this search are loaded."
-    )
-    expect(paymentFilterScope("open", 3, 50, true)).toBe(
-      "Showing 3 of 50 loaded invoices that are open (unpaid, partly paid or overdue). Load more to check older invoices."
-    )
-  })
-
   it("uses the recorded business date before the Qatar posting day", () => {
     expect(
       registerBusinessDay({
@@ -421,39 +415,121 @@ describe("InvoicesPage", () => {
     expect(screen.queryByText(/total outstanding/i)).not.toBeInTheDocument()
   })
 
-  it("filters loaded invoices by payment state in the URL and states the scope", async () => {
-    stubRegister()
+  it("shows server totals as summary cards that set and clear the payment filter", async () => {
+    const { pageRequests } = stubRegister()
     const user = userEvent.setup()
     const { router } = renderInvoices()
     await screen.findByRole("link", { name: "SI-4" })
-    const group = screen.getByRole("group", { name: "Payment" })
-    await user.click(within(group).getByRole("button", { name: "Overdue" }))
+    const totals = screen.getByRole("region", { name: "Invoice totals" })
+    const open = within(totals).getByRole("button", { name: "Open invoices" })
+    const overdueCard = within(totals).getByRole("button", {
+      name: "Overdue invoices",
+    })
+    const paidCard = within(totals).getByRole("button", {
+      name: "Paid invoices",
+    })
+    await waitFor(() =>
+      expect(open).toHaveAccessibleDescription(
+        "QAR 150.00 outstanding, 1 invoice"
+      )
+    )
+    expect(overdueCard).toHaveAccessibleDescription(
+      "QAR 30.00 outstanding, 1 invoice"
+    )
+    expect(paidCard).toHaveAccessibleDescription(
+      "QAR 100.00 invoiced, 1 invoice"
+    )
+    for (const card of [open, overdueCard, paidCard])
+      expect(card).toHaveAttribute("aria-pressed", "false")
+    // The old loaded-rows toggle group is gone.
+    expect(screen.queryByRole("group", { name: "Payment" })).toBeNull()
+
+    await user.click(overdueCard)
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ payment: "overdue" })
     )
+    expect(overdueCard).toHaveAttribute("aria-pressed", "true")
+    expect(
+      await screen.findByText("1 overdue invoice loaded")
+    ).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "SI-3" })).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "SI-4" })).not.toBeInTheDocument()
-    expect(
-      screen.getByText(
-        "Showing 1 of 4 loaded invoices that is overdue. All invoices for this search are loaded."
-      )
-    ).toBeInTheDocument()
+    expect(pageRequests.at(-1)).toMatchObject({
+      scope: "sale",
+      payment_state: "overdue",
+      offset: 0,
+    })
+    expect(screen.queryByText(/loaded invoices that/)).toBeNull()
 
-    await user.click(within(group).getByRole("button", { name: "Open" }))
+    await user.click(open)
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ payment: "open" })
     )
-    expect(screen.getByRole("link", { name: "SI-4" })).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "SI-3" })).toBeInTheDocument()
-    expect(screen.queryByRole("link", { name: "SI-2" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("link", { name: "SI-1" })).not.toBeInTheDocument()
+    // Open excludes overdue, matching the server rule.
+    expect(
+      await screen.findByRole("link", { name: "SI-4" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "SI-3" })).not.toBeInTheDocument()
 
-    await user.click(within(group).getByRole("button", { name: "All" }))
+    await user.click(open)
     await waitFor(() => expect(router.state.location.search).toEqual({}))
-    expect(screen.getByRole("link", { name: "SI-1" })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("link", { name: "SI-1" })
+    ).toBeInTheDocument()
+    expect(pageRequests.at(-1)?.payment_state).toBeNull()
   })
 
-  it("keeps Load more working under a payment filter and checks only loaded rows", async () => {
+  it("maps the date filter to the summary range and notes that search does not narrow totals", async () => {
+    const { summaryRequests } = stubRegister()
+    const user = userEvent.setup()
+    renderInvoices("/invoices?q=SI")
+    await screen.findByRole("link", { name: "SI-4" })
+    expect(summaryRequests[0].searchParams.get("date_from")).toBeNull()
+    expect(
+      await screen.findByText(
+        "Totals for all dates; search does not narrow them. Reversed invoices are not counted."
+      )
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("combobox", { name: "Filter by date" }))
+    await user.click(await screen.findByRole("option", { name: "Today" }))
+    await waitFor(() => expect(summaryRequests.length).toBe(2))
+    const today = summaryRequests[1].searchParams
+    expect(today.get("date_from")).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(today.get("date_to")).toBe(today.get("date_from"))
+  })
+
+  it("keeps the table and the card filters working when totals fail", async () => {
+    let attempts = 0
+    stubRegister({
+      salesSummary: () => {
+        attempts += 1
+        return attempts === 1
+          ? json({ error: { code: "internal", message: "Down" } }, 500)
+          : json(SALES_SUMMARY)
+      },
+    })
+    const user = userEvent.setup()
+    const { router } = renderInvoices()
+    await screen.findByRole("link", { name: "SI-4" })
+    expect(
+      await screen.findByText(
+        /Totals could not be loaded; the list below is unaffected\./
+      )
+    ).toBeInTheDocument()
+    const totals = screen.getByRole("region", { name: "Invoice totals" })
+    expect(within(totals).getAllByText("Unavailable")).toHaveLength(3)
+    expect(within(totals).queryByText(/QAR/)).toBeNull()
+    await user.click(
+      within(totals).getByRole("button", { name: "Paid invoices" })
+    )
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ payment: "paid" })
+    )
+    await user.click(screen.getByRole("button", { name: "Retry totals" }))
+    expect(await within(totals).findByText("QAR 100.00")).toBeInTheDocument()
+  })
+
+  it("pages exactly under a server payment filter and explains an empty result", async () => {
     const many = Array.from({ length: 55 }, (_, index) =>
       summary({
         id: `si-${index + 1}`,
@@ -461,32 +537,33 @@ describe("InvoicesPage", () => {
         posted_at: new Date(
           Date.UTC(2026, 9, 1, 0, 0, 55 - index)
         ).toISOString(),
-        payment_state: index === 52 ? "overdue" : "paid",
-        outstanding_amount: index === 52 ? "10.00" : "0.00",
+        payment_state: "overdue",
+        outstanding_amount: "10.00",
       })
     )
     const { pageRequests } = stubRegister({ sales: many })
     const user = userEvent.setup()
-    renderInvoices("/invoices?payment=overdue")
-    expect(
-      await screen.findByRole("heading", {
-        name: "No loaded invoices are overdue",
-      })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        "Only the 50 loaded invoices were checked. Load more to check older invoices."
-      )
-    ).toBeInTheDocument()
+    const first = renderInvoices("/invoices?payment=overdue")
+    expect(await screen.findByRole("link", { name: "SI-050" })).toBeVisible()
+    expect(screen.getByText("50 overdue invoices loaded")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Load more invoices" }))
+    expect(await screen.findByRole("link", { name: "SI-055" })).toBeVisible()
     expect(
-      await screen.findByRole("link", { name: "SI-053" })
+      pageRequests.map((request) => [request.offset, request.payment_state])
+    ).toEqual([
+      [0, "overdue"],
+      [50, "overdue"],
+    ])
+    first.unmount()
+
+    stubRegister({ sales: [paid] })
+    renderInvoices("/invoices?payment=open")
+    expect(
+      await screen.findByRole("heading", { name: "No open invoices" })
     ).toBeInTheDocument()
-    expect(pageRequests.map((request) => request.offset)).toEqual([0, 50])
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(
-      screen.getByText(
-        "Showing 1 of 55 loaded invoices that is overdue. All invoices for this search are loaded."
-      )
+      await screen.findByRole("link", { name: "SI-2" })
     ).toBeInTheDocument()
   })
 
@@ -538,7 +615,7 @@ describe("InvoicesPage", () => {
       "Total",
       "Actions",
     ])
-    expect(screen.queryByRole("group", { name: "Payment" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Invoice totals" })).toBeNull()
 
     await user.click(screen.getByRole("tab", { name: "Invoices" }))
     await waitFor(() =>
@@ -591,7 +668,7 @@ describe("InvoicesPage", () => {
     expect(
       screen.queryByRole("textbox", { name: "Search invoices or customers" })
     ).toBeNull()
-    expect(screen.queryByRole("group", { name: "Payment" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Invoice totals" })).toBeNull()
     expect(
       screen.queryByRole("combobox", { name: "Filter by date" })
     ).toBeNull()

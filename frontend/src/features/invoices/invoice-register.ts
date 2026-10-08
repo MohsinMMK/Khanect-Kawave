@@ -3,44 +3,6 @@
  * values (`DocumentSummary`); nothing here infers a balance or a due date.
  */
 import type { DocumentSummary } from "@/lib/types"
-import type { InvoicePaymentFilter } from "./invoice-search"
-
-const OPEN_STATES = new Set(["unpaid", "partially_paid", "overdue"])
-
-/** True when a loaded row matches the payment filter (undefined = all). */
-export function matchesPaymentFilter(
-  row: Pick<DocumentSummary, "payment_state">,
-  filter: InvoicePaymentFilter | undefined
-): boolean {
-  if (!filter) return true
-  if (filter === "open") return OPEN_STATES.has(row.payment_state)
-  return row.payment_state === filter
-}
-
-const FILTER_WORDING: Record<InvoicePaymentFilter, string> = {
-  open: "open (unpaid, partly paid or overdue)",
-  overdue: "overdue",
-  paid: "paid",
-}
-
-/**
- * Honest scope line for the client-side payment filter: it only narrows the
- * invoices loaded so far, so the count is never presented as a total.
- */
-export function paymentFilterScope(
-  filter: InvoicePaymentFilter,
-  matching: number,
-  loaded: number,
-  hasMore: boolean
-): string {
-  const noun = loaded === 1 ? "invoice" : "invoices"
-  const base = `Showing ${matching} of ${loaded} loaded ${noun} that ${
-    matching === 1 ? "is" : "are"
-  } ${FILTER_WORDING[filter]}.`
-  return hasMore
-    ? `${base} Load more to check older invoices.`
-    : `${base} All invoices for this search are loaded.`
-}
 
 /** Customer label for a register row; never invents a name. */
 export function registerCustomerName(
