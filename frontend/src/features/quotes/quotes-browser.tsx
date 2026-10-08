@@ -7,7 +7,6 @@ import { Link } from "@tanstack/react-router"
 
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
@@ -30,10 +29,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import {
-  salesWorkStatusLabel,
-  salesWorkStatusVariant,
-} from "@/lib/document-status"
+import { QuoteStatusBadge } from "@/components/document-status-badges"
 import type {
   SalesWorkKind,
   SalesWorkStatus,
@@ -344,21 +340,22 @@ export function QuotesBrowser({
                       {kindLabel(item.kind)}
                     </span>
                     <span className="hidden lg:block">
-                      <Badge variant={salesWorkStatusVariant(item.status)}>
-                        {salesWorkStatusLabel(item.status)}
-                      </Badge>
+                      <QuoteStatusBadge
+                        status={item.status}
+                        revisionState={item.quote_state}
+                      />
                     </span>
                     <span className="hidden text-foreground/75 lg:block">
                       {item.line_count}
                     </span>
                     <span className="flex min-w-0 flex-col items-end gap-2 text-end">
                       <MoneyText value={item.total} />
-                      <Badge
-                        variant={salesWorkStatusVariant(item.status)}
-                        className="lg:hidden"
-                      >
-                        {salesWorkStatusLabel(item.status)}
-                      </Badge>
+                      <span className="lg:hidden">
+                        <QuoteStatusBadge
+                          status={item.status}
+                          revisionState={item.quote_state}
+                        />
+                      </span>
                     </span>
                   </Link>
                 </li>
@@ -404,14 +401,12 @@ export function QuotesBrowser({
                                 <span className="font-semibold break-all">
                                   {item.work_number}
                                 </span>
-                                {stage.value === "closed" ? (
-                                  <Badge
-                                    variant={salesWorkStatusVariant(
-                                      item.status
-                                    )}
-                                  >
-                                    {salesWorkStatusLabel(item.status)}
-                                  </Badge>
+                                {stage.value === "closed" ||
+                                item.quote_state === "declined" ? (
+                                  <QuoteStatusBadge
+                                    status={item.status}
+                                    revisionState={item.quote_state}
+                                  />
                                 ) : null}
                               </span>
                               <span className="max-w-full truncate text-foreground/75">

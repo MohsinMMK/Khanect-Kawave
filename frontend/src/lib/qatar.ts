@@ -19,6 +19,16 @@ export function qatarWallToUtc(wall: string): string {
   return instant.toISOString()
 }
 
+/**
+ * The Qatar wall time of an instant as a `datetime-local` value
+ * (`YYYY-MM-DDTHH:mm`), independent of the browser's timezone. The inverse
+ * of `qatarWallToUtc`.
+ */
+export function utcToQatarWall(instant: Date): string {
+  const shifted = new Date(instant.getTime() + 3 * 3_600_000)
+  return shifted.toISOString().slice(0, 16)
+}
+
 export function formatQatar(instant: string): string {
   return new Date(instant).toLocaleString("en-GB", {
     timeZone: QATAR_ZONE,

@@ -26,6 +26,7 @@ import { fetchSalesWorkItem, fetchSettings } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import type { QuoteRevisionState } from "@/lib/document-status"
 import { formatQatar } from "@/lib/qatar"
+import type { QuoteRevision } from "@/lib/quote-approval"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import type { SalesWorkFulfillmentResult, SalesWorkItem } from "@/lib/types"
@@ -58,6 +59,51 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
         {children}
       </dd>
     </div>
+  )
+}
+
+/**
+ * The customer's recorded decline of the current revision: when, by which
+ * link recipient, and their optional reason. Staff revise for a new offer.
+ */
+function QuoteDeclineFacts({
+  quote,
+  books,
+}: {
+  quote: QuoteRevision
+  books: boolean
+}) {
+  const decline = quote.decline
+  return (
+    <Alert variant="warning">
+      <AlertTitle>Declined by customer</AlertTitle>
+      <AlertDescription>
+        {decline ? (
+          <dl className="mt-2 grid min-w-0 gap-2">
+            <Fact label="Declined (Qatar)">
+              {formatQatar(decline.declined_at)}
+            </Fact>
+            <Fact label="Link recipient">
+              <bdi>{decline.recipient_email}</bdi>
+            </Fact>
+            <Fact label="Reason">
+              {decline.reason ? (
+                <span className="whitespace-pre-line">{decline.reason}</span>
+              ) : (
+                "No reason given"
+              )}
+            </Fact>
+          </dl>
+        ) : (
+          <p>Decline details are unavailable. Reload to read them.</p>
+        )}
+        <p className="mt-2">
+          {books
+            ? "Revise quotation to prepare a new offer; the declined revision stays on record."
+            : "An owner or accountant can revise this quotation."}
+        </p>
+      </AlertDescription>
+    </Alert>
   )
 }
 
@@ -240,6 +286,9 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
                 </Button>
               </AlertDescription>
             </Alert>
+          ) : null}
+          {quote?.state === "declined" ? (
+            <QuoteDeclineFacts quote={quote} books={books} />
           ) : null}
           {notice ? (
             <p role="status" className="text-sm">

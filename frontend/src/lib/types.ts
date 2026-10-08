@@ -399,6 +399,17 @@ export type SalesWorkSummary = {
   total: string
   line_count: number
   updated_at: string
+  /**
+   * State of the current frozen quotation revision, or null when none is
+   * current (never issued, or returned to draft by a revision).
+   */
+  quote_state?:
+    | "pending"
+    | "accepted"
+    | "superseded"
+    | "cancelled"
+    | "declined"
+    | null
 }
 
 export type SalesWorkPage = {

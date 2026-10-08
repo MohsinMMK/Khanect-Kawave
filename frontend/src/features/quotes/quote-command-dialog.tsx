@@ -20,7 +20,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { localDateTime, type QuoteRevision } from "@/lib/quote-approval"
+import { qatarWallToUtc, utcToQatarWall } from "@/lib/qatar"
+import type { QuoteRevision } from "@/lib/quote-approval"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type { SalesWorkItem } from "@/lib/types"
 import { quoteRevisionKey } from "./use-quote-revision"
@@ -95,8 +96,17 @@ function initialExpiry(
   quote: QuoteRevision | undefined
 ): string {
   if (action === "send" && quote)
-    return localDateTime(new Date(quote.expires_at))
-  return localDateTime(new Date(Date.now() + 7 * 86_400_000))
+    return utcToQatarWall(new Date(quote.expires_at))
+  return utcToQatarWall(new Date(Date.now() + 7 * 86_400_000))
+}
+
+/** The entered Qatar wall time as an instant, or null when invalid. */
+function qatarExpiry(wall: string): Date | null {
+  try {
+    return new Date(qatarWallToUtc(wall))
+  } catch {
+    return null
+  }
 }
 
 /** One open command's fields; remounted (and reset) for each action. */
@@ -167,16 +177,12 @@ function QuoteCommandForm({
     setValidation(null)
     let operation: QuoteOperation
     if (action === "issue") {
-      const date = new Date(expires)
+      const date = qatarExpiry(expires)
       const revalidation =
         priceAction === "refresh"
           ? (work.refresh_revalidation_token ?? work.revalidation_token)
           : work.revalidation_token
-      if (
-        !Number.isFinite(date.getTime()) ||
-        date.getTime() <= Date.now() ||
-        !revalidation
-      ) {
+      if (!date || date.getTime() <= Date.now() || !revalidation) {
         setValidation(
           "Choose a future expiry and refresh the saved quote before issue."
         )
@@ -197,10 +203,10 @@ function QuoteCommandForm({
     } else {
       if (!quote) return
       if (action === "send") {
-        const date = new Date(expires)
+        const date = qatarExpiry(expires)
         if (
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
-          !Number.isFinite(date.getTime()) ||
+          !date ||
           date.getTime() <= Date.now() ||
           date.getTime() > new Date(quote.expires_at).getTime()
         ) {
@@ -297,7 +303,8 @@ function QuoteCommandForm({
           {action === "issue" || action === "send" ? (
             <Field>
               <FieldLabel htmlFor="quote-expiry">
-                {action === "send" ? "Approval link expires" : "Valid until"}
+                {action === "send" ? "Approval link expires" : "Valid until"}{" "}
+                (Qatar time)
               </FieldLabel>
               <Input
                 id="quote-expiry"

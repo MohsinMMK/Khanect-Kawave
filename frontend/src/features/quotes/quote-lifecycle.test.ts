@@ -166,6 +166,27 @@ describe("quotePrimaryAction", () => {
     ).toBeNull()
   })
 
+  it("revises a customer-declined revision for books roles only", () => {
+    const issued = work("quotation", "issued")
+    const declined: RevisionRead = { status: "loaded", state: "declined" }
+    expect(
+      quotePrimaryAction({
+        work: issued,
+        path: "detailed",
+        revision: declined,
+        caps: owner,
+      })
+    ).toEqual({ id: "revise", label: "Revise quotation" })
+    expect(
+      quotePrimaryAction({
+        work: issued,
+        path: "detailed",
+        revision: declined,
+        caps: cashier,
+      })
+    ).toBeNull()
+  })
+
   it("records legacy acceptance only for books roles and only when available", () => {
     const issued = work("quotation", "issued")
     const revision: RevisionRead = { status: "missing" }
@@ -332,5 +353,41 @@ describe("quoteMenuActions", () => {
       label: "Record acceptance",
       disabledReason: "Owners and accountants record acceptance.",
     })
+  })
+
+  it("offers no acceptance for a declined revision and keeps Revise visible", () => {
+    const issued = work("quotation", "issued")
+    const declined: RevisionRead = { status: "loaded", state: "declined" }
+    const primary = quotePrimaryAction({
+      work: issued,
+      path: "detailed",
+      revision: declined,
+      caps: owner,
+    })
+    expect(
+      menuIds({
+        work: issued,
+        path: "detailed",
+        revision: declined,
+        caps: owner,
+        primary,
+      })
+    ).toEqual(["download-pdf", "reload", "cancel"])
+    const cashierMenu = quoteMenuActions({
+      work: issued,
+      path: "detailed",
+      revision: declined,
+      caps: cashier,
+      primary: null,
+    })
+    expect(cashierMenu.map((action) => action.id)).toEqual([
+      "revise",
+      "download-pdf",
+      "reload",
+      "cancel",
+    ])
+    expect(cashierMenu[0].disabledReason).toBe(
+      "Owners and accountants revise quotations."
+    )
   })
 })

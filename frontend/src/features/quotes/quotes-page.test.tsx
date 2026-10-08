@@ -273,4 +273,29 @@ describe("QuotesPage", () => {
       ).toHaveValue("")
     )
   })
+
+  it("labels a customer-declined quotation as Declined in the table and board", async () => {
+    const declined: SalesWorkSummary = {
+      ...summaries[1],
+      quote_state: "declined",
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = urlOf(input)
+        if (url.includes("/api/sales-work/page"))
+          return page([declined, summaries[2]])
+        return json([])
+      })
+    )
+    renderQuotes("/quotes")
+    const link = await screen.findByRole("link", { name: /Open QT-000001/ })
+    expect(within(link).getAllByText("Declined").length).toBeGreaterThan(0)
+    expect(within(link).queryByText("Issued")).toBeNull()
+    const order = screen.getByRole("link", { name: /Open SO-000001/ })
+    expect(within(order).getAllByText("Fulfilled").length).toBeGreaterThan(0)
+    await userEvent.setup().click(screen.getByRole("button", { name: "Board" }))
+    const issued = await screen.findByRole("region", { name: "Issued stage" })
+    expect(within(issued).getByText("Declined")).toBeInTheDocument()
+  })
 })

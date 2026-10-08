@@ -2,23 +2,76 @@ import { useEffect, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
   approveCustomerQuote,
   captureQuoteToken,
   clearQuoteToken,
+  declineCustomerQuote,
   loadCustomerQuoteOnce,
+  QUOTE_DECLINE_REASON_LIMIT,
   type CustomerQuote,
   type CustomerQuoteCommand,
+  type CustomerQuoteDecline,
   type QuoteApprovalReceipt,
+  type QuoteDeclineReceipt,
+  type QuoteParty,
 } from "@/lib/quote-approval"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { ApiRequestError } from "@/lib/http"
 import { QuoteSnapshotView } from "./quote-snapshot"
+
+/** True for the uniform "link unavailable" answer (invalid, expired, revoked). */
+function linkUnavailable(failure: unknown): boolean {
+  return failure instanceof ApiRequestError && failure.status === 404
+}
+
+/** Frozen issuer identity from the quotation snapshot, used as page branding. */
+function BusinessIdentity({ business }: { business: QuoteParty }) {
+  const contacts = [business.address, business.phone, business.email].filter(
+    (value): value is string => Boolean(value?.trim())
+  )
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <p className="font-heading text-lg font-semibold break-words" dir="auto">
+        {business.display_name}
+      </p>
+      {business.legal_name && business.legal_name !== business.display_name ? (
+        <p className="text-sm break-words text-muted-foreground" dir="auto">
+          {business.legal_name}
+        </p>
+      ) : null}
+      {contacts.map((value, index) => (
+        <p
+          key={index}
+          className="text-sm break-words whitespace-pre-line text-muted-foreground"
+          dir="auto"
+        >
+          {value}
+        </p>
+      ))}
+    </div>
+  )
+}
+
 export function CustomerQuotePage({
   businessId,
   quoteId,
@@ -41,11 +94,39 @@ export function CustomerQuotePage({
   const [consent, setConsent] = useState(false)
   const [validation, setValidation] = useState<string | null>(null)
   const [receipt, setReceipt] = useState<QuoteApprovalReceipt | null>(null)
+  const [declineOpen, setDeclineOpen] = useState(false)
+  const [declineReason, setDeclineReason] = useState("")
+  const [declineReceipt, setDeclineReceipt] =
+    useState<QuoteDeclineReceipt | null>(null)
   const signerInput = useRef<HTMLInputElement>(null)
-  const command = useRetainedCommand((body: CustomerQuoteCommand) => {
-    if (!token) return Promise.reject(new Error("Link unavailable."))
-    return approveCustomerQuote(businessId, quoteId, token, body)
+  // Set by a command that met the uniform 404; the handler then retires the link.
+  const linkLost = useRef(false)
+  const command = useRetainedCommand(async (body: CustomerQuoteCommand) => {
+    if (!token) throw new Error("Link unavailable.")
+    try {
+      return await approveCustomerQuote(businessId, quoteId, token, body)
+    } catch (failure) {
+      if (linkUnavailable(failure)) linkLost.current = true
+      throw failure
+    }
   }, true)
+  const declineCommand = useRetainedCommand(
+    async (body: CustomerQuoteDecline) => {
+      if (!token) throw new Error("Link unavailable.")
+      try {
+        return await declineCustomerQuote(businessId, quoteId, token, body)
+      } catch (failure) {
+        if (linkUnavailable(failure)) linkLost.current = true
+        throw failure
+      }
+    },
+    true
+  )
+  const busy =
+    command.pending ||
+    command.uncertain ||
+    declineCommand.pending ||
+    declineCommand.uncertain
   useEffect(() => {
     if (!token) return
     let current = true
@@ -74,6 +155,34 @@ export function CustomerQuotePage({
       current = false
     }
   }, [businessId, quoteId, token, attempt])
+
+  /** Retires the link after the server reported it unavailable. */
+  function retireLostLink() {
+    if (!linkLost.current) return false
+    linkLost.current = false
+    clearQuoteToken()
+    setToken(null)
+    setUnavailable(true)
+    setDeclineOpen(false)
+    return true
+  }
+
+  async function reloadForReview() {
+    if (!token) return null
+    try {
+      const latest = await loadCustomerQuoteOnce(businessId, quoteId, token)
+      setQuote(latest)
+      return latest
+    } catch (failure) {
+      if (linkUnavailable(failure)) {
+        clearQuoteToken()
+        setToken(null)
+        setUnavailable(true)
+      } else setError(failure)
+      return null
+    }
+  }
+
   async function approve() {
     if (!quote || !token) return
     if (!command.uncertain && (!signer.trim() || !consent)) {
@@ -99,31 +208,74 @@ export function CustomerQuotePage({
           consent: true,
           consent_version: quote.consent_version,
         })
-    if (result) {
-      if (
-        result.business_id !== businessId ||
-        result.quote_id !== quoteId ||
-        result.revision_id !== quote.revision_id ||
-        result.snapshot_hash !== quote.snapshot_hash
-      ) {
-        setError(
-          new Error(
-            "The approval response does not match this revision. Reopen the link to verify its state."
-          )
-        )
-        return
-      }
-      clearQuoteToken()
-      setToken(null)
-      setReceipt(result)
+    if (!result) {
+      retireLostLink()
+      return
     }
+    if (
+      result.business_id !== businessId ||
+      result.quote_id !== quoteId ||
+      result.revision_id !== quote.revision_id ||
+      result.snapshot_hash !== quote.snapshot_hash
+    ) {
+      setError(
+        new Error(
+          "The approval response does not match this revision. Reopen the link to verify its state."
+        )
+      )
+      return
+    }
+    clearQuoteToken()
+    setToken(null)
+    setReceipt(result)
   }
+
+  async function decline() {
+    if (!quote || !token) return
+    const reason = declineReason.trim()
+    const result = declineCommand.uncertain
+      ? await declineCommand.retry()
+      : await declineCommand.run({
+          idempotency_key: newIdempotencyKey("customer-quote-decline"),
+          expected_version: quote.version,
+          revision_id: quote.revision_id,
+          snapshot_hash: quote.snapshot_hash,
+          recipient_email: quote.recipient_email,
+          reason: reason || null,
+        })
+    if (!result) {
+      retireLostLink()
+      return
+    }
+    if (
+      result.business_id !== businessId ||
+      result.quote_id !== quoteId ||
+      result.revision_id !== quote.revision_id ||
+      result.snapshot_hash !== quote.snapshot_hash
+    ) {
+      setDeclineOpen(false)
+      setError(
+        new Error(
+          "The decline response does not match this revision. Reopen the link to verify its state."
+        )
+      )
+      return
+    }
+    clearQuoteToken()
+    setToken(null)
+    setDeclineOpen(false)
+    setDeclineReceipt(result)
+  }
+
+  const open =
+    quote?.state === "pending" && new Date(quote.expires_at).getTime() > now
+
   return (
     <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10">
       <meta name="referrer" content="no-referrer" />
-      <header>
-        <p className="font-heading text-lg font-semibold">Khanect Kawave</p>
-        <h1 className="mt-4 font-heading text-2xl font-semibold">
+      <header className="flex min-w-0 flex-col gap-4">
+        {quote ? <BusinessIdentity business={quote.snapshot.business} /> : null}
+        <h1 className="font-heading text-2xl font-semibold">
           Review quotation
         </h1>
       </header>
@@ -134,6 +286,16 @@ export function CustomerQuotePage({
             Revision accepted on{" "}
             {new Date(receipt.accepted_at).toLocaleString()}. Stock, sale
             posting and payment follow separately.
+          </AlertDescription>
+        </Alert>
+      ) : declineReceipt ? (
+        <Alert role="status">
+          <AlertTitle>Quotation declined</AlertTitle>
+          <AlertDescription>
+            You declined this quotation on{" "}
+            {new Date(declineReceipt.declined_at).toLocaleString()}. The
+            business can see your decline. Contact them if you would like a new
+            offer.
           </AlertDescription>
         </Alert>
       ) : unavailable ? (
@@ -158,8 +320,7 @@ export function CustomerQuotePage({
       ) : quote ? (
         <>
           <QuoteSnapshotView quote={quote} />
-          {quote.state === "pending" &&
-          new Date(quote.expires_at).getTime() > now ? (
+          {open ? (
             <form
               noValidate
               onSubmit={(event) => {
@@ -172,7 +333,7 @@ export function CustomerQuotePage({
                   Approval is bound to {quote.recipient_email} and revision{" "}
                   {quote.revision_number}.
                 </p>
-                {command.error ? (
+                {command.error && !linkUnavailable(command.error) ? (
                   <ErrorAlert
                     error={command.error}
                     recovery={
@@ -189,18 +350,9 @@ export function CustomerQuotePage({
                     type="button"
                     variant="outline"
                     onClick={async () => {
-                      if (!token) return
-                      try {
-                        const latest = await loadCustomerQuoteOnce(
-                          businessId,
-                          quoteId,
-                          token
-                        )
-                        setQuote(latest)
+                      if (await reloadForReview()) {
                         setConsent(false)
                         command.reviewed()
-                      } catch (failure) {
-                        setError(failure)
                       }
                     }}
                   >
@@ -238,18 +390,49 @@ export function CustomerQuotePage({
                     {quote.consent_text}
                   </FieldLabel>
                 </Field>
-                <Button
-                  type="submit"
-                  disabled={command.pending || command.needsReview}
-                >
-                  {command.pending
-                    ? "Recording acceptance…"
-                    : command.uncertain
-                      ? "Retry original acceptance"
-                      : "Accept this quotation"}
-                </Button>
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={
+                      busy || command.needsReview || declineCommand.needsReview
+                    }
+                    onClick={() => {
+                      setValidation(null)
+                      setDeclineOpen(true)
+                    }}
+                  >
+                    Decline
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={
+                      command.pending ||
+                      command.needsReview ||
+                      declineCommand.pending ||
+                      declineCommand.uncertain
+                    }
+                  >
+                    {command.pending
+                      ? "Recording acceptance…"
+                      : command.uncertain
+                        ? "Retry original acceptance"
+                        : "Accept this quotation"}
+                  </Button>
+                </div>
               </FieldGroup>
             </form>
+          ) : quote.state === "declined" ? (
+            <Alert>
+              <AlertTitle>Quotation declined</AlertTitle>
+              <AlertDescription>
+                This quotation was declined
+                {quote.declined_at
+                  ? ` on ${new Date(quote.declined_at).toLocaleString()}`
+                  : ""}
+                . Ask the business if you would like a new offer.
+              </AlertDescription>
+            </Alert>
           ) : (
             <Alert>
               <AlertTitle>Approval unavailable</AlertTitle>
@@ -260,6 +443,105 @@ export function CustomerQuotePage({
               </AlertDescription>
             </Alert>
           )}
+          <Dialog
+            open={declineOpen}
+            onOpenChange={(next) => {
+              // An uncertain or pending decline keeps its review in view.
+              if (!next && (declineCommand.pending || declineCommand.uncertain))
+                return
+              setDeclineOpen(next)
+            }}
+          >
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Decline this quotation?</DialogTitle>
+                <DialogDescription>
+                  The business will see that you declined revision{" "}
+                  {quote.revision_number}. This revision can no longer be
+                  accepted afterwards.
+                </DialogDescription>
+              </DialogHeader>
+              <form
+                noValidate
+                className="flex flex-col gap-4"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void decline()
+                }}
+              >
+                {declineCommand.error &&
+                !linkUnavailable(declineCommand.error) ? (
+                  <ErrorAlert
+                    error={declineCommand.error}
+                    recovery={
+                      declineCommand.uncertain
+                        ? "The result is uncertain. Retry sends the same decline and request key."
+                        : declineCommand.needsReview
+                          ? "This quotation changed. Reload it and review the current revision before deciding."
+                          : undefined
+                    }
+                  />
+                ) : null}
+                <Field>
+                  <FieldLabel htmlFor="customer-quote-decline-reason">
+                    Reason (optional)
+                  </FieldLabel>
+                  <Textarea
+                    id="customer-quote-decline-reason"
+                    value={declineReason}
+                    maxLength={QUOTE_DECLINE_REASON_LIMIT}
+                    disabled={declineCommand.frozen}
+                    aria-describedby="customer-quote-decline-reason-hint"
+                    onChange={(event) => setDeclineReason(event.target.value)}
+                  />
+                  <FieldDescription id="customer-quote-decline-reason-hint">
+                    Shared with the business only. {declineReason.length}/
+                    {QUOTE_DECLINE_REASON_LIMIT} characters.
+                  </FieldDescription>
+                </Field>
+                <DialogFooter>
+                  {declineCommand.needsReview ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={async () => {
+                        if (await reloadForReview()) {
+                          declineCommand.reviewed()
+                          setDeclineOpen(false)
+                        }
+                      }}
+                    >
+                      Reload for review
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={
+                        declineCommand.pending || declineCommand.uncertain
+                      }
+                      onClick={() => setDeclineOpen(false)}
+                    >
+                      Keep reviewing
+                    </Button>
+                  )}
+                  <Button
+                    type="submit"
+                    variant="destructive"
+                    disabled={
+                      declineCommand.pending || declineCommand.needsReview
+                    }
+                  >
+                    {declineCommand.pending
+                      ? "Recording decline…"
+                      : declineCommand.uncertain
+                        ? "Retry original decline"
+                        : "Decline quotation"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
         </>
       ) : null}
       <footer>

@@ -694,6 +694,90 @@ describe("Quote record page", () => {
       expect(within(dialog).getByLabelText("Recipient email")).toHaveValue(
         "maya@example.test"
       )
+      // The link expiry is entered and shown in Qatar time (UTC+3), whatever
+      // the browser's timezone: 20:00 UTC is 23:00 in Qatar.
+      expect(
+        within(dialog).getByLabelText("Approval link expires (Qatar time)")
+      ).toHaveValue("2026-10-30T23:00")
+    })
+
+    it("shows a customer decline and makes Revise the next action", async () => {
+      authMock.user = detailedUser
+      const declined: QuoteRevision = {
+        ...revision("declined"),
+        decline: {
+          declined_at: "2026-10-05T07:15:00Z",
+          reason: "Found a better price elsewhere",
+          recipient_email: "maya@example.test",
+        },
+      }
+      stubRecord(plannedSale(), (url) =>
+        url.endsWith("/quote-revision")
+          ? json(declined)
+          : url.includes("/deliveries")
+            ? json([])
+            : null
+      )
+      renderQuotes("/quotes/work-1")
+      const user = userEvent.setup()
+      expect(
+        await screen.findByText("Declined by customer")
+      ).toBeInTheDocument()
+      expect(screen.getByText("Declined")).toBeInTheDocument()
+      expect(
+        screen.getByText("Found a better price elsewhere")
+      ).toBeInTheDocument()
+      expect(screen.getAllByText("maya@example.test").length).toBeGreaterThan(0)
+      expect(screen.getByText(/5 Oct 2026, 10:15/)).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Send approval link" })
+      ).toBeNull()
+      await user.click(screen.getByRole("button", { name: "Actions" }))
+      expect(
+        screen.queryByRole("menuitem", { name: /Record acceptance/ })
+      ).toBeNull()
+      await user.keyboard("{Escape}")
+      await user.click(
+        screen.getAllByRole("button", { name: "Revise quotation" })[0]
+      )
+      expect(
+        await screen.findByRole("dialog", { name: "Revise this quotation" })
+      ).toBeInTheDocument()
+    })
+
+    it("tells a cashier who can revise a declined quotation", async () => {
+      authMock.user = {
+        id: "cashier-1",
+        username: "cashier",
+        role: "cashier",
+        capabilities: ["sales_document_read"],
+      }
+      stubRecord(plannedSale(), (url) =>
+        url.endsWith("/quote-revision")
+          ? json({
+              ...revision("declined"),
+              decline: {
+                declined_at: "2026-10-05T07:15:00Z",
+                reason: null,
+                recipient_email: "maya@example.test",
+              },
+            })
+          : null
+      )
+      renderQuotes("/quotes/work-1")
+      const user = userEvent.setup()
+      expect(await screen.findByText("No reason given")).toBeInTheDocument()
+      expect(
+        screen.getByText("An owner or accountant can revise this quotation.")
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Revise quotation" })
+      ).toBeNull()
+      const item = await openActionsItem(user, /Revise quotation/)
+      expect(item).toHaveAttribute("aria-disabled", "true")
+      expect(item).toHaveTextContent(
+        "Owners and accountants revise quotations."
+      )
     })
 
     it("records detailed acceptance with a reason", async () => {

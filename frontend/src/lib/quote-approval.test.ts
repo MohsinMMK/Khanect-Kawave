@@ -3,6 +3,7 @@ import {
   approveCustomerQuote,
   captureQuoteToken,
   clearQuoteToken,
+  declineCustomerQuote,
   fetchCustomerQuote,
 } from "./quote-approval"
 import { sessionRuntime } from "./session-runtime"
@@ -60,6 +61,36 @@ describe("purpose-bound customer approval", () => {
       expect.objectContaining({
         credentials: "omit",
         cache: "no-store",
+        headers: {
+          Accept: "application/json",
+          Authorization: "Bearer grant-token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }),
+    ])
+  })
+})
+
+describe("customer decline adapter", () => {
+  it("posts the bound decline anonymously with only the link bearer", async () => {
+    sessionRuntime.beginCheck()
+    const fetch = vi.fn(async () => new Response("{}", { status: 200 }))
+    vi.stubGlobal("fetch", fetch)
+    const body = {
+      idempotency_key: "decline-key",
+      expected_version: 4,
+      revision_id: "revision",
+      snapshot_hash: "a".repeat(64),
+      recipient_email: "recipient@example.test",
+      reason: "Too expensive",
+    }
+    await declineCustomerQuote("business", "quote", "grant-token", body)
+    expect(fetch.mock.calls[0]).toEqual([
+      "/api/public/businesses/business/quotes/quote/decline",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "omit",
         headers: {
           Accept: "application/json",
           Authorization: "Bearer grant-token",

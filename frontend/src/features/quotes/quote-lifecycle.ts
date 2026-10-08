@@ -64,6 +64,7 @@ type WorkFacts = Pick<
 
 const BOOKS_ONLY = "Owners and accountants record acceptance."
 const REFRESH_FIRST = "Refresh current conditions first."
+const REVISE_BOOKS_ONLY = "Owners and accountants revise quotations."
 
 export function quotePath(
   work: Pick<SalesWorkItem, "kind" | "status">,
@@ -121,6 +122,9 @@ export function quotePrimaryAction({
   if (work.status === "issued" && work.kind === "quotation") {
     if (path === "unknown") return null
     if (path === "detailed") {
+      // A customer decline leaves the work issued; staff revise for a new offer.
+      if (revision.status === "loaded" && revision.state === "declined")
+        return caps.books ? { id: "revise", label: "Revise quotation" } : null
       if (revision.status !== "loaded" || revision.state !== "pending")
         return null
       if (caps.send) return { id: "send", label: "Send approval link" }
@@ -174,11 +178,21 @@ export function quoteMenuActions({
     actions.push({
       id: "revise",
       label: "Revise quotation",
-      disabledReason: caps.books
-        ? undefined
-        : "Owners and accountants revise quotations.",
+      disabledReason: caps.books ? undefined : REVISE_BOOKS_ONLY,
     })
   }
+  if (
+    work.status === "issued" &&
+    work.kind === "quotation" &&
+    path === "detailed" &&
+    revision.status === "loaded" &&
+    revision.state === "declined"
+  )
+    actions.push({
+      id: "revise",
+      label: "Revise quotation",
+      disabledReason: caps.books ? undefined : REVISE_BOOKS_ONLY,
+    })
   if (
     work.status === "issued" &&
     work.kind === "quotation" &&

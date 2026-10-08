@@ -48,15 +48,47 @@ export type QuoteRevision = {
   snapshot_hash: string
   expires_at: string
   issued_at: string
-  state: "pending" | "accepted" | "superseded" | "cancelled"
+  state: "pending" | "accepted" | "superseded" | "cancelled" | "declined"
   snapshot: QuoteSnapshot
   non_reserving: boolean
+  /** Staff-only customer decline facts, present for a declined revision. */
+  decline?: QuoteDecline | null
 }
-export type CustomerQuote = Omit<QuoteRevision, "issued_at"> & {
+/** A customer's recorded decline of a revision (staff view only). */
+export type QuoteDecline = {
+  declined_at: string
+  /** Optional customer reason; never echoed on the public page. */
+  reason: string | null
+  recipient_email: string
+}
+export type CustomerQuote = Omit<QuoteRevision, "issued_at" | "decline"> & {
   recipient_email: string
   consent_version: string
   consent_text: string
+  /** Present only for a declined revision; the reason is never returned. */
+  declined_at?: string
 }
+/** Customer decline of the bound pending revision (anonymous, idempotent). */
+export type CustomerQuoteDecline = {
+  idempotency_key: string
+  expected_version: number
+  revision_id: string
+  snapshot_hash: string
+  recipient_email: string
+  /** Optional, at most 1000 characters; blank means none. */
+  reason?: string | null
+}
+export type QuoteDeclineReceipt = {
+  decline_id: string
+  business_id: string
+  quote_id: string
+  revision_id: string
+  snapshot_hash: string
+  version: number
+  declined_at: string
+}
+/** Longest decline reason the server accepts. */
+export const QUOTE_DECLINE_REASON_LIMIT = 1000
 export type QuoteApprovalReceipt = {
   approval_id: string
   business_id: string
@@ -168,6 +200,17 @@ export const approveCustomerQuote = (
     `${publicPath(business, id)}/approve`,
     { anonymous: true, headers: { Authorization: `Bearer ${token}` }, body }
   )
+export const declineCustomerQuote = (
+  business: string,
+  id: string,
+  token: string,
+  body: CustomerQuoteDecline
+) =>
+  apiRequest<QuoteDeclineReceipt>(
+    "POST",
+    `${publicPath(business, id)}/decline`,
+    { anonymous: true, headers: { Authorization: `Bearer ${token}` }, body }
+  )
 const tokens = new Map<string, string>()
 export function captureQuoteToken() {
   const path = window.location.pathname
@@ -188,11 +231,6 @@ export function captureQuoteToken() {
 }
 export function clearQuoteToken() {
   tokens.delete(window.location.pathname)
-}
-export function localDateTime(value: Date) {
-  return new Date(value.getTime() - value.getTimezoneOffset() * 60_000)
-    .toISOString()
-    .slice(0, 16)
 }
 
 const pendingViews = new Map<string, Promise<CustomerQuote>>()
