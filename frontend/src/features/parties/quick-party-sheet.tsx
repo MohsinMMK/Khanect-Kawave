@@ -37,6 +37,7 @@ export function QuickPartySheet({
   kind,
   existingParties,
   onSelected,
+  initialName = "",
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -44,13 +45,18 @@ export function QuickPartySheet({
   kind: PartyKind
   existingParties: ExistingParty[]
   onSelected: (partyId: string) => void | Promise<void>
+  /**
+   * Prefills the name, e.g. from a combobox search. Read when the sheet
+   * mounts, so callers remount it (by key) for each new prefill.
+   */
+  initialName?: string
 }) {
   const queryClient = useQueryClient()
   const nameInputRef = useRef<HTMLInputElement>(null)
   const [entityType, setEntityType] = useState<PartyEntityType>("person")
   const [commercialProfile, setCommercialProfile] = useState(emptyPartyProfile)
   const commercialErrors = partyProfileErrors(commercialProfile)
-  const [name, setName] = useState("")
+  const [name, setName] = useState(initialName)
   const [phone, setPhone] = useState("")
   const [email, setEmail] = useState("")
   const [notes, setNotes] = useState("")
@@ -127,7 +133,7 @@ export function QuickPartySheet({
       initialFocusRef={nameInputRef}
       dirty={Boolean(
         entityType !== "person" ||
-        name ||
+        (initialName ? name.trim() !== initialName.trim() : name) ||
         phone ||
         email ||
         notes ||
