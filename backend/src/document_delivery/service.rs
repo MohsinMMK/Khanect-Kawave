@@ -1,6 +1,6 @@
 use super::artifact;
 use super::contract::*;
-use super::render::{PdfRenderer, render_html};
+use super::render::{LogoImage, PdfRenderer, render_html_with_logo};
 use super::repository::{self, Claim, DeliveryAccess};
 use super::transport::{
     AdmissionDecision, DocumentMessage, DocumentTransport, TransportOutcome, VerifiedAttachment,
@@ -43,6 +43,34 @@ pub async fn render_pdf(renderer: Arc<dyn PdfRenderer>, html: String) -> Deliver
     })
     .await
     .map_err(|_| DeliveryError::Render)?
+}
+
+/// Loads the immutable logo asset a snapshot froze (by id and exact hash).
+/// A missing or altered asset fails the render instead of omitting the logo.
+pub async fn frozen_logo(
+    pool: &PgPool,
+    snapshot: &RenderSnapshot,
+) -> DeliveryResult<Option<LogoImage>> {
+    let Some(logo) = snapshot
+        .issuer_presentation
+        .as_ref()
+        .and_then(|presentation| presentation.logo.as_ref())
+    else {
+        return Ok(None);
+    };
+    let row: Option<(String, Vec<u8>)> =
+        sqlx::query_as("SELECT mime, bytes FROM business_logo_assets WHERE id=$1 AND sha256=$2")
+            .bind(&logo.asset_id)
+            .bind(&logo.sha256)
+            .fetch_optional(pool)
+            .await?;
+    let Some((mime, bytes)) = row else {
+        return Err(DeliveryError::Integrity);
+    };
+    if mime != logo.mime || checksum(&bytes) != logo.sha256 {
+        return Err(DeliveryError::Integrity);
+    }
+    Ok(Some(LogoImage { mime, bytes }))
 }
 
 pub struct PreparedMessage {
@@ -111,7 +139,8 @@ pub async fn create_artifact(
         tx.commit().await?;
         return Ok(existing);
     }
-    let html = render_html(&snapshot, &request.selection)?;
+    let logo = frozen_logo(pool, &snapshot).await?;
+    let html = render_html_with_logo(&snapshot, &request.selection, logo.as_ref())?;
     let bytes = render_pdf(renderer, html).await?;
     let mut tx = pool.begin().await?;
     let result = artifact::store(&mut tx, &snapshot, &request.selection, &bytes).await?;
@@ -183,7 +212,8 @@ pub async fn process_one(
         {
             existing
         } else {
-            let html = render_html(&claim.snapshot, &claim.selection)?;
+            let logo = frozen_logo(pool, &claim.snapshot).await?;
+            let html = render_html_with_logo(&claim.snapshot, &claim.selection, logo.as_ref())?;
             let bytes = render_pdf(renderer, html).await?;
             let mut tx = pool.begin().await?;
             repository::lock_claim(&mut tx, &claim).await?;

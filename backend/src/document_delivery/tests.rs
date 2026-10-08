@@ -63,6 +63,7 @@ pub(super) fn fixture() -> RenderSnapshot {
         customer_note: Some("Thank you".into()),
         transaction_date: None,
         transaction_date_source: None,
+        issuer_presentation: None,
     }
 }
 pub(super) fn selection() -> ArtifactSelection {

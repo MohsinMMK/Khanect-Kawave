@@ -36,6 +36,8 @@ mod live_tests_device_paging;
 #[cfg(test)]
 mod live_tests_document_paging;
 #[cfg(test)]
+mod live_tests_document_settings;
+#[cfg(test)]
 mod live_tests_fulfillment;
 #[cfg(test)]
 mod live_tests_invoice_drafts;

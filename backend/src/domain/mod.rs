@@ -13,6 +13,7 @@ pub mod cost;
 pub mod credit;
 pub mod daily_money;
 pub mod devices;
+pub mod document_settings;
 pub mod fulfillment;
 pub mod home_summary;
 pub mod invoice_drafts;

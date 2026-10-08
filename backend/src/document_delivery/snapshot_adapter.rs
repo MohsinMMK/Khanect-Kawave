@@ -244,6 +244,8 @@ pub fn from_render_document(
             value: document.original_on_account.clone(),
         }],
         customer_note: None,
+        // Frozen at sale issue only; other document types never capture it.
+        issuer_presentation: document.issuer_presentation.clone(),
     };
     snapshot.validate()?;
     Ok(snapshot)

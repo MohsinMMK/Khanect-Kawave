@@ -102,6 +102,106 @@ pub struct RenderPresentation {
     pub customer_notes: Option<String>,
 }
 
+/// Frozen reference to an immutable `business_logo_assets` row (0079). The
+/// renderer loads exactly this asset and checks its hash; it never follows the
+/// business's current logo.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RenderLogo {
+    pub asset_id: String,
+    pub sha256: String,
+    pub mime: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<i32>,
+}
+
+/// Business presentation captured from "Invoices & quotes" settings when a sale
+/// is issued or a quote revision is frozen (0079). Every member is omitted when
+/// unset, and the whole object is omitted when nothing was configured, so
+/// documents issued without these settings keep byte-identical digests.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RenderIssuerPresentation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<RenderLogo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_details: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footer_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub return_policy: Option<String>,
+    /// Sales only: the Simple receipt also shows customer reference and notes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub receipt_shows_reference_notes: bool,
+}
+
+pub const LOGO_MIME_TYPES: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
+
+impl RenderIssuerPresentation {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+
+    /// Structural bounds for frozen facts. The MIME allow-list matters: it is
+    /// interpolated into a data URL by the renderers.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.is_empty() {
+            return Err("empty issuer presentation");
+        }
+        let text_ok = |value: &Option<String>, max: usize| {
+            value.as_ref().is_none_or(|value| {
+                !value.trim().is_empty()
+                    && value.chars().count() <= max
+                    && !value
+                        .chars()
+                        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+            })
+        };
+        if !text_ok(&self.payment_details, 2000)
+            || !text_ok(&self.footer_text, 500)
+            || !text_ok(&self.return_policy, 2000)
+        {
+            return Err("issuer presentation text");
+        }
+        if let Some(logo) = &self.logo {
+            let dimension_ok = |value: Option<i32>| value.is_none_or(|v| (1..=65535).contains(&v));
+            if logo.asset_id.is_empty()
+                || logo.asset_id.len() > 128
+                || !logo
+                    .asset_id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+                || logo.sha256.len() != 64
+                || !logo
+                    .sha256
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                || !LOGO_MIME_TYPES.contains(&logo.mime.as_str())
+                || !dimension_ok(logo.width)
+                || !dimension_ok(logo.height)
+            {
+                return Err("issuer presentation logo");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// SQL projection of the current settings into a frozen issuer presentation,
+/// or NULL when nothing is configured. Used only inside an issue transaction.
+pub(crate) const ISSUER_PRESENTATION_SQL: &str =
+    "(SELECT NULLIF(jsonb_strip_nulls(jsonb_build_object(
+        'payment_details', ps.payment_details_text,
+        'footer_text', ps.receipt_footer_text,
+        'return_policy', ps.return_policy_text,
+        'logo', (SELECT jsonb_build_object('asset_id', la.id, 'sha256', la.sha256, 'mime', la.mime,
+                                           'width', la.width, 'height', la.height)
+                 FROM business_logo_assets la WHERE la.id = ps.current_logo_asset_id),
+        'receipt_shows_reference_notes', CASE WHEN ps.receipt_shows_reference_notes THEN true END
+    )), '{}'::jsonb) FROM shop_settings ps WHERE ps.id = 1)";
+
 /// Trusted internal posting input, created only after S3 verifies the accepted
 /// revision and receipt under the work lock. No request Deserialize implementation.
 pub struct IssueIdentityOverride {
@@ -155,6 +255,11 @@ pub struct RenderDocument {
     /// customer reference or notes, so existing fixture digests are unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub presentation: Option<RenderPresentation>,
+    /// Additive v1 extension (0079). Business payment details, footer, return
+    /// policy and logo reference frozen at sale issue / quote revision freeze;
+    /// omitted when none was configured so existing digests are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer_presentation: Option<RenderIssuerPresentation>,
 }
 
 fn deserialize_render_transaction_date<'de, D: serde::Deserializer<'de>>(
@@ -202,6 +307,16 @@ pub async fn allocate_document_number(
     .bind(prefix)
     .execute(&mut **tx)
     .await?;
+    // Sale invoices may use the configured "Invoices & quotes" prefix (0078).
+    // The per-type sequence is shared by every format, so a new number can
+    // never repeat an earlier one (the text after the last hyphen is always
+    // the unique sequence); the existence check and the (doc_type, doc_number)
+    // unique constraint stay the final guards. Null keeps `KW-SI-…` exactly.
+    let custom_prefix = if doc_type == "sale" {
+        sale_number_prefix(tx).await?
+    } else {
+        None
+    };
     // UPDATE locks the per-type series through transaction commit. The schema
     // was chosen by the trusted pool; this function takes no business/schema input.
     loop {
@@ -215,7 +330,10 @@ pub async fn allocate_document_number(
         .await?;
         let sequence =
             sequence.ok_or_else(|| AppError::conflict("document series prefix changed"))?;
-        let number = format!("KW-{prefix}-{sequence:08}");
+        let number = match &custom_prefix {
+            Some(custom) => format!("{custom}-{sequence:08}"),
+            None => format!("KW-{prefix}-{sequence:08}"),
+        };
         let exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM documents WHERE doc_type=$1 AND doc_number=$2)",
         )
@@ -227,6 +345,25 @@ pub async fn allocate_document_number(
             return Ok(number);
         }
     }
+}
+
+/// Configured invoice prefix, read (not locked) in the posting transaction.
+/// A schema without settings (isolated series tests) keeps the default format.
+async fn sale_number_prefix(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<Option<String>, AppError> {
+    let has_settings: bool = sqlx::query_scalar("SELECT to_regclass('shop_settings') IS NOT NULL")
+        .fetch_one(&mut **tx)
+        .await?;
+    if !has_settings {
+        return Ok(None);
+    }
+    let prefix: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT to_jsonb(s)->>'invoice_number_prefix' FROM shop_settings s WHERE s.id=1",
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(prefix.flatten())
 }
 
 /// Called immediately after the document header insert in the existing posting
@@ -245,27 +382,31 @@ pub async fn capture_issue_identity_with_override(
     identity: Option<&IssueIdentityOverride>,
 ) -> Result<(), AppError> {
     if let Some(identity) = identity {
-        let result = sqlx::query(
+        // Accepted-quote fulfillment is still a new sale invoice: payment
+        // details, footer, policy and logo are the business's at this issue.
+        let sql = format!(
             "INSERT INTO document_issue_snapshots
-                (document_id,issuer,customer,tax_status,tax_applied,accepted_offer)
-             SELECT id,$2,$3,$4,false,$5 FROM documents
-             WHERE id=$1 AND doc_type='sale' AND party_id IS NOT DISTINCT FROM $6",
-        )
-        .bind(document_id)
-        .bind(serde_json::to_value(&identity.issuer).map_err(|_| AppError::internal())?)
-        .bind(
-            identity
-                .customer
-                .as_ref()
-                .map(serde_json::to_value)
-                .transpose()
-                .map_err(|_| AppError::internal())?,
-        )
-        .bind(&identity.tax_status)
-        .bind(serde_json::to_value(&identity.accepted_offer).map_err(|_| AppError::internal())?)
-        .bind(&identity.party_id)
-        .execute(&mut **tx)
-        .await?;
+                (document_id,issuer,customer,tax_status,tax_applied,accepted_offer,issuer_presentation)
+             SELECT id,$2,$3,$4,false,$5,{ISSUER_PRESENTATION_SQL} FROM documents
+             WHERE id=$1 AND doc_type='sale' AND party_id IS NOT DISTINCT FROM $6"
+        );
+        // Composed only from compile-time constants; no request data in the text.
+        let result = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(document_id)
+            .bind(serde_json::to_value(&identity.issuer).map_err(|_| AppError::internal())?)
+            .bind(
+                identity
+                    .customer
+                    .as_ref()
+                    .map(serde_json::to_value)
+                    .transpose()
+                    .map_err(|_| AppError::internal())?,
+            )
+            .bind(&identity.tax_status)
+            .bind(serde_json::to_value(&identity.accepted_offer).map_err(|_| AppError::internal())?)
+            .bind(&identity.party_id)
+            .execute(&mut **tx)
+            .await?;
         if result.rows_affected() != 1 {
             return Err(AppError::conflict(
                 "accepted quotation identity does not match sale",
@@ -273,8 +414,8 @@ pub async fn capture_issue_identity_with_override(
         }
         return Ok(());
     }
-    let result = sqlx::query(
-        "INSERT INTO document_issue_snapshots (document_id, issuer, customer, tax_status, tax_applied)
+    let sql = format!(
+        "INSERT INTO document_issue_snapshots (document_id, issuer, customer, tax_status, tax_applied, issuer_presentation)
          SELECT d.id,
                 jsonb_build_object('name',s.shop_name,
                     'address',NULLIF(to_jsonb(s)->>'business_address',''),
@@ -289,13 +430,16 @@ pub async fn capture_issue_identity_with_override(
                   || jsonb_strip_nulls(jsonb_build_object(
                        'entity_type',to_jsonb(p)->>'entity_type')) END,
                 CASE WHEN s.tax_configured THEN s.tax_treatment ELSE 'not_configured' END,
-                s.tax_applied
+                s.tax_applied,
+                CASE WHEN d.doc_type='sale' THEN {ISSUER_PRESENTATION_SQL} END
          FROM documents d CROSS JOIN shop_settings s LEFT JOIN parties p ON p.id=d.party_id
-         WHERE d.id=$1 AND s.id=1",
-    )
-    .bind(document_id)
-    .execute(&mut **tx)
-    .await?;
+         WHERE d.id=$1 AND s.id=1"
+    );
+    // Composed only from compile-time constants; no request data in the text.
+    let result = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(document_id)
+        .execute(&mut **tx)
+        .await?;
     if result.rows_affected() != 1 {
         return Err(AppError::internal());
     }

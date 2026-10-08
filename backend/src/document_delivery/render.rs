@@ -25,19 +25,60 @@ pub fn escape_html(text: &str) -> String {
         .collect()
 }
 
+/// Bytes of the frozen logo asset named by `RenderSnapshot.issuer_presentation`,
+/// loaded by the trusted service (never from a request).
+pub struct LogoImage {
+    pub mime: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Renders a snapshot that carries no frozen logo.
 pub fn render_html(
     snapshot: &RenderSnapshot,
     selection: &ArtifactSelection,
 ) -> DeliveryResult<String> {
+    render_html_with_logo(snapshot, selection, None)
+}
+
+/// `logo` must be exactly the frozen asset (same MIME and SHA-256) when the
+/// snapshot names one, and absent otherwise. Without frozen presentation the
+/// output is byte-identical to the pre-0079 renderer.
+pub fn render_html_with_logo(
+    snapshot: &RenderSnapshot,
+    selection: &ArtifactSelection,
+    logo: Option<&LogoImage>,
+) -> DeliveryResult<String> {
     snapshot.validate()?;
     selection.validate()?;
+    let presentation = snapshot.issuer_presentation.as_ref();
+    let logo_data_url = match (presentation.and_then(|p| p.logo.as_ref()), logo) {
+        (None, None) => None,
+        (Some(frozen), Some(image)) => {
+            if frozen.mime != image.mime || super::contract::checksum(&image.bytes) != frozen.sha256
+            {
+                return Err(DeliveryError::Integrity);
+            }
+            Some(format!(
+                "data:{};base64,{}",
+                frozen.mime,
+                STANDARD.encode(&image.bytes)
+            ))
+        }
+        (Some(_), None) => return Err(DeliveryError::Validation("frozen logo unavailable")),
+        (None, Some(_)) => return Err(DeliveryError::Validation("unexpected logo")),
+    };
+    let img_src = if logo_data_url.is_some() {
+        "data:"
+    } else {
+        "'none'"
+    };
     let (width, height, padding) = match selection.paper {
         Paper::A4 => ("210mm", "297mm", "14mm"),
         Paper::A5 => ("148mm", "210mm", "10mm"),
         Paper::Thermal => ("80mm", "297mm", "4mm"),
     };
     let mut html = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{NONCE}'; img-src 'none'; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'\"><title>{}</title><style>@page{{size:{width} {height};margin:{padding}}}*{{box-sizing:border-box}}html,body{{margin:0;padding:0}}body{{font:10pt/1.5 'DM Sans','Kawave Noto Arabic',Arial,sans-serif;color:#171717}}h1{{font-family:'Montserrat','Kawave Noto Arabic',Arial,sans-serif;color:#007595;font-size:22pt;margin:0 0 4mm}}h2{{font-size:11pt;margin:0 0 2mm}}p{{margin:0}}.header{{display:flex;justify-content:space-between;gap:8mm;border-bottom:1px solid #aaa;padding-bottom:6mm}}.header>div{{min-width:0;flex:1}}.meta{{display:flex;gap:8mm;margin:6mm 0}}.meta>section{{min-width:0;flex:1}}.muted{{color:#555;font-size:8pt}}.fact{{display:flex;justify-content:space-between;gap:4mm;padding:1mm 0}}.fact>span{{min-width:0;white-space:pre-wrap}}table{{width:100%;border-collapse:collapse;table-layout:fixed}}th{{text-align:left;font-size:8pt;border-bottom:1px solid #777;padding:3mm 1mm}}td{{vertical-align:top;border-bottom:1px solid #ddd;padding:3mm 1mm}}th.amount,td.amount{{width:22%;text-align:right;font-variant-numeric:tabular-nums}}th.quantity,td.quantity{{width:17%;text-align:right}}thead{{display:table-header-group}}tbody tr{{break-inside:auto}}.identity{{font-size:8pt;color:#555}}.totals{{margin:5mm 0 5mm auto;max-width:85mm}}.totals .fact:last-child{{font-weight:bold;border-top:1px solid #777;padding-top:3mm}}.footer{{border-top:1px solid #aaa;padding-top:3mm;margin-top:8mm;font-size:8pt}}p,span,h1,h2,td,th{{overflow-wrap:anywhere}}.keep{{break-inside:avoid}}.note{{white-space:pre-wrap}}h2{{break-after:avoid}}</style>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{NONCE}'; img-src {img_src}; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'\"><title>{}</title><style>@page{{size:{width} {height};margin:{padding}}}*{{box-sizing:border-box}}html,body{{margin:0;padding:0}}body{{font:10pt/1.5 'DM Sans','Kawave Noto Arabic',Arial,sans-serif;color:#171717}}h1{{font-family:'Montserrat','Kawave Noto Arabic',Arial,sans-serif;color:#007595;font-size:22pt;margin:0 0 4mm}}h2{{font-size:11pt;margin:0 0 2mm}}p{{margin:0}}.header{{display:flex;justify-content:space-between;gap:8mm;border-bottom:1px solid #aaa;padding-bottom:6mm}}.header>div{{min-width:0;flex:1}}.meta{{display:flex;gap:8mm;margin:6mm 0}}.meta>section{{min-width:0;flex:1}}.muted{{color:#555;font-size:8pt}}.fact{{display:flex;justify-content:space-between;gap:4mm;padding:1mm 0}}.fact>span{{min-width:0;white-space:pre-wrap}}table{{width:100%;border-collapse:collapse;table-layout:fixed}}th{{text-align:left;font-size:8pt;border-bottom:1px solid #777;padding:3mm 1mm}}td{{vertical-align:top;border-bottom:1px solid #ddd;padding:3mm 1mm}}th.amount,td.amount{{width:22%;text-align:right;font-variant-numeric:tabular-nums}}th.quantity,td.quantity{{width:17%;text-align:right}}thead{{display:table-header-group}}tbody tr{{break-inside:auto}}.identity{{font-size:8pt;color:#555}}.totals{{margin:5mm 0 5mm auto;max-width:85mm}}.totals .fact:last-child{{font-weight:bold;border-top:1px solid #777;padding-top:3mm}}.footer{{border-top:1px solid #aaa;padding-top:3mm;margin-top:8mm;font-size:8pt}}p,span,h1,h2,td,th{{overflow-wrap:anywhere}}.keep{{break-inside:avoid}}.note{{white-space:pre-wrap}}h2{{break-after:avoid}}</style>",
         escape_html(&snapshot.document_number)
     );
     let body_font = STANDARD.encode(include_bytes!("fonts/dm-sans-latin.woff2"));
@@ -56,7 +97,25 @@ pub fn render_html(
     // or silently change another document kind's existing Simple presentation.
     let simple_sales_receipt =
         selection.template == Template::Simple && snapshot.document_label == "Invoice";
+    if presentation.is_some() {
+        html.push_str("<style>.presentation{margin-top:5mm}</style>");
+    }
+    if logo_data_url.is_some() {
+        html.push_str("<style>.logo{display:block;max-width:50mm;max-height:20mm;width:auto;height:auto;margin:0 0 3mm}</style>");
+        if selection.paper == Paper::Thermal {
+            html.push_str("<style>.logo{max-width:40mm;max-height:16mm}</style>");
+        }
+    }
     html.push_str("</head><body><header class=\"header\"><div>");
+    if let Some(src) = &logo_data_url {
+        // Built from an allow-listed MIME and base64 only; escaped regardless.
+        write!(
+            html,
+            "<img class=\"logo\" src=\"{}\" alt=\"\">",
+            escape_html(src)
+        )
+        .unwrap();
+    }
     write!(
         html,
         "<h1 dir=\"auto\">{}</h1>",
@@ -113,6 +172,11 @@ pub fn render_html(
             selection.template == Template::Detailed
                 || snapshot.document_label == "Quotation"
                 || (!simple_sales_receipt && fact.label.starts_with("Accepted "))
+                // Frozen opt-in: the Simple receipt shows the customer's own
+                // reference and notes (never accepted-offer or terms facts).
+                || (simple_sales_receipt
+                    && presentation.is_some_and(|p| p.receipt_shows_reference_notes)
+                    && matches!(fact.label.as_str(), "Customer reference" | "Notes"))
         })
         .collect();
     if !visible_facts.is_empty() {
@@ -157,6 +221,22 @@ pub fn render_html(
         }
         html.push_str("<p class=\"muted\">Historical recorded amounts; this is not the current outstanding balance.</p></section>");
     }
+    if let Some(presentation) = presentation {
+        for (title, text) in [
+            ("Payment details", &presentation.payment_details),
+            ("Return policy", &presentation.return_policy),
+        ] {
+            if let Some(text) = text {
+                write!(
+                    html,
+                    "<section class=\"keep presentation\"><h2>{}</h2><p class=\"note\" dir=\"auto\">{}</p></section>",
+                    title,
+                    escape_html(text)
+                )
+                .unwrap();
+            }
+        }
+    }
     if let Some(note) = &snapshot.customer_note {
         write!(
             html,
@@ -165,7 +245,16 @@ pub fn render_html(
         )
         .unwrap();
     }
-    write!(html, "<footer class=\"footer\"><p>QAR · Non-tax document. No tax applied.</p><p>Document {} · Snapshot {} · {} · Template {} v{}</p></footer>", escape_html(&snapshot.document_id), snapshot.snapshot_version, escape_html(&snapshot.identity_provenance), selection.template.as_str(), selection.template_version).unwrap();
+    html.push_str("<footer class=\"footer\">");
+    if let Some(text) = presentation.and_then(|p| p.footer_text.as_ref()) {
+        write!(
+            html,
+            "<p class=\"note\" dir=\"auto\">{}</p>",
+            escape_html(text)
+        )
+        .unwrap();
+    }
+    write!(html, "<p>QAR · Non-tax document. No tax applied.</p><p>Document {} · Snapshot {} · {} · Template {} v{}</p></footer>", escape_html(&snapshot.document_id), snapshot.snapshot_version, escape_html(&snapshot.identity_provenance), selection.template.as_str(), selection.template_version).unwrap();
     if selection.paper == Paper::Thermal {
         // Trusted measurement only. Every business value is escaped outside
         // this fixed script, and CSP permits only this nonce. Cap a roll page
