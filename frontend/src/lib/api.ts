@@ -1489,6 +1489,40 @@ export function fetchPublicInvoice(
   })
 }
 
+/**
+ * Logo frozen in the linked invoice's issued snapshot, via the link's bearer
+ * token (anonymous; never a staff cookie). Returns null when the invoice froze
+ * no logo or the link no longer answers.
+ */
+export async function fetchPublicInvoiceLogo(
+  business: string,
+  invoiceId: string,
+  token: string,
+  signal?: AbortSignal
+): Promise<Blob | null> {
+  const response = await fetch(
+    `${publicInvoicePath(business, invoiceId)}/logo`,
+    {
+      method: "GET",
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      signal,
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  )
+  if (response.status === 404) return null
+  const type = response.headers.get("Content-Type") ?? ""
+  if (!response.ok || !/^image\/(png|jpeg|webp)$/.test(type)) {
+    throw new ApiRequestError(
+      "The invoice logo is unavailable.",
+      response.status,
+      "invoice_logo_unavailable"
+    )
+  }
+  return response.blob()
+}
+
 export function downloadPublicInvoicePdf(
   business: string,
   id: string,

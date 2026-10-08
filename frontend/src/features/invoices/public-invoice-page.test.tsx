@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { clearInvoiceToken } from "@/lib/public-invoice-link"
 import type { RenderDocument } from "@/lib/render-document"
-import type { PublicInvoice } from "@/lib/types"
+import type { PublicInvoice, RenderLogo } from "@/lib/types"
 import { publicInvoiceDocument } from "./public-invoice-model"
 import { PublicInvoicePage } from "./public-invoice-page"
 
@@ -138,6 +138,12 @@ function authorization(call: Call | undefined): string | undefined {
   return headers?.Authorization
 }
 
+const frozenLogo: RenderLogo = {
+  asset_id: "logo-1",
+  sha256: "b".repeat(64),
+  mime: "image/png",
+}
+
 function stubPublicInvoice({
   view = () => json(publicInvoice()),
   pdf = () =>
@@ -145,9 +151,15 @@ function stubPublicInvoice({
       status: 200,
       headers: { "Content-Type": "application/pdf" },
     }),
+  logo = () =>
+    new Response(new Blob(["png"]), {
+      status: 200,
+      headers: { "Content-Type": "image/png" },
+    }),
 }: {
   view?: (attempt: number) => Response
   pdf?: (attempt: number) => Response
+  logo?: () => Response
 } = {}) {
   const calls: Call[] = []
   let views = 0
@@ -157,6 +169,8 @@ function stubPublicInvoice({
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input)
       calls.push({ url, init })
+      if (url === "/api/public/businesses/business-1/invoices/invoice-1/logo")
+        return logo()
       if (url === "/api/public/businesses/business-1/invoices/invoice-1/pdf") {
         pdfs += 1
         return pdf(pdfs)
@@ -371,6 +385,93 @@ describe("PublicInvoicePage", () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1)
   })
 
+  it("shows the frozen logo on the paper through the link's bearer token and revokes it on unmount", async () => {
+    const create = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:frozen-logo")
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined)
+    const { calls } = stubPublicInvoice({
+      view: () =>
+        json(
+          publicInvoice({
+            render_document: snapshot({
+              issuer_presentation: {
+                logo: frozenLogo,
+                payment_details: "IBAN QA00 TEST",
+              },
+            }),
+          })
+        ),
+    })
+    const { unmount } = renderPublicInvoice()
+    const paper = await screen.findByRole("region", { name: "Invoice" })
+    await waitFor(() =>
+      expect(paper.querySelector("img.invoice-paper-logo")).toHaveAttribute(
+        "src",
+        "blob:frozen-logo"
+      )
+    )
+    // The print root carries the same frozen logo.
+    expect(
+      document.querySelector(".invoice-print-root img.invoice-paper-logo")
+    ).toHaveAttribute("src", "blob:frozen-logo")
+    // Never the staff-only asset URL.
+    expect(
+      document.querySelector('img[src*="/api/business-logos/"]')
+    ).toBeNull()
+    expect(within(paper).getByText("IBAN QA00 TEST")).toBeInTheDocument()
+    const logoCalls = calls.filter((call) => call.url.endsWith("/logo"))
+    expect(logoCalls).toHaveLength(1)
+    expect(logoCalls[0].url).toBe(
+      "/api/public/businesses/business-1/invoices/invoice-1/logo"
+    )
+    expect(logoCalls[0].url).not.toContain("link-token")
+    expect(logoCalls[0].init).toMatchObject({
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    })
+    expect(authorization(logoCalls[0])).toBe("Bearer link-token-1")
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(revoke).not.toHaveBeenCalled()
+    unmount()
+    expect(revoke).toHaveBeenCalledWith("blob:frozen-logo")
+  })
+
+  it("requests no logo when the invoice froze none, and keeps the paper when the logo is unavailable", async () => {
+    const { calls } = stubPublicInvoice()
+    renderPublicInvoice()
+    const paper = await screen.findByRole("region", { name: "Invoice" })
+    expect(calls.some((call) => call.url.endsWith("/logo"))).toBe(false)
+    expect(paper.querySelector("img")).toBeNull()
+    cleanup()
+    clearInvoiceToken()
+
+    const unavailable = stubPublicInvoice({
+      view: () =>
+        json(
+          publicInvoice({
+            render_document: snapshot({
+              issuer_presentation: { logo: frozenLogo },
+            }),
+          })
+        ),
+      logo: () => failure(404, "not_found"),
+    })
+    renderPublicInvoice()
+    const branded = await screen.findByRole("region", { name: "Invoice" })
+    await waitFor(() =>
+      expect(unavailable.calls.some((call) => call.url.endsWith("/logo"))).toBe(
+        true
+      )
+    )
+    expect(branded.querySelector("img")).toBeNull()
+    expect(
+      document.querySelector('img[src*="/api/business-logos/"]')
+    ).toBeNull()
+    expect(screen.queryByText("Invoice link unavailable")).toBeNull()
+  })
+
   it("explains an unavailable renderer and retires the link when the PDF answers 404", async () => {
     stubPublicInvoice({
       pdf: (attempt) =>
@@ -397,23 +498,19 @@ describe("PublicInvoicePage", () => {
 })
 
 describe("publicInvoiceDocument", () => {
-  it("keeps frozen payment details but drops the staff-only logo", () => {
+  it("keeps the frozen presentation, logo included", () => {
     const document = publicInvoiceDocument(
       publicInvoice({
         render_document: snapshot({
           issuer_presentation: {
-            logo: {
-              asset_id: "logo-1",
-              sha256: "b".repeat(64),
-              mime: "image/png",
-            },
+            logo: frozenLogo,
             payment_details: "IBAN QA00 TEST",
           },
         }),
       })
     )
     expect(document.render_document?.issuer_presentation).toEqual({
-      logo: undefined,
+      logo: frozenLogo,
       payment_details: "IBAN QA00 TEST",
     })
   })

@@ -11,7 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { CustomerInvoice } from "@/features/documents/customer-invoice"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
-import { downloadPublicInvoicePdf } from "@/lib/api"
+import { downloadPublicInvoicePdf, fetchPublicInvoiceLogo } from "@/lib/api"
 import { requestPdfDownload } from "@/lib/document-delivery"
 import { ApiRequestError } from "@/lib/http"
 import {
@@ -32,6 +32,41 @@ import {
 /** The uniform "link unavailable" answer (invalid, expired, revoked, reversed). */
 function linkUnavailable(failure: unknown): boolean {
   return failure instanceof ApiRequestError && failure.status === 404
+}
+
+/**
+ * Object URL of the logo frozen in the linked invoice, read with the link's
+ * bearer token (never a staff cookie) and only when the snapshot froze one.
+ * Null while loading, without a frozen logo, or when it cannot be read; the
+ * URL is revoked on change and unmount.
+ */
+function usePublicInvoiceLogo(
+  businessId: string,
+  invoiceId: string,
+  token: string | null,
+  logoSha256: string | undefined
+): string | null {
+  const [logo, setLogo] = useState<{ key: string; url: string } | null>(null)
+  const key = `${businessId}/${invoiceId}/${logoSha256 ?? ""}/${token ?? ""}`
+  useEffect(() => {
+    if (!token || !logoSha256) return
+    const controller = new AbortController()
+    let url: string | null = null
+    fetchPublicInvoiceLogo(businessId, invoiceId, token, controller.signal)
+      .then((blob) => {
+        if (!blob || controller.signal.aborted) return
+        url = URL.createObjectURL(blob)
+        setLogo({ key, url })
+      })
+      .catch(() => {
+        // Branding is optional: the invoice stays readable without it.
+      })
+    return () => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [businessId, invoiceId, token, logoSha256, key])
+  return logo?.key === key ? logo.url : null
 }
 
 /** Frozen issuer identity from the invoice snapshot, used as page branding. */
@@ -114,8 +149,9 @@ function PaymentStatusLine({ invoice }: { invoice: PublicInvoice }) {
 /**
  * Customer invoice link `/i/{business}/{invoice}#token=…`. The fragment token
  * is removed from history immediately, kept in memory and sent only as a
- * bearer header; the page shows the frozen issued paper, the live payment
- * state and the business-default PDF. No staff shell, memo or costs.
+ * bearer header; the page shows the frozen issued paper (with its frozen
+ * logo, fetched through the same bearer), the live payment state and the
+ * business-default PDF. No staff shell, memo or costs.
  */
 export function PublicInvoicePage({
   businessId,
@@ -205,6 +241,12 @@ export function PublicInvoicePage({
     }
   }
 
+  const logoSrc = usePublicInvoiceLogo(
+    businessId,
+    invoiceId,
+    token,
+    invoice?.render_document.issuer_presentation?.logo?.sha256
+  )
   const document = invoice ? publicInvoiceDocument(invoice) : null
   const printPaper = invoice ? publicPrintPaper(invoice) : "a4"
 
@@ -289,6 +331,7 @@ export function PublicInvoicePage({
               document={document}
               template={invoice.pdf.template}
               headingLevel={2}
+              logoSrc={logoSrc}
             />
           </PaperPreview>
           {createPortal(
@@ -303,6 +346,7 @@ export function PublicInvoicePage({
                 <CustomerInvoice
                   document={document}
                   template={invoice.pdf.template}
+                  logoSrc={logoSrc}
                 />
               </div>
             </>,

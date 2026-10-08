@@ -571,6 +571,35 @@ pub async fn authorize_public_pdf(
     Ok(document)
 }
 
+/// The logo frozen in the issued snapshot a valid link is bound to. The full
+/// link check runs first as a verify-only access (views and downloads are not
+/// counted); the asset is then loaded by its frozen id and exact hash, never
+/// the business's current logo. A snapshot without a logo is a plain 404.
+pub async fn public_invoice_logo(
+    scope: &InvoiceLinkScope<'_>,
+    document_id: &str,
+    token: &str,
+) -> Result<crate::domain::document_settings::LogoBytes, AppError> {
+    let mut tx = scope.pool.begin().await?;
+    let (document, _, _) =
+        resolve_public_tx(&mut tx, scope, document_id, token, PublicAccess::Verify).await?;
+    tx.commit().await?;
+    let logo = document
+        .issuer_presentation
+        .and_then(|presentation| presentation.logo)
+        .ok_or_else(|| AppError::not_found("invoice has no logo"))?;
+    let bytes = crate::domain::document_settings::logo_asset(
+        scope.pool,
+        &logo.asset_id,
+        Some(&logo.sha256),
+    )
+    .await?;
+    if bytes.mime != logo.mime {
+        return Err(AppError::internal());
+    }
+    Ok(bytes)
+}
+
 /// Count a public PDF download once its bytes are ready. The link is checked
 /// again, so a link revoked while rendering is neither counted nor served.
 pub async fn record_public_pdf_download(
