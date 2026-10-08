@@ -152,11 +152,11 @@ describe("QuotesPage", () => {
       "/quotes/new"
     )
     expect(
-      await screen.findByRole("heading", { name: "No quotes yet" })
+      await screen.findByRole("heading", { name: "Create your first quote" })
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Board" }))
     expect(
-      screen.getByRole("heading", { name: "No quotes yet" })
+      screen.getByRole("heading", { name: "Create your first quote" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("region", { name: "Board view" })).toBeNull()
     await user.type(search, "Maya")

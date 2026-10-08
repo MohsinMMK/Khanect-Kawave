@@ -262,6 +262,7 @@ export function InvoicesPage({
         typing={text.trim() !== urlQuery.trim()}
         onSearchChange={onSearchChange}
         onClearFilters={clearFilters}
+        onNewSale={() => openSale()}
         registerTabs={registerTabs}
         toolbar={toolbar}
       />
@@ -347,6 +348,8 @@ type RegisterListProps = {
   typing: boolean
   onSearchChange: (patch: Partial<InvoicesSearch>) => void
   onClearFilters: () => void
+  /** Opens the shared counter-sale workspace (first-run invitation). */
+  onNewSale: () => void
 }
 
 function RegisterList({
@@ -357,6 +360,7 @@ function RegisterList({
   typing,
   onSearchChange,
   onClearFilters,
+  onNewSale,
 }: RegisterListProps & { scope: "sale" | "sale_return" }) {
   const invoices = scope === "sale"
   const today = search.date === "today" ? qatarToday() : undefined
@@ -413,15 +417,21 @@ function RegisterList({
           filtered
             ? "Try another invoice number, customer or date."
             : invoices
-              ? "Posted invoices and counter sales appear here."
-              : "Start a return from an invoice’s Actions menu."
+              ? "Build a full invoice with New invoice, or ring up a quick counter sale. Posted invoices and counter sales appear here."
+              : "Returns start from a posted invoice: open it and choose Start return in its Actions menu."
         }
         action={
           filtered ? (
             <Button type="button" variant="outline" onClick={onClearFilters}>
               Clear filters
             </Button>
-          ) : !invoices ? (
+          ) : invoices ? (
+            // New invoice is the header's primary action, so the empty
+            // state offers the secondary counter sale instead of repeating it.
+            <Button type="button" variant="outline" onClick={onNewSale}>
+              New counter sale
+            </Button>
+          ) : (
             <Button
               type="button"
               variant="outline"
@@ -429,7 +439,7 @@ function RegisterList({
             >
               Browse invoices
             </Button>
-          ) : null
+          )
         }
       />
     )

@@ -5,6 +5,7 @@ import { GridViewIcon, InboxIcon, KanbanIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Link } from "@tanstack/react-router"
 
+import { DocumentActionsMenu } from "@/components/document-actions-menu"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
@@ -96,6 +97,10 @@ function stageMatches(status: SalesWorkStatus, stage: StageFilter): boolean {
   return status === stage
 }
 
+/**
+ * No records at all is a first-run invitation (the header's New quote is the
+ * action, so it is not repeated here); otherwise filters hide every record.
+ */
 function PlanningEmpty({
   hasItems,
   onClear,
@@ -110,12 +115,12 @@ function PlanningEmpty({
           <HugeiconsIcon icon={InboxIcon} aria-hidden="true" />
         </EmptyMedia>
         <EmptyTitle role="heading" aria-level={2}>
-          {hasItems ? "No matching quotes" : "No quotes yet"}
+          {hasItems ? "No matching quotes" : "Create your first quote"}
         </EmptyTitle>
         <EmptyDescription>
           {hasItems
             ? "Try another number, customer, type, or stage."
-            : "No held carts, quotations, or sales orders yet."}
+            : "Quotations, sales orders and held carts you save appear here. Start one with New quote; nothing is reserved or posted until you invoice."}
         </EmptyDescription>
       </EmptyHeader>
       {hasItems ? (
@@ -142,6 +147,8 @@ export function QuotesBrowser({
   onKindFilterChange,
   stageFilter,
   onStageFilterChange,
+  onDuplicate,
+  duplicating = false,
 }: {
   items: SalesWorkSummary[]
   pending: boolean
@@ -155,6 +162,9 @@ export function QuotesBrowser({
   onKindFilterChange: (kind: SalesWorkKind | "all") => void
   stageFilter: StageFilter
   onStageFilterChange: (stage: StageFilter) => void
+  /** Duplicates a record into a new draft (table rows' Actions menu). */
+  onDuplicate?: (id: string) => void
+  duplicating?: boolean
 }) {
   const searchRef = useRef<HTMLInputElement>(null)
   const matchingKindAndSearch = useMemo(() => {
@@ -305,7 +315,15 @@ export function QuotesBrowser({
       </div>
       <QueryGate isPending={pending} error={error} onRetry={onRetry}>
         {visible.length === 0 ? (
-          <PlanningEmpty hasItems={items.length > 0} onClear={clearFilters} />
+          <PlanningEmpty
+            hasItems={
+              items.length > 0 ||
+              Boolean(search.trim()) ||
+              kindFilter !== "all" ||
+              stageFilter !== "all"
+            }
+            onClear={clearFilters}
+          />
         ) : planningView === "table" ? (
           <div className="min-w-0" role="region" aria-label="Table view">
             <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)] gap-4 px-3 py-3 text-xs font-medium text-foreground/75 lg:grid">
@@ -317,12 +335,12 @@ export function QuotesBrowser({
             </div>
             <ul className="flex flex-col gap-1">
               {visible.map((item) => (
-                <li key={item.id}>
+                <li key={item.id} className="flex min-w-0 items-center gap-1">
                   <Link
                     to="/quotes/$workId"
                     params={{ workId: item.id }}
                     aria-label={`Open ${item.work_number}, ${kindLabel(item.kind)} for ${item.party_name ?? "Walk-in customer"}`}
-                    className="grid min-h-20 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-lg px-3 py-3 text-start text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)]"
+                    className="grid min-h-20 w-full min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-lg px-3 py-3 text-start text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)]"
                   >
                     <span className="min-w-0">
                       <span className="block truncate font-semibold">
@@ -358,6 +376,25 @@ export function QuotesBrowser({
                       </span>
                     </span>
                   </Link>
+                  {onDuplicate ? (
+                    <DocumentActionsMenu
+                      trigger="row"
+                      label={`Actions for ${item.work_number}`}
+                      disabled={duplicating}
+                      groups={[
+                        {
+                          id: "copy",
+                          actions: [
+                            {
+                              id: "duplicate",
+                              label: "Duplicate quote",
+                              onSelect: () => onDuplicate(item.id),
+                            },
+                          ],
+                        },
+                      ]}
+                    />
+                  ) : null}
                 </li>
               ))}
             </ul>

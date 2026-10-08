@@ -614,6 +614,11 @@ describe("InvoicesPage", () => {
       await screen.findByRole("heading", { name: "No invoices yet" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull()
+    // First run: the header keeps New invoice; the empty state offers the
+    // secondary counter sale instead of repeating the primary action.
+    expect(screen.getAllByRole("link", { name: "New invoice" })).toHaveLength(1)
+    await user.click(screen.getByRole("button", { name: "New counter sale" }))
+    expect(saleAction.open).toHaveBeenCalledOnce()
     await user.type(
       screen.getByRole("textbox", { name: "Search invoices or customers" }),
       "missing"

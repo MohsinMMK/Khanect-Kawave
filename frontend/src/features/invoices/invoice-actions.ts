@@ -2,6 +2,10 @@ import type { DocumentActionGroup } from "@/lib/document-actions"
 import { isBooksRole } from "@/lib/roles"
 import type { DocumentView, FulfillmentWorkspace, Role } from "@/lib/types"
 import {
+  DUPLICATE_ONLY_DEVICES,
+  invoiceHasDuplicableLines,
+} from "./invoice-duplicate"
+import {
   recordPaymentLinkElement,
   startReturnLinkElement,
   viewCustomerLinkElement,
@@ -18,6 +22,8 @@ export type InvoiceActionHandlers = {
   addFulfillmentRecord: () => void
   issueAllowanceCredit: () => void
   emailInvoice: () => void
+  /** Creates a new invoice draft from this invoice and opens it. */
+  duplicateInvoice: () => void
   copyDocumentId: () => void
   reverseInvoice: () => void
 }
@@ -31,6 +37,8 @@ export type InvoiceActionContext = {
   fulfillment: InvoiceFulfillmentState
   /** State of the allowance credit list, which a new proposal needs. */
   allowanceCredits?: "pending" | "error" | "ready"
+  /** True while the duplicate draft is being created. */
+  duplicating?: boolean
   handlers: InvoiceActionHandlers
 }
 
@@ -208,6 +216,21 @@ export function invoiceActions(
           label: "Email invoice",
           onSelect: handlers.emailInvoice,
           disabledReason: reason(emailReason),
+        },
+      ],
+    },
+    {
+      id: "duplicate",
+      actions: [
+        {
+          id: "duplicate-invoice",
+          label: "Duplicate as new invoice",
+          onSelect: handlers.duplicateInvoice,
+          disabledReason: !invoiceHasDuplicableLines(document.lines)
+            ? DUPLICATE_ONLY_DEVICES
+            : context.duplicating
+              ? "Creating the new draft…"
+              : undefined,
         },
       ],
     },

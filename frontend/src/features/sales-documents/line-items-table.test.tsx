@@ -93,8 +93,16 @@ describe("LineItemsTable", () => {
     expect(screen.getAllByText("QAR 4,200.00")).toHaveLength(2)
   })
 
-  it("shows an empty state", () => {
-    render(<LineItemsTable rows={[]} emptyText="Nothing here" />)
+  it("shows a first-run placeholder instead of an empty table", () => {
+    const { rerender } = render(<LineItemsTable rows={[]} />)
+    expect(
+      screen.getByRole("heading", { level: 3, name: "No items yet" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Scan a barcode or IMEI, or search by name.")
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("table")).not.toBeInTheDocument()
+    rerender(<LineItemsTable rows={[]} emptyText="Nothing here" />)
     expect(screen.getByText("Nothing here")).toBeInTheDocument()
   })
 })

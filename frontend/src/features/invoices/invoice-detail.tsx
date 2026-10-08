@@ -42,11 +42,13 @@ import {
   invoiceIsReversed,
   type InvoiceFulfillmentState,
 } from "./invoice-actions"
+import { duplicateInvoiceFromDocument } from "./invoice-duplicate"
 import {
   deriveInvoicePaymentState,
   invoiceReceivable,
   qatarToday,
 } from "./invoice-terms"
+import { useDuplicateInvoiceDraft } from "./use-duplicate-invoice"
 
 /** Below this width the paper preview is not shown inline; Print / PDF opens it. */
 const INLINE_PAPER_MIN_WIDTH = 768
@@ -92,6 +94,7 @@ export function InvoiceDetail({
   onReload: () => Promise<DocumentView>
 }) {
   const { openSale } = useNewSale()
+  const duplicate = useDuplicateInvoiceDraft()
   const showPaper = useMinWidth(INLINE_PAPER_MIN_WIDTH)
   const [fulfillmentOpen, setFulfillmentOpen] = useState(false)
   const [allowanceOpen, setAllowanceOpen] = useState(false)
@@ -155,11 +158,17 @@ export function InvoiceDetail({
       : allowanceCredits.isError
         ? "error"
         : "ready",
+    duplicating: duplicate.pending,
     handlers: {
       startReplacementSale: () => openSale(document.id),
       addFulfillmentRecord: () => setFulfillmentOpen(true),
       issueAllowanceCredit: () => setAllowanceOpen(true),
       emailInvoice: () => setEmailOpen(true),
+      duplicateInvoice: () =>
+        duplicate.duplicate(duplicateInvoiceFromDocument(document), {
+          source: document.id,
+          label: document.doc_number,
+        }),
       copyDocumentId: () => void copyDocumentId(document.id),
       reverseInvoice: onReverse,
     },

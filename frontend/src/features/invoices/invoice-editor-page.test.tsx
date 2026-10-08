@@ -571,7 +571,12 @@ describe("InvoiceEditorPage", () => {
         return json(cableDraft(4))
       if (call.url.endsWith("/api/sales") && call.method === "POST")
         return json(
-          { id: "sale-77", doc_number: "SI-77", party_id: "customer-1" },
+          {
+            id: "sale-77",
+            doc_number: "SI-77",
+            party_id: "customer-1",
+            original_on_account: "24.00",
+          },
           201
         )
       return undefined
@@ -606,10 +611,17 @@ describe("InvoiceEditorPage", () => {
       settlements: [{ method: "on_account", amount: "24.00" }],
     })
     expect(sales[0].body).not.toHaveProperty("transaction_date")
-    expect(screen.getByRole("link", { name: "View invoice" })).toHaveAttribute(
-      "href",
-      "/documents/sale-77"
-    )
+    expect(
+      screen.getByRole("link", { name: "View invoice SI-77" })
+    ).toHaveAttribute("href", "/documents/sale-77")
+    // On account for a customer: Record payment opens Money preselected.
+    expect(
+      screen.getByRole("link", { name: "Record payment" })
+    ).toHaveAttribute("href", "/money?task=customer-payment&party=customer-1")
+    // This role has no delivery capability, so Email is not offered.
+    expect(
+      screen.queryByRole("button", { name: "Email invoice" })
+    ).not.toBeInTheDocument()
     expect(screen.getByRole("link", { name: "New invoice" })).toHaveAttribute(
       "href",
       "/invoices/new"
@@ -685,5 +697,150 @@ describe("InvoiceEditorPage", () => {
     expect(
       screen.getByText(/Fix the lines that need attention/)
     ).toBeInTheDocument()
+  })
+})
+
+describe("InvoiceEditorPage quick wins", () => {
+  it("preselects a customer from the link without saving or asking before leaving", async () => {
+    const store = draftStore()
+    const calls = stubApi((call) => store.handle(call))
+    const user = userEvent.setup()
+    const { router } = renderInvoices("/invoices/new?customer=customer-1")
+    const customer = await screen.findByRole("combobox", { name: "Customer" })
+    await waitFor(() => expect(customer).toHaveValue("Maya Stores"))
+    expect(
+      screen.getByRole("heading", { level: 3, name: "No items yet" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Scan a barcode or IMEI, or search by name.")
+    ).toBeInTheDocument()
+    await router.navigate({ to: "/invoices" })
+    expect(await screen.findByText("Invoices register")).toBeInTheDocument()
+    expect(screen.queryByText("Leave without saving?")).toBeNull()
+    expect(draftWrites(calls, "POST")).toHaveLength(0)
+
+    await router.navigate({
+      to: "/invoices/new",
+      search: { customer: "customer-1" },
+    })
+    await scan(user, "CABLE-BAR")
+    await waitFor(() => expect(draftWrites(calls, "POST")).toHaveLength(1))
+    expect(draftWrites(calls, "POST")[0].body).toMatchObject({
+      content: {
+        party_id: "customer-1",
+        lines: [{ variant_id: "variant-cable", unit_price: "12.00" }],
+      },
+    })
+  })
+
+  it("focuses search with / and Ctrl+K, clears it with Escape, saves with Ctrl+S and reviews with Ctrl+Enter", async () => {
+    const store = draftStore(cableDraft(4))
+    const calls = stubApi((call) => store.handle(call))
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    const memo = await screen.findByLabelText("Internal memo")
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    const search = screen.getByRole("combobox", { name: "Add item" })
+
+    // "/" only acts outside text fields.
+    await user.click(memo)
+    await user.keyboard("/")
+    expect(memo).toHaveValue("Theirs/")
+    expect(search).not.toHaveFocus()
+    await user.keyboard("{Backspace}")
+    ;(document.activeElement as HTMLElement).blur()
+    await user.keyboard("/")
+    expect(search).toHaveFocus()
+    await user.keyboard("zzz")
+    expect(search).toHaveValue("zzz")
+    await user.keyboard("{Escape}")
+    expect(search).toHaveValue("")
+
+    await user.click(memo)
+    await user.keyboard("{Control>}k{/Control}")
+    expect(search).toHaveFocus()
+
+    await user.click(memo)
+    await user.type(memo, " now")
+    const before = draftWrites(calls, "PUT").length
+    await user.keyboard("{Control>}s{/Control}")
+    await waitFor(() =>
+      expect(draftWrites(calls, "PUT").length).toBeGreaterThan(before)
+    )
+    expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
+      content: { memo: "Theirs now" },
+    })
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+
+    await user.keyboard("{Control>}{Enter}{/Control}")
+    expect(
+      await screen.findByRole("dialog", { name: "Review invoice" })
+    ).toBeInTheDocument()
+  })
+
+  it("lists the shortcuts in a desktop help popover", async () => {
+    stubApi(() => undefined)
+    const user = userEvent.setup()
+    renderInvoices("/invoices/new")
+    await user.click(
+      await screen.findByRole("button", { name: "Keyboard shortcuts" })
+    )
+    const help = await screen.findByRole("dialog", {
+      name: "Keyboard shortcuts",
+    })
+    expect(within(help).getByText("Review invoice")).toBeInTheDocument()
+    expect(within(help).getByText("Save now")).toBeInTheDocument()
+    expect(within(help).getByText("Find or scan an item")).toBeInTheDocument()
+  })
+
+  it("duplicates a draft into a new draft without reference or memo", async () => {
+    let copy: InvoiceDraftView | null = null
+    const posts: { content: InvoiceDraftContent }[] = []
+    stubApi((call) => {
+      if (call.url.endsWith("/api/invoice-drafts") && call.method === "POST") {
+        const body = call.body as { content: InvoiceDraftContent }
+        posts.push(body)
+        copy = draftView({
+          id: "draft-2",
+          content: body.content,
+          party_id: body.content.party_id ?? null,
+        })
+        return json(copy, 201)
+      }
+      if (call.url.includes("/api/invoice-drafts/draft-2") && copy)
+        return json(copy)
+      if (call.url.includes("/api/invoice-drafts/draft-1"))
+        return json(cableDraft(4))
+      return undefined
+    })
+    const user = userEvent.setup()
+    const { router } = renderInvoices("/invoices/drafts/draft-1")
+    await screen.findByLabelText("Internal memo")
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    await user.click(screen.getByRole("button", { name: "Actions" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Duplicate draft" })
+    )
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/invoices/drafts/draft-2")
+    )
+    expect(posts).toHaveLength(1)
+    expect(posts[0].content).toMatchObject({
+      party_id: "customer-1",
+      memo: null,
+      customer_reference: null,
+      customer_notes: "Gate 2",
+      lines: [
+        {
+          kind: "accessory",
+          variant_id: "variant-cable",
+          quantity: "2",
+          unit_price: "12.00",
+        },
+      ],
+    })
+    expect(posts[0].content.lines?.[0].client_line_id).not.toBe("line-1")
+    expect(await screen.findByLabelText("Internal memo")).toHaveValue("")
+    expect(screen.getByLabelText("Customer reference (PO)")).toHaveValue("")
   })
 })

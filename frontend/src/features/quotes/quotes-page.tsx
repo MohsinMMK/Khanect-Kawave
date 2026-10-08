@@ -9,6 +9,7 @@ import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
 import { fetchSalesWorkPage } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { SalesWorkPage } from "@/lib/types"
+import { useDuplicateQuote } from "./quote-duplicate"
 import { QuotesBrowser } from "./quotes-browser"
 import type { QuotesSearch } from "./quote-search"
 
@@ -46,6 +47,7 @@ export function QuotesPage({
     if (urlQuery.trim() !== text.trim()) setText(urlQuery)
   }
 
+  const duplicate = useDuplicateQuote()
   const settledSearch = urlQuery.trim()
   const kind = search.type ?? "all"
   const stage = search.stage ?? "all"
@@ -105,6 +107,8 @@ export function QuotesPage({
         onStageFilterChange={(next) =>
           onSearchChange({ stage: next === "all" ? undefined : next })
         }
+        onDuplicate={duplicate.duplicate}
+        duplicating={duplicate.pending}
       />
       <LoadMoreRecords
         hasMore={Boolean(work.hasNextPage)}

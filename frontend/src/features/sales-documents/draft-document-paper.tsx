@@ -139,7 +139,7 @@ export function DraftDocumentPaper({
               record ? `${text.title} ${record.number}` : `${text.title} draft`
             }
             rows={lines}
-            emptyText="No lines yet."
+            emptyText="Items you add appear here."
           />
           {totals ? (
             <PaperTotals

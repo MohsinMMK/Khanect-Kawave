@@ -55,7 +55,10 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
+import { newInvoiceLink } from "@/features/invoices/invoice-links"
+import { newQuoteLink } from "@/features/quotes/quote-links"
 import { QueryGate } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -653,6 +656,9 @@ function PartyAccountPanel({
   )
   const showCustomerAccount = party.is_customer || customerRows.length > 0
   const showSupplierAccount = party.is_supplier || supplierRows.length > 0
+  // Active customers can be invoiced or quoted straight from their profile.
+  const sellToParty = party.is_customer && party.is_active
+  const canArchive = user?.role === "owner" && party.is_active
 
   const actions = (
     <div className="flex shrink-0 items-center gap-2">
@@ -672,39 +678,53 @@ function PartyAccountPanel({
           Edit party
         </span>
       </Button>
-      {user?.role === "owner" ? (
-        party.is_active ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  aria-label="More party actions"
-                />
-              }
-            >
-              <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+      {sellToParty || canArchive ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="More party actions"
+              />
+            }
+          >
+            <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {sellToParty ? (
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  render={<Link {...newInvoiceLink(party.id)} />}
+                >
+                  New invoice
+                </DropdownMenuItem>
+                <DropdownMenuItem render={<Link {...newQuoteLink(party.id)} />}>
+                  New quote
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            ) : null}
+            {sellToParty && canArchive ? <DropdownMenuSeparator /> : null}
+            {canArchive ? (
               <DropdownMenuGroup>
                 <DropdownMenuItem onClick={() => setArchiveOpen(true)}>
                   Archive party
                 </DropdownMenuItem>
               </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={restore.isPending}
-            onClick={() => restore.mutate()}
-          >
-            Restore
-          </Button>
-        )
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+      {user?.role === "owner" && !party.is_active ? (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={restore.isPending}
+          onClick={() => restore.mutate()}
+        >
+          Restore
+        </Button>
       ) : null}
     </div>
   )

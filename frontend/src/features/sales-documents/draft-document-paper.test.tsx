@@ -72,7 +72,7 @@ describe("DraftDocumentPaper", () => {
     )
     expect(screen.getByText("Walk-in customer")).toBeInTheDocument()
     expect(screen.getByText("Number assigned when issued")).toBeInTheDocument()
-    expect(screen.getByText("No lines yet.")).toBeInTheDocument()
+    expect(screen.getByText("Items you add appear here.")).toBeInTheDocument()
     expect(
       screen.getByText("Totals appear when every line has a valid amount.")
     ).toBeInTheDocument()

@@ -44,6 +44,7 @@ import {
   quotePrimaryAction,
   type QuoteActionId,
 } from "./quote-lifecycle"
+import { quoteDuplicateReason, useDuplicateQuote } from "./quote-duplicate"
 import { kindLabel } from "./quote-lines"
 import { QuotePdfDialog } from "./quote-pdf-dialog"
 import { QuoteRevisionPaper } from "./quote-revision-paper"
@@ -147,7 +148,9 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
   const [notice, setNotice] = useState("")
   const [reloadError, setReloadError] = useState<unknown>(null)
   const [reloading, setReloading] = useState(false)
-  const busy = transition.pending || command.pending || reloading
+  const duplicate = useDuplicateQuote()
+  const busy =
+    transition.pending || command.pending || reloading || duplicate.pending
 
   async function reloadWork() {
     const latest = await fetchSalesWorkItem(work.id)
@@ -252,6 +255,17 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
                   variant: action.destructive ? "destructive" : undefined,
                   onSelect: () => runAction(action.id),
                 })),
+              },
+              {
+                id: "copy",
+                actions: [
+                  {
+                    id: "duplicate",
+                    label: "Duplicate quote",
+                    disabledReason: quoteDuplicateReason(work),
+                    onSelect: () => duplicate.duplicate(work),
+                  },
+                ],
               },
             ]}
           />

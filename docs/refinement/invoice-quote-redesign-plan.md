@@ -131,6 +131,8 @@ Owner feedback after trying round 1: it works but is not refined; some UI and fe
 | R2-FF | Summary cards, activity, reminders, public invoice page UI | R2-BB |
 | R2-FE | Editor due date/terms and line discounts | R2-BC |
 
+R2-FQ (frontend only, existing APIs): Duplicate as new invoice / Duplicate draft / Duplicate quote (device lines never copied), New invoice and New quote in an active customer's profile menu, View / Print / Email / Record payment after posting (invoice review and Convert to invoice), editor shortcuts (`/`, Ctrl/⌘+K, Ctrl/⌘+Enter, Ctrl/⌘+S, Escape) with a desktop help popover, and first-run empty states. Rules live in [DESIGN.md](../../DESIGN.md) Invoices, Quotes and Parties. Copied prices rely on draft rehydration for confirmation; quote duplicates keep captured prices and are rechecked at issue/acceptance.
+
 ## Deferred
 
 Payment-state filters before paging and summary-card aggregates; full versus partial return state; draft retention/purge; shop logo; staff alerts for declined quotes; customer reference in register search; recurring or scheduled invoices.
