@@ -10,13 +10,21 @@ import {
 import type { DocumentTemplate, DocumentIdentity } from "@/lib/render-document"
 
 import { MoneyText } from "@/components/money-text"
+import {
+  PaperDateFacts,
+  PaperHeader,
+  PaperHeading,
+  PaperItemsTable,
+  PaperMeta,
+  PaperTotals,
+  type PaperHeadingLevel,
+} from "@/features/sales-documents/paper-parts"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
-import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
 import { moneyEqual } from "@/lib/money"
 import { documentDateFacts } from "@/lib/render-document-dates"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DocumentView } from "@/lib/types"
-import { invoiceDisplayLines } from "./invoice-lines"
+import { invoicePaperRows } from "./invoice-lines"
 
 export type InvoicePaper = "a4" | "a5" | "thermal"
 
@@ -28,6 +36,11 @@ export type CustomerInvoiceProps = {
   defaults?: { template: DocumentTemplate; paper: InvoicePaper }
   /** Device-local defaults, scoped by server-authorized business and staff. */
   preferenceScope?: string
+  /**
+   * Level of the paper's issuer heading. Embedded previews pass 2 so the page
+   * keeps a single level-one heading; section headings follow one level down.
+   */
+  headingLevel?: PaperHeadingLevel
 }
 
 export function InvoiceItems({
@@ -36,87 +49,19 @@ export function InvoiceItems({
   const documentNumber =
     document.render_document?.document_number ?? document.doc_number
   const totals = invoiceTotals(document)
-  const items = invoiceDisplayLines(document)
   return (
     <div className="invoice-items">
-      <table>
-        <caption className="sr-only">Invoice items</caption>
-        <thead>
-          <tr className="invoice-repeat-reference">
-            <th colSpan={2}>Invoice {documentNumber}</th>
-          </tr>
-          <tr>
-            <th scope="col">Item / quantity</th>
-            <th scope="col">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.length === 0 ? (
-            <tr>
-              <td colSpan={2}>No item lines recorded.</td>
-            </tr>
-          ) : (
-            items.map((line) => {
-              const identity = lineIdentityLines(line)
-              return (
-                <tr key={line.line_no}>
-                  <td>
-                    <strong dir="auto">
-                      {identity[0] || staffLabel(line.line_kind)}
-                    </strong>
-                    {identity.slice(1).map((part, index) => (
-                      <span
-                        className="invoice-item-identity"
-                        dir="auto"
-                        key={`${index}-${part}`}
-                      >
-                        {part}
-                      </span>
-                    ))}
-                    <span className="invoice-item-price" dir="ltr">
-                      {lineQuantityLabel(line).replace(/\.0+(?=\s|$)/, "")} ×{" "}
-                      <MoneyText value={line.unit_price} />
-                    </span>
-                    {line.pricing ? (
-                      <span className="invoice-item-identity no-print">
-                        Price source: {line.pricing.source_label}
-                        {line.pricing.overridden ? " · override" : ""}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td>
-                    <MoneyText value={line.line_amount} />
-                  </td>
-                </tr>
-              )
-            })
-          )}
-        </tbody>
-      </table>
-      <dl className="invoice-item-totals">
-        {!moneyEqual(totals.discount, "0.00") && (
-          <>
-            <div>
-              <dt>Subtotal</dt>
-              <dd>
-                <MoneyText value={totals.subtotal} />
-              </dd>
-            </div>
-            <div>
-              <dt>Discount</dt>
-              <dd>
-                <MoneyText value={totals.discount} />
-              </dd>
-            </div>
-          </>
-        )}
-        <div className="invoice-item-total">
-          <dt>Total</dt>
-          <dd>
-            <MoneyText value={totals.total} />
-          </dd>
-        </div>
-      </dl>
+      <PaperItemsTable
+        caption="Invoice items"
+        reference={`Invoice ${documentNumber}`}
+        rows={invoicePaperRows(document)}
+        emptyText="No item lines recorded."
+      />
+      <PaperTotals
+        subtotal={totals.subtotal}
+        discount={totals.discount}
+        total={totals.total}
+      />
     </div>
   )
 }
@@ -127,6 +72,7 @@ export function CustomerInvoice({
   partyName,
   shopName,
   template = "detailed",
+  headingLevel = 1,
 }: CustomerInvoiceProps) {
   const documentNumber =
     document.render_document?.document_number ?? document.doc_number
@@ -138,30 +84,22 @@ export function CustomerInvoice({
   )
   return (
     <article className="customer-invoice" aria-label="Customer invoice">
-      <header className="invoice-paper-header">
-        <h1 dir="auto">{invoiceIssuerName(document, shopName)}</h1>
-        <div>
-          <h2>{template === "simple" ? "Receipt" : "Invoice"}</h2>
-          <p dir="auto">{documentNumber}</p>
-        </div>
-      </header>
-      <div className="invoice-paper-meta">
-        <div>
-          <span>{invoiceCustomerLabel(document)}</span>
-          <strong dir="auto">{invoiceCustomerName(document, partyName)}</strong>
-        </div>
-        <div>
-          <span>Transaction date</span>
-          <strong>
-            <bdi>{dates.transactionDate}</bdi>
-          </strong>
-          <span>{dates.transactionDateNote}</span>
-          <span>Recorded at (Qatar)</span>
-          <strong>
-            <bdi>{dates.recordedAt}</bdi>
-          </strong>
-        </div>
-      </div>
+      <PaperHeader
+        issuerName={invoiceIssuerName(document, shopName)}
+        title={template === "simple" ? "Receipt" : "Invoice"}
+        documentNumber={documentNumber}
+        headingLevel={headingLevel}
+      />
+      <PaperMeta
+        customerLabel={invoiceCustomerLabel(document)}
+        customerName={invoiceCustomerName(document, partyName)}
+      >
+        <PaperDateFacts
+          transactionDate={dates.transactionDate}
+          transactionDateNote={dates.transactionDateNote}
+          recordedAt={dates.recordedAt}
+        />
+      </PaperMeta>
       <p className="invoice-paper-note">{invoiceIdentityNote(document)}</p>
       {template === "detailed" && document.render_document ? (
         <InvoiceSnapshotDetails document={document} />
@@ -176,7 +114,7 @@ export function CustomerInvoice({
           className="invoice-paper-payments"
           aria-label="Payment summary"
         >
-          <h2>Payment summary</h2>
+          <PaperHeading level={headingLevel + 1}>Payment summary</PaperHeading>
           <p dir="auto" className="invoice-paper-total-label">
             Invoice total
           </p>
@@ -214,7 +152,7 @@ export function CustomerInvoice({
           </p>
         </section>
         <section className="invoice-paper-items" aria-label="Purchased items">
-          <h2>Items</h2>
+          <PaperHeading level={headingLevel + 1}>Items</PaperHeading>
           <InvoiceItems document={document} />
           <p dir="auto" className="invoice-paper-note">
             {invoiceTaxNote(document)}

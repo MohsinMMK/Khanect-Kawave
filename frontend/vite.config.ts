@@ -243,6 +243,9 @@ export default defineConfig({
             "mobile-section-dock__label-short",
             "mobile-section-dock__tab",
             "mobile-section-dock__tabs",
+            "paper-preview-canvas",
+            "paper-preview-frame",
+            "paper-preview-sheet",
             "sales-invoice",
             // The installed shadcn Sonner wrapper uses this root class hook.
             "toaster",

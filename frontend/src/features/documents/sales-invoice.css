@@ -443,7 +443,8 @@
   margin: 0;
 }
 .customer-invoice h1,
-.customer-invoice h2 {
+.customer-invoice h2,
+.customer-invoice h3 {
   font-family: "Montserrat Variable", sans-serif;
   font-weight: 650;
   line-height: 1.3;
@@ -452,8 +453,14 @@
   font-size: 21pt;
   overflow-wrap: anywhere;
 }
-.customer-invoice h2 {
+.customer-invoice h2,
+.customer-invoice h3 {
   font-size: 11pt;
+}
+/* Embedded previews (headingLevel 2+) keep the issuer's paper size. */
+.customer-invoice .invoice-paper-header > :is(h2, h3):first-child {
+  font-size: 21pt;
+  overflow-wrap: anywhere;
 }
 .invoice-paper-header {
   display: flex;
@@ -511,7 +518,7 @@
   border-inline-end: 0.5pt solid #bbb;
   padding-inline-end: 7mm;
 }
-.invoice-paper-columns h2 {
+.invoice-paper-columns :is(h2, h3) {
   border-bottom: 0.5pt solid #bbb;
   padding-bottom: 5mm;
   margin-bottom: 5mm;

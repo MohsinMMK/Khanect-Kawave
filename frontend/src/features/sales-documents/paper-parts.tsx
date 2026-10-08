@@ -1,0 +1,230 @@
+/**
+ * Presentational parts of the customer document paper, shared by the posted
+ * `CustomerInvoice` and unposted draft previews. They render the exact markup
+ * styled by `features/documents/sales-invoice.css`; callers supply already
+ * resolved labels and amounts.
+ */
+import type { ReactNode } from "react"
+import { MoneyText } from "@/components/money-text"
+import { moneyEqual } from "@/lib/money"
+
+/** Level of the issuer heading; section headings sit one level below it. */
+export type PaperHeadingLevel = 1 | 2 | 3
+
+/** Paper heading at an explicit level (h1–h4). */
+export function PaperHeading({
+  level,
+  dir,
+  children,
+}: {
+  level: number
+  dir?: "auto"
+  children: ReactNode
+}) {
+  if (level <= 1) return <h1 dir={dir}>{children}</h1>
+  if (level === 2) return <h2 dir={dir}>{children}</h2>
+  if (level === 3) return <h3 dir={dir}>{children}</h3>
+  return <h4 dir={dir}>{children}</h4>
+}
+
+export function PaperHeader({
+  issuerName,
+  title,
+  documentNumber,
+  headingLevel = 1,
+}: {
+  issuerName: string
+  title: string
+  documentNumber: ReactNode
+  headingLevel?: PaperHeadingLevel
+}) {
+  return (
+    <header className="invoice-paper-header">
+      <PaperHeading level={headingLevel} dir="auto">
+        {issuerName}
+      </PaperHeading>
+      <div>
+        <PaperHeading level={headingLevel + 1}>{title}</PaperHeading>
+        <p dir="auto">{documentNumber}</p>
+      </div>
+    </header>
+  )
+}
+
+/** Customer fact followed by any further meta blocks (dates, reference). */
+export function PaperMeta({
+  customerLabel,
+  customerName,
+  children,
+}: {
+  customerLabel: string
+  customerName: string
+  children?: ReactNode
+}) {
+  return (
+    <div className="invoice-paper-meta">
+      <div>
+        <span>{customerLabel}</span>
+        <strong dir="auto">{customerName}</strong>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/** Effective transaction date and actual recorded time of a posted document. */
+export function PaperDateFacts({
+  transactionDate,
+  transactionDateNote,
+  recordedAt,
+}: {
+  transactionDate: string
+  transactionDateNote: string
+  recordedAt: string
+}) {
+  return (
+    <div>
+      <span>Transaction date</span>
+      <strong>
+        <bdi>{transactionDate}</bdi>
+      </strong>
+      <span>{transactionDateNote}</span>
+      <span>Recorded at (Qatar)</span>
+      <strong>
+        <bdi>{recordedAt}</bdi>
+      </strong>
+    </div>
+  )
+}
+
+/** One labelled meta block, for example a draft's number or reference. */
+export function PaperMetaFact({
+  label,
+  value,
+  note,
+}: {
+  label: string
+  value: ReactNode
+  note?: string
+}) {
+  return (
+    <div>
+      <span>{label}</span>
+      <strong dir="auto">{value}</strong>
+      {note ? <span>{note}</span> : null}
+    </div>
+  )
+}
+
+export type PaperItemRow = {
+  key: string | number
+  title: string
+  /** Secondary identity lines such as variant, SKU and device identifiers. */
+  identity: readonly string[]
+  /** Quantity with unit, e.g. "3 pc". */
+  quantityLabel: string
+  unitPrice: string
+  /** Line amount, or null when it cannot be computed yet. */
+  amount: string | null
+  /** Staff-only note hidden on paper, e.g. the price source. */
+  screenNote?: string
+}
+
+export function PaperItemsTable({
+  caption,
+  reference,
+  rows,
+  emptyText,
+}: {
+  caption: string
+  /** Repeated on every printed page, e.g. "Invoice SI-1". */
+  reference: ReactNode
+  rows: readonly PaperItemRow[]
+  emptyText: string
+}) {
+  return (
+    <table>
+      <caption className="sr-only">{caption}</caption>
+      <thead>
+        <tr className="invoice-repeat-reference">
+          <th colSpan={2}>{reference}</th>
+        </tr>
+        <tr>
+          <th scope="col">Item / quantity</th>
+          <th scope="col">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.length === 0 ? (
+          <tr>
+            <td colSpan={2}>{emptyText}</td>
+          </tr>
+        ) : (
+          rows.map((row) => (
+            <tr key={row.key}>
+              <td>
+                <strong dir="auto">{row.title}</strong>
+                {row.identity.map((part, index) => (
+                  <span
+                    className="invoice-item-identity"
+                    dir="auto"
+                    key={`${index}-${part}`}
+                  >
+                    {part}
+                  </span>
+                ))}
+                <span className="invoice-item-price" dir="ltr">
+                  {row.quantityLabel} × <MoneyText value={row.unitPrice} />
+                </span>
+                {row.screenNote ? (
+                  <span className="invoice-item-identity no-print">
+                    {row.screenNote}
+                  </span>
+                ) : null}
+              </td>
+              <td>{row.amount ? <MoneyText value={row.amount} /> : "—"}</td>
+            </tr>
+          ))
+        )}
+      </tbody>
+    </table>
+  )
+}
+
+/** Subtotal and discount appear only when a discount applies. */
+export function PaperTotals({
+  subtotal,
+  discount,
+  total,
+}: {
+  subtotal: string
+  discount: string
+  total: string
+}) {
+  return (
+    <dl className="invoice-item-totals">
+      {!moneyEqual(discount, "0.00") && (
+        <>
+          <div>
+            <dt>Subtotal</dt>
+            <dd>
+              <MoneyText value={subtotal} />
+            </dd>
+          </div>
+          <div>
+            <dt>Discount</dt>
+            <dd>
+              <MoneyText value={discount} />
+            </dd>
+          </div>
+        </>
+      )}
+      <div className="invoice-item-total">
+        <dt>Total</dt>
+        <dd>
+          <MoneyText value={total} />
+        </dd>
+      </div>
+    </dl>
+  )
+}

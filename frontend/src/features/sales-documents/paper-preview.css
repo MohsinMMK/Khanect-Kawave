@@ -1,0 +1,33 @@
+/*
+ * Live paper preview for document editors. The paper keeps its real A4
+ * width (from .invoice-paper) and is scaled down to the pane through
+ * --paper-preview-scale, which PaperPreview measures with a ResizeObserver.
+ */
+.paper-preview-canvas {
+  min-width: 0;
+  overflow: hidden;
+  padding: 1rem;
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+.paper-preview-frame {
+  width: var(--paper-preview-frame-width, auto);
+  height: var(--paper-preview-frame-height, auto);
+  margin-inline: auto;
+  overflow: hidden;
+}
+.paper-preview-sheet {
+  margin: 0;
+  border: 1px solid var(--border);
+  box-shadow: none;
+  transform: scale(var(--paper-preview-scale, 1));
+  transform-origin: top left;
+}
+[dir="rtl"] .paper-preview-sheet {
+  transform-origin: top right;
+}
+@media print {
+  .paper-preview-canvas {
+    display: none !important;
+  }
+}
