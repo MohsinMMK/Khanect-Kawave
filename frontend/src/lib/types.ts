@@ -908,6 +908,14 @@ export type SettlementView = {
   cash_session_id: string | null
 }
 
+/** Live receivable state of a register row (`payment_state`). */
+export type DocumentPaymentState =
+  | "paid"
+  | "partially_paid"
+  | "unpaid"
+  | "overdue"
+  | "not_applicable"
+
 export type DocumentSummary = {
   id: string
   doc_type: string
@@ -915,16 +923,42 @@ export type DocumentSummary = {
   doc_number: string
   party_id: string | null
   party_name: string | null
+  /**
+   * Where `party_name` came from: frozen at issue, the current profile as a
+   * fallback, or `not_applicable` without a party.
+   */
+  party_name_provenance?:
+    | "recorded_at_issue"
+    | "current_profile_fallback"
+    | "not_applicable"
   originating_document_id: string | null
   total: string
   item_count: number
   posted_at: string | null
+  /** Effective Qatar business date (`YYYY-MM-DD`), recorded or legacy. */
+  transaction_date?: string | null
+  transaction_date_source?: string | null
+  transaction_sequence?: number | null
   search_text: string
+  /**
+   * Live open receivable for a sale (`"0.00"` when settled or never on
+   * account); `null` for every other document type.
+   */
+  outstanding_amount: string | null
+  /** Earliest receivable due date (`YYYY-MM-DD`) of an on-account sale. */
+  due_on: string | null
+  payment_state: DocumentPaymentState
+  /** A posted reversal references this document (or its status is reversed). */
+  reversed: boolean
+  /** At least one posted sale return references this sale. */
+  has_returns: boolean
 }
 
 export type DocumentPage = {
   rows: DocumentSummary[]
   has_more: boolean
+  /** Asia/Qatar business date used to classify overdue rows on this page. */
+  business_date?: string
 }
 
 export type DocumentListRow = {

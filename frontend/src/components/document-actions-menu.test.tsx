@@ -138,6 +138,23 @@ describe("DocumentActionsMenu", () => {
     ).toBeInTheDocument()
   })
 
+  it("names the row trigger after its record and keeps it icon-only", async () => {
+    const user = userEvent.setup()
+    render(
+      <DocumentActionsMenu
+        groups={groups()}
+        trigger="row"
+        label="Actions for SI-1"
+      />
+    )
+    const trigger = screen.getByRole("button", { name: "Actions for SI-1" })
+    expect(trigger).toHaveTextContent("")
+    await user.click(trigger)
+    expect(
+      await screen.findByRole("menuitem", { name: "Duplicate" })
+    ).toBeInTheDocument()
+  })
+
   it("renders nothing without actions", () => {
     const { container } = render(<DocumentActionsMenu groups={[]} />)
     expect(container).toBeEmptyDOMElement()

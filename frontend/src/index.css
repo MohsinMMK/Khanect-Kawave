@@ -299,14 +299,6 @@ body {
   }
 }
 
-@media (min-width: 640px) {
-  .sales-invoice-columns {
-    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) 3rem minmax(
-        6rem,
-        1fr
-      );
-  }
-}
 .purchase-detail-pane {
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
@@ -376,50 +368,11 @@ body {
   .purchase-reader-layout {
     display: none;
   }
-  .sales-receipt,
   .purchase-receipt {
     border: 0;
     color: black;
     background: white;
     padding: 0;
-  }
-  body:has(.sales-receipt) #main,
-  body:has(.sales-receipt) [data-slot="sheet-overlay"],
-  body:has(.sales-receipt) [data-slot="drawer-overlay"],
-  body:has(.sales-receipt) [data-slot="sheet-header"],
-  body:has(.sales-receipt) [data-slot="drawer-header"],
-  body:has(.sales-receipt) [data-slot="sheet-footer"],
-  body:has(.sales-receipt) [data-slot="drawer-footer"],
-  body:has(.sales-receipt) [data-slot="sheet-close"] {
-    display: none !important;
-  }
-  body:has(.sales-receipt) [data-slot="sheet-content"],
-  body:has(.sales-receipt) [data-slot="drawer-viewport"],
-  body:has(.sales-receipt) [data-slot="drawer-popup"] {
-    position: static !important;
-    width: 100% !important;
-    max-width: none !important;
-    height: auto !important;
-    max-height: none !important;
-    overflow: visible !important;
-    border: 0 !important;
-    box-shadow: none !important;
-    transform: none !important;
-  }
-  body:has(.sales-receipt) [data-slot="form-sheet-body"] {
-    overflow: visible !important;
-    padding: 0 !important;
-  }
-  body:has(.sales-receipt) .sales-receipt h2.sr-only {
-    position: static;
-    width: auto;
-    height: auto;
-    margin: 0 0 1rem;
-    overflow: visible;
-    clip: auto;
-    white-space: normal;
-    font-size: 1.25rem;
-    font-weight: 600;
   }
   .purchase-screen-receipt,
   body:has(.purchase-browser) [data-slot="page-header"] {
@@ -449,8 +402,6 @@ body {
   .purchase-print-receipt [role="img"] {
     width: 4.5rem;
   }
-  body:has(.sales-browser) header[role="banner"],
-  body:has(.sales-browser) [data-slot="drawer-backdrop"],
   body:has(.purchase-browser) header[role="banner"],
   body:has(.purchase-browser) [data-slot="drawer-backdrop"] {
     display: none !important;

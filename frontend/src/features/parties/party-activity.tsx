@@ -3,6 +3,7 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
+import { PaymentStatusBadge } from "@/components/document-status-badges"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
@@ -68,12 +69,20 @@ export function PartyActivity({
                     <span className="mt-0.5 block text-xs text-foreground/65">
                       {staffLabel(document.doc_type)} ·{" "}
                       {formatPostedOn(document.posted_at)}
-                      {document.status === "reversed" ? " · Reversed" : ""}
+                      {document.status === "reversed" || document.reversed
+                        ? " · Reversed"
+                        : ""}
                     </span>
                   </span>
                   {GOODS_DOCUMENTS.has(document.doc_type) ? (
-                    <span className="shrink-0 font-medium tabular-nums">
-                      <MoneyText value={document.total} />
+                    <span className="flex shrink-0 items-center gap-2">
+                      {document.doc_type === "sale" &&
+                      document.payment_state ? (
+                        <PaymentStatusBadge state={document.payment_state} />
+                      ) : null}
+                      <span className="font-medium tabular-nums">
+                        <MoneyText value={document.total} />
+                      </span>
                     </span>
                   ) : null}
                 </Link>

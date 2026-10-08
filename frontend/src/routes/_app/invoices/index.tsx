@@ -1,11 +1,12 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
+import { InvoicesPage } from "@/features/invoices/invoices-page"
 import {
-  SalesWorkspace,
+  validateInvoicesSearch,
   type InvoicesSearch,
-} from "@/features/sales/sales-workspace"
+} from "@/features/invoices/invoice-search"
 import { prefetchDocumentRegisters } from "@/lib/prefetch"
-import { optionalSearchText, useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**
  * `/invoices`: the sales invoice and return register. Defaults stay out of
@@ -13,12 +14,7 @@ import { optionalSearchText, useBatchedSearchPatch } from "@/lib/route-search"
  */
 export const Route = createFileRoute("/_app/invoices/")({
   loader: ({ context }) => prefetchDocumentRegisters(context.queryClient),
-  validateSearch: (search: Record<string, unknown>): InvoicesSearch => ({
-    tab: search.tab === "returns" ? "returns" : undefined,
-    q: optionalSearchText(search.q),
-    date: search.date === "today" ? "today" : undefined,
-    returnFor: optionalSearchText(search.returnFor),
-  }),
+  validateSearch: validateInvoicesSearch,
   component: InvoicesRoute,
 })
 
@@ -32,5 +28,5 @@ function InvoicesRoute() {
         replace: true,
       })
   )
-  return <SalesWorkspace search={search} onSearchChange={writeSearch} />
+  return <InvoicesPage search={search} onSearchChange={writeSearch} />
 }

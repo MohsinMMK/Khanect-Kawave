@@ -12,18 +12,12 @@ import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { SalesWorkspace, type InvoicesSearch } from "./sales-workspace"
+import { SaleReturnSheet } from "@/features/invoices/sale-return-sheet"
 import {
   unrecordedLineIdentity,
   type DocumentLineView,
-  type DocumentListRow,
   type PricingSnapshot,
 } from "@/lib/types"
-
-const saleAction = vi.hoisted(() => ({ open: vi.fn() }))
-vi.mock("@/features/sell/use-new-sale", () => ({
-  useNewSale: () => ({ openSale: saleAction.open, warmSale: vi.fn() }),
-}))
 
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
@@ -33,12 +27,6 @@ vi.mock("@/lib/auth", () => ({
     login: vi.fn(),
     logout: vi.fn(),
   }),
-}))
-
-vi.mock("@/components/ui/sidebar", () => ({
-  SidebarTrigger: ({ className }: { className?: string }) => (
-    <button type="button" className={className} aria-label="Toggle Sidebar" />
-  ),
 }))
 
 afterEach(() => {
@@ -98,49 +86,28 @@ const sale = {
   settlements: [],
 }
 
-function renderSales(path = "/invoices") {
+type ReturnSearch = { returnFor?: string }
+
+/**
+ * Mounts the return sheet the way the Invoices register does: `returnFor` in
+ * the URL opens it and closing removes the key.
+ */
+function renderReturn(originalId: string = sale.id) {
+  // Serve linked return history from the stubbed legacy return list.
   const legacyFetch = globalThis.fetch
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input)
-      if (url.includes("/api/documents/page?")) {
-        const params = new URL(url, "http://localhost").searchParams
-        const scope = params.get("scope") ?? "sale"
-        const response = await legacyFetch(
-          `/api/documents?doc_type=${scope}`,
-          init
-        )
-        const rows = (await response.json()) as DocumentListRow[]
-        const search = (params.get("search") ?? "").toLowerCase()
-        const matched = rows.filter((row) =>
-          [
-            row.doc_number,
-            row.party_name ??
-              (row.party_id ? "QA Customer" : "Walk-in customer"),
-            row.search_text ?? "",
-          ]
-            .join(" ")
-            .toLowerCase()
-            .includes(search)
-        )
-        matched.sort((left, right) =>
-          (right.posted_at ?? "").localeCompare(left.posted_at ?? "")
-        )
-        const offset = Number(params.get("offset") ?? 0)
-        const limit = Number(params.get("limit") ?? 50)
-        return json({
-          rows: matched.slice(offset, offset + limit),
-          has_more: matched.length > offset + limit,
-        })
-      }
       const originMatch = url.match(/\/api\/documents\/([^/]+)\/returns$/)
       if (originMatch) {
         const response = await legacyFetch(
           "/api/documents?doc_type=sale_return",
           init
         )
-        const rows = (await response.json()) as DocumentListRow[]
+        const rows = (await response.json()) as {
+          originating_document_id: string | null
+        }[]
         return json(
           rows.filter((row) => row.originating_document_id === originMatch[1])
         )
@@ -158,28 +125,21 @@ function renderSales(path = "/invoices") {
       </QueryClientProvider>
     ),
   })
-  const salesRoute = createRoute({
+  const invoicesRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/invoices",
-    validateSearch: (search: Record<string, unknown>): InvoicesSearch => ({
-      tab: search.tab === "returns" ? "returns" : undefined,
-      q: typeof search.q === "string" ? search.q : undefined,
-      date: search.date === "today" ? "today" : undefined,
+    validateSearch: (search: Record<string, unknown>): ReturnSearch => ({
       returnFor:
         typeof search.returnFor === "string" ? search.returnFor : undefined,
     }),
-    component: function InvoicesFixture() {
-      const search = salesRoute.useSearch()
+    component: function ReturnFixture() {
+      const search: ReturnSearch = invoicesRoute.useSearch()
       const navigate = useNavigate()
       return (
-        <SalesWorkspace
-          search={search}
-          onSearchChange={(patch) =>
-            void navigate({
-              to: "/invoices",
-              search: (previous: InvoicesSearch) => ({ ...previous, ...patch }),
-              replace: true,
-            })
+        <SaleReturnSheet
+          originalId={search.returnFor}
+          onClose={() =>
+            void navigate({ to: "/invoices", search: {}, replace: true })
           }
         />
       )
@@ -191,8 +151,10 @@ function renderSales(path = "/invoices") {
     component: () => <p>Document page</p>,
   })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([salesRoute, documentRoute]),
-    history: createMemoryHistory({ initialEntries: [path] }),
+    routeTree: rootRoute.addChildren([invoicesRoute, documentRoute]),
+    history: createMemoryHistory({
+      initialEntries: [`/invoices?returnFor=${encodeURIComponent(originalId)}`],
+    }),
   })
   return {
     ...render(<RouterProvider router={router} />),
@@ -351,8 +313,6 @@ function stubReturnFlow(
 }
 
 async function openReturn(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "View SI-1" }))
-  await user.click(await screen.findByRole("button", { name: "Start return" }))
   await user.click(await screen.findByLabelText("Period"))
   await user.click(await screen.findByRole("option", { name: /QA September/ }))
 }
@@ -370,7 +330,7 @@ function assertOnlyPreviewPosts(
   ).toBe(true)
 }
 
-describe("SalesWorkspace", () => {
+describe("SaleReturnSheet", () => {
   it("returns frozen device, accessory and service identities with original quantities and IDs after live corrections", async () => {
     const original = frozenReturnSale()
     const prior = {
@@ -387,7 +347,7 @@ describe("SalesWorkspace", () => {
       prior,
     ])
     const user = userEvent.setup()
-    renderSales()
+    renderReturn()
     await openReturn(user)
     const device = await screen.findByRole("checkbox", {
       name: /OLD-PHONE · Original phone 128GB · 000123456789012 \/ 000123456789013 \/ OLD-SERIAL \(Original maker\)/,
@@ -447,7 +407,7 @@ describe("SalesWorkspace", () => {
     }))
     const { requests } = stubReturnFlow(original)
     const user = userEvent.setup()
-    renderSales()
+    renderReturn()
     await openReturn(user)
     expect(
       await screen.findByRole("checkbox", {
@@ -492,7 +452,7 @@ describe("SalesWorkspace", () => {
       }))
       const { requests } = stubReturnFlow(original)
       const user = userEvent.setup()
-      renderSales()
+      renderReturn()
       await openReturn(user)
       expect(
         await screen.findByRole("checkbox", {
@@ -549,7 +509,7 @@ describe("SalesWorkspace", () => {
       }
     )
     const user = userEvent.setup()
-    renderSales()
+    renderReturn()
     await openReturn(user)
     const service = await screen.findByRole("checkbox", {
       name: "Original setup remaining 1.0000",
@@ -623,7 +583,7 @@ describe("SalesWorkspace", () => {
       return json({ gross: "50.00", net: "0.00", allocation_mode: "line" })
     })
     const user = userEvent.setup()
-    const { queryClient } = renderSales()
+    const { queryClient } = renderReturn()
     await openReturn(user)
     await user.click(
       await screen.findByRole("checkbox", {
@@ -717,7 +677,7 @@ describe("SalesWorkspace", () => {
           : json({ gross: "50.00", net: "37.51", allocation_mode: "line" })
       })
       const user = userEvent.setup()
-      const { queryClient } = renderSales()
+      const { queryClient } = renderReturn()
       await openReturn(user)
       await user.click(
         await screen.findByRole("checkbox", {
@@ -771,121 +731,6 @@ describe("SalesWorkspace", () => {
       expect(previewAttempts).toBe(3)
     }
   )
-
-  it("loads invoices past the first document page", async () => {
-    const invoices = Array.from({ length: 55 }, (_, index) => ({
-      ...sale,
-      id: `sale-${index + 1}`,
-      doc_number: `SI-${String(index + 1).padStart(3, "0")}`,
-      posted_at: new Date(Date.UTC(2026, 8, 1, 0, 0, index + 1)).toISOString(),
-    }))
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        const url = String(input)
-        if (url.includes("/api/documents?doc_type=sale")) return json(invoices)
-        if (url.endsWith("/api/parties")) return json([])
-        return json([])
-      })
-    )
-    renderSales()
-    expect(
-      await screen.findByRole("button", { name: "View SI-055" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "View SI-001" })
-    ).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: "Load more" }))
-    expect(
-      await screen.findByRole("button", { name: "View SI-001" })
-    ).toBeInTheDocument()
-  })
-
-  it("searches customers, opens receipts on demand, and keeps return steps in a drawer", async () => {
-    const second = {
-      ...sale,
-      id: "sale-two",
-      doc_number: "SI-2",
-      party_id: null,
-    }
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        if (url.includes("doc_type=sale_return")) return json([])
-        if (url.includes("doc_type=sale")) return json([sale, second])
-        if (url.endsWith("/parties"))
-          return json([
-            {
-              id: "cust1",
-              display_name: "QA Customer",
-              is_customer: true,
-              is_supplier: false,
-              is_active: true,
-              notes: "",
-            },
-          ])
-        if (url.endsWith(`/documents/${sale.id}`)) return json(sale)
-        return json([])
-      })
-    )
-    renderSales()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("button", { name: "View SI-1" }))
-    expect(
-      screen.getByRole("region", { name: "Receipt SI-1" })
-    ).toBeInTheDocument()
-    await user.keyboard("{Escape}")
-    await user.type(
-      screen.getByRole("textbox", { name: "Search invoices or customers" }),
-      "walk-in"
-    )
-    expect(
-      screen.queryByRole("button", { name: "View SI-1" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("region", { name: "Receipt SI-2" })
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "View SI-2" }))
-    expect(
-      screen.getByRole("region", { name: "Receipt SI-2" })
-    ).toBeInTheDocument()
-    await user.keyboard("{Escape}")
-    await user.clear(
-      screen.getByRole("textbox", { name: "Search invoices or customers" })
-    )
-    await user.type(
-      screen.getByRole("textbox", { name: "Search invoices or customers" }),
-      "missing"
-    )
-    expect(screen.getByText("No matching records")).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Start return" })
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Clear filters" }))
-    await user.click(screen.getByRole("button", { name: "View SI-1" }))
-    await user.click(screen.getByRole("button", { name: "Start return" }))
-    expect(
-      screen.getByRole("region", { name: "Invoice list", hidden: true })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("dialog", { name: "Return for SI-1" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", { name: "Choose return items" })
-    ).toBeInTheDocument()
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { name: "Choose return items" })
-      ).toHaveFocus()
-    )
-    expect(
-      screen.queryByRole("heading", { name: "Refund details" })
-    ).not.toBeInTheDocument()
-    await user.keyboard("{Escape}")
-    expect(
-      screen.getByRole("textbox", { name: "Search invoices or customers" })
-    ).toBeInTheDocument()
-  })
 
   it("picks original invoice labels and retries the same return key", async () => {
     const keys: string[] = []
@@ -990,15 +835,13 @@ describe("SalesWorkspace", () => {
       })
     )
     const user = userEvent.setup()
-    renderSales()
-    await user.click(await screen.findByRole("button", { name: "View SI-1" }))
-    await user.click(
-      await screen.findByRole("button", { name: "Start return" })
-    )
+    renderReturn(sale.id)
+    expect(
+      await screen.findByRole("button", { name: "Continue" })
+    ).toBeDisabled()
     expect(
       screen.queryByRole("button", { name: /Post.*return/ })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(keys).toHaveLength(0)
     const origin = await screen.findByLabelText("Original invoice")
     await user.click(origin)
@@ -1108,11 +951,7 @@ describe("SalesWorkspace", () => {
       })
     )
     const user = userEvent.setup()
-    renderSales()
-    await user.click(await screen.findByRole("button", { name: "View SI-1" }))
-    await user.click(
-      await screen.findByRole("button", { name: "Start return" })
-    )
+    renderReturn(sale.id)
     await user.click(await screen.findByLabelText("Original invoice"))
     await user.click(
       await screen.findByRole("option", { name: /SI-1 · QA Customer/ })
@@ -1179,11 +1018,7 @@ describe("SalesWorkspace", () => {
       })
     )
     const user = userEvent.setup()
-    renderSales()
-    await user.click(await screen.findByRole("button", { name: "View SI-1" }))
-    await user.click(
-      await screen.findByRole("button", { name: "Start return" })
-    )
+    renderReturn(sale.id)
     await user.click(await screen.findByLabelText("Original invoice"))
     await user.click(
       await screen.findByRole("option", { name: /SI-1 · QA Customer/ })
@@ -1298,11 +1133,7 @@ describe("SalesWorkspace", () => {
       })
     )
     const user = userEvent.setup()
-    renderSales()
-    await user.click(await screen.findByRole("button", { name: "View SI-ACC" }))
-    await user.click(
-      await screen.findByRole("button", { name: "Start return" })
-    )
+    renderReturn(accessorySale.id)
     await user.click(await screen.findByLabelText("Original invoice"))
     await user.click(
       await screen.findByRole("option", { name: /SI-ACC · QA Customer/ })
@@ -1467,13 +1298,7 @@ describe("SalesWorkspace", () => {
       })
     )
     const user = userEvent.setup()
-    renderSales()
-    await user.click(
-      await screen.findByRole("button", { name: "View SI-ACC2" })
-    )
-    await user.click(
-      await screen.findByRole("button", { name: "Start return" })
-    )
+    renderReturn(accessorySale.id)
     await user.click(await screen.findByLabelText("Original invoice"))
     await user.click(
       await screen.findByRole("option", { name: /SI-ACC2 · QA Customer/ })
@@ -1600,13 +1425,7 @@ describe("SalesWorkspace", () => {
       })
     )
     const user = userEvent.setup()
-    renderSales()
-    await user.click(
-      await screen.findByRole("button", { name: "View SI-ACC3" })
-    )
-    await user.click(
-      await screen.findByRole("button", { name: "Start return" })
-    )
+    renderReturn(accessorySale.id)
     await user.click(await screen.findByLabelText("Original invoice"))
     await user.click(
       await screen.findByRole("option", { name: /SI-ACC3 · QA Customer/ })
@@ -1637,49 +1456,11 @@ describe("SalesWorkspace", () => {
     expect(keys[0]).toBe(keys[1])
     expect(await screen.findByText("Document page")).toBeInTheDocument()
   })
-  it("keeps the register tab, search and date in the URL", async () => {
-    stubReturnFlow(frozenReturnSale())
-    const user = userEvent.setup()
-    const { router } = renderSales("/invoices?tab=returns&q=SR")
-    const search = await screen.findByRole("textbox", {
-      name: "Search invoices or customers",
-    })
-    expect(search).toHaveValue("SR")
-    expect(screen.getByRole("tab", { name: "Returns" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
-    await user.click(screen.getByRole("tab", { name: "Invoices" }))
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ q: "SR" })
-    )
-    await user.clear(search)
-    await user.type(search, "SI-1")
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ q: "SI-1" })
-    )
-    await user.click(screen.getByRole("combobox", { name: "Filter by date" }))
-    await user.click(await screen.findByRole("option", { name: "Today" }))
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({
-        q: "SI-1",
-        date: "today",
-      })
-    )
-    await act(async () => {
-      await router.navigate({ to: "/invoices", search: {} })
-    })
-    await waitFor(() => expect(search).toHaveValue(""))
-    expect(
-      screen.getByRole("combobox", { name: "Filter by date" })
-    ).toHaveTextContent("All dates")
-  })
-
   it("opens the guided return for returnFor and clears it when closed", async () => {
     const original = frozenReturnSale()
     stubReturnFlow(original)
     const user = userEvent.setup()
-    const { router } = renderSales(`/invoices?returnFor=${original.id}`)
+    const { router } = renderReturn(original.id)
     const dialog = await screen.findByRole("dialog", {
       name: "Return for SI-1",
     })

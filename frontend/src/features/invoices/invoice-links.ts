@@ -23,3 +23,18 @@ export function recordPaymentLink(partyId: string) {
 export function viewCustomerLink(partyId: string) {
   return linkOptions({ to: "/parties/$partyId", params: { partyId } })
 }
+
+/** Path of the invoice editor for a new invoice. */
+export const NEW_INVOICE_PATH = "/invoices/new"
+
+/**
+ * Opens the invoice editor for a new invoice (the register's primary
+ * action). The editor route is registered by the invoice editor phase (F5);
+ * until then the path is cast here, and once it exists this becomes
+ * `linkOptions({ to: "/invoices/new" })` with no caller changes.
+ */
+export function newInvoiceLink() {
+  return { to: NEW_INVOICE_PATH } as unknown as ReturnType<
+    typeof linkOptions<{ to: "/invoices" }>
+  >
+}
