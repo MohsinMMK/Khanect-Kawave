@@ -59,6 +59,28 @@ function setup(onboarding = false, canConfigure = true) {
 }
 afterEach(() => vi.unstubAllGlobals())
 describe("saved business configuration", () => {
+  it("points to Invoices & quotes for document defaults inside Settings", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json(configuration))
+    )
+    const open = vi.fn()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <BusinessProfileSection canConfigure onOpenDocumentSettings={open} />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole("button", { name: "Invoices & quotes" })
+    )
+    expect(open).toHaveBeenCalledOnce()
+    expect(screen.queryByLabelText("Default document style")).toBeNull()
+    expect(screen.queryByLabelText("Default paper")).toBeNull()
+  })
   it("does not request configuration without the admin capability", () => {
     const fetch = vi.fn()
     vi.stubGlobal("fetch", fetch)

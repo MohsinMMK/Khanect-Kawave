@@ -110,6 +110,19 @@ function Field({
   )
 }
 
+function FieldContent({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="field-content"
+      className={cn(
+        "group/field-content flex flex-1 flex-col gap-1 leading-snug",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
 function FieldLabel({
   className,
   ...props
@@ -195,6 +208,7 @@ function FieldError({
 
 export {
   Field,
+  FieldContent,
   FieldLabel,
   FieldDescription,
   FieldError,

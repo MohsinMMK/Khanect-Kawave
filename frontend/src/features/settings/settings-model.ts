@@ -9,6 +9,7 @@ export type SettingsSection =
   | "shop"
   | "locations"
   | "warranty"
+  | "documents"
   | "team"
   | "system"
   | "appearance"

@@ -1,5 +1,6 @@
 import { BusinessProfileSection } from "./business-profile"
 import {
+  Invoice03Icon,
   PaletteIcon,
   PrinterIcon,
   Settings01Icon,
@@ -57,6 +58,7 @@ import {
   type TeamTaskState,
 } from "./settings-business-team"
 import { WarrantySection } from "./settings-warranty"
+import { DocumentSettingsSection } from "./settings-documents"
 
 const SECTION_OPTIONS: {
   value: SettingsSection
@@ -66,6 +68,7 @@ const SECTION_OPTIONS: {
   { value: "shop", label: "Shop", icon: Store01Icon },
   { value: "locations", label: "Locations", icon: StoreLocation01Icon },
   { value: "warranty", label: "Warranty", icon: Shield01Icon },
+  { value: "documents", label: "Invoices & quotes", icon: Invoice03Icon },
   { value: "team", label: "Team", icon: UserGroupIcon },
   { value: "system", label: "System", icon: Settings01Icon },
   { value: "appearance", label: "Appearance", icon: PaletteIcon },
@@ -360,6 +363,9 @@ export function SettingsWorkspace({
                           canConfigure={Boolean(
                             user?.capabilities?.includes("business_configure")
                           )}
+                          onOpenDocumentSettings={(origin) =>
+                            selectSection("documents", origin)
+                          }
                         />
                       ) : (
                         <ShopSection
@@ -376,6 +382,11 @@ export function SettingsWorkspace({
                       <WarrantySection
                         settings={settings.data}
                         canEdit={isOwnerUser}
+                      />
+                    ) : activeSection === "documents" ? (
+                      <DocumentSettingsSection
+                        settings={settings.data}
+                        canEdit={Boolean(user && isBooksRole(user.role))}
                       />
                     ) : activeSection === "team" ? (
                       managedBusiness ? (
