@@ -90,6 +90,20 @@ pub enum QuoteRevisionState {
     Accepted,
     Superseded,
     Cancelled,
+    /// Customer declined through an approve-scope link. Terminal for the
+    /// revision; the work item stays issued until staff revise or cancel it.
+    Declined,
+}
+
+fn parse_revision_state(value: &str) -> Option<QuoteRevisionState> {
+    match value {
+        "pending" => Some(QuoteRevisionState::Pending),
+        "accepted" => Some(QuoteRevisionState::Accepted),
+        "superseded" => Some(QuoteRevisionState::Superseded),
+        "cancelled" => Some(QuoteRevisionState::Cancelled),
+        "declined" => Some(QuoteRevisionState::Declined),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -212,6 +226,94 @@ impl CustomerQuoteApprove {
             "consent_version": self.consent_version,
         })))
     }
+}
+
+pub const MAX_DECLINE_REASON_CHARS: usize = 1000;
+
+/// Customer decline of the bound current revision. Mirrors approval binding
+/// (key, version, revision, offer hash, recipient) without signature/consent.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomerQuoteDecline {
+    pub idempotency_key: String,
+    pub expected_version: i32,
+    pub revision_id: String,
+    pub snapshot_hash: String,
+    pub recipient_email: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+impl CustomerQuoteDecline {
+    /// Trimmed reason; blank means none. Newlines are allowed, other controls not.
+    pub fn normalized_reason(&self) -> Result<Option<String>, AppError> {
+        let Some(reason) = self.reason.as_deref().map(str::trim) else {
+            return Ok(None);
+        };
+        if reason.is_empty() {
+            return Ok(None);
+        }
+        if reason.chars().count() > MAX_DECLINE_REASON_CHARS
+            || reason
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        {
+            return Err(AppError::validation(
+                "decline reason must be at most 1000 characters",
+            ));
+        }
+        Ok(Some(reason.to_string()))
+    }
+
+    pub fn validate(&self, binding: &QuoteResourceBinding) -> Result<(), AppError> {
+        crate::domain::ledger::require_idempotency_key(&self.idempotency_key)?;
+        if self.expected_version < 1
+            || self.revision_id.is_empty()
+            || self.revision_id.len() > 128
+            || self.snapshot_hash.len() != 64
+            || !self.snapshot_hash.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err(AppError::validation("invalid quotation revision"));
+        }
+        if self.revision_id != binding.revision_id || self.snapshot_hash != binding.snapshot_hash {
+            return Err(revision_conflict());
+        }
+        if normalize_recipient(&self.recipient_email)? != binding.recipient_email {
+            return Err(link_unavailable());
+        }
+        self.normalized_reason()?;
+        Ok(())
+    }
+
+    pub fn payload_hash(&self) -> Result<String, AppError> {
+        Ok(crate::domain::ledger::hash_payload(&serde_json::json!({
+            "expected_version": self.expected_version,
+            "revision_id": self.revision_id,
+            "snapshot_hash": self.snapshot_hash,
+            "recipient_email": normalize_recipient(&self.recipient_email)?,
+            "reason": self.normalized_reason()?,
+        })))
+    }
+}
+
+/// Persisted once; exact replays return it unchanged. Carries no reason.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct QuoteDeclineReceipt {
+    pub decline_id: String,
+    pub business_id: String,
+    pub quote_id: String,
+    pub revision_id: String,
+    pub snapshot_hash: String,
+    pub version: i32,
+    pub declined_at: String,
+}
+
+/// Staff-only decline facts on a revision view.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct QuoteDeclineView {
+    pub declined_at: String,
+    pub reason: Option<String>,
+    pub recipient_email: String,
 }
 
 pub fn validate_signer_name(name: &str) -> Result<(), AppError> {
@@ -581,6 +683,9 @@ pub struct CustomerQuoteView {
     pub consent_version: &'static str,
     pub consent_text: &'static str,
     pub non_reserving: bool,
+    /// Present only for a declined revision. The reason is never echoed here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declined_at: Option<String>,
 }
 
 use crate::domain::ledger::{hash_payload, require_idempotency_key};
@@ -634,6 +739,9 @@ pub struct QuoteRevisionView {
     pub state: QuoteRevisionState,
     pub snapshot: QuotePublicSnapshot,
     pub non_reserving: bool,
+    /// Staff-visible customer decline, present only for a declined revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decline: Option<QuoteDeclineView>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -983,6 +1091,7 @@ pub async fn issue_quote_revision(
         state: QuoteRevisionState::Pending,
         snapshot,
         non_reserving: true,
+        decline: None,
     };
     quote_audit_tx(&mut tx,Some(actor_id),"quote.revision.issue",quote_id,json!({"business_id":scope.business_id,"revision_id":result.revision_id,"snapshot_hash":result.snapshot_hash,"version":result.version,"non_reserving":true})).await?;
     record_request_tx(
@@ -1074,7 +1183,7 @@ pub async fn view_customer_quote(
     raw_token: &str,
 ) -> Result<CustomerQuoteView, AppError> {
     let token_hash = quote_token_hash(raw_token)?;
-    let row=sqlx::query("SELECT g.*,qr.revision_number,qr.issued_at,qr.public_snapshot,qr.state,qr.expires_at AS quote_expires_at,swi.version,swi.quote_revision_id,swi.status AS work_status,clock_timestamp() AS observed_at FROM quote_resource_grants g JOIN quote_revisions qr ON qr.id=g.revision_id JOIN sales_work_items swi ON swi.id=g.work_item_id WHERE g.token_hash=$1 AND g.business_id=$2 AND g.work_item_id=$3")
+    let row=sqlx::query("SELECT g.*,qr.revision_number,qr.issued_at,qr.public_snapshot,qr.state,qr.expires_at AS quote_expires_at,swi.version,swi.quote_revision_id,swi.status AS work_status,dr.declined_at,clock_timestamp() AS observed_at FROM quote_resource_grants g JOIN quote_revisions qr ON qr.id=g.revision_id JOIN sales_work_items swi ON swi.id=g.work_item_id LEFT JOIN quote_decline_receipts dr ON dr.revision_id=qr.id WHERE g.token_hash=$1 AND g.business_id=$2 AND g.work_item_id=$3")
         .bind(token_hash).bind(scope.business_id).bind(quote_id).fetch_optional(scope.pool).await?.ok_or_else(link_unavailable)?;
     let binding = grant_binding(&row)?;
     let observed_at: DateTime<Utc> = row.try_get("observed_at")?;
@@ -1110,8 +1219,12 @@ pub async fn view_customer_quote(
     let state = match row.try_get::<String, _>("state")?.as_str() {
         "pending" => QuoteRevisionState::Pending,
         "accepted" => QuoteRevisionState::Accepted,
+        "declined" => QuoteRevisionState::Declined,
         _ => return Err(revision_conflict()),
     };
+    let declined_at = row
+        .try_get::<Option<DateTime<Utc>>, _>("declined_at")?
+        .map(|value| value.to_rfc3339());
     let snapshot: QuotePublicSnapshot = serde_json::from_value(row.try_get("public_snapshot")?)
         .map_err(|_| AppError::internal())?;
     if snapshot.canonical_hash(scope.business_id, quote_id, &binding.revision_id)?
@@ -1141,6 +1254,7 @@ pub async fn view_customer_quote(
         consent_version: APPROVAL_CONSENT_VERSION,
         consent_text: APPROVAL_CONSENT_TEXT,
         non_reserving: true,
+        declined_at,
     })
 }
 
@@ -1304,6 +1418,163 @@ pub async fn approve_customer_quote(
     Ok(receipt)
 }
 
+/// Customer decline. Mirrors `approve_customer_quote` step for step: an
+/// approve-scope grant, proof before replay, the work lock before revision and
+/// grant locks, live clock checks after waiting and a version CAS. The work
+/// item stays `issued`; only the revision becomes `declined`.
+pub async fn decline_customer_quote(
+    scope: &QuoteBusinessScope<'_>,
+    quote_id: &str,
+    raw_token: &str,
+    request: CustomerQuoteDecline,
+    user_agent: Option<&str>,
+) -> Result<QuoteDeclineReceipt, AppError> {
+    let token_hash = quote_token_hash(raw_token)?;
+    let grant_id:String=sqlx::query_scalar("SELECT id FROM quote_resource_grants WHERE token_hash=$1 AND business_id=$2 AND work_item_id=$3")
+        .bind(&token_hash).bind(scope.business_id).bind(quote_id).fetch_optional(scope.pool).await?.ok_or_else(link_unavailable)?;
+    let request_hash = hash_payload(
+        &json!({"business_id":scope.business_id,"quote_id":quote_id,"operation":"customer_decline","grant_id":grant_id,"payload":request.payload_hash()?}),
+    );
+    if user_agent.is_some_and(|value| value.len() > 500 || value.chars().any(char::is_control)) {
+        return Err(AppError::validation("user agent is invalid"));
+    }
+    let mut tx = scope.pool.begin().await?;
+    lock_request_tx(
+        &mut tx,
+        scope,
+        "customer_recipient",
+        &grant_id,
+        &request.idempotency_key,
+        "customer_decline",
+    )
+    .await?;
+    let work = sqlx::query(
+        "SELECT kind,status,version,quote_revision_id FROM sales_work_items WHERE id=$1 FOR UPDATE",
+    )
+    .bind(quote_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(link_unavailable)?;
+    let grant=sqlx::query("SELECT g.*,qr.state,qr.expires_at AS quote_expires_at,qr.public_snapshot,clock_timestamp() AS observed_at FROM quote_resource_grants g JOIN quote_revisions qr ON qr.id=g.revision_id WHERE g.id=$1 AND g.token_hash=$2 AND g.business_id=$3 AND g.work_item_id=$4 FOR UPDATE OF g,qr")
+        .bind(&grant_id).bind(&token_hash).bind(scope.business_id).bind(quote_id).fetch_optional(&mut *tx).await?.ok_or_else(link_unavailable)?;
+    let binding = grant_binding(&grant)?;
+    // Proof precedes replay: revoked, expired or view-scope links cannot
+    // retrieve a receipt, exactly as for approval.
+    request.validate(&binding)?;
+    let observed_at: DateTime<Utc> = grant.try_get("observed_at")?;
+    validate_resource_binding(
+        &binding,
+        QuoteResourceIdentity {
+            business_id: scope.business_id,
+            quote_id,
+            revision_id: &binding.revision_id,
+            snapshot_hash: &binding.snapshot_hash,
+        },
+        true,
+        observed_at,
+    )?;
+    if grant.try_get::<DateTime<Utc>, _>("quote_expires_at")? <= observed_at
+        || work.try_get::<String, _>("status")? == "cancelled"
+    {
+        return Err(link_unavailable());
+    }
+    let current_revision: String = work
+        .try_get::<Option<String>, _>("quote_revision_id")?
+        .ok_or_else(revision_conflict)?;
+    validate_resource_binding(
+        &binding,
+        QuoteResourceIdentity {
+            business_id: scope.business_id,
+            quote_id,
+            revision_id: &current_revision,
+            snapshot_hash: &request.snapshot_hash,
+        },
+        true,
+        observed_at,
+    )?;
+    if let Some(result) = replay_tx(
+        &mut tx,
+        "customer_recipient",
+        &grant_id,
+        &request.idempotency_key,
+        &request_hash,
+        "customer_decline",
+    )
+    .await?
+    {
+        tx.commit().await?;
+        return Ok(result);
+    }
+    if work.try_get::<String, _>("kind")? != "quotation"
+        || work.try_get::<String, _>("status")? != "issued"
+        || grant.try_get::<String, _>("state")? != "pending"
+        || work.try_get::<i32, _>("version")? != request.expected_version
+    {
+        return Err(revision_conflict());
+    }
+    let snapshot: QuotePublicSnapshot = serde_json::from_value(grant.try_get("public_snapshot")?)
+        .map_err(|_| AppError::internal())?;
+    if snapshot.canonical_hash(scope.business_id, quote_id, &binding.revision_id)?
+        != binding.snapshot_hash
+    {
+        return Err(AppError::internal());
+    }
+    let reason = request.normalized_reason()?;
+    let version: i32 = sqlx::query_scalar("UPDATE sales_work_items SET version=version+1,updated_at=clock_timestamp() WHERE id=$1 AND version=$2 AND kind='quotation' AND status='issued' AND quote_revision_id=$3 RETURNING version")
+        .bind(quote_id).bind(request.expected_version).bind(&binding.revision_id)
+        .fetch_optional(&mut *tx).await?.ok_or_else(revision_conflict)?;
+    // Live deadline recheck after the work CAS, as for approval.
+    let valid:bool=sqlx::query_scalar("SELECT g.expires_at>clock_timestamp() AND g.revoked_at IS NULL AND qr.expires_at>clock_timestamp() FROM quote_resource_grants g JOIN quote_revisions qr ON qr.id=g.revision_id WHERE g.id=$1")
+        .bind(&grant_id).fetch_one(&mut *tx).await?;
+    if !valid {
+        return Err(link_unavailable());
+    }
+    let declined_at: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&mut *tx)
+        .await?;
+    let receipt = QuoteDeclineReceipt {
+        decline_id: new_id(),
+        business_id: scope.business_id.into(),
+        quote_id: quote_id.into(),
+        revision_id: binding.revision_id.clone(),
+        snapshot_hash: binding.snapshot_hash.clone(),
+        version,
+        declined_at: declined_at.to_rfc3339(),
+    };
+    let evidence = json!({
+        "actor": QuoteApprovalActor::CustomerRecipient {
+            grant_id: grant_id.clone(),
+            recipient_email: binding.recipient_email.clone(),
+        },
+        "user_agent": user_agent,
+    });
+    sqlx::query("INSERT INTO quote_decline_receipts(id,business_id,work_item_id,revision_id,snapshot_hash,actor_kind,grant_id,recipient_email,reason,evidence,receipt,declined_at) VALUES($1,$2,$3,$4,$5,'customer_recipient',$6,$7,$8,$9,$10,$11)")
+        .bind(&receipt.decline_id).bind(scope.business_id).bind(quote_id).bind(&binding.revision_id).bind(&binding.snapshot_hash)
+        .bind(&grant_id).bind(&binding.recipient_email).bind(&reason).bind(&evidence)
+        .bind(serde_json::to_value(&receipt).map_err(|_|AppError::internal())?).bind(declined_at)
+        .execute(&mut *tx).await?;
+    sqlx::query("UPDATE quote_revisions SET state='declined' WHERE id=$1 AND state='pending'")
+        .bind(&binding.revision_id)
+        .execute(&mut *tx)
+        .await?;
+    quote_audit_tx(&mut tx,None,"quote.decline",quote_id,json!({"business_id":scope.business_id,"revision_id":binding.revision_id,"snapshot_hash":binding.snapshot_hash,"decline_id":receipt.decline_id,"actor":evidence["actor"],"version":version,"reason_recorded":reason.is_some()})).await?;
+    record_request_tx(
+        &mut tx,
+        QuoteMutationRecord {
+            actor_kind: "customer_recipient",
+            actor_key: &grant_id,
+            key: &request.idempotency_key,
+            request_hash: &request_hash,
+            operation: "customer_decline",
+            quote_id,
+        },
+        &receipt,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(receipt)
+}
+
 struct QuoteAcceptedRevision<'a> {
     quote_id: &'a str,
     revision_id: &'a str,
@@ -1404,10 +1675,11 @@ pub async fn revise_quote(
         .ok_or_else(|| AppError::not_found("quotation not found"))?;
     let row=sqlx::query("SELECT swi.kind,swi.status,swi.version,swi.quote_revision_id,qr.snapshot_hash,qr.state FROM sales_work_items swi JOIN quote_revisions qr ON qr.id=swi.quote_revision_id WHERE swi.id=$1 AND qr.business_id=$2 FOR UPDATE OF swi,qr")
         .bind(quote_id).bind(scope.business_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("quotation revision not found"))?;
+    let from_state: String = row.try_get("state")?;
     if row.try_get::<i32, _>("version")? != request.expected_version
         || row.try_get::<String, _>("kind")? != "quotation"
         || row.try_get::<String, _>("status")? != "issued"
-        || row.try_get::<String, _>("state")? != "pending"
+        || !matches!(from_state.as_str(), "pending" | "declined")
         || row.try_get::<String, _>("quote_revision_id")? != request.revision_id
         || row.try_get::<String, _>("snapshot_hash")? != request.snapshot_hash
     {
@@ -1415,10 +1687,13 @@ pub async fn revise_quote(
     }
     sqlx::query("UPDATE quote_resource_grants SET revoked_at=clock_timestamp(),revocation_reason='quotation revised' WHERE revision_id=$1 AND revoked_at IS NULL")
         .bind(&request.revision_id).execute(&mut *tx).await?;
-    sqlx::query("UPDATE quote_revisions SET state='superseded' WHERE id=$1")
-        .bind(&request.revision_id)
-        .execute(&mut *tx)
-        .await?;
+    // A declined revision keeps its terminal state and decline evidence.
+    if from_state == "pending" {
+        sqlx::query("UPDATE quote_revisions SET state='superseded' WHERE id=$1")
+            .bind(&request.revision_id)
+            .execute(&mut *tx)
+            .await?;
+    }
     sqlx::query("UPDATE sales_work_items SET status='draft',quote_revision_id=NULL,version=version+1,updated_at=clock_timestamp() WHERE id=$1").bind(quote_id).execute(&mut *tx).await?;
     let result = QuoteRevisionMutationResult {
         quote_id: quote_id.into(),
@@ -1426,7 +1701,7 @@ pub async fn revise_quote(
         version: request.expected_version + 1,
         status: "draft".into(),
     };
-    quote_audit_tx(&mut tx,Some(actor_id),"quote.revise",quote_id,json!({"business_id":scope.business_id,"revision_id":request.revision_id,"snapshot_hash":request.snapshot_hash,"reason":reason,"version":result.version,"acceptance_required_again":true})).await?;
+    quote_audit_tx(&mut tx,Some(actor_id),"quote.revise",quote_id,json!({"business_id":scope.business_id,"revision_id":request.revision_id,"snapshot_hash":request.snapshot_hash,"reason":reason,"version":result.version,"from_state":from_state,"acceptance_required_again":true})).await?;
     record_request_tx(
         &mut tx,
         QuoteMutationRecord {
@@ -1747,7 +2022,7 @@ pub async fn get_current_quote_revision_tx(
         .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(|| AppError::not_found("quotation not found"))?;
-    let row=sqlx::query("SELECT qr.*,swi.version FROM quote_revisions qr JOIN sales_work_items swi ON swi.quote_revision_id=qr.id WHERE swi.id=$1 AND qr.business_id=$2")
+    let row=sqlx::query("SELECT qr.*,swi.version,dr.declined_at AS decline_declined_at,dr.reason AS decline_reason,dr.recipient_email AS decline_recipient_email FROM quote_revisions qr JOIN sales_work_items swi ON swi.quote_revision_id=qr.id LEFT JOIN quote_decline_receipts dr ON dr.revision_id=qr.id WHERE swi.id=$1 AND qr.business_id=$2")
         .bind(quote_id).bind(scope.business_id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("quotation revision not found"))?;
     quote_revision_view(scope.business_id, quote_id, &row)
 }
@@ -1760,7 +2035,7 @@ pub async fn get_quote_revision_tx(
     quote_id: &str,
     revision_id: &str,
 ) -> Result<QuoteRevisionView, AppError> {
-    let row = sqlx::query("SELECT qr.*,swi.version FROM quote_revisions qr JOIN sales_work_items swi ON swi.id=qr.work_item_id WHERE qr.business_id=$1 AND qr.work_item_id=$2 AND qr.id=$3")
+    let row = sqlx::query("SELECT qr.*,swi.version,dr.declined_at AS decline_declined_at,dr.reason AS decline_reason,dr.recipient_email AS decline_recipient_email FROM quote_revisions qr JOIN sales_work_items swi ON swi.id=qr.work_item_id LEFT JOIN quote_decline_receipts dr ON dr.revision_id=qr.id WHERE qr.business_id=$1 AND qr.work_item_id=$2 AND qr.id=$3")
         .bind(scope.business_id).bind(quote_id).bind(revision_id)
         .fetch_optional(&mut **tx).await?
         .ok_or_else(|| AppError::not_found("quotation revision not found"))?;
@@ -1779,12 +2054,17 @@ fn quote_revision_view(
     if snapshot.canonical_hash(business_id, quote_id, &revision_id)? != snapshot_hash {
         return Err(AppError::internal());
     }
-    let state = match row.try_get::<String, _>("state")?.as_str() {
-        "pending" => QuoteRevisionState::Pending,
-        "accepted" => QuoteRevisionState::Accepted,
-        "superseded" => QuoteRevisionState::Superseded,
-        "cancelled" => QuoteRevisionState::Cancelled,
-        _ => return Err(AppError::internal()),
+    let state =
+        parse_revision_state(&row.try_get::<String, _>("state")?).ok_or_else(AppError::internal)?;
+    let decline = match row.try_get::<Option<DateTime<Utc>>, _>("decline_declined_at")? {
+        Some(declined_at) => Some(QuoteDeclineView {
+            declined_at: declined_at.to_rfc3339(),
+            reason: row.try_get("decline_reason")?,
+            recipient_email: row
+                .try_get::<Option<String>, _>("decline_recipient_email")?
+                .ok_or_else(AppError::internal)?,
+        }),
+        None => None,
     };
     let render_document = canonical_quote_document(
         quote_id,
@@ -1806,6 +2086,7 @@ fn quote_revision_view(
         state,
         snapshot,
         non_reserving: true,
+        decline,
     })
 }
 

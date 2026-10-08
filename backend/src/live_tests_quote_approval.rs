@@ -209,6 +209,84 @@ fn quote_approval_requires_bound_recipient_name_and_explicit_current_consent() {
     );
 }
 
+fn decline() -> CustomerQuoteDecline {
+    CustomerQuoteDecline {
+        idempotency_key: "decline-1".into(),
+        expected_version: 3,
+        revision_id: "revision-1".into(),
+        snapshot_hash: "a".repeat(64),
+        recipient_email: "Customer@Example.COM".into(),
+        reason: Some("  Found a better price.\nThanks.  ".into()),
+    }
+}
+
+#[test]
+fn quote_decline_binds_revision_recipient_and_bounds_optional_reason() {
+    let grant = binding();
+    assert!(decline().validate(&grant).is_ok());
+    assert_eq!(
+        decline().normalized_reason().unwrap().as_deref(),
+        Some("Found a better price.\nThanks.")
+    );
+    let mut request = decline();
+    request.revision_id = "revision-2".into();
+    assert_eq!(
+        request.validate(&grant).unwrap_err().code,
+        "quote_revision_conflict"
+    );
+    request = decline();
+    request.recipient_email = "other@example.com".into();
+    assert_eq!(
+        request.validate(&grant).unwrap_err().code,
+        "quote_link_unavailable"
+    );
+    for reason in ["x".repeat(MAX_DECLINE_REASON_CHARS + 1), "bell\u{7}".into()] {
+        request = decline();
+        request.reason = Some(reason);
+        assert_eq!(
+            request.validate(&grant).unwrap_err().code,
+            "validation_failed"
+        );
+    }
+    request = decline();
+    request.reason = Some("é".repeat(MAX_DECLINE_REASON_CHARS));
+    assert!(request.validate(&grant).is_ok());
+    // Blank and absent reasons are the same canonical decline.
+    let mut blank = decline();
+    blank.reason = Some("   ".into());
+    let mut absent = decline();
+    absent.reason = None;
+    assert_eq!(blank.normalized_reason().unwrap(), None);
+    assert_eq!(
+        blank.payload_hash().unwrap(),
+        absent.payload_hash().unwrap()
+    );
+    let mut trimmed = decline();
+    trimmed.reason = Some("Found a better price.\nThanks.".into());
+    trimmed.idempotency_key = "another-key".into();
+    assert_eq!(
+        trimmed.payload_hash().unwrap(),
+        decline().payload_hash().unwrap()
+    );
+    assert_ne!(
+        absent.payload_hash().unwrap(),
+        decline().payload_hash().unwrap()
+    );
+    let mut json = serde_json::to_value(decline()).unwrap();
+    json["signer_name"] = serde_json::json!("Not a decline field");
+    assert!(serde_json::from_value::<CustomerQuoteDecline>(json).is_err());
+    let minimal = serde_json::json!({
+        "idempotency_key": "k", "expected_version": 1, "revision_id": "revision-1",
+        "snapshot_hash": "a".repeat(64), "recipient_email": "customer@example.com",
+    });
+    assert!(
+        serde_json::from_value::<CustomerQuoteDecline>(minimal)
+            .unwrap()
+            .reason
+            .is_none()
+    );
+}
+
 #[test]
 fn quote_recipient_validation_rejects_header_and_multi_recipient_injection() {
     assert_eq!(
@@ -1163,4 +1241,384 @@ async fn live_tests_quote_approval_rechecks_expiry_after_waiting_for_work_lock()
             .await
             .unwrap();
     assert_eq!(receipts, 0);
+}
+
+fn decline_request(revision: &QuoteRevisionView, key: &str, reason: &str) -> CustomerQuoteDecline {
+    CustomerQuoteDecline {
+        idempotency_key: key.into(),
+        expected_version: revision.version,
+        revision_id: revision.revision_id.clone(),
+        snapshot_hash: revision.snapshot_hash.clone(),
+        recipient_email: "customer@example.com".into(),
+        reason: Some(reason.into()),
+    }
+}
+
+async fn scoped_grant(
+    scope: &QuoteBusinessScope<'_>,
+    actor: &str,
+    revision: &QuoteRevisionView,
+    grant_scope: QuoteGrantScope,
+    ttl: Duration,
+) -> PreparedQuoteGrant {
+    let mut tx = scope.pool.begin().await.unwrap();
+    let result = prepare_quote_grant_tx(
+        &mut tx,
+        scope,
+        actor,
+        &revision.quote_id,
+        &QuoteGrantRequest {
+            expected_version: revision.version,
+            revision_id: revision.revision_id.clone(),
+            snapshot_hash: revision.snapshot_hash.clone(),
+            recipient_email: "customer@example.com".into(),
+            scope: grant_scope,
+            expires_at: Utc::now() + ttl,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    result
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs coordinator-scheduled owned Docker DB; cargo test live_tests_quote_approval -- --ignored --test-threads=1"]
+async fn live_tests_quote_approval_customer_decline_revise_and_guards() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    let actor = fixture(&pool).await;
+    let scope = QuoteBusinessScope {
+        business_id: "business-a",
+        pool: &pool,
+    };
+    let before = operational_posting_counts(&pool).await;
+    let revision = issued(&scope, &actor, "decline").await;
+    let link = grant(&scope, &actor, &revision, Duration::minutes(30)).await;
+    let token = link.secret.delivery_secret().to_string();
+
+    // Public view carries the frozen business identity; later settings edits
+    // never change an issued revision.
+    sqlx::query("UPDATE shop_settings SET shop_name='Renamed Shop',business_address='New address',business_phone='99990000',business_email='new@example.com' WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let pending = view_customer_quote(&scope, &revision.quote_id, &token)
+        .await
+        .unwrap();
+    assert_eq!(pending.state, QuoteRevisionState::Pending);
+    assert!(pending.declined_at.is_none());
+    let issuer = &pending.render_document.issuer;
+    assert_eq!(issuer.name.as_deref(), Some("Frozen Shop"));
+    assert_eq!(issuer.address.as_deref(), Some("Frozen shop address"));
+    assert_eq!(issuer.phone.as_deref(), Some("11112222"));
+    assert_eq!(issuer.email.as_deref(), Some("shop@example.com"));
+    let public_json = serde_json::to_value(&pending).unwrap();
+    assert!(public_json.get("declined_at").is_none());
+    assert!(!public_json.to_string().contains("Renamed Shop"));
+
+    // Bounds are checked before any write.
+    assert_eq!(
+        decline_customer_quote(
+            &scope,
+            &revision.quote_id,
+            &token,
+            decline_request(&revision, "too-long", &"x".repeat(1001)),
+            None,
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "validation_failed"
+    );
+    let receipt = decline_customer_quote(
+        &scope,
+        &revision.quote_id,
+        &token,
+        decline_request(&revision, "decline-1", "Found a better price"),
+        Some("Test Browser"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(receipt.version, revision.version + 1);
+    assert_eq!(receipt.revision_id, revision.revision_id);
+    let replay = decline_customer_quote(
+        &scope,
+        &revision.quote_id,
+        &token,
+        decline_request(&revision, "decline-1", "Found a better price"),
+        Some("Test Browser"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(replay, receipt);
+    assert_eq!(
+        decline_customer_quote(
+            &scope,
+            &revision.quote_id,
+            &token,
+            decline_request(&revision, "decline-1", "Changed my mind"),
+            None,
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "idempotency_mismatch"
+    );
+    // A fresh key against the now-declined revision is a state conflict.
+    let mut stale = decline_request(&revision, "decline-2", "Again");
+    stale.expected_version = receipt.version;
+    assert_eq!(
+        decline_customer_quote(&scope, &revision.quote_id, &token, stale, None)
+            .await
+            .unwrap_err()
+            .code,
+        "quote_revision_conflict"
+    );
+
+    // Customer view shows the decline time only; staff view carries the reason.
+    let declined = view_customer_quote(&scope, &revision.quote_id, &token)
+        .await
+        .unwrap();
+    assert_eq!(declined.state, QuoteRevisionState::Declined);
+    assert_eq!(declined.version, receipt.version);
+    assert_eq!(
+        declined.declined_at.as_deref(),
+        Some(receipt.declined_at.as_str())
+    );
+    let declined_json = serde_json::to_value(&declined).unwrap();
+    assert_eq!(declined_json["state"], "declined");
+    assert!(!declined_json.to_string().contains("Found a better price"));
+    let staff = get_current_quote_revision(&scope, &revision.quote_id)
+        .await
+        .unwrap();
+    assert_eq!(staff.state, QuoteRevisionState::Declined);
+    let decline_view = staff.decline.clone().unwrap();
+    assert_eq!(decline_view.reason.as_deref(), Some("Found a better price"));
+    assert_eq!(decline_view.recipient_email, "customer@example.com");
+    assert_eq!(decline_view.declined_at, receipt.declined_at);
+    let staff_pending = get_quote_revision_tx(
+        &mut pool.begin().await.unwrap(),
+        &scope,
+        &revision.quote_id,
+        &revision.revision_id,
+    )
+    .await
+    .unwrap();
+    assert_eq!(staff_pending.state, QuoteRevisionState::Declined);
+    let work = get_sales_work(&pool, &revision.quote_id).await.unwrap();
+    assert_eq!(work.status, "issued");
+    let summaries = crate::domain::sales_work::list_sales_work_page(
+        &pool,
+        None,
+        Some("quotation"),
+        None,
+        None,
+        50,
+    )
+    .await
+    .unwrap();
+    let summary = summaries
+        .items
+        .iter()
+        .find(|item| item.id == revision.quote_id)
+        .unwrap();
+    assert_eq!(summary.quote_state.as_deref(), Some("declined"));
+    let audit: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_events WHERE action='quote.decline' AND entity_id=$1 AND actor_user_id IS NULL",
+    )
+    .bind(&revision.quote_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit, 1);
+
+    // Decline then approve conflicts for customer and staff; delivery stops.
+    let mut approve = customer_request(&revision, "approve-after-decline");
+    approve.expected_version = receipt.version;
+    assert_eq!(
+        approve_customer_quote(&scope, &revision.quote_id, &token, approve, None)
+            .await
+            .unwrap_err()
+            .code,
+        "quote_revision_conflict"
+    );
+    assert_eq!(
+        approve_staff_quote(
+            &scope,
+            &actor,
+            &revision.quote_id,
+            StaffQuoteApprove {
+                idempotency_key: "staff-after-decline".into(),
+                expected_version: receipt.version,
+                revision_id: revision.revision_id.clone(),
+                snapshot_hash: revision.snapshot_hash.clone(),
+                reason: "Phone approval".into(),
+            },
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "quote_revision_conflict"
+    );
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        !quote_delivery_eligible_tx(
+            &mut tx,
+            scope.business_id,
+            &revision.quote_id,
+            &revision.revision_id,
+            &revision.snapshot_hash,
+            &link.grant_id,
+            "customer@example.com"
+        )
+        .await
+        .unwrap()
+    );
+    tx.rollback().await.unwrap();
+
+    // Ordinary SQL guards: declined is terminal and decline evidence immutable.
+    for sql in [
+        "UPDATE quote_revisions SET state='pending' WHERE id=$1",
+        "UPDATE quote_revisions SET state='accepted' WHERE id=$1",
+        "UPDATE quote_decline_receipts SET reason='edited' WHERE revision_id=$1",
+        "DELETE FROM quote_decline_receipts WHERE revision_id=$1",
+    ] {
+        assert!(
+            sqlx::query(sql)
+                .bind(&revision.revision_id)
+                .execute(&pool)
+                .await
+                .is_err(),
+            "{sql}"
+        );
+    }
+
+    // Staff may revise a declined revision: it stays declined, grants revoke,
+    // and the work returns to draft for a new issue.
+    let revised = revise_quote(
+        &scope,
+        &actor,
+        &revision.quote_id,
+        QuoteRevisionMutation {
+            idempotency_key: "revise-declined".into(),
+            expected_version: receipt.version,
+            revision_id: revision.revision_id.clone(),
+            snapshot_hash: revision.snapshot_hash.clone(),
+            reason: "Customer asked for a lower price".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(revised.status, "draft");
+    assert_eq!(revised.version, receipt.version + 1);
+    let state: String = sqlx::query_scalar("SELECT state FROM quote_revisions WHERE id=$1")
+        .bind(&revision.revision_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "declined");
+    assert_eq!(
+        view_customer_quote(&scope, &revision.quote_id, &token)
+            .await
+            .unwrap_err()
+            .code,
+        "quote_link_unavailable"
+    );
+    let history = get_quote_revision_tx(
+        &mut pool.begin().await.unwrap(),
+        &scope,
+        &revision.quote_id,
+        &revision.revision_id,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        history.decline.unwrap().reason.as_deref(),
+        Some("Found a better price")
+    );
+
+    // Approve then decline also conflicts.
+    let approved = issued(&scope, &actor, "approve-first").await;
+    let approved_link = grant(&scope, &actor, &approved, Duration::minutes(30)).await;
+    approve_customer_quote(
+        &scope,
+        &approved.quote_id,
+        approved_link.secret.delivery_secret(),
+        customer_request(&approved, "approve-first"),
+        None,
+    )
+    .await
+    .unwrap();
+    let mut late = decline_request(&approved, "decline-after-approve", "Too late");
+    late.expected_version = approved.version + 1;
+    assert_eq!(
+        decline_customer_quote(
+            &scope,
+            &approved.quote_id,
+            approved_link.secret.delivery_secret(),
+            late,
+            None,
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "quote_revision_conflict"
+    );
+
+    // View-scope and expired links cannot decline.
+    let viewable = issued(&scope, &actor, "view-scope").await;
+    let view_link = scoped_grant(
+        &scope,
+        &actor,
+        &viewable,
+        QuoteGrantScope::View,
+        Duration::minutes(30),
+    )
+    .await;
+    assert_eq!(
+        decline_customer_quote(
+            &scope,
+            &viewable.quote_id,
+            view_link.secret.delivery_secret(),
+            decline_request(&viewable, "view-decline", "No"),
+            None,
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "quote_link_unavailable"
+    );
+    let short = scoped_grant(
+        &scope,
+        &actor,
+        &viewable,
+        QuoteGrantScope::Approve,
+        Duration::milliseconds(300),
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(
+        decline_customer_quote(
+            &scope,
+            &viewable.quote_id,
+            short.secret.delivery_secret(),
+            decline_request(&viewable, "expired-decline", "No"),
+            None,
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "quote_link_unavailable"
+    );
+    let receipts: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM quote_decline_receipts WHERE work_item_id=$1")
+            .bind(&viewable.quote_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(receipts, 0);
+    assert_eq!(operational_posting_counts(&pool).await, before);
 }
