@@ -230,6 +230,18 @@ Sales and purchases may send optional `pack_version_id` on quantity accessory li
 
 `GET /api/documents/page?scope=&search=&date_from=&date_to=&oldest_first=&offset=&limit=` returns `{rows: DocumentSummary[], has_more}` for the Sales and Purchasing registers. Scope is `sale`, `sale_return`, `purchases` (supplier purchases plus individual buybacks), `supplier_purchase`, `customer_purchase`, or `purchase_return`. Search covers document number, current party name, walk-in customers and frozen line identity; inclusive dates use the Asia/Qatar business day. The default page is 50, maximum 100, and offsets start at zero. Filters and sort apply before paging; clients should reset offset when these change. Cashiers may use only sale scopes. The existing list endpoint remains capped for legacy callers.
 
+The page also returns `business_date` (`YYYY-MM-DD`, Asia/Qatar), the day used to classify overdue rows. Every `DocumentSummary` (register page, legacy `GET /api/documents` and party activity) carries live receivable state:
+
+| Field | Meaning |
+| --- | --- |
+| `outstanding_amount` | Money string: the sum of open receivable `open_amount` for a sale (`"0.00"` when settled or never on account); `null` for every other document type. |
+| `due_on` | Earliest receivable due date of an on-account sale; otherwise `null`. |
+| `payment_state` | `paid`, `partially_paid`, `unpaid`, `overdue` or `not_applicable`. |
+| `reversed` | A posted reversal references this document (or its status is `reversed`). |
+| `has_returns` | At least one posted sale return references this sale. |
+
+`payment_state` rules, in order: non-sale, reversed or zero-total documents are `not_applicable` (reversal zeroes the original open amount, so a reversed sale is never `paid`); a sale with no receivable entry or a fully settled one is `paid`; an open receivable past `due_on` is `overdue`; an open amount at least the sale total is `unpaid`; otherwise `partially_paid`. "Paid" means the receivable is settled by receipts, deposits, credit notes, returns or trade-in offsets, not proof of cash. These are live facts, unlike the frozen `render_document`. Cashiers receive the same values. Payment-state filters before paging are deferred.
+
 `GET /api/documents/{id}/returns` returns every posted return linked to a sale or purchase origin as full document views, newest first. This is the source for return-form remaining-quantity previews; a capped register page must never be used to infer that an origin has no prior returns. Staff may read sale returns; purchase-origin history remains unavailable to cashiers. As with posting, the server revalidates entitlements transactionally.
 
 `GET /api/documents/{id}` full view: lines, journal_lines, settlements, `original_on_account`, `tax_status`, `tax_applied`.
