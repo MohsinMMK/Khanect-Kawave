@@ -1,0 +1,97 @@
+# Invoice and quotation redesign plan
+
+Started 8 October 2026. Execution reference for redesigning how staff create, find and act on sales invoices and quotations. Detailed rules stay in [DESIGN.md](../../DESIGN.md), [policies](../policies.md) and [API](../api.md); this plan records decisions, phases and progress.
+
+## Why
+
+The research below found that Kawave has no invoice editor (an invoice only exists once a POS cart posts), quotations are hidden as a "Document type" inside Sales planning, the quote draft is one card per line with no total or preview, the quote detail page stacks up to eight panels with no clear next action, quotes have no URL, and the invoice list has no payment state.
+
+## Reference study (behaviour only)
+
+| Source | Revision studied | What we adopt |
+| --- | --- | --- |
+| [Meteroid](https://github.com/meteroid-oss/meteroid) | `2fda46cdc8a16668b15356e60f2a986034cdd352` | Separate Invoices and Quotes navigation; full-page create routes; split editor (form left, live paper preview right); detail page with summary column beside the document; one Actions menu whose unavailable items stay visible with a reason; separate document-status and payment-status badges; one primary action per lifecycle state; guarded finalize/convert dialogs naming the consequence. |
+| [Midday](https://github.com/midday-ai/midday) | `e5f45ed0d49cdb34576373623c4579b72daa74c1` | Debounced autosave with a Saving/Saved indicator; customer combobox with inline create; search-to-add line items with live totals; URL-held filters; success state with next actions. |
+| [Twenty](https://github.com/twentyhq/twenty) | local checkout under `~/Documents/OpenSRC/Twenty` | Inline relation create that returns to the record; summary header plus footer/menu actions; filter chips and contextual empty states. |
+
+All three are AGPL or mixed-licence. Implementation is independent: no code, styles or assets are copied.
+
+## Owner decisions (8 October 2026)
+
+1. Scope: frontend and backend together.
+2. Sidebar Sales section: **Invoices · Quotes · Warranties**. `/sales` and `/sales-planning` redirect.
+3. Invoice drafts are server-saved. Owner and accountant see every open draft; a cashier sees and edits only drafts they created.
+4. Customers may **decline** a pending quotation from their link, with an optional reason. Staff see the decline and can revise.
+5. Direct invoices gain an optional **customer reference (PO)** and **customer-visible notes**, frozen into the posted invoice and shown on the PDF. Memo stays internal.
+6. The Quotes list shows **all types** by default (quotations, sales orders, held carts) with a Type filter.
+7. The POS "New sale" overlay stays as the fast walk-in counter flow.
+
+## Target experience
+
+- **Invoices** (`/invoices`): register with Invoices / Drafts / Returns tabs, URL-held search and filters, document and payment badges, due date and outstanding amount. Primary action "New invoice"; "New counter sale" stays reachable.
+- **Invoice editor** (`/invoices/new`, `/invoices/drafts/$draftId`): customer combobox, scan/search-to-add line table, live totals, reference and notes, live draft paper preview, autosave. "Review invoice" opens a guided sheet (payment and date → review → post). Posting stays the existing atomic `POST /api/sales`.
+- **Quotes** (`/quotes`, `/quotes/new`, `/quotes/$workId`): the same editor shape for drafts with autosave on the existing sales-work API; non-draft records show a summary column beside the frozen quotation paper, one primary action per state and an Actions menu. "Convert to invoice" replaces the inline fulfillment card with a guided sheet.
+- **Invoice detail**: the header owns the invoice number, document and payment badges, one Print / PDF dialog and one Actions menu; due date and terms are shown; duplicates removed.
+- **Customer quote page**: shows frozen business identity; adds Decline.
+
+Posted documents stay immutable. Drafts carry no authority: every posting is fully revalidated by the server.
+
+## Backend design
+
+Tenant migrations reserved: **0075** invoice drafts, **0076** quote decline, **0077** sale presentation (reference and notes). Record them in [the migration registry](../specs/upgrade-migration-registry.md). Managed tenants need the migrate CLI before the frontend uses them.
+
+### B1. Invoice register payment state (no migration)
+
+`ledger.rs::list_documents_page` gains per-row `outstanding_amount`, `due_on`, `payment_state` (`paid | partially_paid | unpaid | overdue | not_applicable`), `reversed` and `has_returns`; `DocumentPage` gains `business_date`. A pure `derive_payment_state` holds the rules. Reversed sales are `not_applicable` even though reversal zeroes their open amount. "Paid" means the receivable is settled (receipts, deposits, credit notes, returns, trade-in offset), not proof of cash. Cashiers already see these receivable facts.
+
+### B2. Invoice drafts (0075)
+
+A new `invoice_drafts` table rather than `sales_work` held carts: autosave must accept incomplete lines, must not take catalog locks or write an audit row per save, needs discount/reference/notes, and needs a direct posting path. Content is syntax-validated JSON only (`deny_unknown_fields`, no period, settlements, dates, promotion tokens or override reasons). Status `open | consumed | discarded`, `version` CAS, soft discard, guard trigger (no delete, terminal states immutable). Routes `GET /api/invoice-drafts/page`, `POST`, `GET/PUT/DELETE /api/invoice-drafts/{id}`. `POST /api/sales` accepts optional top-level `draft_id` + `draft_version` (stripped before `SaleRequest` so existing idempotency hashes do not change); the draft row is locked first and consumed in the same transaction as the posting; failures leave it open; replays return the same document.
+
+### B3. Quote decline (0076)
+
+Revision state gains `declined`; `protect_quote_revision_snapshot()` allows pending → declined; immutable `quote_decline_receipts`. `POST /api/public/businesses/{business}/quotes/{id}/decline` mirrors customer approval (approve-scope grant, idempotency, version and snapshot binding). Work item stays `issued`; staff revision view carries the decline; `revise_quote` accepts declined revisions. The customer view does not echo the reason.
+
+### B4. Sale presentation (0077)
+
+`document_issue_presentations` (customer reference ≤200, notes ≤2000), inserted during sale posting before the deferred issue snapshot seal; `build_document_render_snapshot` appends a `presentation` object only when present; `RenderDocument.presentation` is optional so existing fixture digests stay unchanged; delivery facts show "Customer reference" and "Notes". New `SaleRequest` fields use `skip_serializing_if` and a golden test proves unchanged hashes. Rejected for sales-order fulfillment (the accepted offer already carries the reference).
+
+Public quote branding needs no backend change: frozen business name and contacts are already in the snapshot. Shop logo storage is deferred.
+
+## Frontend design
+
+- Fix `isPublicEntry` first so staff `/quotes/*` routes keep the shell while `/quotes/{business}/{quote}` stays public.
+- New folders: `features/quotes/`, `features/invoices/`, `features/sales-documents/` (shared editor parts).
+- Shared parts: `DocumentEditorLayout` (split from 1280px, Edit/Preview tabs below), `LineItemsTable`, `ItemSearchField` (IMEI/serial, barcode, autocomplete), `CustomerCombobox` (shadcn Combobox + `QuickPartySheet` inline create), `DocumentTotals`, `PaperPreview` + `DraftDocumentPaper` (paper sub-components extracted from `CustomerInvoice` with identical output), `AutosaveIndicator` + `useAutosave` (wrapping the existing `lib/draft-save.ts` coordinator), leave guard, `DocumentActionsMenu` with visible disabled reasons, document/payment/quote badges.
+- Sell logic is extracted incrementally (pure line/command helpers, item lookup, totals, posting hook) with `sell-workspace.test.tsx` passing unchanged at each step.
+- DESIGN.md amendments: Sales navigation and dock, Document editor page family, Invoices and Quotes sections, Combobox inactive-option rule, Invoice detail header/actions/print, new repeated patterns.
+
+## Phases
+
+| Phase | Lane | Content | Gate |
+| --- | --- | --- | --- |
+| B1 | backend | Register payment state | backend lane + live paging tests |
+| B2 | backend | Invoice drafts + draft-linked posting | live draft tests |
+| B3 | backend | Quote decline | live quote tests |
+| B4 | backend | Sale reference and notes | live sale/snapshot tests, digest unchanged |
+| F0 | frontend | Public-route fix, Sell extraction, planning split, shared components, Combobox | `verify-local.sh` + Sell suite unchanged |
+| F1 | frontend | Routes, redirects, navigation, links, DESIGN amendments | `verify-local.sh` + browser |
+| F2 | frontend | Quote editor, detail, lifecycle actions, convert sheet | `verify-local.sh` + browser |
+| F3 | frontend | Invoice detail cleanup | `verify-local.sh` + print check |
+| F4 | frontend | Invoice register | `verify-local.sh` |
+| F5 | frontend | Invoice editor and review/post sheet | `verify-local.sh` + browser |
+| F6 | both | Wire B1–B4 into the UI: drafts tab and autosave, payment columns, reference/notes, public decline | `verify-local.sh full` + browser |
+
+Backend phases B1–B4 and frontend phases F0–F5 are independent and may run in parallel.
+
+## Progress
+
+| Phase | State | Evidence |
+| --- | --- | --- |
+| Research and plan | Done | This document |
+| B1–B4 | Not started | |
+| F0–F6 | Not started | |
+
+## Deferred
+
+Payment-state filters before paging and summary-card aggregates; full versus partial return state; draft retention/purge; shop logo; staff alerts for declined quotes; customer reference in register search; recurring or scheduled invoices.
