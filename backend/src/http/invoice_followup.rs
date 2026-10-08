@@ -20,7 +20,7 @@ use crate::domain::document_activity::{ActivityEvent, invoice_activity, quote_ac
 use crate::domain::invoice_links::{
     InvoiceLinkScope, ShareLinkCreate, ShareLinkCreated, ShareLinkView, authorize_public_pdf,
     create_share_link, invoice_token_hash, link_unavailable, list_share_links, load_pdf_selection,
-    record_public_pdf_download, revoke_share_link, view_public_invoice,
+    public_invoice_logo, record_public_pdf_download, revoke_share_link, view_public_invoice,
 };
 use crate::domain::invoice_reminders::{
     ReminderRequest, ReminderView, list_reminders, send_reminder,
@@ -61,6 +61,10 @@ pub fn public_routes() -> Router<AppState> {
         .route(
             "/api/public/businesses/{business}/invoices/{id}/pdf",
             get(public_invoice_pdf),
+        )
+        .route(
+            "/api/public/businesses/{business}/invoices/{id}/logo",
+            get(public_invoice_logo_asset),
         )
         .layer(DefaultBodyLimit::max(PUBLIC_INVOICE_MAX_BYTES))
         .layer(middleware::from_fn(private_headers))
@@ -273,6 +277,28 @@ pub async fn public_invoice(
     Ok(Json(view_public_invoice(&scope, &id, token).await?).into_response())
 }
 
+/// Logo frozen in the issued snapshot the customer's link is bound to, behind
+/// the same bearer proof as the view (no cookie, no query token, uniform
+/// `invoice_link_unavailable`). Verify-only: view/download counters are not
+/// touched. The router adds private no-store headers; the logo response adds
+/// a sandbox CSP.
+pub async fn public_invoice_logo_asset(
+    State(state): State<AppState>,
+    Path((business, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let token = bearer(&headers)?;
+    let lease = resolve_registered_business(&state, &business)
+        .await
+        .map_err(public_resolution_error)?;
+    let scope = InvoiceLinkScope {
+        business_id: lease.business_id(),
+        pool: lease.pool(),
+    };
+    let logo = public_invoice_logo(&scope, &id, token).await?;
+    crate::http::settings::logo_response(logo, &HeaderMap::new(), "private, no-store")
+}
+
 fn selection(template: &str, paper: &str) -> ArtifactSelection {
     ArtifactSelection {
         template: if template == "detailed" {
@@ -403,6 +429,7 @@ mod tests {
         for path in [
             "/api/public/businesses/legacy-public/invoices/doc-a",
             "/api/public/businesses/legacy-public/invoices/doc-a/pdf",
+            "/api/public/businesses/legacy-public/invoices/doc-a/logo",
         ] {
             let mut cases = vec![
                 Request::builder().uri(path).body(Body::empty()).unwrap(),
@@ -446,6 +473,71 @@ mod tests {
                 assert!(!String::from_utf8_lossy(&bytes).contains(secret.delivery_secret()));
             }
         }
+    }
+
+    #[tokio::test]
+    async fn public_invoice_logo_route_is_mounted_and_serves_sandboxed_private_bytes() {
+        // A canonical bearer reaches the business resolver (mounted, GET only);
+        // without a database that is a private 503, never a route 404/405.
+        let secret = crate::domain::invoice_links::NewInvoiceLinkSecret::generate().unwrap();
+        let path = "/api/public/businesses/legacy-public/invoices/doc-a/logo";
+        let response = router()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", secret.delivery_secret()),
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_private(&response);
+        let response = router()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_private(&response);
+
+        // The bytes response the handler returns: exact MIME, hash ETag,
+        // private no-store, nosniff and a sandboxed no-fetch CSP.
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        let logo = crate::domain::document_settings::LogoBytes {
+            asset_id: "asset-a".into(),
+            bytes: png.clone(),
+            mime: "image/png".into(),
+            sha256: "a".repeat(64),
+        };
+        let response =
+            crate::http::settings::logo_response(logo, &HeaderMap::new(), "private, no-store")
+                .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(
+            response.headers()[header::CONTENT_SECURITY_POLICY],
+            "default-src 'none'; sandbox"
+        );
+        assert_eq!(
+            response.headers()[header::ETAG],
+            format!("\"{}\"", "a".repeat(64)).as_str()
+        );
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(bytes.as_ref(), png.as_slice());
     }
 
     #[tokio::test]

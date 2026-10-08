@@ -1166,3 +1166,232 @@ async fn quote_activity_tracks_issue_acceptance_and_conversion() {
             .is_err()
     );
 }
+
+const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+async fn share_token(
+    router: &Router,
+    document_id: &str,
+    key: &str,
+    owner: &SessionCookies,
+) -> (String, String) {
+    let (status, created) = post_json(
+        router,
+        &format!("/api/documents/{document_id}/share-links"),
+        serde_json::json!({"idempotency_key": key}),
+        owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let token = created["url"]
+        .as_str()
+        .unwrap()
+        .split("#token=")
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    (created["id"].as_str().unwrap().to_owned(), token)
+}
+
+async fn link_counts(router: &Router, document_id: &str, owner: &SessionCookies) -> (i64, i64) {
+    let (status, listed) = get_json(
+        router,
+        &format!("/api/documents/{document_id}/share-links"),
+        owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    (
+        listed[0]["view_count"].as_i64().unwrap(),
+        listed[0]["download_count"].as_i64().unwrap(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn invoice_public_logo_serves_frozen_bytes_without_counting() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use sha2::{Digest, Sha256};
+
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    let actor = fixture(&pool).await;
+    let mut state = AppState::for_tests(DatabaseState::Configured(pool.clone()));
+    state.lifecycle.email.public_app_url = "http://localhost:5173".into();
+    let router = crate::app(state);
+    crate::test_support::wait_until_ready(&router).await;
+    let owner = login(&router, "owner", "correct-horse-battery").await;
+
+    // Issued before any logo exists: the link is valid but nothing was frozen.
+    let plain = post_sale(&pool, &actor, true, sale("logo-plain", "on_account"))
+        .await
+        .unwrap();
+    let (_, plain_token) = share_token(&router, &plain.id, "logo-plain-link", &owner).await;
+    let plain_logo = format!(
+        "/api/public/businesses/legacy-public/invoices/{}/logo",
+        plain.id
+    );
+    let response = public_get(&router, &plain_logo, &plain_token).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_private(&response);
+    let (_, text) = body_text(response).await;
+    let error: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(error["error"]["code"], "not_found", "{text}");
+    assert_eq!(link_counts(&router, &plain.id, &owner).await, (0, 0));
+
+    // Issued with a logo: the frozen bytes are served behind the bearer.
+    let version: i32 =
+        sqlx::query_scalar("SELECT configuration_version FROM shop_settings WHERE id=1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    crate::domain::document_settings::upload_logo(
+        &pool,
+        &actor,
+        crate::domain::document_settings::LogoUpload {
+            expected_version: version,
+            logo_base64: PNG_1X1.into(),
+            logo_mime: "image/png".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let png = STANDARD.decode(PNG_1X1).unwrap();
+    let branded = post_sale(&pool, &actor, true, sale("logo-branded", "on_account"))
+        .await
+        .unwrap();
+    let (link_id, token) = share_token(&router, &branded.id, "logo-branded-link", &owner).await;
+    let public_path = format!(
+        "/api/public/businesses/legacy-public/invoices/{}",
+        branded.id
+    );
+    let logo_path = format!("{public_path}/logo");
+    let view = public_get(&router, &public_path, &token).await;
+    assert_eq!(view.status(), StatusCode::OK);
+    let (_, text) = body_text(view).await;
+    let view: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let frozen = &view["render_document"]["issuer_presentation"]["logo"];
+    assert_eq!(frozen["sha256"], hex::encode(Sha256::digest(&png)));
+    assert_eq!(link_counts(&router, &branded.id, &owner).await, (1, 0));
+
+    // Removing the current logo later does not change what the invoice froze.
+    let version: i32 =
+        sqlx::query_scalar("SELECT configuration_version FROM shop_settings WHERE id=1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    crate::domain::document_settings::remove_logo(
+        &pool,
+        &actor,
+        crate::domain::document_settings::LogoRemove {
+            expected_version: version,
+        },
+    )
+    .await
+    .unwrap();
+    for _ in 0..2 {
+        let response = public_get(&router, &logo_path, &token).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_private(&response);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(
+            response.headers()[header::CONTENT_SECURITY_POLICY],
+            "default-src 'none'; sandbox"
+        );
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(bytes.as_ref(), png.as_slice());
+    }
+    // Logo fetches are verify-only: neither views nor downloads are counted.
+    assert_eq!(link_counts(&router, &branded.id, &owner).await, (1, 0));
+
+    // Uniform link failures: wrong document, wrong business, malformed token,
+    // a token bound to another invoice, and no bearer at all.
+    for (path, bearer) in [
+        (plain_logo.clone(), token.clone()),
+        (
+            format!(
+                "/api/public/businesses/other-business/invoices/{}/logo",
+                branded.id
+            ),
+            token.clone(),
+        ),
+        (logo_path.clone(), "A".repeat(43)),
+        (logo_path.clone(), plain_token.clone()),
+    ] {
+        let response = public_get(&router, &path, &bearer).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        assert_private(&response);
+        let (_, text) = body_text(response).await;
+        assert!(text.contains("invoice_link_unavailable"), "{text}");
+        assert!(!text.contains(&bearer));
+    }
+    let anonymous = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(&logo_path)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), StatusCode::NOT_FOUND);
+    assert_private(&anonymous);
+
+    // Expired link: 404 invoice_link_unavailable.
+    let (expiring_id, expiring_token) =
+        share_token(&router, &branded.id, "logo-expiring-link", &owner).await;
+    assert_eq!(
+        public_get(&router, &logo_path, &expiring_token)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let mut rewind = pool.begin().await.unwrap();
+    sqlx::query("ALTER TABLE invoice_share_links DISABLE TRIGGER invoice_share_links_guard")
+        .execute(&mut *rewind)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE invoice_share_links SET created_at=clock_timestamp()-interval '2 days',
+             expires_at=clock_timestamp()-interval '1 day' WHERE id=$1",
+    )
+    .bind(&expiring_id)
+    .execute(&mut *rewind)
+    .await
+    .unwrap();
+    sqlx::query("ALTER TABLE invoice_share_links ENABLE TRIGGER invoice_share_links_guard")
+        .execute(&mut *rewind)
+        .await
+        .unwrap();
+    rewind.commit().await.unwrap();
+    let (status, text) = body_text(public_get(&router, &logo_path, &expiring_token).await).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(text.contains("invoice_link_unavailable"), "{text}");
+
+    // Revoked link: 404 invoice_link_unavailable.
+    let (status, revoked) = post_json(
+        &router,
+        &format!("/api/documents/{}/share-links/{link_id}/revoke", branded.id),
+        serde_json::json!({}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{revoked}");
+    let (status, text) = body_text(public_get(&router, &logo_path, &token).await).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(text.contains("invoice_link_unavailable"), "{text}");
+    // Logo fetches (served, expired or revoked) were never counted.
+    for (id, expected) in [(&link_id, (1, 0)), (&expiring_id, (0, 0))] {
+        let counts: (i32, i32) = sqlx::query_as(
+            "SELECT view_count, download_count FROM invoice_share_links WHERE id=$1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(counts, expected, "{id}");
+    }
+    pool.close().await;
+}
