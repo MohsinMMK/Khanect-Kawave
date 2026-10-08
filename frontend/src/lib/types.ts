@@ -1579,3 +1579,114 @@ export type SellBootstrap = {
   services: SellService[]
   cash_sessions: CashSessionView[]
 }
+
+/** Register summary-card bucket (`open` excludes `overdue`). */
+export type RegisterPaymentFilter = "open" | "overdue" | "paid"
+
+export type SalesSummaryBucket = {
+  count: number
+  /** Outstanding for open/overdue; invoice totals for paid. */
+  amount: string
+}
+
+/** `GET /api/documents/sales-summary`; reversed and zero-total sales excluded. */
+export type SalesSummary = {
+  business_date: string
+  currency: "QAR"
+  date_from: string | null
+  date_to: string | null
+  open: SalesSummaryBucket
+  overdue: SalesSummaryBucket
+  paid: SalesSummaryBucket
+}
+
+/** One read-only timeline entry; lists are oldest first. */
+export type ActivityEvent = {
+  at: string
+  kind:
+    | "draft_created"
+    | "posted"
+    | "pdf_generated"
+    | "emailed"
+    | "reminder_sent"
+    | "public_link_created"
+    | "public_link_viewed"
+    | "public_pdf_downloaded"
+    | "public_link_revoked"
+    | "payment_received"
+    | "deposit_applied"
+    | "credit_applied"
+    | "return_posted"
+    | "credit_note_issued"
+    | "reversed"
+    | "created"
+    | "issued"
+    | "sent"
+    | "accepted"
+    | "declined"
+    | "revised"
+    | "link_revoked"
+    | "cancelled"
+    | "converted"
+  label: string
+  actor_name?: string
+  detail?: string
+  /** Related document the viewer may open. */
+  document_id?: string
+}
+
+export type PaymentReminder = {
+  id: string
+  document_id: string
+  delivery_id: string
+  recipient_email: string
+  outstanding_amount: string
+  due_on: string | null
+  message: string | null
+  created_at: string
+  created_by_name: string | null
+  /** Current delivery status (`queued`, `provider_accepted`, `suppressed`…). */
+  delivery_status: string
+  replayed: boolean
+}
+
+export type InvoiceShareLink = {
+  id: string
+  document_id: string
+  state: "active" | "expired" | "revoked"
+  created_at: string
+  expires_at: string
+  created_by_name: string | null
+  revoked_at: string | null
+  revoked_by_name: string | null
+  first_viewed_at: string | null
+  last_viewed_at: string | null
+  view_count: number
+  last_downloaded_at: string | null
+  download_count: number
+}
+
+export type InvoiceShareLinkCreated = InvoiceShareLink & {
+  /**
+   * `{origin}/invoices/{business}/{invoice}#token=…`, returned once. An exact
+   * idempotent replay returns `null`: revoke and create a new link instead.
+   */
+  url: string | null
+  replayed: boolean
+}
+
+/** `GET /api/public/businesses/{business}/invoices/{id}` with a bearer token. */
+export type PublicInvoice = {
+  business_id: string
+  invoice_id: string
+  document_number: string
+  render_document: RenderDocument
+  render_document_sha256: string
+  payment_state: DocumentPaymentState
+  outstanding_amount: string
+  due_on: string | null
+  business_date: string
+  currency: "QAR"
+  link_expires_at: string
+  pdf: { template: "simple" | "detailed"; paper: "a4" | "a5" | "thermal" }
+}
