@@ -31,6 +31,8 @@ import type {
   HomeSummary,
   InventoryAdjustment,
   InventoryTransfer,
+  PromotionPreview,
+  PromotionPreviewRequest,
   PromotionSummary,
   PurchaseOrderSummary,
   SalesWorkSummary,
@@ -1317,15 +1319,10 @@ export function replaceItemPricing(
   })
 }
 
-export function previewPromotions(body: {
-  party_id?: string | null
-  lines: { item_kind: "variant" | "service"; item_id: string; gross: string }[]
-}) {
-  return apiRequest<{ discount: string; net: string; token: string }>(
-    "POST",
-    "/api/promotions/preview",
-    { body }
-  )
+export function previewPromotions(body: PromotionPreviewRequest) {
+  return apiRequest<PromotionPreview>("POST", "/api/promotions/preview", {
+    body,
+  })
 }
 
 export function fetchPromotions() {
@@ -1567,11 +1564,14 @@ export function fetchDevices(params?: {
   imei?: string
   serial?: string
   status?: string
+  /** Exact model filter (0081), e.g. the editors' unit picker. */
+  variant_id?: string
 }) {
   const search = new URLSearchParams()
   if (params?.imei) search.set("imei", params.imei)
   if (params?.serial) search.set("serial", params.serial)
   if (params?.status) search.set("status", params.status)
+  if (params?.variant_id) search.set("variant_id", params.variant_id)
   const query = search.toString()
   return apiRequest<DeviceView[]>(
     "GET",
@@ -1583,6 +1583,8 @@ export function fetchDevicePage(params: {
   imei?: string
   serial?: string
   status?: string
+  /** Exact model filter (0081), applied before paging. */
+  variant_id?: string
   cursor?: string | null
   limit?: number
 }) {
@@ -1590,6 +1592,7 @@ export function fetchDevicePage(params: {
   if (params.imei) search.set("imei", params.imei)
   if (params.serial) search.set("serial", params.serial)
   if (params.status) search.set("status", params.status)
+  if (params.variant_id) search.set("variant_id", params.variant_id)
   if (params.cursor) search.set("cursor", params.cursor)
   if (params.limit) search.set("limit", String(params.limit))
   const query = search.toString()

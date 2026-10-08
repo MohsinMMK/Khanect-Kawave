@@ -18,6 +18,9 @@ export type InvoiceDraftLineContent = {
   quantity?: string | null
   unit_price?: string | null
   pack_version_id?: string | null
+  /** Staff line discount (0081): money or percent, never both; may be "0.00" while editing. */
+  discount_amount?: string | null
+  discount_percent?: string | null
 }
 
 /**
@@ -37,6 +40,10 @@ export type InvoiceDraftContent = {
   /** Customer-visible notes (≤2000). */
   customer_notes?: string | null
   lines?: InvoiceDraftLineContent[]
+  /** Staff payment-terms override (0081), 0–3650; exclusive with `due_on`. */
+  payment_terms_days?: number | null
+  /** Staff due-date override `YYYY-MM-DD`; checked against the invoice date at posting. */
+  due_on?: string | null
 }
 
 export type InvoiceDraftStatus = "open" | "consumed" | "discarded"
