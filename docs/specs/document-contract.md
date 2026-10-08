@@ -37,6 +37,7 @@ type RenderDocument = {
   lines: Array<{
     line_no: number; line_kind: string; quantity: string; unit_price: string
     gross_amount: string; net_amount: string | null
+    line_discount_amount?: string; line_discount_percent?: string // 0081; discounted lines only
     identity: {
       recorded_at_posting: boolean
       brand: string | null; product_name: string | null; variant_name: string | null
@@ -50,7 +51,7 @@ type RenderDocument = {
   amounts: { subtotal: string; discount: string; tax: string; total: string }
   original_on_account: string // original signed AR/AP; never current residual
   terms: { payment_terms_days: number | null; due_on: string | null;
-    provenance: string } // recorded existing subledger due facts
+    provenance: string } // recorded subledger due facts, accepted_quote_revision or invoice_override (0081)
   references: { originating_document_id: string | null;
     linked_document_id: string | null }
   accepted_offer?: { business_id: string; quote_id: string; revision_id: string;
@@ -259,3 +260,28 @@ sequence of newly allocated `sale` numbers: `{prefix}-{sequence:08}` instead of
 and the `(doc_type, doc_number)` unique constraint are unchanged, and the
 sequence continues across prefix changes. Sales-work quotations use
 `quote_number_prefix` the same way (`{prefix}-{sequence:06}`).
+
+## Invoice terms override and line discounts (0081)
+
+A new direct customer sale may carry a staff `payment_terms_days` or `due_on`
+override. The posting transaction inserts one immutable
+`document_payment_terms_overrides` row (kind, days, effective due date, actor)
+before the deferred seal; an insert guard admits it only for an issued, unsealed,
+non-accepted-offer sale to a customer and only when `due_on` equals the invoice
+business date plus the days, and update, delete and truncate are rejected. The
+0081 builder reads that row for `terms` (provenance `invoice_override`) before
+the subledger fallback, so a fully paid invoice still shows the agreed terms; an
+on-account receivable records the same days, due date and provenance.
+
+Staff line discounts are recorded in each line's pricing snapshot as
+`line_discount_amount` (and `line_discount_percent` when entered as a percent),
+already included in `discount_entitlement`/`net_entitlement`; `amounts.discount`
+remains the single document discount line (total of all discounts). The 0081
+builder adds those two members to a render line only when its pricing snapshot
+has `line_discount_amount`. Everything else is the verbatim 0079 builder, so every
+existing document and every new issue without an override or line discount keeps
+byte-identical JSON and digests (fixtures unchanged; live tests compare the 0081
+and 0079 builders on default, walk-in and promoted sales). Delivery `RenderLine`
+gains an optional `discount` display string (`"12.50 (12.50%)"`), omitted when
+absent, and the HTML/PDF line cell adds "Line discount QAR …" under the unit
+price; the amount column stays the frozen net entitlement.

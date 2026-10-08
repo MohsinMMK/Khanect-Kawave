@@ -15,6 +15,7 @@ Parent approved 2 October 2026. Baseline business migrations remain through 0046
 | S2 party entity type, S4 transaction dates, S2 document dates, S2 contact details | 0071–0074 | — |
 | Invoice and quotation redesign (B2 drafts, B3 quote decline, B4 sale presentation) | 0075–0077 | — |
 | Invoice and quotation round 2 (R2-BA settings/numbering, logo/issuer presentation) | 0078–0079 | — |
+| Invoice and quotation round 2 (R2-BC invoice terms override, line discounts) | 0081 | — |
 
 Only the assigned lane writes its reserved SQL. Unused ordinals remain gaps. S1 owns shared route/module/dependency registration. Control migrations are replayed only in kawave_control; every registered business replays business migrations in its pinned schema, including legacy public compatibility. No protected database migration is authorized by this registry.
 
@@ -38,5 +39,11 @@ Round 2 of the same plan reserves **0078–0079** to lane R2-BA (0080 and 0081 b
 | --- | --- |
 | `0078_document_settings.sql` | Adds nullable/defaulted "Invoices & quotes" columns to `shop_settings` (quote validity days, default notes/terms, payment details, footer, return policy, receipt reference/notes flag, invoice and quote number prefixes) with CHECK constraints. Existing rows keep today's behaviour and number formats. |
 | `0079_business_logo_and_issue_presentation.sql` | New immutable `business_logo_assets` (PNG/JPEG/WebP ≤256 KiB, unique SHA-256, no update/delete/truncate), `shop_settings.current_logo_asset_id`, nullable `document_issue_snapshots.issuer_presentation`, and a `build_document_render_snapshot` replacement that appends `issuer_presentation` only when captured. Sealed snapshots are never rebuilt; documents without it render byte-for-byte as before. |
+
+Lane R2-BC owns **0081** (0080 stays reserved to R2-BB):
+
+| Migration | Content |
+| --- | --- |
+| `0081_invoice_terms_override_and_line_discounts.sql` | Adds `invoice_override` to the `subledger_entries.payment_terms_snapshot_source` CHECK; new immutable `document_payment_terms_overrides` (kind, 0–3650 days, effective due date, actor) with an insert guard (issued, unsealed, non-accepted-offer customer sale; due date = business date + days) and no update/delete/truncate; index `devices (variant_id, status, id)`; and a `build_document_render_snapshot` replacement (verbatim 0079 plus optional line `line_discount_amount`/`line_discount_percent` and override-first `terms`). No existing row or sealed snapshot changes; documents without these facts render byte-for-byte as before. If 0080 also replaces the builder, the later-merged lane must fold the other's changes into its copy. |
 
 Each applies once per business schema (legacy public plus every managed tenant). Managed tenants need the migrate CLI before the frontend uses these features. Evidence is the disposable-database runs recorded in the plan; no protected database is migrated.
