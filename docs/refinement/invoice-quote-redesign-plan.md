@@ -101,6 +101,36 @@ Backend phases B1–B4 and frontend phases F0–F5 are independent and may run i
 | F5 (+ F6 drafts, reference/notes) | Done 8 Oct | `/invoices/new` and `/invoices/drafts/$draftId`: `InvoiceEditorPage` (DocumentEditorLayout, CustomerCombobox, ItemSearchField, POS cart price rules, `useSaleTotals`, warranty, reference/notes/internal memo, draft paper), first-discrete-change create then expected-version autosave, conflict review, closed-draft state, reload hydration keeping unsellable lines as needing attention; `InvoiceReviewSheet` (period, transaction date, settlement, credit override → review → post via `useSalePosting` with `draft_id`/`draft_version` + reference/notes, identical retry); Drafts tab (`InvoiceDraftsList`, mounted with `tab=drafts`); Sales dock menu New sale · New invoice · New quote; Detailed customer paper prints frozen reference and notes (absent → identical markup). Browser on an isolated runtime (55260/18160/15260, sample data, migrations 0075–0077 applied) at 1440 and 375 px: IMEI scan + barcode add, reference/notes, autosave and reload, review → post on account and (phone) with cash, invoice detail shows reference/notes, Drafts tab list and discard. |
 | F6 (part) | Done 8 Oct | Public quote decline (optional reason, retained anonymous command, 404/409 handling, terminal Declined), frozen business identity branding, staff Declined badge/summary and Revise as primary for owner/accountant (`quote-lifecycle.ts`), product-named item suggestions, Qatar-time expiry in issue/send dialogs. Component and unit tests only: no approval-link token is obtainable without email delivery, so the customer decline flow was not exercised in a browser. |
 
+## Round 2 (refinement, started 8 October 2026)
+
+Owner feedback after trying round 1: it works but is not refined; some UI and features are missing; the scanner reported "blocked" and an error; Settings has nothing for invoices and quotes.
+
+### Diagnosis
+
+- "Camera access was blocked" is the Claude app's embedded browser denying camera access to every page; in Chrome/Safari the camera needs site permission (and macOS Privacy & Security → Camera for the browser). The message gave no guidance or retry.
+- Scanning a serialized model's box barcode in the editors showed a POS-only message ("Use the Device tab…"). The editors need a unit picker for that model instead.
+- In the editors a camera scan only filled the field (no lookup), and an inline `onScan` restarted the camera on every parent render.
+- Typed or keyboard-wedge IMEI/barcode entry works.
+
+### Owner decisions (round 2)
+
+1. New **Invoices & quotes** settings: defaults (quote validity days, default invoice notes, default quote terms, payment/bank details printed on invoices, default PDF style and paper), **numbering** prefixes for new invoices and quotes (existing numbers never change), **logo** upload used on previews, PDFs and the customer quote page, and **receipt options** (show reference/notes on the simple receipt, footer message, return-policy text).
+2. Features: duplicate invoice/quote into a new draft, "new invoice/quote for this customer", send/record payment right after posting, an **activity timeline** and **payment reminder** emails, **summary cards** (Open / Overdue / Paid server totals acting as filters), and a **public invoice link** with PDF download.
+3. Editor: payment terms / due date visible and editable by **any staff** (recorded as an invoice override), **per-line discounts** by **any staff** that, like the manual discount, **replace automatic promotions** (never stack), keyboard shortcuts, and better empty/first-run states.
+
+### Round 2 lanes
+
+| Lane | Content | Depends on |
+| --- | --- | --- |
+| R2-S | Scanner fixes (camera guidance/retry, stable handler, scan-then-lookup, serialized-model unit picker) | — |
+| R2-BA | Backend settings (0078), numbering prefixes, logo storage (0079), frozen payment details/footer/logo in issue snapshots and PDFs | — |
+| R2-BB | Backend summary totals, activity timeline, reminder emails, public invoice links (0080) | — |
+| R2-FQ | Frontend quick wins: duplicate, customer-page entry points, post-success actions, shortcuts, empty states | — |
+| R2-BC | Backend due-date/terms override and line discounts on sales (0081) | R2-BA |
+| R2-FS | Invoices & quotes settings UI | R2-BA |
+| R2-FF | Summary cards, activity, reminders, public invoice page UI | R2-BB |
+| R2-FE | Editor due date/terms and line discounts | R2-BC |
+
 ## Deferred
 
 Payment-state filters before paging and summary-card aggregates; full versus partial return state; draft retention/purge; shop logo; staff alerts for declined quotes; customer reference in register search; recurring or scheduled invoices.
