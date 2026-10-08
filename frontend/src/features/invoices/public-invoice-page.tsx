@@ -140,6 +140,24 @@ export function PublicInvoicePage({
     setUnavailable(true)
   }
 
+  // Opening another link for the same invoice in this tab only changes the
+  // fragment, which does not remount the page: adopt its token.
+  useEffect(() => {
+    function adoptFragmentToken() {
+      if (!window.location.hash) return
+      const next = captureInvoiceToken()
+      if (!next) return
+      setToken(next)
+      setInvoice(null)
+      setError(null)
+      setPdfError(null)
+      setUnavailable(false)
+      setLoading(true)
+    }
+    window.addEventListener("hashchange", adoptFragmentToken)
+    return () => window.removeEventListener("hashchange", adoptFragmentToken)
+  }, [])
+
   useEffect(() => {
     if (!token) return
     let current = true

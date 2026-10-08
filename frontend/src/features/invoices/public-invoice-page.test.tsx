@@ -310,6 +310,30 @@ describe("PublicInvoicePage", () => {
     expect(calls).toHaveLength(0)
   })
 
+  it("adopts a new fragment token opened in the same tab", async () => {
+    const { calls } = stubPublicInvoice({
+      view: (attempt) =>
+        attempt === 1
+          ? failure(404, "invoice_link_unavailable")
+          : json(publicInvoice()),
+    })
+    renderPublicInvoice()
+    expect(
+      await screen.findByText("Invoice link unavailable")
+    ).toBeInTheDocument()
+    window.history.replaceState(
+      null,
+      "",
+      "/i/business-1/invoice-1#token=link-token-fresh"
+    )
+    window.dispatchEvent(new HashChangeEvent("hashchange"))
+    expect(
+      await screen.findByRole("heading", { name: "Invoice KW-SI-000042" })
+    ).toBeInTheDocument()
+    expect(window.location.hash).toBe("")
+    expect(authorization(calls[1])).toBe("Bearer link-token-fresh")
+  })
+
   it("retries a failed load with the token kept in memory", async () => {
     const { calls } = stubPublicInvoice({
       view: (attempt) =>
