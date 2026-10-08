@@ -1,0 +1,529 @@
+/**
+ * Item lookup, pricing and line preparation shared by the POS New sale panel
+ * and the document editors. Functions call the API but hold no React state;
+ * callers own pending flags, error placement and cart updates.
+ */
+import {
+  fetchDevices,
+  fetchVariantByBarcode,
+  resolvePrice,
+  validateCatalogConversion,
+} from "@/lib/api"
+import { ApiRequestError } from "@/lib/http"
+import {
+  isQuantityString,
+  isWholeQuantity,
+  moneyEqual,
+  parseStaffMoney,
+  quantityPositive,
+} from "@/lib/money"
+import type { DeviceView, ResolvedPrice, Variant } from "@/lib/types"
+import {
+  editedLinePrice,
+  transactionUnitPriceSource,
+  type AccessoryCartLine,
+  type CartLine,
+  type ConversionPreview,
+  type DeviceCartLine,
+  type ServiceCartLine,
+} from "./sale-lines"
+
+export type PricedItem = {
+  resolved: ResolvedPrice
+  unitPrice: string
+  overridden: boolean
+}
+
+export const NO_SAVED_PRICE_MESSAGE =
+  "No saved price. Enter a QAR price with at most 2 decimals"
+export const PRICE_OVERRIDE_DENIED_MESSAGE =
+  "Only an owner or accountant can override a saved price"
+export const PACK_PRICE_DENIED_MESSAGE =
+  "Only an owner or accountant can set a transaction-unit pack price"
+export const LINE_PRICE_FORMAT_MESSAGE =
+  "Enter a QAR price with no more than 2 decimal places"
+export const SERVICE_FEE_FORMAT_MESSAGE =
+  "Enter a QAR fee with no more than 2 decimal places"
+export const QUANTITY_FORMAT_MESSAGE =
+  "Enter a positive quantity with up to 4 decimals"
+export const WHOLE_QUANTITY_MESSAGE =
+  "Whole-unit stock needs an integer quantity"
+export const EMPTY_BARCODE_MESSAGE = "Scan or enter a barcode first"
+export const EMPTY_IDENTIFIER_MESSAGE = "Scan or type IMEI or serial"
+
+/**
+ * Resolves the saved price for the customer and applies an entered price.
+ * Throws an `Error` with staff-facing copy when no price is available or the
+ * entered price overrides a saved price without permission.
+ */
+export async function resolveLinePrice({
+  kind,
+  id,
+  enteredPrice,
+  customerId,
+  canOverridePrice,
+}: {
+  kind: "variant" | "service"
+  id: string
+  enteredPrice: string
+  customerId: string
+  canOverridePrice: boolean
+}): Promise<PricedItem> {
+  const resolved = await resolvePrice(kind, id, customerId || undefined)
+  const entered = enteredPrice.trim()
+    ? parseStaffMoney(enteredPrice)
+    : resolved.price
+  if (!entered) {
+    throw new Error(NO_SAVED_PRICE_MESSAGE)
+  }
+  const overridden = Boolean(resolved.price && entered !== resolved.price)
+  if (overridden && !canOverridePrice) {
+    throw new Error(PRICE_OVERRIDE_DENIED_MESSAGE)
+  }
+  return { resolved, unitPrice: entered, overridden }
+}
+
+export type LookupResult<T> =
+  | { status: "found"; value: T }
+  | { status: "rejected"; message: string }
+
+/**
+ * Exact IMEI then serial lookup for a device that may be sold now. API
+ * failures are thrown for the caller to report; business rejections
+ * (ambiguous, missing, unavailable, duplicate) are returned.
+ */
+export async function lookupSellableDevice(
+  code: string,
+  existingDeviceIds: readonly string[]
+): Promise<LookupResult<DeviceView>> {
+  const byImei = await fetchDevices({ imei: code })
+  const matches = byImei.length ? byImei : await fetchDevices({ serial: code })
+  const device = matches[0]
+  if (matches.length > 1) {
+    return {
+      status: "rejected",
+      message: "Multiple devices match this serial. Use a unique identifier.",
+    }
+  }
+  if (!device) {
+    return { status: "rejected", message: "No device for that identifier" }
+  }
+  if (device.status !== "available") {
+    return {
+      status: "rejected",
+      message: `Device is ${device.status}, not available`,
+    }
+  }
+  if (existingDeviceIds.includes(device.id)) {
+    return { status: "rejected", message: "Device already in cart" }
+  }
+  return { status: "found", value: device }
+}
+
+export function cartDeviceIds(lines: readonly CartLine[]): string[] {
+  return lines.flatMap((line) =>
+    line.kind === "device" ? [line.device_id] : []
+  )
+}
+
+/** Joined identifiers shown on a device line, falling back to the record id. */
+export function deviceIdentifierLabel(device: DeviceView): string {
+  return device.identifiers.map((item) => item.value).join(" / ") || device.id
+}
+
+export function deviceCartLine(
+  device: DeviceView,
+  priced: PricedItem,
+  label: string | undefined
+): DeviceCartLine {
+  return {
+    key: device.id,
+    kind: "device",
+    device_id: device.id,
+    variant_id: device.variant_id,
+    identifier: deviceIdentifierLabel(device),
+    label: label ?? "Device",
+    unit_price: priced.unitPrice,
+    price_source: priced.resolved,
+    price_overridden: priced.overridden,
+    price_needs_confirmation: false,
+  }
+}
+
+/**
+ * Catalog barcode lookup for a quantity-tracked item. `barcode` must already
+ * be trimmed and nonempty. Any lookup failure is reported as not found.
+ */
+export async function lookupVariantByBarcode(
+  barcode: string
+): Promise<LookupResult<Variant>> {
+  try {
+    const variant = await fetchVariantByBarcode(barcode)
+    if (variant.tracking_mode !== "quantity") {
+      return {
+        status: "rejected",
+        message:
+          "Barcode resolved to a serialized item. Use the Device tab's IMEI or serial field.",
+      }
+    }
+    return { status: "found", value: variant }
+  } catch {
+    return {
+      status: "rejected",
+      message:
+        "Barcode was not found. Check saved catalog barcode and scanner settings.",
+    }
+  }
+}
+
+/**
+ * Reprices cart lines for a new customer. Transaction-unit (pack) lines keep
+ * their authorized price; overridden lines keep their amount; lines following
+ * the saved price adopt the new one, and a missing saved price needs review.
+ */
+export async function repriceLinesForCustomer(
+  lines: readonly CartLine[],
+  customerId: string
+): Promise<CartLine[]> {
+  return Promise.all(
+    lines.map(async (line): Promise<CartLine> => {
+      if (line.kind === "accessory" && line.pack_version_id) {
+        return line
+      }
+      const kind = line.kind === "service" ? "service" : "variant"
+      const id = line.kind === "service" ? line.service_id : line.variant_id
+      const resolved = await resolvePrice(kind, id, customerId || undefined)
+      if (line.price_overridden) {
+        return {
+          ...line,
+          price_source: resolved,
+          price_overridden: Boolean(
+            resolved.price && line.unit_price !== resolved.price
+          ),
+          price_needs_confirmation: line.price_needs_confirmation,
+        }
+      }
+      const retainedPrice = resolved.price ?? line.unit_price
+      return {
+        ...line,
+        unit_price: retainedPrice,
+        price_source: resolved,
+        price_overridden: false,
+        price_needs_confirmation:
+          resolved.price === null
+            ? true
+            : moneyEqual(retainedPrice, line.unit_price)
+              ? line.price_needs_confirmation
+              : false,
+      }
+    })
+  )
+}
+
+export type DraftValidation<T> =
+  | { ok: true; value: T }
+  | { ok: false; field: "quantity" | "price"; message: string }
+
+/** Synchronous checks before an accessory draft is priced and added. */
+export function validateAccessoryDraft({
+  variantId,
+  quantity,
+  enteredPrice,
+}: {
+  variantId: string
+  quantity: string
+  enteredPrice: string
+}): DraftValidation<{ quantity: string; unitPrice: string }> {
+  const trimmed = quantity.trim()
+  if (
+    !variantId ||
+    !/^\d+(?:\.\d{1,4})?$/.test(trimmed) ||
+    Number(trimmed) <= 0
+  ) {
+    return { ok: false, field: "quantity", message: QUANTITY_FORMAT_MESSAGE }
+  }
+  const unitPrice = parseStaffMoney(enteredPrice)
+  if (!unitPrice) {
+    return { ok: false, field: "price", message: LINE_PRICE_FORMAT_MESSAGE }
+  }
+  return { ok: true, value: { quantity: trimmed, unitPrice } }
+}
+
+/** Synchronous checks before a service draft is priced and added. */
+export function validateServiceDraft(
+  enteredPrice: string
+): DraftValidation<{ unitPrice: string }> {
+  const unitPrice = parseStaffMoney(enteredPrice)
+  if (!unitPrice) {
+    return { ok: false, field: "price", message: SERVICE_FEE_FORMAT_MESSAGE }
+  }
+  return { ok: true, value: { unitPrice } }
+}
+
+/**
+ * Validates pack conversion (when a pack is chosen) and pricing, returning a
+ * new accessory line. API failures are thrown as `ApiRequestError`; pricing
+ * policy failures as `Error`.
+ */
+export async function prepareAccessoryLine({
+  variantId,
+  packVersionId,
+  quantity,
+  enteredPrice,
+  customerId,
+  canOverridePrice,
+  variant,
+  stockPrecisionClass,
+  packSymbol,
+  key = crypto.randomUUID(),
+}: {
+  variantId: string
+  packVersionId: string | undefined
+  quantity: string
+  enteredPrice: string
+  customerId: string
+  canOverridePrice: boolean
+  variant:
+    | { sku: string; name: string; base_unit_symbol?: string | null }
+    | undefined
+  stockPrecisionClass: "whole" | "measured" | null
+  packSymbol: string | undefined
+  key?: string
+}): Promise<{ line: AccessoryCartLine; conversion: ConversionPreview | null }> {
+  const conversion = packVersionId
+    ? await validateCatalogConversion({
+        pack_version_id: packVersionId,
+        quantity,
+      })
+    : null
+  const priced: PricedItem = packVersionId
+    ? {
+        resolved: transactionUnitPriceSource,
+        unitPrice: parseStaffMoney(enteredPrice)!,
+        overridden: false,
+      }
+    : await resolveLinePrice({
+        kind: "variant",
+        id: variantId,
+        enteredPrice,
+        customerId,
+        canOverridePrice,
+      })
+  return {
+    conversion,
+    line: {
+      key,
+      kind: "accessory",
+      variant_id: variantId,
+      label: variant ? `${variant.sku} ${variant.name}` : variantId,
+      quantity,
+      base_unit_symbol: variant?.base_unit_symbol ?? null,
+      stock_precision_class: stockPrecisionClass,
+      ...(packVersionId
+        ? {
+            pack_version_id: packVersionId,
+            transaction_unit_symbol: packSymbol ?? "pack",
+            conversion: conversion ?? undefined,
+          }
+        : {}),
+      unit_price: priced.unitPrice,
+      price_source: priced.resolved,
+      price_overridden: priced.overridden,
+      price_needs_confirmation: false,
+    },
+  }
+}
+
+/** Prices a service for the customer and returns a new service line. */
+export async function prepareServiceLine({
+  serviceId,
+  enteredPrice,
+  customerId,
+  canOverridePrice,
+  serviceName,
+  key = crypto.randomUUID(),
+}: {
+  serviceId: string
+  enteredPrice: string
+  customerId: string
+  canOverridePrice: boolean
+  serviceName: string | undefined
+  key?: string
+}): Promise<ServiceCartLine> {
+  const priced = await resolveLinePrice({
+    kind: "service",
+    id: serviceId,
+    enteredPrice,
+    customerId,
+    canOverridePrice,
+  })
+  return {
+    key,
+    kind: "service",
+    service_id: serviceId,
+    label: serviceName ?? serviceId,
+    unit_price: priced.unitPrice,
+    price_source: priced.resolved,
+    price_overridden: priced.overridden,
+    price_needs_confirmation: false,
+  }
+}
+
+/** Field updates applied to the edited line, or a staff-facing error. */
+export type LineEditResult<T extends CartLine> =
+  | { ok: true; patch: Partial<T> }
+  | { ok: false; message: string }
+
+/** Synchronous quantity and price checks for an edited accessory line. */
+export function validateAccessoryEdit(
+  line: AccessoryCartLine,
+  quantity: string,
+  unitPrice: string
+): DraftValidation<{ quantity: string; unitPrice: string }> {
+  if (!isQuantityString(quantity) || !quantityPositive(quantity)) {
+    return { ok: false, field: "quantity", message: QUANTITY_FORMAT_MESSAGE }
+  }
+  if (
+    !line.pack_version_id &&
+    line.stock_precision_class === "whole" &&
+    !isWholeQuantity(quantity)
+  ) {
+    return { ok: false, field: "quantity", message: WHOLE_QUANTITY_MESSAGE }
+  }
+  const canonicalPrice = parseStaffMoney(unitPrice)
+  if (!canonicalPrice) {
+    return { ok: false, field: "price", message: LINE_PRICE_FORMAT_MESSAGE }
+  }
+  return { ok: true, value: { quantity, unitPrice: canonicalPrice } }
+}
+
+/** Synchronous price check for an edited device or service line. */
+export function validateLinePriceEdit(
+  unitPrice: string
+): DraftValidation<{ unitPrice: string }> {
+  const canonicalPrice = parseStaffMoney(unitPrice)
+  if (!canonicalPrice) {
+    return { ok: false, field: "price", message: LINE_PRICE_FORMAT_MESSAGE }
+  }
+  return { ok: true, value: { unitPrice: canonicalPrice } }
+}
+
+/**
+ * Rechecks an edited accessory line: pack lines revalidate their conversion
+ * and require pack-price permission; other lines re-resolve the saved price.
+ */
+export async function editAccessoryLine({
+  line,
+  quantity,
+  unitPrice,
+  customerId,
+  canOverridePrice,
+}: {
+  line: AccessoryCartLine
+  quantity: string
+  unitPrice: string
+  customerId: string
+  canOverridePrice: boolean
+}): Promise<LineEditResult<AccessoryCartLine>> {
+  const checked = validateAccessoryEdit(line, quantity, unitPrice)
+  if (!checked.ok) return { ok: false, message: checked.message }
+  const canonicalPrice = checked.value.unitPrice
+  if (line.pack_version_id) {
+    if (canonicalPrice !== line.unit_price && !canOverridePrice) {
+      return { ok: false, message: PACK_PRICE_DENIED_MESSAGE }
+    }
+    try {
+      const conversion = await validateCatalogConversion({
+        pack_version_id: line.pack_version_id,
+        quantity,
+      })
+      return {
+        ok: true,
+        patch: {
+          quantity,
+          unit_price: canonicalPrice,
+          conversion,
+          price_source: transactionUnitPriceSource,
+          price_overridden: false,
+          price_needs_confirmation:
+            canonicalPrice !== line.unit_price
+              ? true
+              : line.price_needs_confirmation,
+        },
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        message:
+          error instanceof ApiRequestError
+            ? error.message
+            : "Could not recheck pack conversion",
+      }
+    }
+  }
+  try {
+    const resolved = await resolvePrice(
+      "variant",
+      line.variant_id,
+      customerId || undefined
+    )
+    const priced = editedLinePrice(line, canonicalPrice, resolved)
+    if (priced.price_overridden && !canOverridePrice) {
+      return { ok: false, message: PRICE_OVERRIDE_DENIED_MESSAGE }
+    }
+    return {
+      ok: true,
+      patch: { quantity, price_source: resolved, ...priced },
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not apply price",
+    }
+  }
+}
+
+/** Re-resolves the saved price for an edited device or service line. */
+export async function editPricedLine<
+  T extends DeviceCartLine | ServiceCartLine,
+>({
+  line,
+  unitPrice,
+  customerId,
+  canOverridePrice,
+}: {
+  line: T
+  unitPrice: string
+  customerId: string
+  canOverridePrice: boolean
+}): Promise<LineEditResult<T>> {
+  const checked = validateLinePriceEdit(unitPrice)
+  if (!checked.ok) return { ok: false, message: checked.message }
+  try {
+    const resolved =
+      line.kind === "service"
+        ? await resolvePrice(
+            "service",
+            line.service_id,
+            customerId || undefined
+          )
+        : await resolvePrice(
+            "variant",
+            line.variant_id,
+            customerId || undefined
+          )
+    const priced = editedLinePrice(line, checked.value.unitPrice, resolved)
+    if (priced.price_overridden && !canOverridePrice) {
+      return { ok: false, message: PRICE_OVERRIDE_DENIED_MESSAGE }
+    }
+    return {
+      ok: true,
+      patch: { price_source: resolved, ...priced } as Partial<T>,
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not apply price",
+    }
+  }
+}

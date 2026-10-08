@@ -3,7 +3,6 @@ import {
   PostingDateNotice,
 } from "@/components/posting-date-fields"
 import { useTransactionDate } from "@/lib/use-transaction-date"
-import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import type { TransactionDateInput } from "@/lib/transaction-date"
 import { cn } from "@/lib/utils"
 import { RecordPanel } from "@/components/ui/record-panel"
@@ -32,7 +31,6 @@ import {
   ShoppingCart01Icon,
 } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 
@@ -89,8 +87,6 @@ import {
 import { Input } from "@/components/ui/input"
 import {
   fetchCashSessions,
-  fetchDevices,
-  fetchVariantByBarcode,
   fetchParties,
   fetchOpenPeriods,
   fetchServices,
@@ -98,35 +94,22 @@ import {
   fetchVariantUnitProfiles,
   fetchVariants,
   fetchWarrantyPolicies,
-  postSale,
-  previewPromotions,
   resolvePrice,
-  validateCatalogConversion,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
+import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import {
   readKeyboardWedgeConfig,
   shouldSubmitKeyboardWedge,
 } from "@/lib/keyboard-wedge"
-import {
-  addMoney,
-  isQuantityString,
-  isWholeQuantity,
-  moneyEqual,
-  multiplyMoneyByQuantity,
-  parseStaffMoney,
-  quantityPositive,
-  subMoney,
-} from "@/lib/money"
+import { moneyEqual } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import { useIsMobile } from "@/hooks/use-mobile"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
-  hasValidSettlements,
   settlementsDraftTotal,
   type SettlementDraft,
 } from "@/lib/settlement"
@@ -134,7 +117,6 @@ import type {
   DocumentView,
   Party,
   ResolvedPrice,
-  SaleLineInput,
   SellCustomer,
   SellService,
   SellVariant,
@@ -142,96 +124,36 @@ import type {
 } from "@/lib/types"
 
 import { SellCart, type CartLine, type ConversionPreview } from "./sell-cart"
+import {
+  cartDeviceIds,
+  resolveLinePrice,
+  deviceCartLine,
+  editAccessoryLine,
+  editPricedLine,
+  EMPTY_BARCODE_MESSAGE,
+  EMPTY_IDENTIFIER_MESSAGE,
+  lookupSellableDevice,
+  lookupVariantByBarcode,
+  PACK_PRICE_DENIED_MESSAGE,
+  prepareAccessoryLine,
+  prepareServiceLine,
+  repriceLinesForCustomer,
+  validateAccessoryDraft,
+  validateServiceDraft,
+} from "./sale-item-lookup"
+import { useSalePosting } from "./use-sale-posting"
+import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
+import {
+  buildSaleCommand,
+  isStalePromotionPreview,
+  lineAmount,
+  saleCanPost,
+  saleReviewItems,
+  transactionUnitPriceSource,
+} from "./sale-lines"
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
 import { DeviceSalePreview } from "./device-sale-preview"
 import { QuickPartySheet } from "@/features/parties/quick-party-sheet"
-
-const transactionUnitPriceSource: ResolvedPrice = {
-  price: null,
-  source_type: "transaction_unit_manual",
-  source_label: "Authorized transaction-unit override",
-  price_group_id: null,
-}
-
-function isStalePromotionPreview(error: unknown): boolean {
-  return (
-    error instanceof ApiRequestError &&
-    error.status === 409 &&
-    error.code === "conflict" &&
-    error.message ===
-      "promotion preview changed; refresh promotion review and retry"
-  )
-}
-
-type SaleCommand = TransactionDateInput & {
-  idempotency_key: string
-  period_id: string
-  party_id: string | null
-  memo: string | null
-  discount_amount: string
-  warranty_policy_id: string | null
-  promotion_preview_token: string | null
-  manual_discount_reason?: string
-  credit_override_reason?: string
-  lines: SaleLineInput[]
-  settlements: ReturnType<typeof buildSettlements>
-}
-
-function lineAmount(line: CartLine): string | null {
-  try {
-    if (line.kind === "accessory") {
-      return multiplyMoneyByQuantity(line.unit_price, line.quantity)
-    }
-    return line.unit_price
-  } catch {
-    return null
-  }
-}
-
-type EditedLinePrice = Pick<
-  CartLine,
-  "unit_price" | "price_overridden" | "price_needs_confirmation"
->
-
-// Leaving the price unchanged on a line that follows the saved price adopts a
-// moved saved price for explicit review instead of a silent override.
-function editedLinePrice(
-  line: CartLine,
-  enteredPrice: string,
-  resolved: ResolvedPrice
-): EditedLinePrice {
-  const priceUnchanged = moneyEqual(enteredPrice, line.unit_price)
-  if (
-    priceUnchanged &&
-    !line.price_overridden &&
-    resolved.price &&
-    !moneyEqual(resolved.price, line.unit_price)
-  ) {
-    return {
-      unit_price: resolved.price,
-      price_overridden: false,
-      price_needs_confirmation: true,
-    }
-  }
-  return {
-    unit_price: enteredPrice,
-    price_overridden: Boolean(
-      resolved.price && !moneyEqual(enteredPrice, resolved.price)
-    ),
-    price_needs_confirmation: priceUnchanged
-      ? line.price_needs_confirmation
-      : true,
-  }
-}
-
-function cartPreviewKey(lines: CartLine[]) {
-  return lines
-    .map(
-      (line) =>
-        `${line.kind}:${line.kind === "service" ? line.service_id : line.variant_id}:${lineAmount(line) ?? ""}`
-    )
-    .join("|")
-}
 
 export function SellWorkspace({
   open,
@@ -252,19 +174,10 @@ export function SellWorkspace({
 }) {
   const { user } = useAuth()
   const isMobile = useIsMobile()
-  const canOverridePrice = user ? isBooksRole(user.role) : false
+  const canOverridePrice = Boolean(user && isBooksRole(user.role))
   const queryClient = useQueryClient()
   const [discardOpen, setDiscardOpen] = useState(false)
   const [postedSale, setPostedSale] = useState<DocumentView | null>(null)
-  const taskEpoch = useRef(sessionRuntime.getSnapshot().epoch)
-  const attemptedCommand = useRef<SaleCommand | null>(null)
-  const dispatchPending = useRef(false)
-  const outcomeUnknown = useRef(false)
-  const authoritativeSuccess = useRef(false)
-  const [uncertain, setUncertain] = useState(false)
-  const [attemptedReview, setAttemptedReview] = useState<
-    { label: string; value: ReactNode }[] | null
-  >(null)
   const itemEntryRef = useRef<HTMLElement | null>(null)
   const cartRef = useRef<HTMLHeadingElement | null>(null)
   const [quickCustomerOpen, setQuickCustomerOpen] = useState(false)
@@ -443,27 +356,6 @@ export function SellWorkspace({
     (session) => session.status === "open"
   )
 
-  async function resolveForCart(
-    kind: "variant" | "service",
-    id: string,
-    enteredPrice: string
-  ) {
-    const resolved = await resolvePrice(kind, id, partyId || undefined)
-    const entered = enteredPrice.trim()
-      ? parseStaffMoney(enteredPrice)
-      : resolved.price
-    if (!entered) {
-      throw new Error(
-        "No saved price. Enter a QAR price with at most 2 decimals"
-      )
-    }
-    const overridden = Boolean(resolved.price && entered !== resolved.price)
-    if (overridden && !canOverridePrice) {
-      throw new Error("Only an owner or accountant can override a saved price")
-    }
-    return { resolved, unitPrice: entered, overridden }
-  }
-
   function clearAccessoryDraft() {
     accessoryPriceRequest.current += 1
     accessoryPriceEdit.current += 1
@@ -546,9 +438,7 @@ export function SellWorkspace({
         setAccessoryPriceSource(transactionUnitPriceSource)
       } else {
         setAccessoryPriceSource(null)
-        setAccessoryPricingError(
-          "Only an owner or accountant can set a transaction-unit pack price"
-        )
+        setAccessoryPricingError(PACK_PRICE_DENIED_MESSAGE)
       }
       return
     }
@@ -643,43 +533,7 @@ export function SellWorkspace({
       return
     }
     try {
-      const repriced = await Promise.all(
-        lines.map(async (line) => {
-          if (line.kind === "accessory" && line.pack_version_id) {
-            return line
-          }
-          const kind = line.kind === "service" ? "service" : "variant"
-          const id = line.kind === "service" ? line.service_id : line.variant_id
-          const resolved = await resolvePrice(
-            kind,
-            id,
-            nextPartyId || undefined
-          )
-          if (line.price_overridden) {
-            return {
-              ...line,
-              price_source: resolved,
-              price_overridden: Boolean(
-                resolved.price && line.unit_price !== resolved.price
-              ),
-              price_needs_confirmation: line.price_needs_confirmation,
-            }
-          }
-          const retainedPrice = resolved.price ?? line.unit_price
-          return {
-            ...line,
-            unit_price: retainedPrice,
-            price_source: resolved,
-            price_overridden: false,
-            price_needs_confirmation:
-              resolved.price === null
-                ? true
-                : moneyEqual(retainedPrice, line.unit_price)
-                  ? line.price_needs_confirmation
-                  : false,
-          }
-        })
-      )
+      const repriced = await repriceLinesForCustomer(lines, nextPartyId)
       if (customerChangeSequence.current !== sequence) return
       setPartyId(nextPartyId)
       setLines(repriced)
@@ -694,21 +548,6 @@ export function SellWorkspace({
       )
     }
   }
-
-  const draftGross = useMemo(() => {
-    const amounts = lines.map(lineAmount)
-    if (amounts.some((amount) => amount === null)) {
-      return null
-    }
-    try {
-      return (amounts as string[]).reduce(
-        (sum, amount) => addMoney(sum, amount),
-        "0.00"
-      )
-    } catch {
-      return null
-    }
-  }, [lines])
 
   useEffect(() => {
     if (wasAccessoryBarcodeOpen.current && !accessoryBarcodeOpen) {
@@ -737,167 +576,51 @@ export function SellWorkspace({
     return () => window.cancelAnimationFrame(frame)
   }, [open, checkoutStep])
 
-  const cartKey = cartPreviewKey(lines)
-  const [debouncedCartKey, setDebouncedCartKey] = useState(cartKey)
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedCartKey(cartKey), 300)
-    return () => window.clearTimeout(timer)
-  }, [cartKey, partyId])
-  const cartSettled = cartKey === debouncedCartKey
-  const promotionPreview = useQuery({
-    queryKey: businessQueryKey([
-      "promotion-preview",
-      partyId,
-      debouncedCartKey,
-    ]),
-    queryFn: () =>
-      previewPromotions({
-        party_id: partyId || null,
-        lines: lines.map((line) => ({
-          item_kind: line.kind === "service" ? "service" : "variant",
-          item_id: line.kind === "service" ? line.service_id : line.variant_id,
-          gross: lineAmount(line) ?? "0.00",
-        })),
-      }),
-    enabled: lines.length > 0 && Boolean(draftGross) && cartSettled,
-  })
+  const { draftGross, draftNet, cartSettled, promotionPreview } = useSaleTotals(
+    { lines, partyId, discount }
+  )
 
-  const promotionNet = promotionPreview.data?.net
-  const draftNet = useMemo(() => {
-    const discountMoney = parseStaffMoney(discount.trim() || "0.00")
-    if (
-      !draftGross ||
-      !discountMoney ||
-      promotionPreview.isPending ||
-      promotionPreview.isError
-    ) {
-      return null
-    }
-    try {
-      // A manual document discount replaces automatic promotions; it never stacks.
-      return subMoney(
-        discountMoney !== "0.00" ? draftGross : (promotionNet ?? draftGross),
-        discountMoney
-      )
-    } catch {
-      return null
-    }
-  }, [
-    draftGross,
-    discount,
-    promotionNet,
-    promotionPreview.isPending,
-    promotionPreview.isError,
-  ])
-
-  const saleMutation = useMutation({
-    mutationFn: async (command: SaleCommand) => {
-      const document = await postSale(command)
-      if (
-        !document ||
-        typeof document.id !== "string" ||
-        !document.id ||
-        typeof document.doc_number !== "string" ||
-        !document.doc_number
-      ) {
-        throw new ApiRequestError(
-          "Posted sale response is unavailable. Retry the same sale.",
-          502
-        )
-      }
-      return document
-    },
-    onError: (error) => {
-      if (
-        sessionRuntime.getSnapshot().epoch !== taskEpoch.current ||
-        authoritativeSuccess.current
-      )
-        return
-      const keepCommand =
-        outcomeUnknown.current ||
-        !isDefiniteRejection(error, { 400: ["unbalanced_journal"] })
-      outcomeUnknown.current = keepCommand
-      setUncertain(keepCommand)
-      if (keepCommand) return
-      attemptedCommand.current = null
-      setAttemptedReview(null)
+  const salePosting = useSalePosting({
+    onGuardChange,
+    onRejected: (error) => {
       void transactionDate.refresh()
       if (isStalePromotionPreview(error)) {
         setPromotionReviewRequired(true)
         setCheckoutStep(1)
         void queryClient.invalidateQueries({
-          queryKey: businessQueryKey(["promotion-preview"]),
+          queryKey: promotionPreviewQueryRoot(),
         })
       }
     },
-    onSettled: () => {
-      dispatchPending.current = false
-      if (sessionRuntime.getSnapshot().epoch === taskEpoch.current)
-        onGuardChange?.(attemptedCommand.current !== null)
-    },
-    onSuccess: async (document) => {
-      authoritativeSuccess.current = true
-      attemptedCommand.current = null
-      outcomeUnknown.current = false
-      setUncertain(false)
-      setAttemptedReview(null)
-      toast.success(`Posted ${document.doc_number}`)
-      queryClient.setQueryData(keys.document(document.id), document)
+    onPosted: (document) => {
       transactionDate.reset()
       void transactionDate.refresh()
       setPostedSale(document)
       onCompleted()
-      // Refresh the page beneath the panel as well as stock, till and balances.
-      const refreshResults = await Promise.allSettled(
-        [
-          ["documents"],
-          ["devices"],
-          keys.variants,
-          keys.sellVariants,
-          keys.cash,
-          keys.sellCash,
-          keys.parties,
-          keys.sellCustomers,
-          keys.homeSummary,
-          keys.operationalAlerts,
-          ["reports"],
-          ["due-queue"],
-          keys.deviceWarranties,
-        ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
-      )
-      if (
-        sessionRuntime.getSnapshot().epoch === taskEpoch.current &&
-        refreshResults.some((result) => result.status === "rejected")
-      )
-        toast.error("Sale posted. Some displayed data could not refresh.")
     },
   })
+  const uncertain = salePosting.uncertain
+  const attemptedReview = salePosting.attemptedReview
 
   async function scanBarcode() {
     const barcode = barcodeScan.trim()
     if (!barcode) {
-      setBarcodeScanError("Scan or enter a barcode first")
+      setBarcodeScanError(EMPTY_BARCODE_MESSAGE)
       return
     }
 
     setBarcodeScanPending(true)
     setBarcodeScanError(null)
     try {
-      const variant = await fetchVariantByBarcode(barcode)
-      if (variant.tracking_mode !== "quantity") {
-        setBarcodeScanError(
-          "Barcode resolved to a serialized item. Use the Device tab's IMEI or serial field."
-        )
+      const result = await lookupVariantByBarcode(barcode)
+      if (result.status === "rejected") {
+        setBarcodeScanError(result.message)
         return
       }
       setItemTab("accessory")
-      selectAccessory(variant.id)
+      selectAccessory(result.value.id)
       setBarcodeScan("")
       setAccessoryBarcodeOpen(false)
-    } catch {
-      setBarcodeScanError(
-        "Barcode was not found. Check saved catalog barcode and scanner settings."
-      )
     } finally {
       setBarcodeScanPending(false)
     }
@@ -909,58 +632,33 @@ export function SellWorkspace({
     setAddedItemMessage("")
     const code = lookup.trim()
     if (!code) {
-      setLookupError("Scan or type IMEI or serial")
+      setLookupError(EMPTY_IDENTIFIER_MESSAGE)
       return
     }
     deviceAddInFlight.current = true
     setDeviceAddPending(true)
     try {
-      const byImei = await fetchDevices({ imei: code })
-      const bySerial = byImei.length
-        ? byImei
-        : await fetchDevices({ serial: code })
-      const device = bySerial[0]
-      if (bySerial.length > 1) {
-        setLookupError(
-          "Multiple devices match this serial. Use a unique identifier."
-        )
+      const found = await lookupSellableDevice(code, cartDeviceIds(lines))
+      if (found.status === "rejected") {
+        setLookupError(found.message)
         return
       }
-      if (!device) {
-        setLookupError("No device for that identifier")
-        return
-      }
-      if (device.status !== "available") {
-        setLookupError(`Device is ${device.status}, not available`)
-        return
-      }
-      if (
-        lines.some(
-          (line) => line.kind === "device" && line.device_id === device.id
-        )
-      ) {
-        setLookupError("Device already in cart")
-        return
-      }
-      const ident =
-        device.identifiers.map((item) => item.value).join(" / ") || device.id
-      const priced = await resolveForCart("variant", device.variant_id, price)
+      const device = found.value
+      const priced = await resolveLinePrice({
+        kind: "variant",
+        id: device.variant_id,
+        enteredPrice: price,
+        customerId: partyId,
+        canOverridePrice,
+      })
       setLines((current) => [
         ...current,
-        {
-          key: device.id,
-          kind: "device",
-          device_id: device.id,
-          variant_id: device.variant_id,
-          identifier: ident,
-          label:
-            variants.data?.find((variant) => variant.id === device.variant_id)
-              ?.name ?? "Device",
-          unit_price: priced.unitPrice,
-          price_source: priced.resolved,
-          price_overridden: priced.overridden,
-          price_needs_confirmation: false,
-        },
+        deviceCartLine(
+          device,
+          priced,
+          variants.data?.find((variant) => variant.id === device.variant_id)
+            ?.name
+        ),
       ])
       setLookup("")
       setPrice("")
@@ -985,71 +683,39 @@ export function SellWorkspace({
       return
     }
     setAddedItemMessage("")
-    const quantity = accessoryQty.trim()
-    if (
-      !accessoryId ||
-      !/^\d+(?:\.\d{1,4})?$/.test(quantity) ||
-      Number(quantity) <= 0
-    ) {
-      setAccessoryQuantityError(
-        "Enter a positive quantity with up to 4 decimals"
-      )
+    const checked = validateAccessoryDraft({
+      variantId: accessoryId,
+      quantity: accessoryQty,
+      enteredPrice: accessoryPrice,
+    })
+    if (!checked.ok) {
+      if (checked.field === "quantity") {
+        setAccessoryQuantityError(checked.message)
+      } else {
+        setAccessoryPriceError(checked.message)
+      }
       return
     }
-    const selectedId = accessoryId
     const selectedPack = accessoryPackId || undefined
-    const enteredPrice = accessoryPrice
-    if (!parseStaffMoney(enteredPrice)) {
-      setAccessoryPriceError(
-        "Enter a QAR price with no more than 2 decimal places"
-      )
-      return
-    }
     accessoryAddInFlight.current = true
     setAccessoryAddPending(true)
     setAccessoryQuantityError(null)
     setAccessoryPriceError(null)
     try {
-      const conversion = selectedPack
-        ? await validateCatalogConversion({
-            pack_version_id: selectedPack,
-            quantity,
-          })
-        : null
-      setAccessoryConversion(conversion)
-      const priced = selectedPack
-        ? {
-            resolved: transactionUnitPriceSource,
-            unitPrice: parseStaffMoney(enteredPrice)!,
-            overridden: false,
-          }
-        : await resolveForCart("variant", selectedId, enteredPrice)
-      const variant = variants.data?.find((item) => item.id === selectedId)
-      setLines((current) => [
-        ...current,
-        {
-          key: crypto.randomUUID(),
-          kind: "accessory",
-          variant_id: selectedId,
-          label: variant ? `${variant.sku} ${variant.name}` : selectedId,
-          quantity,
-          base_unit_symbol: variant?.base_unit_symbol ?? null,
-          stock_precision_class:
-            selectedAccessoryProfile?.stock_precision_class ?? null,
-          ...(selectedPack
-            ? {
-                pack_version_id: selectedPack,
-                transaction_unit_symbol:
-                  selectedAccessoryPack?.symbol ?? "pack",
-                conversion: conversion ?? undefined,
-              }
-            : {}),
-          unit_price: priced.unitPrice,
-          price_source: priced.resolved,
-          price_overridden: priced.overridden,
-          price_needs_confirmation: false,
-        },
-      ])
+      const prepared = await prepareAccessoryLine({
+        variantId: accessoryId,
+        packVersionId: selectedPack,
+        quantity: checked.value.quantity,
+        enteredPrice: accessoryPrice,
+        customerId: partyId,
+        canOverridePrice,
+        variant: variants.data?.find((item) => item.id === accessoryId),
+        stockPrecisionClass:
+          selectedAccessoryProfile?.stock_precision_class ?? null,
+        packSymbol: selectedAccessoryPack?.symbol,
+      })
+      setAccessoryConversion(prepared.conversion)
+      setLines((current) => [...current, prepared.line])
       clearAccessoryDraft()
       setAddedItemMessage("Added to cart")
     } catch (error) {
@@ -1084,31 +750,23 @@ export function SellWorkspace({
       return
     }
     setAddedItemMessage("")
-    const selectedId = serviceId
-    const enteredPrice = servicePrice
-    if (!parseStaffMoney(enteredPrice)) {
-      setServicePriceError("Enter a QAR fee with no more than 2 decimal places")
+    const checked = validateServiceDraft(servicePrice)
+    if (!checked.ok) {
+      setServicePriceError(checked.message)
       return
     }
     serviceAddInFlight.current = true
     setServiceAddPending(true)
     setServicePriceError(null)
     try {
-      const priced = await resolveForCart("service", selectedId, enteredPrice)
-      const service = services.data?.find((item) => item.id === selectedId)
-      setLines((current) => [
-        ...current,
-        {
-          key: crypto.randomUUID(),
-          kind: "service",
-          service_id: selectedId,
-          label: service?.name ?? selectedId,
-          unit_price: priced.unitPrice,
-          price_source: priced.resolved,
-          price_overridden: priced.overridden,
-          price_needs_confirmation: false,
-        },
-      ])
+      const line = await prepareServiceLine({
+        serviceId,
+        enteredPrice: servicePrice,
+        customerId: partyId,
+        canOverridePrice,
+        serviceName: services.data?.find((item) => item.id === serviceId)?.name,
+      })
+      setLines((current) => [...current, line])
       clearServiceDraft()
       setAddedItemMessage("Added to cart")
     } catch (error) {
@@ -1127,143 +785,61 @@ export function SellWorkspace({
   }
 
   function submitSale() {
-    if (
-      dispatchPending.current ||
-      authoritativeSuccess.current ||
-      sessionRuntime.getSnapshot().epoch !== taskEpoch.current
-    )
-      return
-    if (attemptedCommand.current) {
-      dispatchPending.current = true
-      onGuardChange?.(true)
-      saleMutation.mutate(attemptedCommand.current)
-      return
-    }
-    if (!canPost) {
-      toast.error(
-        "Complete required period, cart, tender match, and customer for on-account sale"
-      )
-      return
-    }
-    const payloadLines: SaleLineInput[] = lines.map((line) => {
-      if (line.kind === "device") {
-        return {
-          kind: "device",
-          device_id: line.device_id,
-          unit_price: line.unit_price,
-        }
+    salePosting.submit(() => {
+      if (!canPost) {
+        toast.error(
+          "Complete required period, cart, tender match, and customer for on-account sale"
+        )
+        return null
       }
-      if (line.kind === "accessory") {
-        return {
-          kind: "accessory",
-          variant_id: line.variant_id,
-          quantity: line.quantity,
-          unit_price: line.unit_price,
-          ...(line.pack_version_id
-            ? { pack_version_id: line.pack_version_id }
-            : {}),
-        }
+      const withSession: SettlementDraft = {
+        ...settlement,
+        cash_session_id: settlement.cash_session_id || openSession?.id || "",
       }
-      return {
-        kind: "service",
-        service_id: line.service_id,
-        unit_price: line.unit_price,
+      const settlements = buildSettlements(withSession, true)
+      let preparedDate: TransactionDateInput
+      try {
+        preparedDate = transactionDate.prepare()
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Could not prepare transaction date"
+        )
+        return null
       }
+      const command = buildSaleCommand({
+        transactionDate: preparedDate,
+        idempotencyKey,
+        periodId,
+        partyId,
+        memo,
+        discount,
+        warrantyPolicyId: warrantyId,
+        promotionPreviewToken: promotionPreview.data?.token ?? null,
+        manualDiscountReason,
+        creditOverrideReason,
+        lines,
+        settlements,
+      })
+      const review = saleReviewItems(command, {
+        reviewDate: transactionDate.reviewDate,
+        periodLabel: openPeriodOptions.find(
+          (period) => period.value === command.period_id
+        )?.label,
+        customerLabel: customerOptions.find(
+          (customer) => customer.value === command.party_id
+        )?.label,
+        lines,
+        draftGross: draftGross!,
+        draftNet: draftNet!,
+        tenderTotal: tenderTotal!,
+      }).map((item) => ({
+        label: item.label,
+        value: item.money ? <MoneyText value={item.value} /> : item.value,
+      }))
+      return { command, review }
     })
-    const withSession: SettlementDraft = {
-      ...settlement,
-      cash_session_id: settlement.cash_session_id || openSession?.id || "",
-    }
-    const settlements = buildSettlements(withSession, true)
-    let preparedDate: TransactionDateInput
-    try {
-      preparedDate = transactionDate.prepare()
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not prepare transaction date"
-      )
-      return
-    }
-    const command: SaleCommand = {
-      ...preparedDate,
-      idempotency_key: idempotencyKey,
-      period_id: periodId,
-      party_id: partyId || null,
-      memo: memo || null,
-      discount_amount:
-        parseStaffMoney(discount.trim() || "0.00") ??
-        (discount.trim() || "0.00"),
-      warranty_policy_id: warrantyId || null,
-      promotion_preview_token: promotionPreview.data?.token ?? null,
-      ...(manualDiscountReason.trim()
-        ? { manual_discount_reason: manualDiscountReason.trim() }
-        : {}),
-      ...(creditOverrideReason.trim()
-        ? { credit_override_reason: creditOverrideReason.trim() }
-        : {}),
-      lines: payloadLines,
-      settlements,
-    }
-    command.lines.forEach(Object.freeze)
-    command.settlements.forEach(Object.freeze)
-    Object.freeze(command.lines)
-    Object.freeze(command.settlements)
-    Object.freeze(command)
-    setAttemptedReview([
-      {
-        label: "Transaction date",
-        value: command.transaction_date ?? transactionDate.reviewDate,
-      },
-      { label: "Recorded time", value: "Actual server time when posted" },
-      {
-        label: "Period",
-        value:
-          openPeriodOptions.find((period) => period.value === command.period_id)
-            ?.label ?? "Selected accounting period",
-      },
-      {
-        label: "Customer",
-        value:
-          customerOptions.find(
-            (customer) => customer.value === command.party_id
-          )?.label ?? "Walk-in customer",
-      },
-      ...lines.map((line, index) => ({
-        label: `Line ${index + 1} · ${line.label}`,
-        value: `${line.kind === "device" ? `${line.identifier} · ` : ""}${line.kind === "accessory" ? line.quantity : "1"} × QAR ${line.unit_price}${line.kind === "accessory" && line.conversion ? ` · ${line.conversion.stock_quantity} ${line.base_unit_symbol ?? "stock"}` : ""}`,
-      })),
-      { label: "Draft gross", value: <MoneyText value={draftGross!} /> },
-      { label: "Draft net", value: <MoneyText value={draftNet!} /> },
-      { label: "Tender", value: <MoneyText value={tenderTotal!} /> },
-      {
-        label: "Tender details",
-        value:
-          command.settlements
-            .map(
-              (entry) =>
-                `${entry.method.replaceAll("_", " ")} QAR ${entry.amount}${entry.terminal_reference ? ` · ${entry.terminal_reference}` : ""}`
-            )
-            .join("; ") || "No tender required",
-      },
-      {
-        label: "Manual discount",
-        value: <MoneyText value={command.discount_amount} />,
-      },
-      ...(command.memo ? [{ label: "Memo", value: command.memo }] : []),
-      ...(command.backdate_reason
-        ? [{ label: "Historical reason", value: command.backdate_reason }]
-        : []),
-      {
-        label: "Server truth",
-        value: "Posted document total governs stock and ledger.",
-      },
-    ])
-    attemptedCommand.current = command
-    dispatchPending.current = true
-    onGuardChange?.(true)
-    saleMutation.mutate(command)
   }
 
   const removeLine = useCallback(
@@ -1275,19 +851,22 @@ export function SellWorkspace({
           ?.focus({ preventScroll: true })
       }
     },
-    [lines.length]
+    [lines.length, setLines]
   )
   const acceptScannedIdentifier = useCallback((identifier: string) => {
     setLookup(identifier)
     setLookupError(null)
   }, [])
-  const confirmLine = useCallback((key: string) => {
-    setLines((current) =>
-      current.map((item) =>
-        item.key === key ? { ...item, price_needs_confirmation: false } : item
+  const confirmLine = useCallback(
+    (key: string) => {
+      setLines((current) =>
+        current.map((item) =>
+          item.key === key ? { ...item, price_needs_confirmation: false } : item
+        )
       )
-    )
-  }, [])
+    },
+    [setLines]
+  )
 
   const saveAccessoryEdit = useCallback(
     async (
@@ -1300,82 +879,24 @@ export function SellWorkspace({
           item.key === key && item.kind === "accessory"
       )
       if (!line) return "Line is no longer in the cart"
-      if (!isQuantityString(quantity) || !quantityPositive(quantity)) {
-        return "Enter a positive quantity with up to 4 decimals"
-      }
-      if (
-        !line.pack_version_id &&
-        line.stock_precision_class === "whole" &&
-        !isWholeQuantity(quantity)
-      ) {
-        return "Whole-unit stock needs an integer quantity"
-      }
-      const canonicalPrice = parseStaffMoney(unitPrice)
-      if (!canonicalPrice) {
-        return "Enter a QAR price with no more than 2 decimal places"
-      }
-      if (line.pack_version_id) {
-        if (canonicalPrice !== line.unit_price && !canOverridePrice) {
-          return "Only an owner or accountant can set a transaction-unit pack price"
-        }
-        try {
-          const conversion = await validateCatalogConversion({
-            pack_version_id: line.pack_version_id,
-            quantity,
-          })
-          setLines((current) =>
-            current.map((item) =>
-              item.key === key && item.kind === "accessory"
-                ? {
-                    ...item,
-                    quantity,
-                    unit_price: canonicalPrice,
-                    conversion,
-                    price_source: transactionUnitPriceSource,
-                    price_overridden: false,
-                    price_needs_confirmation:
-                      canonicalPrice !== line.unit_price
-                        ? true
-                        : line.price_needs_confirmation,
-                  }
-                : item
-            )
-          )
-          return null
-        } catch (error) {
-          return error instanceof ApiRequestError
-            ? error.message
-            : "Could not recheck pack conversion"
-        }
-      }
-      try {
-        const resolved = await resolvePrice(
-          "variant",
-          line.variant_id,
-          partyId || undefined
+      const result = await editAccessoryLine({
+        line,
+        quantity,
+        unitPrice,
+        customerId: partyId,
+        canOverridePrice,
+      })
+      if (!result.ok) return result.message
+      setLines((current) =>
+        current.map((item) =>
+          item.key === key && item.kind === "accessory"
+            ? { ...item, ...result.patch }
+            : item
         )
-        const priced = editedLinePrice(line, canonicalPrice, resolved)
-        if (priced.price_overridden && !canOverridePrice) {
-          return "Only an owner or accountant can override a saved price"
-        }
-        setLines((current) =>
-          current.map((item) =>
-            item.key === key && item.kind === "accessory"
-              ? {
-                  ...item,
-                  quantity,
-                  price_source: resolved,
-                  ...priced,
-                }
-              : item
-          )
-        )
-        return null
-      } catch (error) {
-        return error instanceof Error ? error.message : "Could not apply price"
-      }
+      )
+      return null
     },
-    [lines, partyId, canOverridePrice]
+    [lines, partyId, canOverridePrice, setLines]
   )
 
   const saveServiceEdit = useCallback(
@@ -1385,37 +906,23 @@ export function SellWorkspace({
           item.key === key && item.kind === "service"
       )
       if (!line) return "Line is no longer in the cart"
-      const canonicalServicePrice = parseStaffMoney(unitPrice)
-      if (!canonicalServicePrice) {
-        return "Enter a QAR price with no more than 2 decimal places"
-      }
-      try {
-        const resolved = await resolvePrice(
-          "service",
-          line.service_id,
-          partyId || undefined
+      const result = await editPricedLine({
+        line,
+        unitPrice,
+        customerId: partyId,
+        canOverridePrice,
+      })
+      if (!result.ok) return result.message
+      setLines((current) =>
+        current.map((item) =>
+          item.key === key && item.kind === "service"
+            ? { ...item, ...result.patch }
+            : item
         )
-        const priced = editedLinePrice(line, canonicalServicePrice, resolved)
-        if (priced.price_overridden && !canOverridePrice) {
-          return "Only an owner or accountant can override a saved price"
-        }
-        setLines((current) =>
-          current.map((item) =>
-            item.key === key && item.kind === "service"
-              ? {
-                  ...item,
-                  price_source: resolved,
-                  ...priced,
-                }
-              : item
-          )
-        )
-        return null
-      } catch (error) {
-        return error instanceof Error ? error.message : "Could not apply price"
-      }
+      )
+      return null
     },
-    [lines, partyId, canOverridePrice]
+    [lines, partyId, canOverridePrice, setLines]
   )
 
   const saveDeviceEdit = useCallback(
@@ -1425,41 +932,27 @@ export function SellWorkspace({
           item.key === key && item.kind === "device"
       )
       if (!line) return "Line is no longer in the cart"
-      const canonicalDevicePrice = parseStaffMoney(unitPrice)
-      if (!canonicalDevicePrice) {
-        return "Enter a QAR price with no more than 2 decimal places"
-      }
-      try {
-        const resolved = await resolvePrice(
-          "variant",
-          line.variant_id,
-          partyId || undefined
+      const result = await editPricedLine({
+        line,
+        unitPrice,
+        customerId: partyId,
+        canOverridePrice,
+      })
+      if (!result.ok) return result.message
+      setLines((current) =>
+        current.map((item) =>
+          item.key === key && item.kind === "device"
+            ? { ...item, ...result.patch }
+            : item
         )
-        const priced = editedLinePrice(line, canonicalDevicePrice, resolved)
-        if (priced.price_overridden && !canOverridePrice) {
-          return "Only an owner or accountant can override a saved price"
-        }
-        setLines((current) =>
-          current.map((item) =>
-            item.key === key && item.kind === "device"
-              ? {
-                  ...item,
-                  price_source: resolved,
-                  ...priced,
-                }
-              : item
-          )
-        )
-        return null
-      } catch (error) {
-        return error instanceof Error ? error.message : "Could not apply price"
-      }
+      )
+      return null
     },
-    [lines, partyId, canOverridePrice]
+    [lines, partyId, canOverridePrice, setLines]
   )
 
   const checkoutPending =
-    saleMutation.isPending ||
+    salePosting.isPending ||
     uncertain ||
     pendingPartyId !== null ||
     deviceAddPending ||
@@ -1475,11 +968,7 @@ export function SellWorkspace({
     settings.isPending
 
   function changeOpen(next: boolean) {
-    if (
-      !next &&
-      (checkoutPending || dispatchPending.current || attemptedCommand.current)
-    )
-      return
+    if (!next && (checkoutPending || salePosting.isRetained())) return
     if (!next) setCheckoutStep(0)
     onOpenChange(next)
   }
@@ -1611,29 +1100,24 @@ export function SellWorkspace({
     )
   }
 
-  const settlementEntries = buildSettlements(settlement, true)
   const tenderTotal = settlementsDraftTotal(settlement, true)
   const zeroNet = draftNet === "0.00"
   const hasOnAccount = Boolean(settlement.on_account.trim())
-  const canPost = Boolean(
-    transactionDate.canPost &&
-    periodId &&
-    lines.length > 0 &&
-    draftNet &&
-    cartSettled &&
-    promotionPreview.data?.token &&
-    !promotionPreview.isPending &&
-    !promotionPreview.isError &&
-    !promotionReviewRequired &&
-    tenderTotal &&
-    (zeroNet
-      ? settlementEntries.length === 0
-      : hasValidSettlements(settlement, true) &&
-        moneyEqual(draftNet, tenderTotal)) &&
-    (!hasOnAccount || partyId) &&
-    pendingPartyId === null &&
-    lines.every((line) => !line.price_needs_confirmation)
-  )
+  const canPost = saleCanPost({
+    transactionDateCanPost: transactionDate.canPost,
+    periodId,
+    lines,
+    draftNet,
+    cartSettled,
+    promotionToken: promotionPreview.data?.token,
+    promotionPending: promotionPreview.isPending,
+    promotionError: promotionPreview.isError,
+    promotionReviewRequired,
+    settlement,
+    tenderTotal,
+    partyId,
+    pendingPartyId,
+  })
   const taxStatus = settings.data?.tax_status ?? "not_configured"
   const cartReady = Boolean(lines.length > 0 && draftGross)
   const checkoutTitles = ["New sale", "Payment details", "Review sale"]
@@ -1760,12 +1244,12 @@ export function SellWorkspace({
         <Button
           type="button"
           disabled={
-            saleMutation.isPending ||
+            salePosting.isPending ||
             (!uncertain && (checkoutPending || !canPost))
           }
           onClick={submitSale}
         >
-          {saleMutation.isPending ? (
+          {salePosting.isPending ? (
             <>
               <Spinner data-icon="inline-start" />
               Posting…
@@ -2870,10 +2354,8 @@ export function SellWorkspace({
                     ) : undefined
                   }
                 />
-                {!uncertain &&
-                !promotionReviewRequired &&
-                saleMutation.error ? (
-                  <ErrorAlert error={saleMutation.error} />
+                {!uncertain && !promotionReviewRequired && salePosting.error ? (
+                  <ErrorAlert error={salePosting.error} />
                 ) : null}
                 <p className="text-xs text-muted-foreground">
                   Idempotency {idempotencyKey}. Retry keeps this key until
@@ -2899,7 +2381,7 @@ export function SellWorkspace({
               disabled={checkoutPending}
               onClick={() => {
                 setDiscardOpen(false)
-                if (dispatchPending.current || attemptedCommand.current) return
+                if (salePosting.isRetained()) return
                 onStartAnother()
               }}
             >

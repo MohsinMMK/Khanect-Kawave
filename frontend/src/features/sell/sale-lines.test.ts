@@ -1,0 +1,346 @@
+import { describe, expect, it } from "vite-plus/test"
+import { ApiRequestError } from "@/lib/http"
+import { EMPTY_SETTLEMENT } from "@/lib/settlement"
+import type { ResolvedPrice } from "@/lib/types"
+import {
+  buildSaleCommand,
+  cartPreviewKey,
+  editedLinePrice,
+  isStalePromotionPreview,
+  lineAmount,
+  promotionPreviewLines,
+  saleCanPost,
+  saleDraftGross,
+  saleDraftNet,
+  saleReviewItems,
+  toSaleLineInputs,
+  type CartLine,
+} from "./sale-lines"
+
+const savedPrice = (price: string | null): ResolvedPrice => ({
+  price,
+  source_type: "base",
+  source_label: "Base price",
+  price_group_id: null,
+})
+
+const device: CartLine = {
+  key: "d1",
+  kind: "device",
+  device_id: "device-1",
+  variant_id: "variant-phone",
+  identifier: "356000000000001",
+  label: "Phone",
+  unit_price: "1000.00",
+  price_source: savedPrice("1000.00"),
+  price_overridden: false,
+  price_needs_confirmation: false,
+}
+const accessory: CartLine = {
+  key: "a1",
+  kind: "accessory",
+  variant_id: "variant-case",
+  label: "CASE Case",
+  quantity: "2",
+  base_unit_symbol: "pc",
+  stock_precision_class: "whole",
+  unit_price: "15.50",
+  price_source: savedPrice("15.50"),
+  price_overridden: false,
+  price_needs_confirmation: false,
+}
+const packAccessory: CartLine = {
+  ...accessory,
+  key: "a2",
+  pack_version_id: "pack-1",
+  transaction_unit_symbol: "box",
+  conversion: {
+    pack_version_id: "pack-1",
+    transaction_quantity: "2",
+    stock_quantity: "24",
+    stock_precision_class: "whole",
+  },
+}
+const service: CartLine = {
+  key: "s1",
+  kind: "service",
+  service_id: "service-1",
+  label: "Screen fitting",
+  unit_price: "20.00",
+  price_source: savedPrice("20.00"),
+  price_overridden: false,
+  price_needs_confirmation: false,
+}
+
+describe("line amounts and totals", () => {
+  it("multiplies accessory quantity and keeps device/service prices", () => {
+    expect(lineAmount(device)).toBe("1000.00")
+    expect(lineAmount(accessory)).toBe("31.00")
+    expect(lineAmount(service)).toBe("20.00")
+  })
+
+  it("returns null for an uncomputable amount", () => {
+    expect(lineAmount({ ...accessory, quantity: "not-a-number" })).toBeNull()
+    expect(saleDraftGross([device, { ...accessory, quantity: "x" }])).toBeNull()
+  })
+
+  it("sums gross from zero", () => {
+    expect(saleDraftGross([])).toBe("0.00")
+    expect(saleDraftGross([device, accessory, service])).toBe("1051.00")
+  })
+
+  it("prefers a manual discount over the promotion net without stacking", () => {
+    const base = {
+      gross: "100.00",
+      promotionNet: "90.00",
+      promotionPending: false,
+      promotionError: false,
+    }
+    expect(saleDraftNet({ ...base, discount: "" })).toBe("90.00")
+    expect(saleDraftNet({ ...base, discount: "5" })).toBe("95.00")
+    expect(
+      saleDraftNet({ ...base, discount: "0.00", promotionNet: undefined })
+    ).toBe("100.00")
+  })
+
+  it("withholds net while the preview is unsettled or input is invalid", () => {
+    const base = {
+      gross: "100.00",
+      discount: "0.00",
+      promotionNet: "90.00",
+      promotionPending: false,
+      promotionError: false,
+    }
+    expect(saleDraftNet({ ...base, promotionPending: true })).toBeNull()
+    expect(saleDraftNet({ ...base, promotionError: true })).toBeNull()
+    expect(saleDraftNet({ ...base, gross: null })).toBeNull()
+    expect(saleDraftNet({ ...base, discount: "1.234" })).toBeNull()
+  })
+
+  it("keys previews by kind, item and amount", () => {
+    expect(cartPreviewKey([device, service])).toBe(
+      "device:variant-phone:1000.00|service:service-1:20.00"
+    )
+    expect(promotionPreviewLines([accessory, service])).toEqual([
+      { item_kind: "variant", item_id: "variant-case", gross: "31.00" },
+      { item_kind: "service", item_id: "service-1", gross: "20.00" },
+    ])
+  })
+})
+
+describe("editedLinePrice", () => {
+  it("adopts a moved saved price for explicit review when unchanged", () => {
+    expect(editedLinePrice(service, "20.00", savedPrice("22.00"))).toEqual({
+      unit_price: "22.00",
+      price_overridden: false,
+      price_needs_confirmation: true,
+    })
+  })
+
+  it("marks an entered difference as an override needing confirmation", () => {
+    expect(editedLinePrice(service, "18.00", savedPrice("20.00"))).toEqual({
+      unit_price: "18.00",
+      price_overridden: true,
+      price_needs_confirmation: true,
+    })
+  })
+
+  it("keeps the confirmation state when nothing moved", () => {
+    expect(
+      editedLinePrice(
+        { ...service, price_needs_confirmation: true },
+        "20",
+        savedPrice("20.00")
+      )
+    ).toEqual({
+      unit_price: "20",
+      price_overridden: false,
+      price_needs_confirmation: true,
+    })
+  })
+})
+
+describe("sale command", () => {
+  it("maps cart lines to canonical sale inputs", () => {
+    expect(toSaleLineInputs([device, packAccessory, service])).toEqual([
+      { kind: "device", device_id: "device-1", unit_price: "1000.00" },
+      {
+        kind: "accessory",
+        variant_id: "variant-case",
+        quantity: "2",
+        unit_price: "15.50",
+        pack_version_id: "pack-1",
+      },
+      { kind: "service", service_id: "service-1", unit_price: "20.00" },
+    ])
+    expect(toSaleLineInputs([accessory])[0]).not.toHaveProperty(
+      "pack_version_id"
+    )
+  })
+
+  const commandInput = {
+    transactionDate: {},
+    idempotencyKey: "si-1",
+    periodId: "period-1",
+    partyId: "",
+    memo: "",
+    discount: " 5 ",
+    warrantyPolicyId: "",
+    promotionPreviewToken: "token-1",
+    manualDiscountReason: "  ",
+    creditOverrideReason: " owner approved ",
+    lines: [device],
+    settlements: [{ method: "cash", amount: "995.00", cash_session_id: null }],
+  }
+
+  it("builds a frozen command with canonical money and optional reasons", () => {
+    const command = buildSaleCommand(commandInput)
+    expect(command).toMatchObject({
+      idempotency_key: "si-1",
+      period_id: "period-1",
+      party_id: null,
+      memo: null,
+      discount_amount: "5.00",
+      warranty_policy_id: null,
+      promotion_preview_token: "token-1",
+      credit_override_reason: "owner approved",
+    })
+    expect(command).not.toHaveProperty("manual_discount_reason")
+    expect(Object.isFrozen(command)).toBe(true)
+    expect(Object.isFrozen(command.lines)).toBe(true)
+    expect(Object.isFrozen(command.lines[0])).toBe(true)
+    expect(Object.isFrozen(command.settlements[0])).toBe(true)
+  })
+
+  it("keeps an unparseable discount verbatim for server rejection", () => {
+    expect(
+      buildSaleCommand({ ...commandInput, discount: "1.234" }).discount_amount
+    ).toBe("1.234")
+  })
+
+  it("lists frozen review facts with money values flagged", () => {
+    const command = buildSaleCommand({
+      ...commandInput,
+      transactionDate: { transaction_date: "2026-10-01", backdate_reason: "r" },
+      memo: "note",
+      lines: [device, packAccessory],
+    })
+    const items = saleReviewItems(command, {
+      reviewDate: "Today",
+      periodLabel: undefined,
+      customerLabel: "Aisha",
+      lines: [device, packAccessory],
+      draftGross: "1031.00",
+      draftNet: "1026.00",
+      tenderTotal: "1026.00",
+    })
+    expect(items.map((item) => item.label)).toEqual([
+      "Transaction date",
+      "Recorded time",
+      "Period",
+      "Customer",
+      "Line 1 · Phone",
+      "Line 2 · CASE Case",
+      "Draft gross",
+      "Draft net",
+      "Tender",
+      "Tender details",
+      "Manual discount",
+      "Memo",
+      "Historical reason",
+      "Server truth",
+    ])
+    expect(items[0].value).toBe("2026-10-01")
+    expect(items[2].value).toBe("Selected accounting period")
+    expect(items[4].value).toBe("356000000000001 · 1 × QAR 1000.00")
+    expect(items[5].value).toBe("2 × QAR 15.50 · 24 pc")
+    expect(items[6]).toEqual({
+      label: "Draft gross",
+      value: "1031.00",
+      money: true,
+    })
+    expect(items[9].value).toBe("cash QAR 995.00")
+  })
+})
+
+describe("saleCanPost", () => {
+  const ready = {
+    transactionDateCanPost: true,
+    periodId: "period-1",
+    lines: [service],
+    draftNet: "20.00",
+    cartSettled: true,
+    promotionToken: "token",
+    promotionPending: false,
+    promotionError: false,
+    promotionReviewRequired: false,
+    settlement: { ...EMPTY_SETTLEMENT, cash: "20" },
+    tenderTotal: "20.00",
+    partyId: "",
+    pendingPartyId: null,
+  }
+
+  it("accepts a complete matched sale", () => {
+    expect(saleCanPost(ready)).toBe(true)
+  })
+
+  it("requires tender to match net", () => {
+    expect(saleCanPost({ ...ready, tenderTotal: "19.00" })).toBe(false)
+  })
+
+  it("requires a customer for on-account settlement", () => {
+    const onAccount = {
+      ...ready,
+      settlement: { ...EMPTY_SETTLEMENT, on_account: "20" },
+    }
+    expect(saleCanPost(onAccount)).toBe(false)
+    expect(saleCanPost({ ...onAccount, partyId: "party-1" })).toBe(true)
+  })
+
+  it("requires no tender for a zero net sale", () => {
+    expect(
+      saleCanPost({
+        ...ready,
+        draftNet: "0.00",
+        tenderTotal: "0.00",
+        settlement: EMPTY_SETTLEMENT,
+      })
+    ).toBe(true)
+    expect(
+      saleCanPost({ ...ready, draftNet: "0.00", tenderTotal: "20.00" })
+    ).toBe(false)
+  })
+
+  it("blocks unsettled, unconfirmed or pending state", () => {
+    expect(saleCanPost({ ...ready, cartSettled: false })).toBe(false)
+    expect(saleCanPost({ ...ready, promotionToken: undefined })).toBe(false)
+    expect(saleCanPost({ ...ready, promotionReviewRequired: true })).toBe(false)
+    expect(saleCanPost({ ...ready, pendingPartyId: "" })).toBe(false)
+    expect(
+      saleCanPost({
+        ...ready,
+        lines: [{ ...service, price_needs_confirmation: true }],
+      })
+    ).toBe(false)
+    expect(saleCanPost({ ...ready, lines: [] })).toBe(false)
+    expect(saleCanPost({ ...ready, periodId: "" })).toBe(false)
+  })
+})
+
+describe("isStalePromotionPreview", () => {
+  it("recognizes only the exact stale-preview conflict", () => {
+    expect(
+      isStalePromotionPreview(
+        new ApiRequestError(
+          "promotion preview changed; refresh promotion review and retry",
+          409,
+          "conflict"
+        )
+      )
+    ).toBe(true)
+    expect(
+      isStalePromotionPreview(new ApiRequestError("other", 409, "conflict"))
+    ).toBe(false)
+    expect(isStalePromotionPreview(new Error("x"))).toBe(false)
+  })
+})
