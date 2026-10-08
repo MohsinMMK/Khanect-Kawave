@@ -1,0 +1,391 @@
+import { describe, expect, it, vi } from "vite-plus/test"
+
+import type { DocumentAction } from "@/lib/document-actions"
+import type { RenderDocument } from "@/lib/render-document"
+import type { DocumentView, FulfillmentWorkspace } from "@/lib/types"
+import {
+  invoiceActions,
+  invoiceIsReversed,
+  reverseInvoiceReason,
+  type InvoiceActionContext,
+} from "./invoice-actions"
+import { recordPaymentLink, startReturnLink } from "./invoice-links"
+
+function snapshot(): RenderDocument {
+  return {
+    contract_version: 1,
+    document_id: "sale-1",
+    document_type: "sale",
+    document_number: "SI-1",
+    snapshot_version: 1,
+    identity_provenance: "recorded_at_issue",
+    issuer: { name: "Shop", address: null, phone: null, email: null },
+    party_id: "customer-1",
+    customer: { name: "Customer", address: null, phone: null, email: null },
+    currency: "QAR",
+    issued_at: "2026-10-01T09:00:00Z",
+    tax_status: "not_configured",
+    tax_applied: false,
+    lines: [
+      {
+        line_no: 1,
+        line_kind: "accessory",
+        quantity: "1.0000",
+        unit_price: "10.00",
+        gross_amount: "10.00",
+        net_amount: "10.00",
+        identity: {
+          recorded_at_posting: true,
+          brand: null,
+          product_name: "Cable",
+          variant_name: null,
+          sku: "C-1",
+          service_name: null,
+          base_unit_name: null,
+          base_unit_symbol: null,
+          pack_name: null,
+          pack_symbol: null,
+          transaction_quantity: null,
+          transaction_unit_price: null,
+          imeis: [],
+          serial: null,
+        },
+      },
+    ],
+    amounts: {
+      subtotal: "10.00",
+      discount: "0.00",
+      tax: "0.00",
+      total: "10.00",
+    },
+    original_on_account: "10.00",
+    terms: { payment_terms_days: 14, due_on: "2026-10-15", provenance: "x" },
+    references: { originating_document_id: null, linked_document_id: null },
+  }
+}
+
+function sale(overrides: Partial<DocumentView> = {}): DocumentView {
+  return {
+    id: "sale-1",
+    doc_type: "sale",
+    status: "posted",
+    doc_number: "SI-1",
+    period_id: "p1",
+    party_id: "customer-1",
+    originating_document_id: null,
+    linked_document_id: null,
+    currency: "QAR",
+    memo: "",
+    offset_amount: null,
+    posted_at: "2026-10-01T09:00:00Z",
+    journal_id: "j1",
+    tax_status: "not_configured",
+    tax_applied: false,
+    lines: [],
+    journal_lines: [],
+    settlements: [],
+    original_on_account: "10.00",
+    render_document: snapshot(),
+    render_document_sha256: "a".repeat(64),
+    ...overrides,
+  }
+}
+
+function workspace(
+  overrides: Partial<FulfillmentWorkspace> = {}
+): FulfillmentWorkspace {
+  return {
+    sale_document_id: "sale-1",
+    sale_status: "posted",
+    delivery_enabled: false,
+    immediate_services_enabled: false,
+    records: [],
+    eligible_lines: [
+      {
+        document_line_id: "line-1",
+        line_no: 1,
+        line_kind: "accessory",
+        sold_quantity: "1.0000",
+        returned_quantity: "0.0000",
+        assigned_quantity: "0.0000",
+        remaining_quantity: "1.0000",
+        device_id: null,
+        variant_id: "v1",
+        service_id: null,
+        identity: {
+          recorded_at_posting: true,
+          product_name: "Cable",
+          variant_name: null,
+          sku: "C-1",
+          base_unit_name: null,
+          base_unit_symbol: null,
+          imeis: [],
+          serial: null,
+          serial_manufacturer_scope: null,
+          service_name: null,
+        },
+      },
+    ],
+    ...overrides,
+  } as FulfillmentWorkspace
+}
+
+function context(
+  overrides: Partial<InvoiceActionContext> = {}
+): InvoiceActionContext {
+  return {
+    role: "owner",
+    capabilities: ["delivery_request", "document_export", "correction_issue"],
+    reversed: false,
+    fulfillment: { state: "ready", workspace: workspace() },
+    allowanceCredits: "ready",
+    handlers: {
+      startReplacementSale: vi.fn(),
+      addFulfillmentRecord: vi.fn(),
+      issueAllowanceCredit: vi.fn(),
+      emailInvoice: vi.fn(),
+      copyDocumentId: vi.fn(),
+      reverseInvoice: vi.fn(),
+    },
+    ...overrides,
+  }
+}
+
+function byId(
+  document: DocumentView,
+  ctx: InvoiceActionContext
+): Record<string, DocumentAction> {
+  return Object.fromEntries(
+    invoiceActions(document, ctx)
+      .flatMap((group) => group.actions)
+      .map((action) => [action.id, action])
+  )
+}
+
+describe("invoiceActions", () => {
+  it("lists every invoice action, enabled for an owner on a posted customer invoice", () => {
+    const ctx = context()
+    const groups = invoiceActions(sale(), ctx)
+    const actions = groups.flatMap((group) => group.actions)
+    expect(actions.map((action) => action.label)).toEqual([
+      "Record payment",
+      "Start return",
+      "Start replacement sale",
+      "Add fulfillment record",
+      "Issue allowance credit",
+      "Email invoice",
+      "View customer",
+      "Copy document ID",
+      "Reverse invoice",
+    ])
+    expect(actions.every((action) => !action.disabledReason)).toBe(true)
+    // Destructive reversal is its own final group.
+    expect(groups.at(-1)?.actions).toEqual([
+      expect.objectContaining({
+        id: "reverse-invoice",
+        variant: "destructive",
+      }),
+    ])
+  })
+
+  it("routes link actions through the invoice link helpers", () => {
+    const actions = byId(sale(), context())
+    expect(actions["start-return"].link?.props).toMatchObject(
+      startReturnLink("sale-1")
+    )
+    expect(actions["record-payment"].link?.props).toMatchObject(
+      recordPaymentLink("customer-1")
+    )
+    expect(actions["view-customer"].link?.props).toMatchObject({
+      to: "/parties/$partyId",
+      params: { partyId: "customer-1" },
+    })
+  })
+
+  it("wires handler actions to the page callbacks", () => {
+    const ctx = context()
+    const actions = byId(sale(), ctx)
+    actions["start-replacement-sale"].onSelect?.()
+    actions["add-fulfillment"].onSelect?.()
+    actions["issue-allowance"].onSelect?.()
+    actions["email-invoice"].onSelect?.()
+    actions["copy-document-id"].onSelect?.()
+    actions["reverse-invoice"].onSelect?.()
+    for (const handler of Object.values(ctx.handlers))
+      expect(handler).toHaveBeenCalledOnce()
+  })
+
+  it("keeps walk-in customer actions visible with their reason", () => {
+    const doc = sale({ party_id: null })
+    doc.render_document!.party_id = null
+    const actions = byId(doc, context())
+    expect(actions["record-payment"]).toMatchObject({
+      disabledReason: "No customer account on this invoice",
+      link: undefined,
+    })
+    expect(actions["view-customer"].disabledReason).toBe(
+      "Walk-in sale has no customer profile"
+    )
+    expect(actions["issue-allowance"].disabledReason).toBe(
+      "No customer account on this invoice"
+    )
+  })
+
+  it("blocks return, fulfillment, allowance and reversal on a reversed invoice", () => {
+    const actions = byId(
+      sale(),
+      context({
+        reversed: true,
+        fulfillment: {
+          state: "ready",
+          workspace: workspace({ sale_status: "reversed" }),
+        },
+      })
+    )
+    expect(actions["start-return"]).toMatchObject({
+      disabledReason: "Reversed invoices cannot be returned",
+      link: undefined,
+    })
+    expect(actions["add-fulfillment"].disabledReason).toBe(
+      "Reversed sales take no new fulfillment records"
+    )
+    expect(actions["issue-allowance"].disabledReason).toBe(
+      "Reversed invoices cannot take allowance credits"
+    )
+    expect(actions["reverse-invoice"].disabledReason).toBe(
+      "This invoice is already reversed"
+    )
+  })
+
+  it("explains cashier limits for allowance, email and reversal", () => {
+    const actions = byId(
+      sale(),
+      context({ role: "cashier", capabilities: ["document_export"] })
+    )
+    expect(actions["issue-allowance"].disabledReason).toBe(
+      "Only owner or accountant can issue allowance credits"
+    )
+    expect(actions["email-invoice"].disabledReason).toBe(
+      "Your role cannot email documents"
+    )
+    expect(actions["reverse-invoice"].disabledReason).toBe(
+      "Only owner or accountant can reverse"
+    )
+    // Payment, return and replacement remain available to cashiers.
+    expect(actions["record-payment"].disabledReason).toBeUndefined()
+    expect(actions["start-return"].disabledReason).toBeUndefined()
+    expect(actions["start-replacement-sale"].disabledReason).toBeUndefined()
+  })
+
+  it("explains a books role without correction capability", () => {
+    const actions = byId(
+      sale(),
+      context({ role: "accountant", capabilities: ["delivery_request"] })
+    )
+    expect(actions["issue-allowance"].disabledReason).toBe(
+      "Your role cannot issue corrections"
+    )
+  })
+
+  it("waits for the allowance credit list before a new proposal", () => {
+    expect(
+      byId(sale(), context({ allowanceCredits: "pending" }))["issue-allowance"]
+        .disabledReason
+    ).toBe("Loading allowance credits…")
+    expect(
+      byId(sale(), context({ allowanceCredits: "error" }))["issue-allowance"]
+        .disabledReason
+    ).toBe("Allowance credits unavailable")
+  })
+
+  it("needs an issued snapshot to email", () => {
+    expect(
+      byId(sale({ render_document_sha256: undefined }), context())[
+        "email-invoice"
+      ].disabledReason
+    ).toBe("Document snapshot unavailable — reload before emailing")
+  })
+
+  it("explains why fulfillment cannot be added", () => {
+    expect(
+      byId(sale(), context({ fulfillment: { state: "pending" } }))[
+        "add-fulfillment"
+      ].disabledReason
+    ).toBe("Loading after-sales records…")
+    expect(
+      byId(sale(), context({ fulfillment: { state: "error" } }))[
+        "add-fulfillment"
+      ].disabledReason
+    ).toBe("After-sales records unavailable")
+    const servicesOnly = workspace()
+    servicesOnly.eligible_lines = servicesOnly.eligible_lines.map((line) => ({
+      ...line,
+      line_kind: "service",
+    }))
+    expect(
+      byId(
+        sale(),
+        context({ fulfillment: { state: "ready", workspace: servicesOnly } })
+      )["add-fulfillment"].disabledReason
+    ).toBe("No items or enabled services need fulfillment")
+  })
+})
+
+describe("reverseInvoiceReason", () => {
+  it("keeps the existing reversal guards as visible reasons", () => {
+    const ready = context()
+    expect(reverseInvoiceReason(sale(), ready)).toBeNull()
+    expect(
+      reverseInvoiceReason(sale({ sales_work_item_id: "work-1" }), ready)
+    ).toBe("Fulfilled from a sales order — use a return")
+    expect(
+      reverseInvoiceReason(
+        sale(),
+        context({
+          fulfillment: {
+            state: "ready",
+            workspace: workspace({
+              records: [
+                { status: "pending" } as FulfillmentWorkspace["records"][0],
+              ],
+            }),
+          },
+        })
+      )
+    ).toBe("Has active fulfillment records")
+    expect(
+      reverseInvoiceReason(
+        sale(),
+        context({
+          fulfillment: {
+            state: "ready",
+            workspace: workspace({
+              records: [
+                { status: "cancelled" } as FulfillmentWorkspace["records"][0],
+              ],
+            }),
+          },
+        })
+      )
+    ).toBeNull()
+    expect(
+      reverseInvoiceReason(
+        sale(),
+        context({ fulfillment: { state: "pending" } })
+      )
+    ).toBe("Checking after-sales records…")
+    expect(reverseInvoiceReason(sale(), context({ role: "cashier" }))).toBe(
+      "Only owner or accountant can reverse"
+    )
+  })
+})
+
+describe("invoiceIsReversed", () => {
+  it("reads the persisted status or a posted reversal", () => {
+    expect(invoiceIsReversed({ status: "posted" })).toBe(false)
+    expect(invoiceIsReversed({ status: "reversed" })).toBe(true)
+    expect(
+      invoiceIsReversed({ status: "posted" }, { sale_status: "reversed" })
+    ).toBe(true)
+  })
+})

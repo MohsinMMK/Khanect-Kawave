@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { PeriodField } from "@/components/period-field"
@@ -31,14 +31,29 @@ import { useRetainedCommand } from "@/lib/use-retained-command"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import type { DocumentView } from "@/lib/types"
-export function CreditNotesPanel({ document }: { document: DocumentView }) {
+import { allowanceEligibilityReason } from "@/features/invoices/invoice-actions"
+import { creditNotesQueryKey } from "./document-query-keys"
+/**
+ * Retained-item allowance credits for a sale. The page's Actions menu opens
+ * the proposal through `proposing`; a proposal opens with empty fields.
+ */
+export function CreditNotesPanel({
+  document,
+  reversed = false,
+  proposing,
+  onProposingChange,
+}: {
+  document: DocumentView
+  reversed?: boolean
+  proposing: boolean
+  onProposingChange: (proposing: boolean) => void
+}) {
   const client = useQueryClient()
   const query = useQuery({
-    queryKey: businessQueryKey(["credit-notes", document.id]),
+    queryKey: creditNotesQueryKey(document.id),
     queryFn: ({ signal }) => listCreditNotes(document.id, signal),
     retry: false,
   })
-  const [creating, setCreating] = useState(false)
   const [period, setPeriod] = useState("")
   const [reason, setReason] = useState("")
   const [disposition, setDisposition] =
@@ -46,16 +61,40 @@ export function CreditNotesPanel({ document }: { document: DocumentView }) {
   const [amounts, setAmounts] = useState<Record<number, string>>({})
   const [validation, setValidation] = useState<string | null>(null)
   const command = useRetainedCommand(createCreditDraft)
-  const trigger = useRef<HTMLButtonElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const form = useRef<HTMLFormElement>(null)
   const validLines =
     document.render_document?.lines.filter(
       (line) => line.net_amount !== null
     ) ?? []
-  const eligible =
-    document.status === "posted" &&
-    Boolean(document.party_id) &&
-    (document.render_document?.snapshot_version ?? 0) > 0 &&
-    validLines.length > 0
+  const ineligibleReason = allowanceEligibilityReason(document, reversed)
+  const eligible = ineligibleReason === null
+  const [open, setOpen] = useState(false)
+  // Opening needs the current credit list; an open proposal stays open
+  // through later refreshes so a retained command remains visible.
+  const creating = proposing && eligible && (open || query.isSuccess)
+  if (creating !== open) {
+    // Each newly opened proposal starts empty; a retained command is kept.
+    setOpen(creating)
+    if (creating) {
+      setAmounts({})
+      setReason("")
+      setPeriod("")
+      setValidation(null)
+    }
+  }
+  useEffect(() => {
+    if (creating) {
+      form.current?.scrollIntoView?.({ block: "nearest" })
+      form.current
+        ?.querySelector<HTMLElement>("#allowance-period")
+        ?.focus({ preventScroll: true })
+    }
+  }, [creating])
+  function setCreating(next: boolean) {
+    onProposingChange(next)
+    if (!next) heading.current?.focus({ preventScroll: true })
+  }
   async function refresh() {
     const latest = await query.refetch()
     if (latest.error) throw latest.error
@@ -71,7 +110,6 @@ export function CreditNotesPanel({ document }: { document: DocumentView }) {
       if (await command.retry()) {
         setCreating(false)
         await refresh().catch(() => undefined)
-        trigger.current?.focus()
       }
       return
     }
@@ -107,13 +145,21 @@ export function CreditNotesPanel({ document }: { document: DocumentView }) {
     if (await command.run(request)) {
       setCreating(false)
       await refresh().catch(() => undefined)
-      trigger.current?.focus()
     }
   }
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Retained-item allowance credits</CardTitle>
+        <CardTitle>
+          <h2
+            ref={heading}
+            tabIndex={-1}
+            className="outline-none"
+            id="allowance-credits-heading"
+          >
+            Retained-item allowance credits
+          </h2>
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <div className="flex flex-col gap-4">
@@ -155,7 +201,12 @@ export function CreditNotesPanel({ document }: { document: DocumentView }) {
             </p>
           ) : null}
           {creating ? (
-            <form noValidate onSubmit={(event) => void submit(event)}>
+            <form
+              ref={form}
+              noValidate
+              aria-label="Allowance proposal"
+              onSubmit={(event) => void submit(event)}
+            >
               <FieldGroup density="form-compact">
                 {command.error ? (
                   <ErrorAlert
@@ -270,33 +321,14 @@ export function CreditNotesPanel({ document }: { document: DocumentView }) {
                     type="button"
                     variant="outline"
                     disabled={command.frozen}
-                    onClick={() => {
-                      setCreating(false)
-                      trigger.current?.focus()
-                    }}
+                    onClick={() => setCreating(false)}
                   >
                     Close proposal
                   </Button>
                 </div>
               </FieldGroup>
             </form>
-          ) : (
-            <Button
-              ref={trigger}
-              type="button"
-              variant="outline"
-              disabled={!eligible || query.isPending || query.isError}
-              onClick={() => {
-                setCreating(true)
-                setAmounts({})
-                setReason("")
-                setPeriod("")
-                setValidation(null)
-              }}
-            >
-              Propose an allowance
-            </Button>
-          )}
+          ) : null}
           {!eligible ? (
             <p className="text-sm text-muted-foreground">
               Requires a posted customer invoice with recorded original net

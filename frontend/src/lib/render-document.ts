@@ -65,6 +65,14 @@ export type RenderDocument = {
     customer_reference: string | null
     payment_terms_days: number | null
   } | null
+  /**
+   * Customer-facing reference and notes frozen at posting (planned backend
+   * B4). Absent on snapshots that recorded neither.
+   */
+  presentation?: {
+    customer_reference?: string | null
+    customer_notes?: string | null
+  } | null
   /** S2 frozen date v1: absent/null on old snapshots; never derive from issued_at. */
   transaction_date?: string | null
   transaction_date_source?: "explicit" | "server_today" | null

@@ -1,6 +1,5 @@
 import { DocumentDeliveryPanel } from "./document-delivery-panel"
 import { LiveBalances } from "./live-balances"
-import { CreditNotesPanel } from "./credit-notes-panel"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
@@ -46,8 +45,12 @@ import { documentDateFacts } from "@/lib/render-document-dates"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import { staffLabel } from "@/lib/staff-labels"
-import { SalesInvoice } from "./sales-invoice"
-import { AfterSalesPanel } from "./after-sales-panel"
+import {
+  invoiceIsReversed,
+  reverseInvoiceReason,
+  type InvoiceFulfillmentState,
+} from "@/features/invoices/invoice-actions"
+import { InvoiceDetail } from "@/features/invoices/invoice-detail"
 
 export function DocumentPage() {
   const { documentId } = useParams({ from: "/_app/documents/$documentId" })
@@ -91,16 +94,25 @@ export function DocumentPage() {
     (party) => party.id === document.data?.party_id
   )?.display_name
   const doc = document.data
-  const hasActiveOperationalFulfillment = fulfillment.data?.records.some(
-    (record) => record.status !== "cancelled"
-  )
+  const isSale = doc?.doc_type === "sale"
+  const saleFulfillment: InvoiceFulfillmentState = fulfillment.isSuccess
+    ? { state: "ready", workspace: fulfillment.data }
+    : fulfillment.isError
+      ? { state: "error" }
+      : { state: "pending" }
   const documentCanReverse = Boolean(
     canReverse &&
-    !doc?.sales_work_item_id &&
-    (doc?.doc_type !== "sale" ||
-      (fulfillment.isSuccess &&
-        fulfillment.data.sale_status === "posted" &&
-        !hasActiveOperationalFulfillment))
+    doc &&
+    (isSale
+      ? reverseInvoiceReason(doc, {
+          role: user?.role ?? null,
+          reversed: invoiceIsReversed(
+            doc,
+            fulfillment.isSuccess ? fulfillment.data : null
+          ),
+          fulfillment: saleFulfillment,
+        }) === null
+      : !doc.sales_work_item_id)
   )
   const parentByDocType: Record<
     string,
@@ -137,155 +149,159 @@ export function DocumentPage() {
     doc && dates
       ? `Transaction date: ${dates.transactionDate} · Recorded at (Qatar): ${dates.recordedAt}${partyName ? ` · ${partyName}` : ""}.`
       : undefined
+  const printDefaults =
+    settings.data?.document_template_default &&
+    settings.data.document_paper_default
+      ? {
+          template: settings.data.document_template_default,
+          paper: settings.data.document_paper_default,
+        }
+      : undefined
+  const reloadDocument = async () => {
+    const result = await document.refetch()
+    if (result.error) throw result.error
+    return result.data!
+  }
+  const backLink = (
+    <Link
+      to={parent?.to ?? "/"}
+      className={buttonVariants({ variant: "outline", size: "icon" })}
+      aria-label={`Back to ${parent?.label ?? "Home"}`}
+    >
+      <HugeiconsIcon
+        icon={ArrowLeft01Icon}
+        aria-hidden="true"
+        className="rtl:rotate-180"
+      />
+    </Link>
+  )
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceHeader className="max-w-[60rem] max-md:gap-2">
-        <Link
-          to={parent?.to ?? "/"}
-          className={buttonVariants({ variant: "outline", size: "icon" })}
-          aria-label={`Back to ${parent?.label ?? "Home"}`}
-        >
-          <HugeiconsIcon
-            icon={ArrowLeft01Icon}
-            aria-hidden="true"
-            className="rtl:rotate-180"
-          />
-        </Link>
-        <div className="min-w-0 flex-1">
-          {doc?.doc_type === "sale" ? (
-            <h2 className="py-2 font-heading text-xl font-semibold">
-              Sales &amp; returns
-            </h2>
-          ) : (
-            <>
-              <WorkspaceTitle compact>
-                {doc?.doc_number ?? humanTitle}
-              </WorkspaceTitle>
-              {doc ? (
-                <p className="mt-2 hidden text-sm text-muted-foreground md:block">
-                  {staffLabel(doc.doc_type)} · {humanDescription}
-                </p>
-              ) : null}
-            </>
-          )}
-        </div>
-        {doc && doc.doc_type !== "sale" ? (
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="header-action"
-              aria-label="Print receipt"
-              onClick={() => window.print()}
-            >
-              <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
-              <span className="md:hidden">Print</span>
-              <span className="hidden md:inline">Print receipt</span>
-            </Button>
-            <Separator orientation="vertical" className="my-2" />
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="More document actions"
-                  />
-                }
+      {isSale ? null : (
+        <WorkspaceHeader className="max-w-[60rem] max-md:gap-2">
+          {backLink}
+          <div className="min-w-0 flex-1">
+            <WorkspaceTitle compact>
+              {doc?.doc_number ?? humanTitle}
+            </WorkspaceTitle>
+            {doc ? (
+              <p className="mt-2 hidden text-sm text-muted-foreground md:block">
+                {staffLabel(doc.doc_type)} · {humanDescription}
+              </p>
+            ) : null}
+          </div>
+          {doc ? (
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="header-action"
+                aria-label="Print receipt"
+                onClick={() => window.print()}
               >
-                <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {doc.party_id ? (
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem
-                      render={
-                        <Link
-                          to="/parties/$partyId"
-                          params={{ partyId: doc.party_id }}
-                        />
-                      }
-                    >
-                      View party
-                    </DropdownMenuItem>
-                    {doc.doc_type === "supplier_purchase" && canReverse ? (
+                <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
+                <span className="md:hidden">Print</span>
+                <span className="hidden md:inline">Print receipt</span>
+              </Button>
+              <Separator orientation="vertical" className="my-2" />
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="More document actions"
+                    />
+                  }
+                >
+                  <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {doc.party_id ? (
+                    <DropdownMenuGroup>
                       <DropdownMenuItem
                         render={
                           <Link
-                            to="/money"
-                            search={{ task: "payment", party: doc.party_id }}
+                            to="/parties/$partyId"
+                            params={{ partyId: doc.party_id }}
                           />
                         }
                       >
-                        Pay supplier
+                        View party
                       </DropdownMenuItem>
-                    ) : null}
-                  </DropdownMenuGroup>
-                ) : null}
-                {documentCanReverse ? (
-                  <>
-                    {doc.party_id ? <DropdownMenuSeparator /> : null}
+                      {doc.doc_type === "supplier_purchase" && canReverse ? (
+                        <DropdownMenuItem
+                          render={
+                            <Link
+                              to="/money"
+                              search={{ task: "payment", party: doc.party_id }}
+                            />
+                          }
+                        >
+                          Pay supplier
+                        </DropdownMenuItem>
+                      ) : null}
+                    </DropdownMenuGroup>
+                  ) : null}
+                  {documentCanReverse ? (
+                    <>
+                      {doc.party_id ? <DropdownMenuSeparator /> : null}
+                      <DropdownMenuGroup>
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onClick={() => setReverseOpen(true)}
+                        >
+                          Reverse
+                        </DropdownMenuItem>
+                      </DropdownMenuGroup>
+                    </>
+                  ) : null}
+                  {!doc.party_id && !documentCanReverse ? (
                     <DropdownMenuGroup>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => setReverseOpen(true)}
-                      >
-                        Reverse
+                      <DropdownMenuItem disabled>
+                        No additional actions
                       </DropdownMenuItem>
                     </DropdownMenuGroup>
-                  </>
-                ) : null}
-                {!doc.party_id && !documentCanReverse ? (
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem disabled>
-                      No additional actions
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        ) : null}
-      </WorkspaceHeader>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : null}
+        </WorkspaceHeader>
+      )}
       <QueryGate isPending={document.isPending} error={document.error}>
-        {doc ? (
+        {doc && isSale ? (
+          <InvoiceDetail
+            key={doc.id}
+            document={doc}
+            back={backLink}
+            partyName={partyName}
+            shopName={settings.data?.shop_name}
+            defaults={printDefaults}
+            preferenceScope={
+              user
+                ? `${user.current_business?.business_id ?? "legacy-public"}:${user.id}`
+                : undefined
+            }
+            user={user}
+            fulfillment={saleFulfillment}
+            onReverse={() => {
+              if (documentCanReverse) setReverseOpen(true)
+            }}
+            onReload={reloadDocument}
+          />
+        ) : null}
+        {doc && !isSale ? (
           <>
-            {doc.doc_type === "sale" ? (
-              <SalesInvoice
-                key={doc.id}
-                document={doc}
-                partyName={partyName}
-                shopName={settings.data?.shop_name}
-                defaults={
-                  settings.data?.document_template_default &&
-                  settings.data.document_paper_default
-                    ? {
-                        template: settings.data.document_template_default,
-                        paper: settings.data.document_paper_default,
-                      }
-                    : undefined
-                }
-                preferenceScope={
-                  user
-                    ? `${user.current_business?.business_id ?? "legacy-public"}:${user.id}`
-                    : undefined
-                }
-                onReverse={
-                  documentCanReverse ? () => setReverseOpen(true) : undefined
-                }
-              />
-            ) : (
-              <DocumentDetail
-                document={doc}
-                partyName={partyName}
-                shopName={settings.data?.shop_name}
-                presentation="page"
-              />
-            )}
+            <DocumentDetail
+              document={doc}
+              partyName={partyName}
+              shopName={settings.data?.shop_name}
+              presentation="page"
+            />
             {[
-              "sale",
               "sale_credit_note",
               "sale_return",
               "supplier_purchase",
@@ -306,32 +322,14 @@ export function DocumentPage() {
                 document={doc}
                 canExport={user.capabilities.includes("document_export")}
                 canSend={user.capabilities.includes("delivery_request")}
-                defaults={
-                  settings.data?.document_template_default &&
-                  settings.data.document_paper_default
-                    ? {
-                        template: settings.data.document_template_default,
-                        paper: settings.data.document_paper_default,
-                      }
-                    : undefined
-                }
-                onReload={async () => {
-                  const result = await document.refetch()
-                  if (result.error) throw result.error
-                  return result.data
-                }}
+                defaults={printDefaults}
+                onReload={reloadDocument}
               />
             ) : null}
-            {doc.doc_type !== "sale" && (
-              <div className="no-print flex flex-wrap items-center gap-2">
-                <CopyableId value={doc.id} label="Document ID" />
-              </div>
-            )}
-            {doc.doc_type === "sale" ? (
-              <AfterSalesPanel documentId={doc.id} />
-            ) : null}
+            <div className="no-print flex flex-wrap items-center gap-2">
+              <CopyableId value={doc.id} label="Document ID" />
+            </div>
             {[
-              "sale",
               "sale_return",
               "sale_credit_note",
               "customer_receipt",
@@ -357,12 +355,10 @@ export function DocumentPage() {
                 }
               />
             ) : null}
-            {doc.doc_type === "sale" &&
-            user &&
-            isBooksRole(user.role) &&
-            (user.capabilities?.includes("correction_issue") ?? true) ? (
-              <CreditNotesPanel document={doc} />
-            ) : null}
+          </>
+        ) : null}
+        {doc ? (
+          <>
             {canReverse ? (
               <FormSheet
                 open={reverseOpen}

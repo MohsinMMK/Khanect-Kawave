@@ -90,14 +90,13 @@ function invoice(overrides: Partial<DocumentView> = {}): DocumentView {
   }
 }
 
-async function renderScreen(document: DocumentView, onReverse?: () => void) {
+async function renderScreen(document: DocumentView, showItems = true) {
   const root = createRootRoute({
     component: () => (
       <SalesInvoice
         document={document}
         partyName="Customer name today"
-        shopName="Test shop"
-        onReverse={onReverse}
+        showItems={showItems}
       />
     ),
   })
@@ -106,7 +105,7 @@ async function renderScreen(document: DocumentView, onReverse?: () => void) {
     history: createMemoryHistory({ initialEntries: ["/"] }),
   })
   const result = render(<RouterProvider router={router} />)
-  await screen.findByRole("heading", { name: "Invoice SI-TEST-42" })
+  await screen.findByRole("region", { name: "Invoice facts" })
   return result
 }
 
@@ -215,29 +214,60 @@ describe("CustomerInvoice", () => {
 })
 
 describe("SalesInvoice", () => {
-  it("keeps staff accounting collapsed and reversal behind More", async () => {
+  it("keeps staff accounting collapsed and leaves the title and actions to the page header", async () => {
     const user = userEvent.setup()
-    const reverse = vi.fn()
-    await renderScreen(invoice(), reverse)
+    await renderScreen(invoice())
     const details = screen.getByText("Staff accounting").closest("details")
     expect(details).not.toHaveAttribute("open")
-    expect(
-      screen.queryByRole("menuitem", { name: "Reverse invoice" })
-    ).not.toBeInTheDocument()
     await user.click(screen.getByText("Staff accounting"))
     expect(details).toHaveAttribute("open")
-    await user.click(screen.getByRole("button", { name: "More" }))
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Reverse invoice" })
-    )
-    expect(reverse).toHaveBeenCalledOnce()
+    // The page header owns the single h1, Print / PDF and the Actions menu.
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument()
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
     expect(
-      screen.getByRole("link", { name: "Customer payments" })
-    ).toHaveAttribute("href", "/money?task=receipt&party=customer-1")
-    expect(screen.getByRole("link", { name: "Start return" })).toHaveAttribute(
-      "href",
-      "/sales?original=sale-test"
-    )
+      screen.getByRole("heading", { level: 2, name: "Items" })
+    ).toBeInTheDocument()
+  })
+
+  it("states recorded due date and terms as facts, or that none were recorded", async () => {
+    const { unmount } = await renderScreen(frozenInvoice())
+    const facts = screen.getByRole("region", { name: "Invoice facts" })
+    expect(facts).toHaveTextContent("Due date and terms")
+    expect(facts).toHaveTextContent("Due 27 Sep 2026 · 14-day terms")
+    expect(facts).toHaveTextContent("Customer at issue")
+    expect(facts).toHaveTextContent("Identity recorded at issue.")
+    unmount()
+    await renderScreen(invoice())
+    expect(
+      screen.getByRole("region", { name: "Invoice facts" })
+    ).toHaveTextContent("No due date recorded")
+  })
+
+  it("shows frozen customer reference and notes only when the snapshot records them", async () => {
+    const doc = frozenInvoice()
+    const { unmount } = await renderScreen(doc)
+    expect(screen.queryByText("Customer reference")).not.toBeInTheDocument()
+    expect(screen.queryByText("Customer notes")).not.toBeInTheDocument()
+    unmount()
+    doc.render_document!.presentation = {
+      customer_reference: "PO-7781",
+      customer_notes: "Deliver to the back office.",
+    }
+    await renderScreen(doc)
+    const facts = screen.getByRole("region", { name: "Invoice facts" })
+    expect(facts).toHaveTextContent("Customer referencePO-7781")
+    expect(facts).toHaveTextContent("Customer notesDeliver to the back office.")
+  })
+
+  it("omits the items panel when the paper preview shows the items", async () => {
+    await renderScreen(invoice(), false)
+    expect(
+      screen.queryByRole("heading", { name: "Items" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "At posting" })
+    ).toBeInTheDocument()
   })
 
   it("omits redacted staff fields and avoids a misleading settlement bar when facts do not reconcile", async () => {
@@ -251,9 +281,6 @@ describe("SalesInvoice", () => {
     }))
     const { container } = await renderScreen(document)
     expect(screen.queryByText("Staff accounting")).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "More" })
-    ).not.toBeInTheDocument()
     expect(container.querySelector(".invoice-payment-bar")).toBeNull()
     expect(
       screen.getByRole("region", { name: "Invoice totals at posting" })
@@ -268,10 +295,8 @@ describe("InvoicePrint", () => {
     const { unmount } = render(
       <InvoicePrint document={invoice()} shopName="Test shop" />
     )
-    await user.click(screen.getByRole("button", { name: "Print receipt" }))
-    const dialog = await screen.findByRole("dialog", {
-      name: "Customer print preview",
-    })
+    await user.click(screen.getByRole("button", { name: "Print / PDF" }))
+    const dialog = await screen.findByRole("dialog", { name: "Print / PDF" })
     const select = within(dialog).getByRole("combobox", { name: "Paper size" })
     for (const format of ["a5", "thermal", "a4"]) {
       await user.selectOptions(select, format)
@@ -281,9 +306,11 @@ describe("InvoicePrint", () => {
       ).not.toBeNull()
     }
     expect(dialog).not.toHaveTextContent("PRIVATE-COST-ACCOUNT")
-    await user.click(
-      within(dialog).getByRole("button", { name: "Print / Save PDF" })
-    )
+    // Without a PDF capability the dialog is print-only.
+    expect(
+      within(dialog).queryByRole("button", { name: /PDF/ })
+    ).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Print" }))
     await waitFor(() => expect(print).toHaveBeenCalledOnce())
     unmount()
     expect(document.querySelector(".invoice-print-root")).toBeNull()
@@ -668,11 +695,11 @@ describe("frozen economic date in document preview/print", () => {
       expect(JSON.stringify(doc.render_document)).toBe(before)
     }
   )
-  it("keeps screen header and posting timeline tied to the sealed actual issue time", async () => {
+  it("keeps screen facts and posting timeline tied to the sealed actual issue time", async () => {
     const { container } = await renderScreen(datedInvoice())
-    const header = container.querySelector(".invoice-screen-header")!
-    expect(header).toHaveTextContent("Transaction date: 1 June 2026")
-    expect(header).toHaveTextContent("Recorded at (Qatar):")
+    const header = screen.getByRole("region", { name: "Invoice facts" })
+    expect(header).toHaveTextContent("Transaction date1 June 2026")
+    expect(header).toHaveTextContent("Recorded at (Qatar)")
     expect(header).toHaveTextContent(
       formatQatarPostedOn("2026-10-02T10:00:00Z")
     )
@@ -684,7 +711,7 @@ describe("frozen economic date in document preview/print", () => {
   it("uses identical frozen date facts in preview and offscreen A4/A5/80 mm print copies", async () => {
     const user = userEvent.setup()
     const { unmount } = render(<InvoicePrint document={datedInvoice()} />)
-    await user.click(screen.getByRole("button", { name: "Print receipt" }))
+    await user.click(screen.getByRole("button", { name: "Print / PDF" }))
     const dialog = await screen.findByRole("dialog")
     for (const paper of ["a4", "a5", "thermal"]) {
       await user.selectOptions(

@@ -5,19 +5,22 @@ import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { fetchDocumentBalances } from "@/lib/document-balances"
-import { businessQueryKey } from "@/lib/session-runtime"
 import { staffLabel } from "@/lib/staff-labels"
+import { documentBalancesQueryKey } from "./document-query-keys"
 export function LiveBalances({
   documentId,
   partyId,
   customerSide,
+  paymentAction = true,
 }: {
   documentId: string
   partyId: string | null
   customerSide: boolean
+  /** Off where the page header already offers Record payment. */
+  paymentAction?: boolean
 }) {
   const query = useQuery({
-    queryKey: businessQueryKey(["document-balances", documentId]),
+    queryKey: documentBalancesQueryKey(documentId),
     queryFn: ({ signal }) => fetchDocumentBalances(documentId, signal),
     retry: false,
   })
@@ -109,7 +112,7 @@ export function LiveBalances({
             >
               Refresh balance
             </Button>
-            {partyId ? (
+            {partyId && paymentAction ? (
               <Button
                 role="link"
                 nativeButton={false}

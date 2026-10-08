@@ -1,15 +1,13 @@
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { PrinterIcon } from "@hugeicons/core-free-icons"
+import { Download01Icon, PrinterIcon } from "@hugeicons/core-free-icons"
 
+import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import type { DocumentTemplate } from "@/lib/render-document"
-import {
-  readBrowserDocumentPrintPreference,
-  saveBrowserDocumentPrintPreference,
-} from "@/lib/document-print-preferences"
+import { saveBrowserDocumentPrintPreference } from "@/lib/document-print-preferences"
 import {
   Dialog,
   DialogContent,
@@ -24,6 +22,11 @@ import {
   type CustomerInvoiceProps,
   type InvoicePaper,
 } from "./customer-invoice"
+import { initialPrintChoice } from "./print-choice"
+import {
+  useDocumentPdfDownload,
+  type DocumentPdfDownload,
+} from "./use-document-pdf-download"
 
 const paperLabels: Record<InvoicePaper, string> = {
   a4: "A4 · 210 × 297 mm",
@@ -31,23 +34,65 @@ const paperLabels: Record<InvoicePaper, string> = {
   thermal: "80 mm thermal receipt",
 }
 
-export function InvoicePrint(props: CustomerInvoiceProps) {
-  const [preference] = useState(() =>
-    readBrowserDocumentPrintPreference(props.preferenceScope ?? "")
+/** Verified PDF download offered beside browser print. */
+export type InvoicePrintPdf = {
+  canExport: boolean
+  onReload: () => Promise<unknown>
+}
+
+export type InvoicePrintProps = CustomerInvoiceProps & {
+  /** Adds "Download verified PDF" using the same template and paper. */
+  pdf?: InvoicePrintPdf
+}
+
+/**
+ * The single Print / PDF dialog: one template and paper choice drives the
+ * preview, browser printing and (when permitted) the verified server PDF.
+ */
+export function InvoicePrint({ pdf, ...props }: InvoicePrintProps) {
+  return pdf ? (
+    <InvoicePrintWithPdf {...props} pdf={pdf} />
+  ) : (
+    <InvoicePrintDialog {...props} />
   )
-  const [paper, setPaper] = useState<InvoicePaper>(
-    preference?.paper ?? props.defaults?.paper ?? "a4"
+}
+
+function InvoicePrintWithPdf({
+  pdf,
+  ...props
+}: CustomerInvoiceProps & { pdf: InvoicePrintPdf }) {
+  // Owned outside the dialog content so an uncertain request survives closing.
+  const download = useDocumentPdfDownload(props.document, pdf.onReload)
+  return (
+    <InvoicePrintDialog
+      {...props}
+      pdfDownload={pdf.canExport ? download : undefined}
+      pdfUnavailableReason={
+        pdf.canExport
+          ? undefined
+          : "Your role cannot download verified PDFs. Print is still available."
+      }
+    />
   )
+}
+
+function InvoicePrintDialog({
+  pdfDownload,
+  pdfUnavailableReason,
+  ...props
+}: CustomerInvoiceProps & {
+  pdfDownload?: DocumentPdfDownload
+  pdfUnavailableReason?: string
+}) {
+  const [initial] = useState(() => initialPrintChoice(props))
+  const [paper, setPaper] = useState<InvoicePaper>(initial.paper)
+  const [template, setTemplate] = useState<DocumentTemplate>(initial.template)
   const [preferenceMessage, setPreferenceMessage] = useState("")
   const [open, setOpen] = useState(false)
-  const [template, setTemplate] = useState<DocumentTemplate>(
-    props.template ??
-      preference?.template ??
-      props.defaults?.template ??
-      (props.document.party_id ? "detailed" : "simple")
-  )
   const printRoot = useRef<HTMLDivElement>(null)
   const pageRule = useRef<HTMLStyleElement>(null)
+  const pdfReasonId = useId()
+  const selectionFrozen = Boolean(pdfDownload?.frozen)
 
   useEffect(() => {
     let active = true
@@ -94,15 +139,20 @@ export function InvoicePrint(props: CustomerInvoiceProps) {
   return (
     <>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger render={<Button type="button" />}>
-          <HugeiconsIcon icon={PrinterIcon} data-icon="inline-start" />
-          Print receipt
+        <DialogTrigger
+          render={
+            <Button type="button" variant="outline" size="header-action" />
+          }
+        >
+          <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
+          <span className="max-sm:sr-only">Print / PDF</span>
         </DialogTrigger>
         <DialogContent variant="print-preview" showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>Customer print preview</DialogTitle>
+            <DialogTitle>Print / PDF</DialogTitle>
             <DialogDescription>
-              Choose the paper in your printer. This is the customer copy.
+              This is the customer copy. The style and paper you choose apply to
+              printing and to the verified PDF.
             </DialogDescription>
           </DialogHeader>
           <div className="invoice-print-toolbar">
@@ -110,6 +160,7 @@ export function InvoicePrint(props: CustomerInvoiceProps) {
             <NativeSelect
               id="invoice-template"
               value={template}
+              disabled={selectionFrozen}
               onChange={(event) => {
                 const next = event.target.value
                 if (next === "simple" || next === "detailed") setTemplate(next)
@@ -126,6 +177,7 @@ export function InvoicePrint(props: CustomerInvoiceProps) {
             <NativeSelect
               id="invoice-paper"
               value={paper}
+              disabled={selectionFrozen}
               onChange={(event) => {
                 const next = event.target.value
                 if (next === "a4" || next === "a5" || next === "thermal")
@@ -177,17 +229,52 @@ export function InvoicePrint(props: CustomerInvoiceProps) {
               <CustomerInvoice {...props} template={template} />
             </div>
           </div>
+          {pdfDownload ? <PdfDownloadStatus download={pdfDownload} /> : null}
+          {pdfUnavailableReason ? (
+            <p id={pdfReasonId} className="text-sm text-muted-foreground">
+              {pdfUnavailableReason}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
               onClick={() => setOpen(false)}
             >
-              Close preview
+              Close
             </Button>
+            {pdfDownload || pdfUnavailableReason ? (
+              <Button
+                type="button"
+                variant="outline"
+                aria-describedby={
+                  pdfUnavailableReason ? pdfReasonId : undefined
+                }
+                disabled={
+                  !pdfDownload ||
+                  !pdfDownload.snapshotAvailable ||
+                  pdfDownload.pending ||
+                  pdfDownload.needsReview
+                }
+                onClick={() =>
+                  void pdfDownload?.download({
+                    template,
+                    template_version: 1,
+                    paper,
+                  })
+                }
+              >
+                <HugeiconsIcon icon={Download01Icon} data-icon="inline-start" />
+                {pdfDownload?.pending
+                  ? "Preparing…"
+                  : pdfDownload?.uncertain
+                    ? "Retry original PDF request"
+                    : "Download verified PDF"}
+              </Button>
+            ) : null}
             <Button type="button" onClick={() => void printInvoice()}>
               <HugeiconsIcon icon={PrinterIcon} data-icon="inline-start" />
-              Print / Save PDF
+              Print
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -208,5 +295,51 @@ export function InvoicePrint(props: CustomerInvoiceProps) {
         document.body
       )}
     </>
+  )
+}
+
+function PdfDownloadStatus({ download }: { download: DocumentPdfDownload }) {
+  return (
+    <div className="flex flex-col gap-3">
+      {download.error ? (
+        <ErrorAlert
+          error={download.error}
+          recovery={
+            download.uncertain
+              ? "The response is uncertain. Retry preserves the original document, selection and request key."
+              : download.needsReview
+                ? "Refresh and review the current document before continuing."
+                : undefined
+          }
+        />
+      ) : null}
+      {download.downloadError ? (
+        <ErrorAlert
+          error={download.downloadError}
+          title="PDF download unavailable"
+        />
+      ) : null}
+      {download.notice ? (
+        <p role="status" className="text-sm">
+          {download.notice}
+        </p>
+      ) : null}
+      {download.needsReview ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="self-start"
+          onClick={() => void download.refreshForReview()}
+        >
+          Refresh document for review
+        </Button>
+      ) : null}
+      {!download.snapshotAvailable ? (
+        <p className="text-sm text-muted-foreground">
+          The server snapshot is unavailable. Reload the document before
+          requesting a PDF.
+        </p>
+      ) : null}
+    </div>
   )
 }

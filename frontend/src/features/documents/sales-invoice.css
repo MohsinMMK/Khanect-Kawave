@@ -4,38 +4,35 @@
   gap: 1.25rem;
   min-width: 0;
 }
-.invoice-screen-header,
-.invoice-heading-row,
-.invoice-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-.invoice-screen-header {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 1.25rem;
-}
-.invoice-heading-row {
-  flex-wrap: wrap;
-}
-.invoice-heading-row h1 {
-  font-family: var(--font-heading);
-  font-size: clamp(1.4rem, 2.2vw, 2rem);
-  font-weight: 650;
-  letter-spacing: -0.035em;
-  overflow-wrap: anywhere;
-}
-.invoice-screen-header p,
 .invoice-muted,
-.invoice-timeline p,
-.invoice-next-step p {
+.invoice-timeline p {
   color: var(--muted-foreground);
   font-size: 0.875rem;
   line-height: 1.6;
 }
-.invoice-screen-header p {
-  margin-top: 0.4rem;
+/* Recorded facts: customer, due date and terms, dates and tax. */
+.invoice-facts dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.5rem;
+}
+.invoice-fact-wide {
+  grid-column: 1 / -1;
+}
+.invoice-fact dt {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.invoice-fact dd {
+  margin-top: 0.2rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.invoice-fact-note {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
 }
 .sales-invoice h2 {
   font-size: 1rem;
@@ -107,6 +104,9 @@
   gap: 1.25rem;
   align-items: start;
 }
+.invoice-story-grid.invoice-story-grid-single {
+  grid-template-columns: minmax(0, 1fr);
+}
 .invoice-panel {
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -161,15 +161,7 @@
   font-size: 0.8rem;
   margin-top: 0.35rem;
 }
-.invoice-next-step {
-  border-top: 1px solid var(--border);
-  padding-block: 1.25rem;
-}
-.invoice-next-step p {
-  margin-block: 0.3rem 0.8rem;
-}
-.invoice-offset,
-.invoice-memo {
+.invoice-offset {
   font-size: 0.875rem;
   margin-block: 1rem;
   overflow-wrap: anywhere;
@@ -225,26 +217,8 @@
   display: block;
   color: var(--muted-foreground);
 }
-.invoice-customer {
-  display: flex;
-  gap: 0.75rem;
-  align-items: start;
-}
-.invoice-customer p {
-  margin-top: 0.4rem;
-  overflow-wrap: anywhere;
-}
-.invoice-customer p span {
-  display: inline-block;
-  color: var(--muted-foreground);
-  margin-inline-start: 0.75rem;
-  font-size: 0.7rem;
-}
-.invoice-customer-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-block: 1.1rem 2rem;
+.invoice-panel > h2 + .invoice-items {
+  margin-top: 0.5rem;
 }
 .invoice-items table {
   width: 100%;
@@ -315,18 +289,6 @@
 .invoice-item-total {
   font-weight: 650;
 }
-.invoice-record-footer {
-  border-top: 1px solid var(--border);
-  margin-top: 2rem;
-  padding-top: 1rem;
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.5rem;
-  overflow-wrap: anywhere;
-}
 .invoice-record-payment {
   margin-top: 1.75rem;
 }
@@ -362,6 +324,9 @@
   }
 }
 @container (max-width: 32rem) {
+  .invoice-facts dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .invoice-overview {
     grid-template-columns: minmax(0, 1fr);
     padding: 1.1rem;

@@ -1,0 +1,260 @@
+import { useState, type ReactNode } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { toast } from "sonner"
+
+import { CopyableId } from "@/components/copyable-id"
+import { DocumentActionsMenu } from "@/components/document-actions-menu"
+import {
+  DocumentStatusBadge,
+  PaymentStatusBadge,
+} from "@/components/document-status-badges"
+import { MoneyText } from "@/components/money-text"
+import { Separator } from "@/components/ui/separator"
+import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { CreditNotesPanel } from "@/features/documents/credit-notes-panel"
+import {
+  creditNotesQueryKey,
+  documentBalancesQueryKey,
+} from "@/features/documents/document-query-keys"
+import { AfterSalesPanel } from "@/features/documents/after-sales-panel"
+import {
+  CustomerInvoice,
+  type CustomerInvoiceProps,
+} from "@/features/documents/customer-invoice"
+import { DeliveryHistory } from "@/features/documents/delivery-history"
+import { EmailDocumentDialog } from "@/features/documents/email-document-dialog"
+import { InvoicePrint } from "@/features/documents/invoice-print"
+import { LiveBalances } from "@/features/documents/live-balances"
+import { initialPrintChoice } from "@/features/documents/print-choice"
+import { SalesInvoice } from "@/features/documents/sales-invoice"
+import { invoiceRecordedAccount } from "@/features/documents/invoice-labels"
+import { PaperPreview } from "@/features/sales-documents/paper-preview"
+import { invoiceTotals } from "@/features/sales/invoice-totals"
+import { useNewSale } from "@/features/sell/use-new-sale"
+import { useMinWidth } from "@/hooks/use-min-width"
+import { listCreditNotes } from "@/lib/credit-notes"
+import { fetchDocumentBalances } from "@/lib/document-balances"
+import { moneyEqual } from "@/lib/money"
+import type { AuthUser, DocumentView } from "@/lib/types"
+import {
+  canIssueAllowanceCredits,
+  invoiceActions,
+  invoiceIsReversed,
+  type InvoiceFulfillmentState,
+} from "./invoice-actions"
+import {
+  deriveInvoicePaymentState,
+  invoiceReceivable,
+  qatarToday,
+} from "./invoice-terms"
+
+/** Below this width the paper preview is not shown inline; Print / PDF opens it. */
+const INLINE_PAPER_MIN_WIDTH = 768
+
+async function copyDocumentId(id: string) {
+  try {
+    await navigator.clipboard.writeText(id)
+    toast.success("Document ID copied")
+  } catch {
+    toast.error(
+      "Could not copy. Open Technical details below to copy the ID manually."
+    )
+  }
+}
+
+/**
+ * Posted sales invoice: the header owns the single title, status badges, the
+ * Print / PDF dialog and one Actions menu. A summary column sits beside the
+ * customer paper from 1280px, stacks above it from 768px, and phones open the
+ * paper through Print / PDF.
+ */
+export function InvoiceDetail({
+  document,
+  back,
+  partyName,
+  shopName,
+  defaults,
+  preferenceScope,
+  user,
+  fulfillment,
+  onReverse,
+  onReload,
+}: Pick<
+  CustomerInvoiceProps,
+  "document" | "partyName" | "shopName" | "defaults" | "preferenceScope"
+> & {
+  /** Back link to the invoice's register. */
+  back: ReactNode
+  user: AuthUser | null
+  fulfillment: InvoiceFulfillmentState
+  /** Opens the reversal review; only called when the action is available. */
+  onReverse: () => void
+  onReload: () => Promise<DocumentView>
+}) {
+  const { openSale } = useNewSale()
+  const showPaper = useMinWidth(INLINE_PAPER_MIN_WIDTH)
+  const [fulfillmentOpen, setFulfillmentOpen] = useState(false)
+  const [allowanceOpen, setAllowanceOpen] = useState(false)
+  const [emailOpen, setEmailOpen] = useState(false)
+  const [paperTemplate] = useState(
+    () =>
+      initialPrintChoice({ document, defaults, preferenceScope, partyName })
+        .template
+  )
+  const role = user?.role ?? null
+  const capabilities = user?.capabilities
+  const canExport = capabilities?.includes("document_export") ?? false
+  const canSend = capabilities?.includes("delivery_request") ?? false
+  const canAllowance = canIssueAllowanceCredits(role, capabilities)
+  const reversed = invoiceIsReversed(
+    document,
+    fulfillment.state === "ready" ? fulfillment.workspace : null
+  )
+  const balances = useQuery({
+    queryKey: documentBalancesQueryKey(document.id),
+    queryFn: ({ signal }) => fetchDocumentBalances(document.id, signal),
+    retry: false,
+  })
+  const allowanceCredits = useQuery({
+    queryKey: creditNotesQueryKey(document.id),
+    queryFn: ({ signal }) => listCreditNotes(document.id, signal),
+    retry: false,
+    enabled: canAllowance,
+  })
+  const originalOnAccount = invoiceRecordedAccount(document)
+  const paymentState = deriveInvoicePaymentState({
+    reversed,
+    total: invoiceTotals(document).total,
+    originalOnAccount,
+    balances: balances.data,
+    dueOn: document.render_document?.terms.due_on,
+    today: qatarToday(),
+  })
+  const receivable = balances.data ? invoiceReceivable(balances.data) : null
+  const balanceSummary = balances.isPending ? (
+    "Current balance loading…"
+  ) : balances.isError ? (
+    "Current balance unavailable"
+  ) : receivable ? (
+    <>
+      Outstanding now: <MoneyText value={receivable.outstanding} />
+    </>
+  ) : moneyEqual(originalOnAccount, "0.00") ? (
+    "Nothing outstanding now"
+  ) : (
+    "Current balance unavailable"
+  )
+
+  const actions = invoiceActions(document, {
+    role,
+    capabilities,
+    reversed,
+    fulfillment,
+    allowanceCredits: allowanceCredits.isPending
+      ? "pending"
+      : allowanceCredits.isError
+        ? "error"
+        : "ready",
+    handlers: {
+      startReplacementSale: () => openSale(document.id),
+      addFulfillmentRecord: () => setFulfillmentOpen(true),
+      issueAllowanceCredit: () => setAllowanceOpen(true),
+      emailInvoice: () => setEmailOpen(true),
+      copyDocumentId: () => void copyDocumentId(document.id),
+      reverseInvoice: onReverse,
+    },
+  })
+
+  return (
+    <>
+      <WorkspaceHeader className="max-md:gap-2">
+        {back}
+        <div className="min-w-0 flex-1">
+          <WorkspaceTitle compact>
+            {/* Phones show the number alone so it is not truncated; the name stays complete. */}
+            <span className="max-sm:sr-only">Invoice</span>{" "}
+            {document.doc_number}
+          </WorkspaceTitle>
+          <div className="mt-1 flex flex-wrap items-center gap-2 md:mt-2">
+            <DocumentStatusBadge state={reversed ? "reversed" : "posted"} />
+            {paymentState && paymentState !== "not_applicable" ? (
+              <span className="inline-flex items-center">
+                <span className="sr-only">Current payment status: </span>
+                <PaymentStatusBadge state={paymentState} />
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <InvoicePrint
+            key={`${preferenceScope ?? "unscoped"}:${document.id}:${document.render_document_sha256 ?? "unavailable"}`}
+            document={document}
+            defaults={defaults}
+            partyName={partyName}
+            shopName={shopName}
+            preferenceScope={preferenceScope}
+            pdf={{ canExport, onReload }}
+          />
+          <Separator orientation="vertical" className="my-2 max-sm:hidden" />
+          <DocumentActionsMenu groups={actions} compactOnPhone />
+        </div>
+      </WorkspaceHeader>
+      <div className="grid min-w-0 gap-6 xl:grid-cols-2 xl:items-start">
+        <div className="flex min-w-0 flex-col gap-6">
+          <SalesInvoice
+            document={document}
+            partyName={partyName}
+            showItems={!showPaper}
+            balanceSummary={balanceSummary}
+            currentBalance={
+              <LiveBalances
+                documentId={document.id}
+                partyId={document.party_id}
+                customerSide
+                paymentAction={false}
+              />
+            }
+          />
+          <AfterSalesPanel
+            documentId={document.id}
+            creating={fulfillmentOpen}
+            onCreatingChange={setFulfillmentOpen}
+          />
+          {canAllowance ? (
+            <CreditNotesPanel
+              document={document}
+              reversed={reversed}
+              proposing={allowanceOpen}
+              onProposingChange={setAllowanceOpen}
+            />
+          ) : null}
+          {canSend ? <DeliveryHistory documentId={document.id} /> : null}
+          <div className="no-print">
+            <CopyableId value={document.id} label="Document ID" />
+          </div>
+        </div>
+        {showPaper ? (
+          <PaperPreview label="Customer invoice preview">
+            <CustomerInvoice
+              document={document}
+              partyName={partyName}
+              shopName={shopName}
+              template={paperTemplate}
+              headingLevel={2}
+            />
+          </PaperPreview>
+        ) : null}
+      </div>
+      {canSend ? (
+        <EmailDocumentDialog
+          key={`${document.id}:${document.render_document_sha256 ?? "unavailable"}`}
+          document={document}
+          open={emailOpen}
+          onOpenChange={setEmailOpen}
+          defaults={defaults}
+          onReload={onReload}
+        />
+      ) : null}
+    </>
+  )
+}
