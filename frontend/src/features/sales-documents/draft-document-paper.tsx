@@ -74,7 +74,10 @@ export function DraftDocumentPaper({
   /** Overrides the closing note under the lines. */
   footnote?: string
 }) {
-  const text = { ...KIND_TEXT[kind], ...(title ? { title } : {}) }
+  const text = {
+    ...KIND_TEXT[kind],
+    ...(title ? { title, numberLabel: `${title} number` } : {}),
+  }
   const trimmedReference = reference?.trim()
   const trimmedNotes = notes?.trim()
   const hasTerms = expectedTermsDays !== null && expectedTermsDays !== undefined
@@ -132,7 +135,9 @@ export function DraftDocumentPaper({
         <div className="invoice-items">
           <PaperItemsTable
             caption={`${text.title} items`}
-            reference={`${text.title} draft`}
+            reference={
+              record ? `${text.title} ${record.number}` : `${text.title} draft`
+            }
             rows={lines}
             emptyText="No lines yet."
           />

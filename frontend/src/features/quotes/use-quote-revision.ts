@@ -26,16 +26,17 @@ export function quoteCapabilities(
 }
 
 /**
- * The current frozen revision of a non-draft quotation. A 404 means the
- * quotation is legacy (issued without a frozen revision); other failures
- * leave the path unknown so staff reload before acting.
+ * The current frozen revision of a saved quotation, or of the sales order an
+ * accepted quotation became. A 404 means there is none (legacy, or an order
+ * entered directly); other failures leave the path unknown so staff reload
+ * before acting.
  */
 export function useQuoteRevision(
   work: Pick<SalesWorkItem, "id" | "kind" | "status">,
   canRead: boolean
 ) {
   const enabled =
-    canRead && work.kind === "quotation" && work.status !== "draft"
+    canRead && work.kind !== "held_cart" && work.status !== "draft"
   const query = useQuery({
     queryKey: quoteRevisionKey(work.id),
     queryFn: ({ signal }) => fetchQuoteRevision(work.id, signal),

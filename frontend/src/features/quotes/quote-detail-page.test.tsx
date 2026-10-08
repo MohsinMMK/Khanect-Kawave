@@ -762,6 +762,35 @@ describe("Quote record page", () => {
       ).toBeNull()
     })
 
+    it("keeps the accepted revision paper on the resulting order and hides stale conditions once closed", async () => {
+      authMock.user = detailedUser
+      const fulfilled = salesOrder({
+        status: "fulfilled",
+        has_availability_changes: true,
+      })
+      fulfilled.lines[0].available = false
+      fulfilled.lines[0].availability_reason = "Device is no longer available"
+      fulfilled.lines[0].remaining_quantity = "0.0000"
+      stubRecord(fulfilled, (url) =>
+        url.endsWith("/quote-revision") ? json(revision("accepted")) : null
+      )
+      renderQuotes("/quotes/work-1")
+      const user = userEvent.setup()
+      expect(
+        await screen.findByRole("article", {
+          name: "Quotation QT-000001 revision 1",
+        })
+      ).toBeInTheDocument()
+      expect(screen.queryByText("Live conditions changed")).toBeNull()
+      expect(screen.queryByText("Device is no longer available")).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Convert to invoice" })
+      ).toBeNull()
+      expect(await openActionsItem(user, "Download PDF…")).not.toHaveAttribute(
+        "aria-disabled"
+      )
+    })
+
     it("pauses issue and acceptance while the revision cannot be read", async () => {
       authMock.user = detailedUser
       stubRecord(plannedSale(), (url) =>

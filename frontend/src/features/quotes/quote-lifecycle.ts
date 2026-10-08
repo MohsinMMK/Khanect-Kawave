@@ -190,7 +190,7 @@ export function quoteMenuActions({
       label: "Record acceptance",
       disabledReason: BOOKS_ONLY,
     })
-  if (path === "detailed" && revision.status === "loaded")
+  if (revision.status === "loaded")
     actions.push({
       id: "download-pdf",
       label: "Download PDF…",

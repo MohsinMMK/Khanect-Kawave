@@ -113,8 +113,7 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
     setReloadError(null)
     try {
       await reloadWork()
-      if (caps.readRevision && work.kind === "quotation")
-        await revision.query.refetch()
+      if (revision.read.status !== "skipped") await revision.query.refetch()
       setNotice("")
     } catch (error) {
       setReloadError(error)
@@ -161,8 +160,9 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
       {primary.label}
     </Button>
   ) : null
+  const closed = work.status === "fulfilled" || work.status === "cancelled"
   const liveConditionsChanged =
-    work.has_price_changes || work.has_availability_changes
+    !closed && (work.has_price_changes || work.has_availability_changes)
   const openForChanges = work.status === "draft" || work.status === "issued"
 
   return (
@@ -337,15 +337,17 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
                       </>
                     ) : null}
                   </span>
-                  <span>
-                    <Badge
-                      variant={line.available ? "secondary" : "destructive"}
-                    >
-                      {line.available
-                        ? "Available now"
-                        : (line.availability_reason ?? "Unavailable")}
-                    </Badge>
-                  </span>
+                  {!closed && Number(line.remaining_quantity) > 0 ? (
+                    <span>
+                      <Badge
+                        variant={line.available ? "secondary" : "destructive"}
+                      >
+                        {line.available
+                          ? "Available now"
+                          : (line.availability_reason ?? "Unavailable")}
+                      </Badge>
+                    </span>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -402,9 +404,7 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
           ) : null}
         </div>
         <div className="flex min-w-0 flex-col gap-3">
-          {work.kind === "quotation" &&
-          work.status !== "draft" &&
-          revision.read.status === "pending" ? (
+          {revision.read.status === "pending" ? (
             <LoadingBlock label="Loading frozen quote revision" />
           ) : quote ? (
             <PaperPreview label="Quotation revision">
@@ -412,6 +412,13 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
             </PaperPreview>
           ) : (
             <>
+              {revision.read.status === "error" && !pathNotice ? (
+                <ErrorAlert
+                  error={revision.query.error}
+                  title="Frozen revision unavailable"
+                  onRetry={() => void revision.query.refetch()}
+                />
+              ) : null}
               <p className="text-sm text-muted-foreground">
                 Not a frozen revision. The paper shows the saved lines.
               </p>

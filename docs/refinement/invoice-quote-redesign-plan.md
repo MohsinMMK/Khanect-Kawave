@@ -91,7 +91,9 @@ Backend phases B1–B4 and frontend phases F0–F5 are independent and may run i
 | Research and plan | Done | This document |
 | B1–B4 | Not started | |
 | F0 | Done 8 Oct | 13 commits `beeb63b`…`ce2afa3`: public-route fix; Sell pure/lookup/totals/posting extraction (Sell suite unchanged, 59/59); planning split into `features/quotes/` + draft-view Add customer fix; badges, Actions menu, autosave/leave guard, editor layout, paper parts (innerHTML identical on 13 fixtures), line table, totals, Combobox, CustomerCombobox, ItemSearchField. `verify-local.sh` passed (1093 tests); no browser check yet. |
-| F1–F6 | Not started | |
+| F1 | Done 8 Oct | `/invoices` (URL-held tab/q/date/returnFor) and `/quotes`, `/quotes/new`, `/quotes/$workId`; `/sales` and `/sales-planning` redirect (history replaced, `?original=` → `?returnFor=`); Sales sidebar/dock Invoices · Quotes · Warranties, dock hidden on quote subpages, dock + is a New sale / New quote menu; route tests with the real route tree (redirects, public `/quotes/{business}/{quote}` signed out). `verify-local.sh` passed (1101 frontend tests). |
+| F2 | Done 8 Oct | QuotesPage (URL filters, row links), QuoteEditorPage (DocumentEditorLayout, CustomerCombobox inline create, ItemSearchField, customer-aware repricing, create on first complete change, expected-version autosave, conflict review, leave guard), QuoteRecordPage (summary column + frozen revision paper, one primary action, Actions menu), pure `quote-lifecycle.ts`, ConvertToInvoiceSheet, Hold stock sheet. `verify-local.sh` passed (1126 frontend tests). Browser on an isolated runtime (55240/18140/15240, sample data) at 1440 and 390 px: list, new quote with customer and 2 device lines, autosave, detailed issue, staff acceptance, convert to invoice (posted result), `/sales?original=` redirect into the return. Not checked: dark mode, RTL, conflict review and PDF/email delivery in the browser. |
+| F3–F6 | Not started | |
 
 ## Deferred
 
