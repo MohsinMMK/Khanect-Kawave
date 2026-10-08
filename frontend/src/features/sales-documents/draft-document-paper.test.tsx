@@ -119,4 +119,60 @@ describe("PaperPreview", () => {
         .style.getPropertyValue("--paper-preview-scale")
     ).toBe("1")
   })
+
+  it("previews current branding and says it is frozen at posting", () => {
+    const { container, rerender } = render(
+      <DraftDocumentPaper
+        kind="invoice"
+        issuerName="Kawave shop"
+        customer={null}
+        lines={rows}
+        totals={null}
+      />
+    )
+    const without = container.innerHTML
+    expect(container.querySelector("img")).toBeNull()
+    rerender(
+      <DraftDocumentPaper
+        kind="invoice"
+        issuerName="Kawave shop"
+        customer={null}
+        lines={rows}
+        totals={null}
+        presentation={null}
+      />
+    )
+    expect(container.innerHTML).toBe(without)
+    rerender(
+      <DraftDocumentPaper
+        kind="quotation"
+        issuerName="Kawave shop"
+        customer={null}
+        lines={rows}
+        totals={null}
+        presentation={{
+          logoSrc: "/api/settings/logo?v=abc",
+          paymentDetails: "QNB 1234",
+          returnPolicy: "7-day returns",
+          footerText: "Thank you!",
+        }}
+      />
+    )
+    expect(container.querySelector("img")).toHaveAttribute(
+      "src",
+      "/api/settings/logo?v=abc"
+    )
+    expect(
+      screen.getByRole("region", { name: "Payment details" })
+    ).toHaveTextContent("QNB 1234")
+    expect(
+      screen.getByRole("region", { name: "Return policy" })
+    ).toHaveTextContent("7-day returns")
+    expect(screen.getByText("Thank you!")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /preview the current Invoices & quotes settings; they are frozen when the quotation is issued/
+      )
+    ).toBeInTheDocument()
+  })
 })

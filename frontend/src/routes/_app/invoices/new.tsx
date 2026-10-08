@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import { InvoiceEditorPage } from "@/features/invoices/invoice-editor-page"
-import { emptyInvoiceEditorState } from "@/features/invoices/invoice-editor-model"
+import { NewInvoicePage } from "@/features/invoices/new-invoice-page"
 import { validateNewInvoiceSearch } from "@/features/invoices/invoice-search"
 import { prefetchSell } from "@/lib/prefetch"
 
@@ -14,11 +13,5 @@ export const Route = createFileRoute("/_app/invoices/new")({
 
 function NewInvoiceRoute() {
   const search = Route.useSearch()
-  return (
-    <InvoiceEditorPage
-      key={search.customer ?? ""}
-      draft={null}
-      initialState={emptyInvoiceEditorState(search.customer ?? null)}
-    />
-  )
+  return <NewInvoicePage customer={search.customer ?? null} />
 }

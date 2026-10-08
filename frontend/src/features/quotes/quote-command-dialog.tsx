@@ -1,5 +1,5 @@
-import { useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
+import { useEffect, useRef, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { MoneyText } from "@/components/money-text"
@@ -13,17 +13,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
+import { fetchSettings } from "@/lib/api"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { keys } from "@/lib/query-keys"
 import { qatarWallToUtc, utcToQatarWall } from "@/lib/qatar"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import { businessQueryKey } from "@/lib/session-runtime"
-import type { SalesWorkItem } from "@/lib/types"
+import type { SalesWorkItem, ShopSettings } from "@/lib/types"
+import { defaultQuoteValidUntil } from "./quote-issue-defaults"
 import { quoteRevisionKey } from "./use-quote-revision"
 import type {
   QuoteCommandAction,
@@ -93,11 +101,22 @@ export function QuoteCommandDialog(props: QuoteCommandProps) {
 
 function initialExpiry(
   action: QuoteCommandAction,
-  quote: QuoteRevision | undefined
+  quote: QuoteRevision | undefined,
+  settings: ShopSettings | undefined
 ): string {
   if (action === "send" && quote)
     return utcToQatarWall(new Date(quote.expires_at))
-  return utcToQatarWall(new Date(Date.now() + 7 * 86_400_000))
+  return defaultQuoteValidUntil(
+    action === "issue" ? settings?.quote_validity_days : null
+  )
+}
+
+/** Default offered terms from Invoices & quotes, for a new issue only. */
+function initialTerms(
+  action: QuoteCommandAction,
+  settings: ShopSettings | undefined
+): string {
+  return action === "issue" ? (settings?.quote_default_terms ?? "") : ""
 }
 
 /** The entered Qatar wall time as an instant, or null when invalid. */
@@ -121,8 +140,29 @@ function QuoteCommandForm({
   onNotice,
 }: QuoteCommandProps & { action: QuoteCommandAction }) {
   const client = useQueryClient()
-  const [expires, setExpires] = useState(() => initialExpiry(action, quote))
-  const [terms, setTerms] = useState("")
+  const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
+  const [expires, setExpires] = useState(() =>
+    initialExpiry(action, quote, settings.data)
+  )
+  const [terms, setTerms] = useState(() => initialTerms(action, settings.data))
+  // Defaults apply until the user edits the field, including when settings
+  // arrive after the dialog opened.
+  const edited = useRef({ expires: false, terms: false, paper: false })
+  const settingsData = settings.data
+  useEffect(() => {
+    if (!settingsData) return
+    if (!edited.current.expires)
+      setExpires(initialExpiry(action, quote, settingsData))
+    if (!edited.current.terms) setTerms(initialTerms(action, settingsData))
+    if (!edited.current.paper && settingsData.document_paper_default)
+      setPaper(settingsData.document_paper_default)
+    // Only when settings first arrive or change, never on other renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsData])
+  const defaultTerms =
+    action === "issue" ? settingsData?.quote_default_terms?.trim() : undefined
+  const validityDays =
+    action === "issue" ? settingsData?.quote_validity_days : null
   const [reference, setReference] = useState("")
   const [priceAction, setPriceAction] = useState<"keep" | "refresh">("keep")
   const [reason, setReason] = useState("")
@@ -130,7 +170,9 @@ function QuoteCommandForm({
     () => quote?.snapshot.customer?.email ?? ""
   )
   const [name, setName] = useState("")
-  const [paper, setPaper] = useState<"a4" | "a5" | "thermal">("a4")
+  const [paper, setPaper] = useState<"a4" | "a5" | "thermal">(
+    () => settings.data?.document_paper_default ?? "a4"
+  )
   const [validation, setValidation] = useState<string | null>(null)
 
   async function resultChanged(
@@ -310,8 +352,17 @@ function QuoteCommandForm({
                 id="quote-expiry"
                 type="datetime-local"
                 value={expires}
-                onChange={(event) => setExpires(event.target.value)}
+                onChange={(event) => {
+                  edited.current.expires = true
+                  setExpires(event.target.value)
+                }}
               />
+              {validityDays ? (
+                <FieldDescription>
+                  Prefilled from the {validityDays}-day quote validity in
+                  Invoices & quotes settings.
+                </FieldDescription>
+              ) : null}
             </Field>
           ) : null}
           {action === "issue" ? (
@@ -359,8 +410,21 @@ function QuoteCommandForm({
                   id="quote-terms"
                   value={terms}
                   maxLength={4000}
-                  onChange={(event) => setTerms(event.target.value)}
+                  aria-describedby={
+                    defaultTerms ? "quote-terms-default" : undefined
+                  }
+                  onChange={(event) => {
+                    edited.current.terms = true
+                    setTerms(event.target.value)
+                  }}
                 />
+                {defaultTerms ? (
+                  <FieldDescription id="quote-terms-default">
+                    {terms.trim() === defaultTerms
+                      ? "Default terms from Invoices & quotes settings. Edit or clear them for this quotation."
+                      : "Edited for this quotation. The default terms in settings are unchanged."}
+                  </FieldDescription>
+                ) : null}
               </Field>
             </>
           ) : action === "send" ? (
@@ -394,8 +458,10 @@ function QuoteCommandForm({
                   id="quote-paper"
                   value={paper}
                   onChange={(event) => {
-                    if (["a4", "a5", "thermal"].includes(event.target.value))
+                    if (["a4", "a5", "thermal"].includes(event.target.value)) {
+                      edited.current.paper = true
                       setPaper(event.target.value as typeof paper)
+                    }
                   }}
                 >
                   <NativeSelectOption value="a4">A4</NativeSelectOption>

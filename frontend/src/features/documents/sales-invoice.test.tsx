@@ -765,3 +765,75 @@ describe("frozen economic date in document preview/print", () => {
     unmount()
   })
 })
+
+describe("frozen issuer presentation (0079)", () => {
+  it("keeps the paper byte-identical when no presentation was frozen", () => {
+    for (const template of ["detailed", "simple"] as const) {
+      const plain = render(
+        <CustomerInvoice document={frozenInvoice()} template={template} />
+      )
+      const baseline = plain.container.innerHTML
+      plain.unmount()
+      const nulled = frozenInvoice()
+      nulled.render_document!.issuer_presentation = null
+      const view = render(
+        <CustomerInvoice document={nulled} template={template} />
+      )
+      expect(view.container.innerHTML).toBe(baseline)
+      expect(view.container.querySelector("img")).toBeNull()
+      view.unmount()
+    }
+  })
+
+  it("prints the frozen logo, payment details, return policy and footer", () => {
+    const document = frozenInvoice()
+    document.render_document!.issuer_presentation = {
+      logo: { asset_id: "asset-7", sha256: "f".repeat(64), mime: "image/png" },
+      payment_details: "QNB Doha\nIBAN QA00 1234",
+      return_policy: "Returns within 7 days.",
+      footer_text: "Thank you for shopping with us.",
+    }
+    const { container } = render(
+      <CustomerInvoice document={document} headingLevel={2} />
+    )
+    const logo = container.querySelector("img.invoice-paper-logo")
+    // The frozen asset, never the current settings logo.
+    expect(logo).toHaveAttribute("src", "/api/business-logos/asset-7")
+    expect(logo).toHaveAttribute("alt", "")
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Business at issue" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "Payment details" })
+    ).toHaveTextContent("QNB Doha IBAN QA00 1234")
+    expect(
+      screen.getByRole("region", { name: "Return policy" })
+    ).toHaveTextContent("Returns within 7 days.")
+    expect(
+      container.querySelector(".invoice-paper-footer-text")
+    ).toHaveTextContent("Thank you for shopping with us.")
+  })
+
+  it("shows reference and notes on the Simple receipt only with the frozen flag", () => {
+    const document = frozenInvoice()
+    document.render_document!.presentation = {
+      customer_reference: "PO-7781",
+      customer_notes: "Call first.",
+    }
+    const hidden = render(
+      <CustomerInvoice document={document} template="simple" />
+    )
+    expect(screen.queryByText("PO-7781")).toBeNull()
+    hidden.unmount()
+
+    document.render_document!.issuer_presentation = {
+      receipt_shows_reference_notes: true,
+    }
+    render(<CustomerInvoice document={document} template="simple" />)
+    const facts = screen.getByRole("region", {
+      name: "Customer reference and notes",
+    })
+    expect(facts).toHaveTextContent("Customer referencePO-7781")
+    expect(facts).toHaveTextContent("NotesCall first.")
+  })
+})

@@ -33,6 +33,8 @@ import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { DocumentTotals } from "@/features/sales-documents/document-totals"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
+import { currentPaperPresentation } from "@/features/sales-documents/document-branding"
+import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
 import { ItemSearchField } from "@/features/sales-documents/item-search-field"
 import {
   LineItemsTable,
@@ -135,6 +137,7 @@ export function QuoteEditorPage({
   const navigate = useNavigate()
   const catalog = useQuoteCatalog({ editingDraft: true })
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
+  const settingsActions = useDocumentSettingsActionGroup()
   const [mountedWork] = useState(work)
   const [draft, setDraft] = useState<QuoteEditorDraft>(() => {
     if (!work) return emptyEditorDraft(initialKind, initialCustomerId)
@@ -522,40 +525,46 @@ export function QuoteEditorPage({
             work ? (primary?.label ?? "Primary action") : "Save draft"
           }
         />
-        {work ? (
+        {work || settingsActions ? (
           <DocumentActionsMenu
             disabled={busy || duplicate.pending || duplicatePreparing}
+            compactOnPhone
             groups={[
               {
                 id: "record",
-                actions: [
-                  {
-                    id: "duplicate",
-                    label: "Duplicate quote",
-                    disabledReason: !draft.lines.some(
-                      (line) => line.kind !== "device"
-                    )
-                      ? quoteDuplicateReason({ lines: [] })
-                      : undefined,
-                    onSelect: () => void duplicateDraft(),
-                  },
-                  {
-                    id: "reload",
-                    label: "Refresh current conditions",
-                    onSelect: () => void refreshConditions(),
-                  },
-                  {
-                    id: "cancel",
-                    label:
-                      work.kind === "quotation" ? "Cancel quotation" : "Cancel",
-                    variant: "destructive",
-                    onSelect: () => {
-                      transition.reset()
-                      setDialog("cancel")
-                    },
-                  },
-                ],
+                actions: !work
+                  ? []
+                  : [
+                      {
+                        id: "duplicate",
+                        label: "Duplicate quote",
+                        disabledReason: !draft.lines.some(
+                          (line) => line.kind !== "device"
+                        )
+                          ? quoteDuplicateReason({ lines: [] })
+                          : undefined,
+                        onSelect: () => void duplicateDraft(),
+                      },
+                      {
+                        id: "reload",
+                        label: "Refresh current conditions",
+                        onSelect: () => void refreshConditions(),
+                      },
+                      {
+                        id: "cancel",
+                        label:
+                          work.kind === "quotation"
+                            ? "Cancel quotation"
+                            : "Cancel",
+                        variant: "destructive",
+                        onSelect: () => {
+                          transition.reset()
+                          setDialog("cancel")
+                        },
+                      },
+                    ],
               },
+              ...(settingsActions ? [settingsActions] : []),
             ]}
           />
         ) : null}
@@ -755,6 +764,7 @@ export function QuoteEditorPage({
         expectedTermsDays={
           customer ? customer.effective_customer_payment_terms_days : null
         }
+        presentation={currentPaperPresentation(settings.data)}
       />
     </PaperPreview>
   )
