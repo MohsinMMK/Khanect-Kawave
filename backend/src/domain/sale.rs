@@ -65,6 +65,61 @@ pub struct SaleRequest {
     pub promotion_preview_token: Option<String>,
     pub lines: Vec<SaleLineInput>,
     pub settlements: Vec<SettlementInput>,
+    /// Customer-visible reference (PO), frozen into the issued invoice. Omitted
+    /// from serialization when absent so existing idempotency hashes hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub customer_reference: Option<String>,
+    /// Customer-visible notes, frozen into the issued invoice. `memo` stays internal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub customer_notes: Option<String>,
+}
+
+/// Trimmed customer-visible presentation; blank values mean none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SalePresentation {
+    pub customer_reference: Option<String>,
+    pub customer_notes: Option<String>,
+}
+
+pub fn sale_presentation(request: &SaleRequest) -> Result<Option<SalePresentation>, AppError> {
+    fn clean(
+        value: Option<&str>,
+        field: &str,
+        max_chars: usize,
+        multiline: bool,
+    ) -> Result<Option<String>, AppError> {
+        let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+            return Ok(None);
+        };
+        if value.chars().count() > max_chars
+            || value
+                .chars()
+                .any(|c| c.is_control() && !(multiline && matches!(c, '\n' | '\r' | '\t')))
+        {
+            return Err(AppError::validation(format!(
+                "{field} must be at most {max_chars} characters without control characters"
+            )));
+        }
+        Ok(Some(value.to_string()))
+    }
+    let customer_reference = clean(
+        request.customer_reference.as_deref(),
+        "customer_reference",
+        super::invoice_drafts::MAX_CUSTOMER_REFERENCE_CHARS,
+        false,
+    )?;
+    let customer_notes = clean(
+        request.customer_notes.as_deref(),
+        "customer_notes",
+        super::invoice_drafts::MAX_CUSTOMER_NOTES_CHARS,
+        true,
+    )?;
+    Ok(
+        (customer_reference.is_some() || customer_notes.is_some()).then_some(SalePresentation {
+            customer_reference,
+            customer_notes,
+        }),
+    )
 }
 
 enum PreparedSaleLine {
@@ -278,6 +333,16 @@ pub async fn post_sale_tx_with_reservation_owner(
     reservation_owner: Option<&str>,
 ) -> Result<DocumentView, AppError> {
     super::transaction_date::require(tx).await?;
+    // Accepted-order fulfillment carries the accepted offer's own reference;
+    // presentation is only for direct sales.
+    if reservation_owner.is_some()
+        && (request.customer_reference.is_some() || request.customer_notes.is_some())
+    {
+        return Err(AppError::validation(
+            "customer_reference and customer_notes are only for direct sales",
+        ));
+    }
+    let presentation = sale_presentation(&request)?;
     // The sales-work caller already holds its work row. Resolve the accepted
     // offer before location -> credit -> pricing -> party -> stock locks. This
     // is an internal fulfillment-only path; SaleRequest has no identity/terms
@@ -1016,6 +1081,20 @@ pub async fn post_sale_tx_with_reservation_owner(
         }
     }
 
+    // Captured before commit; the deferred render seal then freezes it.
+    if let Some(presentation) = presentation.as_ref() {
+        sqlx::query(
+            "INSERT INTO document_issue_presentations
+                (document_id, customer_reference, customer_notes)
+             VALUES ($1,$2,$3)",
+        )
+        .bind(&posted.document_id)
+        .bind(&presentation.customer_reference)
+        .bind(&presentation.customer_notes)
+        .execute(&mut **tx)
+        .await?;
+    }
+
     if write_idempotency {
         let hash = payload_hash.ok_or_else(AppError::internal)?;
         record_idempotency(
@@ -1351,6 +1430,37 @@ mod tests {
     }
 
     #[test]
+    fn sale_presentation_is_trimmed_bounded_and_optional() {
+        let mut request: SaleRequest = serde_json::from_value(golden_sale_body()).unwrap();
+        assert_eq!(sale_presentation(&request).unwrap(), None);
+        request.customer_reference = Some("   ".into());
+        request.customer_notes = Some("".into());
+        assert_eq!(sale_presentation(&request).unwrap(), None);
+        request.customer_reference = Some(" PO-77 ".into());
+        request.customer_notes = Some("Line one\nLine two".into());
+        assert_eq!(
+            sale_presentation(&request).unwrap(),
+            Some(SalePresentation {
+                customer_reference: Some("PO-77".into()),
+                customer_notes: Some("Line one\nLine two".into()),
+            })
+        );
+        for (reference, notes) in [
+            ("R".repeat(201), String::new()),
+            ("PO\n1".into(), String::new()),
+            (String::new(), "N".repeat(2001)),
+            (String::new(), "bell\u{7}".into()),
+        ] {
+            request.customer_reference = Some(reference);
+            request.customer_notes = Some(notes);
+            assert!(sale_presentation(&request).is_err());
+        }
+        request.customer_reference = Some("ر".repeat(200));
+        request.customer_notes = Some("ن".repeat(2000));
+        assert!(sale_presentation(&request).unwrap().is_some());
+    }
+
+    #[test]
     fn transaction_unit_price_is_an_authorized_override() {
         let snapshot = transaction_unit_pricing_snapshot(Decimal::new(10000, 2));
         assert_eq!(snapshot.source_type, "transaction_unit_manual");
@@ -1405,6 +1515,19 @@ mod tests {
             draft_id: "draft-1".into(),
             draft_version: 3,
         };
+        // Absent presentation fields serialize exactly as before.
+        let reserialized = serde_json::to_value(&dated.command).unwrap();
+        assert!(reserialized.get("customer_reference").is_none());
+        assert!(reserialized.get("customer_notes").is_none());
+        let mut presented = golden_sale_body();
+        presented["customer_reference"] = serde_json::json!("PO-1");
+        let presented =
+            super::super::transaction_date::DatedRequest::<SaleRequest>::from_value(presented)
+                .unwrap();
+        assert_ne!(
+            sale_payload_hash(&presented.command, &presented.date, None).unwrap(),
+            GOLDEN
+        );
         let with_link = sale_payload_hash(&dated.command, &dated.date, Some(&link)).unwrap();
         assert_ne!(with_link, GOLDEN);
         let next_version = InvoiceDraftLink {

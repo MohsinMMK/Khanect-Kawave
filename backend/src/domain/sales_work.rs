@@ -1546,6 +1546,8 @@ pub async fn fulfill_sales_work_authorized(
         true,
         can_override_credit,
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: request.idempotency_key.clone(),
             period_id: request.period_id.clone(),
             party_id: work.try_get("party_id")?,

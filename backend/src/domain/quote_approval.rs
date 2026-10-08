@@ -611,6 +611,7 @@ pub fn canonical_quote_document(
         accepted_offer: None,
         transaction_date: None,
         transaction_date_source: None,
+        presentation: None,
     })
 }
 

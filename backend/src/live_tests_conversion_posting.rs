@@ -111,6 +111,8 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         // Build legacy line facts inside the normal financial posting transaction,
         // before its deferred seal. Published modern documents are never rewritten.
         let request = SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: format!("parity-sale-{mode}"),
             period_id: "conv-period".into(),
             party_id: Some("conv-customer".into()),
@@ -400,6 +402,8 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         &actor_id,
         true,
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: "legacy-fractional-sale".into(),
             period_id: "conv-period".into(),
             party_id: Some("conv-customer".into()),
@@ -948,6 +952,8 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         &actor_id,
         false,
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: "conv-packed-sale-cashier-denied".into(),
             period_id: "conv-period".into(),
             party_id: Some("conv-customer".into()),
@@ -993,6 +999,8 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         &actor_id,
         true,
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: "conv-packed-sale".into(),
             period_id: "conv-period".into(),
             party_id: Some("conv-customer".into()),
@@ -1033,6 +1041,8 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         &actor_id,
         true,
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: "conv-packed-sale".into(),
             period_id: "conv-period".into(),
             party_id: Some("conv-customer".into()),
@@ -1182,6 +1192,8 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         &accountant.id,
         true,
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: "conv-packed-sale-accountant".into(),
             period_id: "conv-period".into(),
             party_id: Some("conv-customer".into()),

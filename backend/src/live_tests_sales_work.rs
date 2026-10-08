@@ -738,6 +738,8 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
         &actor_id,
         true,
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: "sales-work-competing-device-sale".into(),
             period_id: "sales-work-period".into(),
             party_id: Some("sales-work-customer".into()),
@@ -897,6 +899,8 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
             &race_sale_actor,
             true,
             SaleRequest {
+                customer_reference: None,
+                customer_notes: None,
                 idempotency_key: "sales-work-stock-race-sale".into(),
                 period_id: "sales-work-period".into(),
                 party_id: Some("sales-work-customer".into()),

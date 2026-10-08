@@ -66,6 +66,8 @@ impl Fixture {
 
     fn sale_request(&self, key: &str) -> SaleRequest {
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: key.into(),
             period_id: self.periods[0].clone(),
             party_id: Some(self.party.clone()),
@@ -492,6 +494,8 @@ async fn allowance_and_returns_preserve_original_rounding_and_stock() {
         &f.actor,
         true,
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: "allowance-rounded-sale".into(),
             period_id: f.periods[0].clone(),
             party_id: Some(f.party.clone()),

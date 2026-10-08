@@ -307,6 +307,8 @@ Posts device rows + identifiers, stock_cost_events, inventory GL, AP/cash/card/b
   "party_id": "…",
   "discount_amount": "0.00",
   "warranty_policy_id": null,
+  "customer_reference": "PO-1234",
+  "customer_notes": "Deliver to gate 2",
   "lines": [
     {"kind": "device", "device_id": "…", "unit_price": "3000.00"},
     {"kind": "accessory", "variant_id": "…", "quantity": "1", "unit_price": "200.00", "pack_version_id": "…"},
@@ -321,6 +323,8 @@ Posts device rows + identifiers, stock_cost_events, inventory GL, AP/cash/card/b
 ```
 
 On-account requires a customer party. Discount is explicit contra-revenue; settlements equal gross − discount. Pack accessory prices never reuse stock-unit price groups. No pack-specific saved-price contract exists yet, so a cashier pack-price request fails `403` before any document, stock, journal, or settlement write. Owner/accountant may enter an authorized transaction-unit price; its immutable pricing snapshot is `transaction_unit_manual`, `overridden: true`, and document posting records actor audit. Accessory COGS uses **provisional** moving weighted average (review before real business use). Device COGS uses the device `current_cost`. Services do not move stock. Sold devices snapshot warranty text/duration from settings or `warranty_policy_id` (not legal guidance). Concurrent double-sale of one device is rejected (`conflict`). Duplicate `device_id`, accessory `variant_id`, or `service_id` in one sale request is `validation_failed`. Accessory issue that exhausts on-hand quantity posts the remaining aggregate value as COGS/stock (not rounded average × qty).
+
+**Customer reference and notes.** Optional `customer_reference` (customer PO or reference, at most 200 characters, single line) and `customer_notes` (customer-visible, at most 2000 characters, newlines allowed) are trimmed; blank means none. When either is present the sale captures them once into an immutable presentation row before commit, and the issued `render_document` gains `"presentation": {"customer_reference": "…" | null, "customer_notes": "…" | null}`; the detailed PDF lists them as "Customer reference" and "Notes" under references (the simple receipt template does not show references). `memo` stays internal and never reaches the customer document. Omitted fields leave the request hash, render JSON and digest exactly as before. Accepted-order fulfillment rejects these fields (`400`); its accepted offer already carries the customer reference. Trade-in sales accept them as direct sales.
 
 **Posting an invoice draft.** The body may also carry top-level `"draft_id": "…"` and `"draft_version": 3` (both or neither; otherwise `400 invoice_draft_link_invalid`). They are removed before the strict `SaleRequest`, and they join the idempotency payload only when present, so unlinked requests keep their existing hashes. Order inside one transaction: idempotency lock (an exact replay returns the original document before any draft check), then the draft row lock with visibility, open status and version checks, then date admission and the full sale validation, then the draft consume. A missing or out-of-scope draft is `404`; a posted or discarded draft is `409 invoice_draft_closed`; a different version is `409 invoice_draft_changed`. Any failure (price, credit, stock, period, date) rolls back and leaves the draft open. The draft carries no authority: the submitted sale is what posts, and the server never reads draft content while posting.
 

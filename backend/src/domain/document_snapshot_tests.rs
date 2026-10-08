@@ -164,6 +164,8 @@ fn credit_allowance_original_ar_uses_signed_on_account_evidence() {
 
 fn request(key: &str) -> SaleRequest {
     SaleRequest {
+        customer_reference: None,
+        customer_notes: None,
         idempotency_key: key.into(),
         period_id: "s2-period".into(),
         party_id: Some("s2-party".into()),
@@ -865,4 +867,244 @@ async fn transaction_date_migration_preserves_seals_and_new_issue_provenance() {
         "SELECT count(*) FROM (SELECT journal_id FROM journal_lines GROUP BY journal_id HAVING sum(debit_amount)<>sum(credit_amount)) unbalanced")
         .fetch_one(&pool).await.unwrap();
     assert_eq!(imbalance, 0);
+}
+
+#[test]
+fn presentation_is_an_optional_canonical_extension() {
+    let document: RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    assert!(document.presentation.is_none());
+    assert!(
+        serde_json::to_value(&document)
+            .unwrap()
+            .get("presentation")
+            .is_none()
+    );
+    let mut presented = document.clone();
+    presented.presentation = Some(RenderPresentation {
+        customer_reference: Some("PO-1".into()),
+        customer_notes: None,
+    });
+    let json = serde_json::to_value(&presented).unwrap();
+    assert_eq!(json["presentation"]["customer_reference"], "PO-1");
+    assert!(json["presentation"]["customer_notes"].is_null());
+    assert_ne!(
+        render_document_sha256(&presented).unwrap(),
+        render_document_sha256(&document).unwrap()
+    );
+    let reparsed: RenderDocument = serde_json::from_value(json).unwrap();
+    assert_eq!(reparsed, presented);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test document_snapshot -- --ignored --test-threads=1"]
+async fn sale_presentation_is_frozen_into_the_issued_invoice() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    crate::bootstrap_owner(&pool, "owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    let actor: String = sqlx::query_scalar("SELECT id FROM users WHERE username='owner'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for sql in [
+        "INSERT INTO accounting_periods(id,name,starts_on,ends_on,status) VALUES('s2-period','S2 presentation','1900-01-01','2200-12-31','open')",
+        "INSERT INTO parties(id,display_name,is_customer) VALUES('s2-party','Presentation buyer',true)",
+        "INSERT INTO services(id,name) VALUES('s2-service','Presentation service')",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let presented_request = |key: &str| {
+        let mut sale = request(key);
+        sale.customer_reference = Some("  PO-55 ".into());
+        sale.customer_notes = Some("Deliver to gate 2.\nCall first.".into());
+        sale
+    };
+    let sale = post_sale(&pool, &actor, true, presented_request("presented"))
+        .await
+        .unwrap();
+    let expected = RenderPresentation {
+        customer_reference: Some("PO-55".into()),
+        customer_notes: Some("Deliver to gate 2.\nCall first.".into()),
+    };
+    assert_eq!(sale.render_document.presentation, Some(expected.clone()));
+    let stored: serde_json::Value = sqlx::query_scalar(
+        "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+    )
+    .bind(&sale.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored["presentation"]["customer_reference"], "PO-55");
+    assert!(!stored.to_string().contains("Private staff memo"));
+    let reloaded = load_document_pool(&pool, &sale.id).await.unwrap();
+    assert_eq!(reloaded.render_document, sale.render_document);
+    assert_eq!(reloaded.render_document_sha256, sale.render_document_sha256);
+    let facts = crate::document_delivery::snapshot_adapter::from_render_document(
+        "legacy-public",
+        &reloaded.render_document,
+    )
+    .unwrap();
+    assert!(
+        facts
+            .references
+            .iter()
+            .any(|fact| fact.label == "Customer reference" && fact.value == "PO-55")
+    );
+    assert!(
+        facts
+            .references
+            .iter()
+            .any(|fact| fact.label == "Notes" && fact.value == "Deliver to gate 2.\nCall first.")
+    );
+    let replay = post_sale(&pool, &actor, true, presented_request("presented"))
+        .await
+        .unwrap();
+    assert_eq!(replay.id, sale.id);
+    let mut changed = presented_request("presented");
+    changed.customer_reference = Some("PO-56".into());
+    assert_eq!(
+        post_sale(&pool, &actor, true, changed)
+            .await
+            .unwrap_err()
+            .code,
+        "idempotency_mismatch"
+    );
+
+    // Without the new fields the issued JSON has no presentation key and no row.
+    let plain = post_sale(&pool, &actor, true, request("plain"))
+        .await
+        .unwrap();
+    assert!(plain.render_document.presentation.is_none());
+    let plain_stored: serde_json::Value = sqlx::query_scalar(
+        "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+    )
+    .bind(&plain.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(plain_stored.get("presentation").is_none());
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM document_issue_presentations WHERE document_id=$1",
+    )
+    .bind(&plain.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows, 0);
+
+    // Invalid presentation and order fulfillment write nothing.
+    let documents_before: i64 = sqlx::query_scalar("SELECT count(*) FROM documents")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let mut too_long = request("too-long");
+    too_long.customer_reference = Some("R".repeat(201));
+    assert_eq!(
+        post_sale(&pool, &actor, true, too_long)
+            .await
+            .unwrap_err()
+            .code,
+        "validation_failed"
+    );
+    let mut tx = pool.begin().await.unwrap();
+    crate::domain::transaction_date::admit_today(&mut tx, &actor)
+        .await
+        .unwrap();
+    let mut fulfillment = request("fulfillment");
+    fulfillment.customer_notes = Some("Not for orders".into());
+    let error = crate::domain::sale::post_sale_tx_with_reservation_owner(
+        &mut tx,
+        &actor,
+        true,
+        false,
+        fulfillment,
+        None,
+        None,
+        None,
+        false,
+        false,
+        false,
+        Some("any-order"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, "validation_failed");
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM documents")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        documents_before
+    );
+
+    // Ordinary SQL guard: sealed presentation is immutable; no late capture.
+    for (sql, id) in [
+        (
+            "UPDATE document_issue_presentations SET customer_reference='PO-X' WHERE document_id=$1",
+            &sale.id,
+        ),
+        (
+            "DELETE FROM document_issue_presentations WHERE document_id=$1",
+            &sale.id,
+        ),
+        (
+            "INSERT INTO document_issue_presentations(document_id,customer_reference) VALUES($1,'late')",
+            &plain.id,
+        ),
+        (
+            "INSERT INTO document_issue_presentations(document_id,customer_reference) VALUES($1,'missing')",
+            &"no-such-document".to_string(),
+        ),
+    ] {
+        assert!(
+            sqlx::query(sql).bind(id).execute(&pool).await.is_err(),
+            "{sql}"
+        );
+    }
+    assert!(
+        sqlx::raw_sql("TRUNCATE document_issue_presentations")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+
+    // HTTP: the strict request accepts the new optional fields.
+    let login = crate::test_support::send(
+        router.clone(),
+        crate::test_support::json_request(
+            axum::http::Method::POST,
+            "/api/auth/login",
+            serde_json::json!({"username":"owner","password":"correct-horse-battery"}),
+            None,
+            true,
+        ),
+    )
+    .await;
+    let cookies = crate::test_support::cookies_from(&login);
+    let response = crate::test_support::send(
+        router,
+        crate::test_support::json_request(
+            axum::http::Method::POST,
+            "/api/sales",
+            serde_json::json!({
+                "idempotency_key":"http-presented","period_id":"s2-period","party_id":"s2-party",
+                "lines":[{"kind":"service","service_id":"s2-service","quantity":"1","unit_price":"0.01"}],
+                "settlements":[{"method":"on_account","amount":"0.01"}],
+                "customer_reference":"PO-HTTP","customer_notes":"Thank you"
+            }),
+            Some(&cookies),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::CREATED);
+    let body = crate::test_support::json_body(response).await;
+    assert_eq!(
+        body["render_document"]["presentation"],
+        serde_json::json!({"customer_reference":"PO-HTTP","customer_notes":"Thank you"})
+    );
 }

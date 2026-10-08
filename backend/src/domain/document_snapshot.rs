@@ -94,6 +94,14 @@ pub struct RenderAcceptedOffer {
     pub payment_terms_days: Option<i32>,
 }
 
+/// Customer-visible reference (PO) and notes captured once for a new direct
+/// sale. Internal memo is never part of this object.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct RenderPresentation {
+    pub customer_reference: Option<String>,
+    pub customer_notes: Option<String>,
+}
+
 /// Trusted internal posting input, created only after S3 verifies the accepted
 /// revision and receipt under the work lock. No request Deserialize implementation.
 pub struct IssueIdentityOverride {
@@ -143,6 +151,10 @@ pub struct RenderDocument {
     /// explicit or server_today. Legacy read fallbacks belong in the live DTO.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transaction_date_source: Option<String>,
+    /// Additive v1 extension (0077). Present only when the sale captured a
+    /// customer reference or notes, so existing fixture digests are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<RenderPresentation>,
 }
 
 fn deserialize_render_transaction_date<'de, D: serde::Deserializer<'de>>(
