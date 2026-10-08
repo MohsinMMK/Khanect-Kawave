@@ -21,6 +21,15 @@ Owner decisions of 8 October 2026:
 - A direct invoice may carry an optional customer reference (PO) and customer-visible notes. They are frozen into the issued invoice and shown on its PDF. The memo stays internal.
 - A customer may decline a pending quotation from their link with an optional reason. The decline is immutable evidence; the quotation stays issued until staff revise or cancel it. The reason is visible to staff only.
 
+## Invoices & quotes settings
+
+Owner decisions of 8 October 2026 (round 2):
+
+- Owner and accountant manage the Invoices & quotes settings (defaults, payment details, footer, return policy, receipt option, numbering prefixes, logo); every staff role may read them. Changes are versioned and audited.
+- Numbering prefixes apply only to new sale invoices and new quotations. Existing numbers never change, sequences continue across prefix changes and numbers stay unique. Returns, credit notes, receipts, purchases and other documents keep their existing series.
+- Payment details, footer, return policy, logo and the Simple-receipt reference/notes option are frozen into each invoice when it is posted and into each quote revision when it is issued. Later settings changes or logo removal never alter an issued document.
+- Logos are PNG, JPEG or WebP up to 256 KiB; SVG is not accepted. Logo files are immutable once uploaded; removing the logo only stops it being used for new documents.
+
 ## Credit
 
 - Exposure is positive posted open customer AR plus proposed new on-account amount. Never net supplier AP.

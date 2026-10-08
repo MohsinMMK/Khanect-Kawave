@@ -31,7 +31,7 @@ Frontend and backend are sibling applications, not a generated JavaScript monore
 | `domain/stock*.rs`, `cost.rs`, `locations.rs`, `adjustments.rs`, `transfers.rs`, `lots.rs` | Physical stock, valuation, counts, transfers, lot identity and quarantine |
 | `domain/payments.rs`, `cash.rs`, `card.rs`, `daily_money.rs` | Collections/payments, tills, terminal clearing and reconciliation |
 | `domain/reports.rs`, `operational_reports.rs`, `readiness.rs` | Derived reports and read-only local-readiness facts |
-| `domain/settings.rs`, `users.rs`, `period.rs`, `warranty.rs` | Policy/configuration, staff, periods and warranty records |
+| `domain/settings.rs`, `document_settings.rs`, `users.rs`, `period.rs`, `warranty.rs` | Policy/configuration (including Invoices & quotes settings and the immutable business logo), staff, periods and warranty records |
 | `backend/src/live_tests*.rs`, `test_support.rs` | Disposable PostgreSQL integration scenarios and owned fixtures |
 | `backend/migrations/` | Ordered SQL migrations through `0044_product_trims.sql` |
 

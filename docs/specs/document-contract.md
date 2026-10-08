@@ -58,6 +58,12 @@ type RenderDocument = {
     customer_reference: string | null; payment_terms_days: number | null }
   presentation?: { customer_reference: string | null;
     customer_notes: string | null } // 0077; direct sales only
+  issuer_presentation?: { // 0079; sales and quote revisions; members omitted when unset
+    logo?: { asset_id: string; sha256: string;
+      mime: 'image/png' | 'image/jpeg' | 'image/webp'; width?: number; height?: number }
+    payment_details?: string; footer_text?: string; return_policy?: string
+    receipt_shows_reference_notes?: true // sales only
+  }
 }
 ```
 
@@ -220,3 +226,36 @@ issued, not yet sealed sale; update, delete and truncate are rejected. Accepted-
 fulfillment rejects the fields because the accepted offer already carries its
 reference. Delivery facts add "Customer reference" and "Notes" references. Memo
 remains internal and is never part of this object.
+
+## Invoices & quotes issuer presentation (0079)
+
+New `sale` issue snapshots (direct and accepted-order fulfillment) capture the
+current `payment_details_text`, `receipt_footer_text`, `return_policy_text`,
+current logo reference and `receipt_shows_reference_notes` into the new nullable
+`document_issue_snapshots.issuer_presentation` column inside the posting
+transaction (the same header insert as the issuer identity). The 0079 builder is
+the 0077 builder plus a trailing optional `issuer_presentation` object, appended
+only when that column is non-null, so every existing document and every new
+issue without these settings keeps byte-identical JSON and digests (fixtures
+unchanged). Members are omitted when unset and the flag only when true. Other
+document types never capture it. Quote revisions freeze the same object, minus
+the sales-only flag, into `QuotePublicSnapshot.issuer_presentation` (omitted when
+empty, so earlier revision hashes are unchanged) and project it into the quote
+`RenderDocument`. Snapshots never fall back to current settings.
+
+The logo member references an immutable `business_logo_assets` row by id and
+SHA-256 (PNG/JPEG/WebP, ≤256 KiB, never SVG). Rows cannot be updated, deleted or
+truncated; removing the business logo clears only the settings pointer. Renderers
+load exactly that asset, verify hash and type and embed it as a data URL; a
+missing or altered asset fails the render instead of silently dropping it. The
+PDF Content-Security-Policy allows `img-src data:` only for a document with a
+frozen logo; all other documents keep `img-src 'none'` and identical markup. PDFs
+add Payment details and Return policy sections and the footer line; with the
+frozen flag the Simple sales receipt also shows Customer reference and Notes.
+
+Numbering: `invoice_number_prefix` (0078) changes only the text before the
+sequence of newly allocated `sale` numbers: `{prefix}-{sequence:08}` instead of
+`KW-SI-{sequence:08}`. The per-type series, its lock, the skip-on-existing loop
+and the `(doc_type, doc_number)` unique constraint are unchanged, and the
+sequence continues across prefix changes. Sales-work quotations use
+`quote_number_prefix` the same way (`{prefix}-{sequence:06}`).
