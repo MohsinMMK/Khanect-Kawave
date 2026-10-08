@@ -797,10 +797,7 @@ async fn invoice_followup_reminders_and_public_links() {
     let (_, text) = body_text(response).await;
     let created: serde_json::Value = serde_json::from_str(&text).unwrap();
     let url = created["url"].as_str().unwrap().to_owned();
-    let prefix = format!(
-        "http://localhost:5173/invoices/legacy-public/{}#token=",
-        unpaid.id
-    );
+    let prefix = format!("http://localhost:5173/i/legacy-public/{}#token=", unpaid.id);
     assert!(url.starts_with(&prefix), "{url}");
     let token = url[prefix.len()..].to_owned();
     assert_eq!(token.len(), 43);

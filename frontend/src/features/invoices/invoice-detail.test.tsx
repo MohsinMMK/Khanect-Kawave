@@ -15,6 +15,7 @@ import type { DocumentBalances } from "@/lib/document-balances"
 import type { RenderDocument } from "@/lib/render-document"
 import {
   unrecordedLineIdentity,
+  type ActivityEvent,
   type AuthUser,
   type DocumentView,
   type FulfillmentWorkspace,
@@ -160,11 +161,16 @@ function json(data: unknown, status = 200) {
   })
 }
 
+let activityEvents: ActivityEvent[] = []
+
 function stubApi(balances: DocumentBalances["balances"] | "error") {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
       const url = String(input)
+      if (url.endsWith("/activity")) return json(activityEvents)
+      if (url.endsWith("/reminders")) return json([])
+      if (url.endsWith("/share-links")) return json([])
       if (url.includes("/balances"))
         return balances === "error"
           ? json({ error: { code: "x", message: "Unavailable" } }, 500)
@@ -253,6 +259,7 @@ function show({
 
 const originalWidth = window.innerWidth
 afterEach(() => {
+  activityEvents = []
   vi.unstubAllGlobals()
   saleAction.open.mockReset()
   Object.defineProperty(window, "innerWidth", {
@@ -639,5 +646,121 @@ describe("InvoiceDetail", () => {
         ],
       },
     })
+  })
+
+  it("shows activity newest first with icons, actors and permitted document links", async () => {
+    activityEvents = Array.from({ length: 7 }, (_, index) => ({
+      at: `2026-10-0${index + 1}T09:00:00Z`,
+      kind: index === 0 ? "posted" : "payment_received",
+      label: index === 0 ? "Invoice posted" : `Payment ${index}`,
+      actor_name: index === 0 ? "Sara" : undefined,
+      detail: index === 0 ? "QAR 100.00" : undefined,
+      document_id: index === 6 ? "receipt-6" : undefined,
+    }))
+    stubApi([receivable("100.00")])
+    const user = userEvent.setup()
+    show()
+    const section = (
+      await screen.findByRole("heading", { level: 2, name: "Activity" })
+    ).closest("section") as HTMLElement
+    const latest = await within(section).findByRole("list", {
+      name: "Latest activity",
+    })
+    const items = within(latest).getAllByRole("listitem")
+    expect(items).toHaveLength(5)
+    // The API is oldest first; the page reads newest first.
+    expect(items[0]).toHaveTextContent("Payment 6")
+    expect(
+      within(items[0]).getByRole("link", { name: "Payment 6" })
+    ).toHaveAttribute("href", "/documents/receipt-6")
+    expect(within(items[1]).queryByRole("link")).toBeNull()
+    expect(items[4]).toHaveTextContent("Payment 2")
+    expect(
+      within(section).queryByRole("list", { name: "Earlier activity" })
+    ).toBeNull()
+    await user.click(
+      within(section).getByRole("button", { name: "Show 2 earlier events" })
+    )
+    const earlier = within(section).getByRole("list", {
+      name: "Earlier activity",
+    })
+    const oldest = within(earlier)
+      .getAllByRole("listitem")
+      .at(-1) as HTMLElement
+    expect(oldest).toHaveTextContent("Invoice posted")
+    expect(oldest).toHaveTextContent("QAR 100.00")
+    expect(oldest).toHaveTextContent("Sara")
+    expect(oldest.querySelector("time")).toHaveAttribute(
+      "datetime",
+      "2026-10-01T09:00:00Z"
+    )
+    expect(
+      within(section).getByRole("button", { name: "Hide earlier activity" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps the page when activity fails and retries it in place", async () => {
+    stubApi([receivable("100.00")])
+    const apiFetch = globalThis.fetch
+    let attempts = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (String(input).endsWith("/activity")) {
+          attempts += 1
+          return attempts === 1
+            ? json({ error: { code: "internal", message: "Down" } }, 500)
+            : json([])
+        }
+        return apiFetch(input, init)
+      })
+    )
+    const user = userEvent.setup()
+    show()
+    expect(await screen.findByText("Activity unavailable")).toBeInTheDocument()
+    expect(screen.getByText("Unpaid")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Retry" }))
+    expect(
+      await screen.findByText("No activity recorded yet.")
+    ).toBeInTheDocument()
+  })
+
+  it("opens Send reminder and Share link from Actions only while they apply", async () => {
+    stubApi([receivable("40.00")])
+    const user = userEvent.setup()
+    show()
+    await screen.findByText("Partly paid")
+    let menu = await openActions(user)
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Send reminder" })
+    )
+    const reminder = await screen.findByRole("dialog", {
+      name: "Send payment reminder",
+    })
+    expect(
+      within(reminder).getByRole("region", { name: "Email summary" })
+    ).toHaveTextContent("Outstanding now: QAR 40.00")
+    await user.click(within(reminder).getByRole("button", { name: "Cancel" }))
+    menu = await openActions(user)
+    await user.click(within(menu).getByRole("menuitem", { name: "Share link" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Share invoice link" })
+    ).toBeInTheDocument()
+  })
+
+  it("explains why a paid invoice takes no reminder", async () => {
+    stubApi([receivable("0.00")])
+    const user = userEvent.setup()
+    show()
+    await screen.findByText("Paid")
+    const menu = await openActions(user)
+    const item = within(menu).getByRole("menuitem", { name: /Send reminder/ })
+    expect(item).toHaveAttribute("aria-disabled", "true")
+    expect(item).toHaveAccessibleDescription(
+      "Nothing is outstanding on this invoice"
+    )
+    expect(
+      within(menu).getByRole("menuitem", { name: "Share link" })
+    ).not.toHaveAttribute("aria-disabled", "true")
   })
 })

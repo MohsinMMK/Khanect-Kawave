@@ -15,6 +15,18 @@ const PUBLIC_ENTRY_PATHS: ReadonlySet<string> = new Set([
  */
 const CUSTOMER_QUOTE_PATH = /^\/quotes\/[^/]+\/[^/]+\/?$/
 
+/**
+ * The public invoice link is exactly `/i/{business}/{invoice}` (see
+ * `routes/i.$businessId.$invoiceId.tsx`). It deliberately lives outside
+ * `/invoices`, whose two-segment staff route `/invoices/drafts/{draftId}`
+ * would otherwise look public.
+ */
+const PUBLIC_INVOICE_PATH = /^\/i\/[^/]+\/[^/]+\/?$/
+
 export function isPublicEntry(pathname: string): boolean {
-  return PUBLIC_ENTRY_PATHS.has(pathname) || CUSTOMER_QUOTE_PATH.test(pathname)
+  return (
+    PUBLIC_ENTRY_PATHS.has(pathname) ||
+    CUSTOMER_QUOTE_PATH.test(pathname) ||
+    PUBLIC_INVOICE_PATH.test(pathname)
+  )
 }

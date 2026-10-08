@@ -1792,7 +1792,7 @@ export type InvoiceShareLink = {
 
 export type InvoiceShareLinkCreated = InvoiceShareLink & {
   /**
-   * `{origin}/invoices/{business}/{invoice}#token=…`, returned once. An exact
+   * `{origin}/i/{business}/{invoice}#token=…`, returned once. An exact
    * idempotent replay returns `null`: revoke and create a new link instead.
    */
   url: string | null

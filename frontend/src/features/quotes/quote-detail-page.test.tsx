@@ -400,6 +400,45 @@ describe("Quote record page", () => {
     expect(screen.getByText(/Only owners and accountants/)).toBeInTheDocument()
   })
 
+  it("shows the record's activity newest first with a link to the converted invoice", async () => {
+    stubRecord(salesOrder({ work_number: "SO-000011" }), (url) =>
+      url.endsWith("/api/sales-work/work-1/activity")
+        ? json([
+            {
+              at: "2026-10-01T09:00:00Z",
+              kind: "created",
+              label: "Created",
+              actor_name: "Sara",
+            },
+            {
+              at: "2026-10-02T09:00:00Z",
+              kind: "accepted",
+              label: "Accepted by customer",
+            },
+            {
+              at: "2026-10-03T09:00:00Z",
+              kind: "converted",
+              label: "Converted to invoice",
+              detail: "KW-SI-000042",
+              document_id: "sale-42",
+            },
+          ])
+        : null
+    )
+    renderQuotes("/quotes/work-1")
+    const list = await screen.findByRole("list", { name: "Latest activity" })
+    const items = within(list).getAllByRole("listitem")
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining("Converted to invoice"),
+      expect.stringContaining("Accepted by customer"),
+      expect.stringContaining("Created"),
+    ])
+    expect(
+      within(items[0]).getByRole("link", { name: "Converted to invoice" })
+    ).toHaveAttribute("href", "/documents/sale-42")
+    expect(items[2]).toHaveTextContent("Sara")
+  })
+
   it("permits a zero-cent conversion review with no settlement", async () => {
     const item = salesOrder({ total: "0.01" })
     Object.assign(item.lines[0], {

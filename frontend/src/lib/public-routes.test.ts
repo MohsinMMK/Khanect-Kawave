@@ -33,6 +33,31 @@ describe("isPublicEntry", () => {
       expect(isPublicEntry(path)).toBe(false)
   })
 
+  it("admits only the two-segment public invoice link", () => {
+    expect(isPublicEntry("/i/business-1/invoice-1")).toBe(true)
+    expect(isPublicEntry("/i/business-1/invoice-1/")).toBe(true)
+    for (const path of [
+      "/i",
+      "/i/",
+      "/i/business-1",
+      "/i//invoice-1",
+      "/i/business-1/invoice-1/extra",
+      "/ix/a/b",
+    ])
+      expect(isPublicEntry(path)).toBe(false)
+  })
+
+  it("keeps staff invoice routes, including drafts, inside the staff shell", () => {
+    for (const path of [
+      "/invoices",
+      "/invoices/new",
+      "/invoices/drafts/draft-1",
+      "/invoices/drafts/draft-1/",
+      "/invoices/business-1/invoice-1",
+    ])
+      expect(isPublicEntry(path)).toBe(false)
+  })
+
   it("rejects other private and look-alike paths", () => {
     for (const path of [
       "/",

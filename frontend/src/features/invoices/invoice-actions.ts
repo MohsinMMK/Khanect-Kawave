@@ -1,4 +1,5 @@
 import type { DocumentActionGroup } from "@/lib/document-actions"
+import type { PaymentState } from "@/lib/document-status"
 import { isBooksRole } from "@/lib/roles"
 import type { DocumentView, FulfillmentWorkspace, Role } from "@/lib/types"
 import {
@@ -22,6 +23,10 @@ export type InvoiceActionHandlers = {
   addFulfillmentRecord: () => void
   issueAllowanceCredit: () => void
   emailInvoice: () => void
+  /** Opens the payment reminder dialog. */
+  sendReminder: () => void
+  /** Opens the public share link dialog. */
+  shareLink: () => void
   /** Creates a new invoice draft from this invoice and opens it. */
   duplicateInvoice: () => void
   copyDocumentId: () => void
@@ -39,6 +44,11 @@ export type InvoiceActionContext = {
   allowanceCredits?: "pending" | "error" | "ready"
   /** True while the duplicate draft is being created. */
   duplicating?: boolean
+  /**
+   * Current receivable state from live balances: `pending` while loading,
+   * null when unavailable. Reminders need an open balance.
+   */
+  paymentState?: PaymentState | null | "pending"
   handlers: InvoiceActionHandlers
 }
 
@@ -130,6 +140,48 @@ export function reverseInvoiceReason(
   return null
 }
 
+/** Why a payment reminder cannot be sent now, or null when it can. */
+export function reminderReason(
+  document: Pick<DocumentView, "status">,
+  context: Pick<
+    InvoiceActionContext,
+    "capabilities" | "reversed" | "paymentState"
+  >
+): string | null {
+  if (!context.capabilities?.includes("delivery_request"))
+    return "Your role cannot send reminders"
+  if (context.reversed) return "Reversed invoices take no reminders"
+  if (document.status !== "posted") return "Only posted invoices take reminders"
+  switch (context.paymentState) {
+    case "unpaid":
+    case "partially_paid":
+    case "overdue":
+      return null
+    case "pending":
+      return "Checking the current balance…"
+    case "paid":
+      return "Nothing is outstanding on this invoice"
+    case "not_applicable":
+      return "No open balance on this invoice"
+    default:
+      return "Current balance unavailable — reload to check"
+  }
+}
+
+/** Why a public link cannot be created for this invoice, or null when it can. */
+export function shareLinkReason(
+  document: Pick<DocumentView, "status" | "render_document">,
+  context: Pick<InvoiceActionContext, "capabilities" | "reversed">
+): string | null {
+  if (!context.capabilities?.includes("delivery_request"))
+    return "Your role cannot share invoice links"
+  if (context.reversed) return "Reversed invoices cannot be shared"
+  if (document.status !== "posted") return "Only posted invoices can be shared"
+  if (!document.render_document)
+    return "Document snapshot unavailable — reload before sharing"
+  return null
+}
+
 function reason(blocked: string | null | undefined): string | undefined {
   return blocked ?? undefined
 }
@@ -216,6 +268,18 @@ export function invoiceActions(
           label: "Email invoice",
           onSelect: handlers.emailInvoice,
           disabledReason: reason(emailReason),
+        },
+        {
+          id: "send-reminder",
+          label: "Send reminder",
+          onSelect: handlers.sendReminder,
+          disabledReason: reason(reminderReason(document, context)),
+        },
+        {
+          id: "share-link",
+          label: "Share link",
+          onSelect: handlers.shareLink,
+          disabledReason: reason(shareLinkReason(document, context)),
         },
       ],
     },

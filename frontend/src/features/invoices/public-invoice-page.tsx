@@ -1,0 +1,320 @@
+import { useEffect, useState, type ReactNode } from "react"
+import { createPortal } from "react-dom"
+import { Link } from "@tanstack/react-router"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { Download01Icon, PrinterIcon } from "@hugeicons/core-free-icons"
+
+import { PaymentStatusBadge } from "@/components/document-status-badges"
+import { MoneyText } from "@/components/money-text"
+import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { CustomerInvoice } from "@/features/documents/customer-invoice"
+import { PaperPreview } from "@/features/sales-documents/paper-preview"
+import { downloadPublicInvoicePdf } from "@/lib/api"
+import { requestPdfDownload } from "@/lib/document-delivery"
+import { ApiRequestError } from "@/lib/http"
+import {
+  captureInvoiceToken,
+  clearInvoiceToken,
+  loadPublicInvoiceOnce,
+} from "@/lib/public-invoice-link"
+import { formatQatar } from "@/lib/qatar"
+import type { DocumentIdentity } from "@/lib/render-document"
+import type { PublicInvoice } from "@/lib/types"
+import { formatDueDate } from "./invoice-terms"
+import {
+  publicInvoiceDocument,
+  publicInvoiceFilename,
+  publicPrintPaper,
+} from "./public-invoice-model"
+
+/** The uniform "link unavailable" answer (invalid, expired, revoked, reversed). */
+function linkUnavailable(failure: unknown): boolean {
+  return failure instanceof ApiRequestError && failure.status === 404
+}
+
+/** Frozen issuer identity from the invoice snapshot, used as page branding. */
+function BusinessIdentity({ issuer }: { issuer: DocumentIdentity }) {
+  const contacts = [issuer.address, issuer.phone, issuer.email].filter(
+    (value): value is string => Boolean(value?.trim())
+  )
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      {issuer.name ? (
+        <p
+          className="font-heading text-lg font-semibold break-words"
+          dir="auto"
+        >
+          {issuer.name}
+        </p>
+      ) : null}
+      {issuer.legal_name && issuer.legal_name !== issuer.name ? (
+        <p className="text-sm break-words text-muted-foreground" dir="auto">
+          {issuer.legal_name}
+        </p>
+      ) : null}
+      {contacts.map((value, index) => (
+        <p
+          key={index}
+          className="text-sm break-words whitespace-pre-line text-muted-foreground"
+          dir="auto"
+        >
+          {value}
+        </p>
+      ))}
+    </div>
+  )
+}
+
+/** Live payment state as of the business date, beside the frozen paper. */
+function PaymentStatusLine({ invoice }: { invoice: PublicInvoice }) {
+  const asOf = formatDueDate(invoice.business_date)
+  const due = formatDueDate(invoice.due_on)
+  const outstanding = <MoneyText value={invoice.outstanding_amount} />
+  let sentence: ReactNode
+  switch (invoice.payment_state) {
+    case "paid":
+      sentence = <>Nothing is outstanding{asOf ? ` as of ${asOf}` : ""}.</>
+      break
+    case "overdue":
+      sentence = (
+        <>
+          {outstanding} outstanding{asOf ? ` as of ${asOf}` : ""}.
+          {due ? ` It was due on ${due}.` : ""}
+        </>
+      )
+      break
+    case "unpaid":
+    case "partially_paid":
+      sentence = (
+        <>
+          {outstanding} outstanding{asOf ? ` as of ${asOf}` : ""}.
+          {due ? ` Due ${due}.` : " No due date recorded."}
+        </>
+      )
+      break
+    default:
+      sentence = <>No balance is shown for this invoice.</>
+  }
+  return (
+    <section
+      aria-label="Payment status"
+      className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
+    >
+      <span className="inline-flex items-center">
+        <span className="sr-only">Payment status: </span>
+        <PaymentStatusBadge state={invoice.payment_state} />
+      </span>
+      <p className="text-sm">{sentence}</p>
+    </section>
+  )
+}
+
+/**
+ * Customer invoice link `/i/{business}/{invoice}#token=…`. The fragment token
+ * is removed from history immediately, kept in memory and sent only as a
+ * bearer header; the page shows the frozen issued paper, the live payment
+ * state and the business-default PDF. No staff shell, memo or costs.
+ */
+export function PublicInvoicePage({
+  businessId,
+  invoiceId,
+}: {
+  businessId: string
+  invoiceId: string
+}) {
+  const [token, setToken] = useState(captureInvoiceToken)
+  const [invoice, setInvoice] = useState<PublicInvoice | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [unavailable, setUnavailable] = useState(!token)
+  const [loading, setLoading] = useState(Boolean(token))
+  const [attempt, setAttempt] = useState(0)
+  const [pdfPending, setPdfPending] = useState(false)
+  const [pdfError, setPdfError] = useState<unknown>(null)
+
+  function retireLink() {
+    clearInvoiceToken()
+    setToken(null)
+    setInvoice(null)
+    setUnavailable(true)
+  }
+
+  // Opening another link for the same invoice in this tab only changes the
+  // fragment, which does not remount the page: adopt its token.
+  useEffect(() => {
+    function adoptFragmentToken() {
+      if (!window.location.hash) return
+      const next = captureInvoiceToken()
+      if (!next) return
+      setToken(next)
+      setInvoice(null)
+      setError(null)
+      setPdfError(null)
+      setUnavailable(false)
+      setLoading(true)
+    }
+    window.addEventListener("hashchange", adoptFragmentToken)
+    return () => window.removeEventListener("hashchange", adoptFragmentToken)
+  }, [])
+
+  useEffect(() => {
+    if (!token) return
+    let current = true
+    void loadPublicInvoiceOnce(businessId, invoiceId, token)
+      .then((result) => {
+        if (!current) return
+        if (
+          result.invoice_id !== invoiceId ||
+          result.business_id !== businessId
+        )
+          throw new Error("This link does not match the invoice.")
+        setInvoice(result)
+        setLoading(false)
+        setError(null)
+      })
+      .catch((failure) => {
+        if (!current) return
+        setLoading(false)
+        if (
+          failure instanceof ApiRequestError &&
+          [400, 401, 403, 404, 410].includes(failure.status)
+        ) {
+          clearInvoiceToken()
+          setToken(null)
+          setUnavailable(true)
+        } else setError(failure)
+      })
+    return () => {
+      current = false
+    }
+  }, [businessId, invoiceId, token, attempt])
+
+  async function downloadPdf() {
+    if (!token || !invoice || pdfPending) return
+    setPdfPending(true)
+    setPdfError(null)
+    try {
+      const blob = await downloadPublicInvoicePdf(businessId, invoiceId, token)
+      requestPdfDownload(blob, publicInvoiceFilename(invoice))
+    } catch (failure) {
+      if (linkUnavailable(failure)) retireLink()
+      else setPdfError(failure)
+    } finally {
+      setPdfPending(false)
+    }
+  }
+
+  const document = invoice ? publicInvoiceDocument(invoice) : null
+  const printPaper = invoice ? publicPrintPaper(invoice) : "a4"
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10">
+      <meta name="referrer" content="no-referrer" />
+      <header className="flex min-w-0 flex-col gap-4">
+        {invoice ? (
+          <BusinessIdentity issuer={invoice.render_document.issuer} />
+        ) : null}
+        <h1 className="font-heading text-2xl font-semibold">
+          {invoice ? (
+            <>
+              Invoice <bdi>{invoice.document_number}</bdi>
+            </>
+          ) : (
+            "Invoice"
+          )}
+        </h1>
+      </header>
+      {unavailable ? (
+        <Alert>
+          <AlertTitle>Invoice link unavailable</AlertTitle>
+          <AlertDescription>
+            This link is invalid, expired or no longer available. Ask the
+            business for a new invoice link.
+          </AlertDescription>
+        </Alert>
+      ) : loading ? (
+        <LoadingBlock label="Loading invoice" />
+      ) : error ? (
+        <ErrorAlert
+          error={error}
+          title="Invoice unavailable"
+          onRetry={() => {
+            setLoading(true)
+            setError(null)
+            setAttempt((value) => value + 1)
+          }}
+        />
+      ) : invoice && document ? (
+        <>
+          <PaymentStatusLine invoice={invoice} />
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <Button
+              type="button"
+              disabled={pdfPending}
+              onClick={() => void downloadPdf()}
+            >
+              <HugeiconsIcon icon={Download01Icon} data-icon="inline-start" />
+              {pdfPending ? "Preparing PDF…" : "Download PDF"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => window.print()}
+            >
+              <HugeiconsIcon icon={PrinterIcon} data-icon="inline-start" />
+              Print
+            </Button>
+          </div>
+          {pdfError ? (
+            <ErrorAlert
+              error={pdfError}
+              title="PDF unavailable"
+              recovery={
+                pdfError instanceof ApiRequestError && pdfError.status === 503
+                  ? "The PDF cannot be prepared right now. Try again later or print this page."
+                  : undefined
+              }
+              onRetry={() => void downloadPdf()}
+              isRetrying={pdfPending}
+            />
+          ) : null}
+          <p className="text-sm text-muted-foreground">
+            This link expires on {formatQatar(invoice.link_expires_at)} (Qatar
+            time). The invoice shows the details recorded when it was issued;
+            the payment status is current.
+          </p>
+          <PaperPreview label="Invoice">
+            <CustomerInvoice
+              document={document}
+              template={invoice.pdf.template}
+              headingLevel={2}
+            />
+          </PaperPreview>
+          {createPortal(
+            <>
+              {/* oxlint-disable-next-line shadcn/no-inline-styles -- Browser print needs an @page size for the invoice paper. */}
+              <style>{`@page { size: ${printPaper.toUpperCase()}; margin: ${printPaper === "a4" ? 14 : 11}mm; }`}</style>
+              <div
+                className={`invoice-print-root invoice-paper invoice-paper-${printPaper}`}
+                aria-hidden="true"
+                inert
+              >
+                <CustomerInvoice
+                  document={document}
+                  template={invoice.pdf.template}
+                />
+              </div>
+            </>,
+            window.document.body
+          )}
+        </>
+      ) : null}
+      <footer>
+        <Button variant="link" render={<Link to="/login" />}>
+          Staff sign in
+        </Button>
+      </footer>
+    </div>
+  )
+}

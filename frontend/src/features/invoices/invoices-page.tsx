@@ -37,7 +37,6 @@ import {
 import { Kbd } from "@/components/ui/kbd"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { fetchDocumentPage } from "@/lib/api"
@@ -46,18 +45,16 @@ import { keys } from "@/lib/query-keys"
 import type { DocumentPage, DocumentSummary } from "@/lib/types"
 import {
   formatBusinessDate,
-  matchesPaymentFilter,
-  paymentFilterScope,
   registerBusinessDay,
   registerCustomerName,
 } from "./invoice-register"
 import { newInvoiceLink, viewCustomerLink } from "./invoice-links"
 import {
   invoiceRegisterTab,
-  type InvoicePaymentFilter,
   type InvoiceRegisterTab,
   type InvoicesSearch,
 } from "./invoice-search"
+import { InvoiceSummaryCards } from "./invoice-summary-cards"
 import { InvoiceDraftsList } from "./invoice-drafts-list"
 import { SaleReturnSheet } from "./sale-return-sheet"
 
@@ -74,16 +71,6 @@ const INVOICE_REGISTER_TABS: readonly {
   { value: "invoices", label: "Invoices" },
   { value: "drafts", label: "Drafts" },
   { value: "returns", label: "Returns" },
-]
-
-const PAYMENT_FILTER_OPTIONS: readonly {
-  value: InvoicePaymentFilter | "all"
-  label: string
-}[] = [
-  { value: "all", label: "All" },
-  { value: "open", label: "Open" },
-  { value: "overdue", label: "Overdue" },
-  { value: "paid", label: "Paid" },
 ]
 
 const DATE_OPTIONS = [
@@ -151,7 +138,7 @@ export function InvoicesPage({
         if (!next) return
         onSearchChange({
           tab: next.value === "invoices" ? undefined : next.value,
-          // The payment filter applies to the Invoices tab only.
+          // The payment filter (summary cards) applies to the Invoices tab only.
           payment: undefined,
         })
       }}
@@ -165,8 +152,9 @@ export function InvoicesPage({
       </TabsList>
     </Tabs>
   )
-  // Search, tabs, date and payment for the posted-document tabs; Drafts owns
-  // its own search beside the same tabs.
+  // Search, tabs and date for the posted-document tabs; the Invoices tab adds
+  // the summary cards (its payment filter) below. Drafts owns its own search
+  // beside the same tabs.
   const toolbar = (
     <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
       <SearchField
@@ -194,12 +182,6 @@ export function InvoicesPage({
             options={DATE_OPTIONS}
           />
         </div>
-        {tab === "invoices" ? (
-          <PaymentFilter
-            value={search.payment}
-            onChange={(payment) => onSearchChange({ payment })}
-          />
-        ) : null}
       </div>
     </div>
   )
@@ -274,45 +256,6 @@ export function InvoicesPage({
   )
 }
 
-function PaymentFilter({
-  value,
-  onChange,
-}: {
-  value: InvoicePaymentFilter | undefined
-  onChange: (value: InvoicePaymentFilter | undefined) => void
-}) {
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span
-        id="invoice-payment-filter-label"
-        className="text-sm text-muted-foreground"
-      >
-        Payment
-      </span>
-      <ToggleGroup
-        aria-labelledby="invoice-payment-filter-label"
-        value={[value ?? "all"]}
-        variant="outline"
-        spacing={0}
-        onValueChange={(values) => {
-          const next = PAYMENT_FILTER_OPTIONS.find(
-            (option) => option.value === values[0]
-          )
-          // Selecting the active option again keeps it selected.
-          if (!next) return
-          onChange(next.value === "all" ? undefined : next.value)
-        }}
-      >
-        {PAYMENT_FILTER_OPTIONS.map((option) => (
-          <ToggleGroupItem key={option.value} value={option.value}>
-            {option.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-    </div>
-  )
-}
-
 /** Renders the active tab's controls and records; one case per tab. */
 function RegisterTabContent({
   registerTabs,
@@ -364,9 +307,17 @@ function RegisterList({
 }: RegisterListProps & { scope: "sale" | "sale_return" }) {
   const invoices = scope === "sale"
   const today = search.date === "today" ? qatarToday() : undefined
+  // Server-side payment filter (sale scope only): pages are exact slices.
+  const payment = invoices ? search.payment : undefined
   const pages = useInfiniteQuery({
     queryKey: keys.documentPages(
-      JSON.stringify({ register: "invoices", scope, settledSearch, today })
+      JSON.stringify({
+        register: "invoices",
+        scope,
+        settledSearch,
+        today,
+        payment,
+      })
     ),
     initialPageParam: 0,
     getNextPageParam: (lastPage: DocumentPage, all: DocumentPage[]) =>
@@ -379,6 +330,7 @@ function RegisterList({
         search: settledSearch || undefined,
         date_from: today,
         date_to: today,
+        payment_state: payment,
         offset: pageParam,
         limit: PAGE_SIZE,
       }),
@@ -387,13 +339,8 @@ function RegisterList({
     () => pages.data?.pages.flatMap((page) => page.rows) ?? [],
     [pages.data]
   )
-  const payment = invoices ? search.payment : undefined
-  const visible = useMemo(
-    () => loaded.filter((row) => matchesPaymentFilter(row, payment)),
-    [loaded, payment]
-  )
   const hasMore = Boolean(pages.hasNextPage)
-  const filtered = Boolean(settledSearch || search.date)
+  const filtered = Boolean(settledSearch || search.date || payment)
   const noun = invoices ? "invoices" : "returns"
 
   const columns = useMemo(
@@ -407,18 +354,22 @@ function RegisterList({
     content = (
       <RegisterEmpty
         title={
-          filtered
-            ? `No matching ${noun}`
-            : invoices
-              ? "No invoices yet"
-              : "No returns yet"
+          payment
+            ? `No ${payment} invoices`
+            : filtered
+              ? `No matching ${noun}`
+              : invoices
+                ? "No invoices yet"
+                : "No returns yet"
         }
         description={
-          filtered
-            ? "Try another invoice number, customer or date."
-            : invoices
-              ? "Build a full invoice with New invoice, or ring up a quick counter sale. Posted invoices and counter sales appear here."
-              : "Returns start from a posted invoice: open it and choose Start return in its Actions menu."
+          payment
+            ? "No invoice matches this payment state for the current search and date."
+            : filtered
+              ? "Try another invoice number, customer or date."
+              : invoices
+                ? "Build a full invoice with New invoice, or ring up a quick counter sale. Posted invoices and counter sales appear here."
+                : "Returns start from a posted invoice: open it and choose Start return in its Actions menu."
         }
         action={
           filtered ? (
@@ -443,26 +394,10 @@ function RegisterList({
         }
       />
     )
-  else if (visible.length === 0 && payment)
-    content = (
-      <RegisterEmpty
-        title={`No loaded invoices are ${payment === "open" ? "open" : payment}`}
-        description={
-          hasMore
-            ? `Only the ${loaded.length} loaded invoices were checked. Load more to check older invoices.`
-            : `None of the ${loaded.length} invoices for this search match.`
-        }
-        action={
-          <Button type="button" variant="outline" onClick={onClearFilters}>
-            Clear filters
-          </Button>
-        }
-      />
-    )
   else
     content = (
       <RecordsTable
-        rows={visible}
+        rows={loaded}
         columns={columns}
         caption={invoices ? "Invoices" : "Returns"}
         emptyTitle={`No ${noun}`}
@@ -476,22 +411,24 @@ function RegisterList({
       className="flex min-w-0 flex-col gap-4"
       data-tab={tab}
     >
+      {invoices ? (
+        <InvoiceSummaryCards
+          range={{ date_from: today, date_to: today }}
+          value={payment}
+          onChange={(next) => onSearchChange({ payment: next })}
+          searchApplied={Boolean(settledSearch)}
+        />
+      ) : null}
       <QueryGate
         isPending={pages.isPending || typing}
         error={pages.isFetchNextPageError ? null : pages.error}
         onRetry={() => void pages.refetch()}
       >
         {content}
-        {visible.length > 0 ? (
+        {loaded.length > 0 ? (
           <p className="text-xs text-foreground/70" aria-live="polite">
-            {payment
-              ? paymentFilterScope(
-                  payment,
-                  visible.length,
-                  loaded.length,
-                  hasMore
-                )
-              : `${loaded.length} ${loaded.length === 1 ? noun.slice(0, -1) : noun} loaded`}
+            {loaded.length} {payment ? `${payment} ` : ""}
+            {loaded.length === 1 ? noun.slice(0, -1) : noun} loaded
           </p>
         ) : null}
         <LoadMoreRecords

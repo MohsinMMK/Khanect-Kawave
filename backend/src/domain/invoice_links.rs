@@ -90,7 +90,7 @@ pub fn public_invoice_url(
     let origin =
         crate::email::canonical_origin(configured_app_url).map_err(|_| AppError::unavailable())?;
     Ok(format!(
-        "{}/invoices/{business_id}/{document_id}#token={secret}",
+        "{}/i/{business_id}/{document_id}#token={secret}",
         origin.trim_end_matches('/')
     ))
 }
@@ -596,15 +596,9 @@ mod tests {
     fn public_invoice_url_uses_trusted_origin_and_fragment() {
         let url =
             public_invoice_url("https://shop.example.com/", "biz-1", "doc-1", "s3cret").unwrap();
-        assert_eq!(
-            url,
-            "https://shop.example.com/invoices/biz-1/doc-1#token=s3cret"
-        );
+        assert_eq!(url, "https://shop.example.com/i/biz-1/doc-1#token=s3cret");
         let local = public_invoice_url("http://localhost:5173", "legacy-public", "d", "t").unwrap();
-        assert_eq!(
-            local,
-            "http://localhost:5173/invoices/legacy-public/d#token=t"
-        );
+        assert_eq!(local, "http://localhost:5173/i/legacy-public/d#token=t");
         for bad in [
             "",
             "http://shop.example.com",
