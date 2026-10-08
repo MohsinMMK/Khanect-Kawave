@@ -446,7 +446,7 @@ function RegisterList({
         onRetry={() => void pages.refetch()}
       >
         {content}
-        {loaded.length > 0 ? (
+        {visible.length > 0 ? (
           <p className="text-xs text-foreground/70" aria-live="polite">
             {payment
               ? paymentFilterScope(
