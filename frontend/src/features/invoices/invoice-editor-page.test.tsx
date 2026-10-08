@@ -18,8 +18,7 @@ import type {
 import type { AuthUser } from "@/lib/types"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { InvoiceDraftPage } from "./invoice-draft-page"
-import { emptyInvoiceEditorState } from "./invoice-editor-model"
-import { InvoiceEditorPage } from "./invoice-editor-page"
+import { NewInvoicePage } from "./new-invoice-page"
 import {
   validateNewInvoiceSearch,
   type NewInvoiceSearch,
@@ -266,12 +265,7 @@ function renderInvoices(path: string) {
     validateSearch: validateNewInvoiceSearch,
     component: function NewInvoiceFixture() {
       const search = newRoute.useSearch() as NewInvoiceSearch
-      return (
-        <InvoiceEditorPage
-          draft={null}
-          initialState={emptyInvoiceEditorState(search.customer ?? null)}
-        />
-      )
+      return <NewInvoicePage customer={search.customer ?? null} />
     },
   })
   const draftRoute = createRoute({
@@ -730,6 +724,54 @@ describe("InvoiceEditorPage quick wins", () => {
         party_id: "customer-1",
         lines: [{ variant_id: "variant-cable", unit_price: "12.00" }],
       },
+    })
+  })
+
+  it("starts a new invoice with the default notes from settings, without saving or asking before leaving", async () => {
+    const store = draftStore()
+    const calls = stubApi((call) =>
+      call.url === "/api/settings"
+        ? json({
+            shop_name: "Kawave shop",
+            tax_status: "not_configured",
+            capabilities: { warranties: true },
+            invoice_default_notes: "  Thank you for shopping with us.  ",
+            payment_details_text: "QNB 1234",
+          })
+        : store.handle(call)
+    )
+    const user = userEvent.setup()
+    const { router } = renderInvoices("/invoices/new")
+    const notes = await screen.findByLabelText("Notes shown to customer")
+    expect(notes).toHaveValue("Thank you for shopping with us.")
+    expect(
+      screen.getByText(/Default notes from Invoices & quotes settings/)
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Preview" }))
+    const paper = await screen.findByRole("article", {
+      name: "Draft invoice preview",
+    })
+    expect(
+      within(paper).getByText("Thank you for shopping with us.")
+    ).toBeInTheDocument()
+    expect(
+      within(paper).getByRole("region", { name: "Payment details" })
+    ).toHaveTextContent("QNB 1234")
+    // The prefill is not an edit: leaving asks nothing and saves nothing.
+    await router.navigate({ to: "/invoices" })
+    expect(await screen.findByText("Invoices register")).toBeInTheDocument()
+    expect(screen.queryByText("Leave without saving?")).toBeNull()
+    expect(draftWrites(calls, "POST")).toHaveLength(0)
+
+    await router.navigate({ to: "/invoices/new" })
+    await user.clear(await screen.findByLabelText("Notes shown to customer"))
+    expect(
+      screen.getByText("Printed on the invoice exactly as written.")
+    ).toBeInTheDocument()
+    await scan(user, "CABLE-BAR")
+    await waitFor(() => expect(draftWrites(calls, "POST")).toHaveLength(1))
+    expect(draftWrites(calls, "POST")[0].body).toMatchObject({
+      content: { customer_notes: null },
     })
   })
 

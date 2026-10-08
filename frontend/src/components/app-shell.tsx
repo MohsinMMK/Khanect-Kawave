@@ -6,7 +6,14 @@ import { SaleWorkspaceProvider } from "@/features/sell/sale-workspace-provider"
 import { GettingStartedGuide } from "@/components/getting-started-guide"
 import BranchedMenu from "@/components/BranchedMenu"
 import "@/components/mobile-section-dock.css"
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import {
@@ -81,6 +88,7 @@ import { errorMessage } from "@/components/form-utils"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 import { MONEY_ACTIONS, type MoneyActionId } from "@/features/money/money-model"
 import type { SettingsSection } from "@/features/settings/settings-model"
+import { SettingsDialogContext } from "@/features/settings/settings-dialog-context"
 import { useAuth } from "@/lib/auth"
 import { useAppearance } from "@/lib/appearance-context"
 import { useDirectionSetting } from "@/lib/direction-context"
@@ -1355,6 +1363,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   } | null>(null)
   const settingsSection =
     settingsDialog?.pathname === pathname ? settingsDialog.section : null
+  const openSettingsDialog = useCallback(
+    (section: SettingsSection) => setSettingsDialog({ section, pathname }),
+    [pathname]
+  )
   useEffect(() => {
     if (!settingsDialog || settingsDialog.pathname === pathname) return
     let active = true
@@ -1475,81 +1487,81 @@ export function AppShell({ children }: { children: ReactNode }) {
             setSidebarState((current) => ({ ...current, open }))
           }
         >
-          <SaleWorkspaceProvider>
-            <SkipLink />
-            <AppSidebar
-              role={user.role}
-              rtl={rtl}
-              dark={dark}
-              username={user.username}
-              shopName={settings.data?.shop_name}
-              capabilities={settings.data?.capabilities}
-              onDirection={chrome.onDirection}
-              onTheme={setTheme}
-              onOpenSettings={(section) =>
-                setSettingsDialog({ section, pathname })
-              }
-              onSignOut={async () => {
-                await logout()
-                await navigate({ to: "/login" })
-              }}
-            />
-            <SidebarInset
-              variant={hasMobileDock ? "mobile-dock" : "default"}
-              className={`min-w-0 ${hasMobilePageHeader ? "overflow-x-clip" : "overflow-x-hidden"}`}
-            >
-              <main
-                id="main"
-                tabIndex={-1}
-                className={`page-frame min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10 ${hasMobileDock ? "max-md:pb-32" : ""}`}
+          <SettingsDialogContext value={openSettingsDialog}>
+            <SaleWorkspaceProvider>
+              <SkipLink />
+              <AppSidebar
+                role={user.role}
+                rtl={rtl}
+                dark={dark}
+                username={user.username}
+                shopName={settings.data?.shop_name}
+                capabilities={settings.data?.capabilities}
+                onDirection={chrome.onDirection}
+                onTheme={setTheme}
+                onOpenSettings={openSettingsDialog}
+                onSignOut={async () => {
+                  await logout()
+                  await navigate({ to: "/login" })
+                }}
+              />
+              <SidebarInset
+                variant={hasMobileDock ? "mobile-dock" : "default"}
+                className={`min-w-0 ${hasMobilePageHeader ? "overflow-x-clip" : "overflow-x-hidden"}`}
               >
-                <SidebarTrigger
-                  printHidden
-                  className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
-                />
-                {children}
-              </main>
-            </SidebarInset>
-            <MobileSectionDock
-              section="sales"
-              items={salesItems}
-              pathname={pathname}
-              role={user.role}
-              rtl={rtl}
-            />
-            <MobileSectionDock
-              section="purchasing"
-              items={purchasingItems}
-              pathname={pathname}
-              role={user.role}
-              rtl={rtl}
-            />
-            <MobileSectionDock
-              section="finance"
-              items={financeItems}
-              pathname={pathname}
-              role={user.role}
-              rtl={rtl}
-            />
-            <MobileSectionDock
-              section="inventory"
-              items={inventoryItems}
-              pathname={pathname}
-              role={user.role}
-              rtl={rtl}
-            />
-            {settingsSection ? (
-              <Suspense fallback={null}>
-                <SettingsWorkspace
-                  open
-                  initialSection={settingsSection}
-                  onOpenChange={(open) => {
-                    if (!open) setSettingsDialog(null)
-                  }}
-                />
-              </Suspense>
-            ) : null}
-          </SaleWorkspaceProvider>
+                <main
+                  id="main"
+                  tabIndex={-1}
+                  className={`page-frame min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10 ${hasMobileDock ? "max-md:pb-32" : ""}`}
+                >
+                  <SidebarTrigger
+                    printHidden
+                    className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
+                  />
+                  {children}
+                </main>
+              </SidebarInset>
+              <MobileSectionDock
+                section="sales"
+                items={salesItems}
+                pathname={pathname}
+                role={user.role}
+                rtl={rtl}
+              />
+              <MobileSectionDock
+                section="purchasing"
+                items={purchasingItems}
+                pathname={pathname}
+                role={user.role}
+                rtl={rtl}
+              />
+              <MobileSectionDock
+                section="finance"
+                items={financeItems}
+                pathname={pathname}
+                role={user.role}
+                rtl={rtl}
+              />
+              <MobileSectionDock
+                section="inventory"
+                items={inventoryItems}
+                pathname={pathname}
+                role={user.role}
+                rtl={rtl}
+              />
+              {settingsSection ? (
+                <Suspense fallback={null}>
+                  <SettingsWorkspace
+                    open
+                    initialSection={settingsSection}
+                    onOpenChange={(open) => {
+                      if (!open) setSettingsDialog(null)
+                    }}
+                  />
+                </Suspense>
+              ) : null}
+            </SaleWorkspaceProvider>
+          </SettingsDialogContext>
         </SidebarProvider>
       ) : (
         <div className="flex min-h-svh flex-col bg-background text-foreground">

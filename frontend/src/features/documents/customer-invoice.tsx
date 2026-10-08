@@ -16,9 +16,11 @@ import {
   PaperHeading,
   PaperItemsTable,
   PaperMeta,
+  PaperPresentationSections,
   PaperTotals,
   type PaperHeadingLevel,
 } from "@/features/sales-documents/paper-parts"
+import { frozenPaperPresentation } from "@/features/sales-documents/document-branding"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
 import { moneyEqual } from "@/lib/money"
 import { documentDateFacts } from "@/lib/render-document-dates"
@@ -82,6 +84,9 @@ export function CustomerInvoice({
   const payments = document.settlements.filter(
     (item) => item.method !== "on_account"
   )
+  // Frozen at issue (0079); absent → the paper renders exactly as before.
+  const frozen = document.render_document?.issuer_presentation
+  const presentation = frozenPaperPresentation(frozen)
   return (
     <article className="customer-invoice" aria-label="Customer invoice">
       <PaperHeader
@@ -89,6 +94,7 @@ export function CustomerInvoice({
         title={template === "simple" ? "Receipt" : "Invoice"}
         documentNumber={documentNumber}
         headingLevel={headingLevel}
+        logoSrc={presentation?.logoSrc}
       />
       <PaperMeta
         customerLabel={invoiceCustomerLabel(document)}
@@ -103,6 +109,9 @@ export function CustomerInvoice({
       <p className="invoice-paper-note">{invoiceIdentityNote(document)}</p>
       {template === "detailed" && document.render_document ? (
         <InvoiceSnapshotDetails document={document} />
+      ) : null}
+      {template === "simple" && frozen?.receipt_shows_reference_notes ? (
+        <ReceiptReferenceNotes document={document} />
       ) : null}
       {document.status !== "posted" && (
         <p dir="auto" className="invoice-paper-status">
@@ -159,6 +168,13 @@ export function CustomerInvoice({
           </p>
         </section>
       </div>
+      {presentation ? (
+        <PaperPresentationSections
+          paymentDetails={presentation.paymentDetails}
+          returnPolicy={presentation.returnPolicy}
+          headingLevel={headingLevel + 1}
+        />
+      ) : null}
       <footer className="invoice-paper-footer">
         <QRCode
           value={documentNumber}
@@ -167,6 +183,11 @@ export function CustomerInvoice({
         />
         <div>
           <strong>Keep this invoice for your records.</strong>
+          {presentation?.footerText ? (
+            <p dir="auto" className="invoice-paper-footer-text">
+              {presentation.footerText}
+            </p>
+          ) : null}
           <p dir="auto">Invoice reference: {documentNumber}</p>
         </div>
       </footer>
@@ -195,6 +216,37 @@ function IdentityContact({ identity }: { identity: DocumentIdentity | null }) {
       {identity.phone ? <p dir="auto">{identity.phone}</p> : null}
       {identity.email ? <p dir="auto">{identity.email}</p> : null}
     </div>
+  )
+}
+
+/**
+ * Simple receipt opt-in frozen with the sale: the customer's own reference
+ * and notes only (never accepted-offer or terms facts), as on the PDF.
+ */
+function ReceiptReferenceNotes({ document }: { document: DocumentView }) {
+  const presentation = document.render_document?.presentation
+  if (!presentation?.customer_reference && !presentation?.customer_notes)
+    return null
+  return (
+    <section
+      className="invoice-paper-meta invoice-paper-details"
+      aria-label="Customer reference and notes"
+    >
+      {presentation.customer_reference ? (
+        <div>
+          <strong>Customer reference</strong>
+          <p dir="auto">{presentation.customer_reference}</p>
+        </div>
+      ) : null}
+      {presentation.customer_notes ? (
+        <div>
+          <strong>Notes</strong>
+          <p dir="auto" className="whitespace-pre-line">
+            {presentation.customer_notes}
+          </p>
+        </div>
+      ) : null}
+    </section>
   )
 }
 

@@ -9,6 +9,7 @@ const SETTINGS_SECTIONS: ReadonlySet<SettingsSection> = new Set([
   "shop",
   "locations",
   "warranty",
+  "documents",
   "team",
   "system",
   "appearance",

@@ -34,6 +34,7 @@ import {
   type QuoteDeclineReceipt,
   type QuoteParty,
 } from "@/lib/quote-approval"
+import { fetchCustomerQuoteLogo } from "@/lib/api"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { ApiRequestError } from "@/lib/http"
@@ -44,13 +45,69 @@ function linkUnavailable(failure: unknown): boolean {
   return failure instanceof ApiRequestError && failure.status === 404
 }
 
+/**
+ * Object URL of the logo frozen in the bound revision, read with the link's
+ * bearer token (never a staff cookie). Null while loading, when the revision
+ * froze no logo, or when it cannot be read; the URL is revoked on change and
+ * unmount.
+ */
+function useCustomerQuoteLogo(
+  businessId: string,
+  quoteId: string,
+  token: string | null,
+  revisionId: string | undefined,
+  hasLogo: boolean
+): string | null {
+  const [logo, setLogo] = useState<{ key: string; url: string } | null>(null)
+  // The token is cleared after accept/decline; the loaded logo stays.
+  const tokenRef = useRef(token)
+  useEffect(() => {
+    tokenRef.current = token
+  }, [token])
+  const key = `${businessId}/${quoteId}/${revisionId ?? ""}`
+  useEffect(() => {
+    const bearer = tokenRef.current
+    if (!bearer || !revisionId || !hasLogo) return
+    const controller = new AbortController()
+    let url: string | null = null
+    fetchCustomerQuoteLogo(businessId, quoteId, bearer, controller.signal)
+      .then((blob) => {
+        if (!blob || controller.signal.aborted) return
+        url = URL.createObjectURL(blob)
+        setLogo({ key, url })
+      })
+      .catch(() => {
+        // Branding is optional: the quotation stays readable without it.
+      })
+    return () => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [businessId, quoteId, revisionId, hasLogo, key])
+  return logo?.key === key ? logo.url : null
+}
+
 /** Frozen issuer identity from the quotation snapshot, used as page branding. */
-function BusinessIdentity({ business }: { business: QuoteParty }) {
+function BusinessIdentity({
+  business,
+  logoSrc,
+}: {
+  business: QuoteParty
+  logoSrc: string | null
+}) {
   const contacts = [business.address, business.phone, business.email].filter(
     (value): value is string => Boolean(value?.trim())
   )
   return (
     <div className="flex min-w-0 flex-col gap-1">
+      {logoSrc ? (
+        // Decorative: the business name follows as text.
+        <img
+          src={logoSrc}
+          alt=""
+          className="mb-2 h-auto max-h-16 w-auto max-w-48 self-start object-contain"
+        />
+      ) : null}
       <p className="font-heading text-lg font-semibold break-words" dir="auto">
         {business.display_name}
       </p>
@@ -269,12 +326,29 @@ export function CustomerQuotePage({
 
   const open =
     quote?.state === "pending" && new Date(quote.expires_at).getTime() > now
+  const logoSrc = useCustomerQuoteLogo(
+    businessId,
+    quoteId,
+    token,
+    quote?.revision_id,
+    Boolean(
+      (
+        quote?.snapshot.issuer_presentation ??
+        quote?.render_document?.issuer_presentation
+      )?.logo
+    )
+  )
 
   return (
     <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10">
       <meta name="referrer" content="no-referrer" />
       <header className="flex min-w-0 flex-col gap-4">
-        {quote ? <BusinessIdentity business={quote.snapshot.business} /> : null}
+        {quote ? (
+          <BusinessIdentity
+            business={quote.snapshot.business}
+            logoSrc={logoSrc}
+          />
+        ) : null}
         <h1 className="font-heading text-2xl font-semibold">
           Review quotation
         </h1>

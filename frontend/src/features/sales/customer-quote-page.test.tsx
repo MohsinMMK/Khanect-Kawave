@@ -329,6 +329,73 @@ describe("CustomerQuotePage", () => {
     ).toBeNull()
   })
 
+  it("shows the frozen logo, payment details and footer through the link's bearer token", async () => {
+    const create = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:frozen-logo")
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined)
+    const quote = customerQuote()
+    quote.snapshot.issuer_presentation = {
+      logo: {
+        asset_id: "asset-1",
+        sha256: "a".repeat(64),
+        mime: "image/png",
+      },
+      payment_details: "QNB 1234\nIBAN QA00",
+      return_policy: "Returns within 7 days.",
+      footer_text: "Thank you!",
+    }
+    const logoRequests: RequestInit[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith("/quotes/quote-1/logo")) {
+          logoRequests.push(init ?? {})
+          return new Response(new Blob([new Uint8Array([137, 80])]), {
+            status: 200,
+            headers: { "Content-Type": "image/png" },
+          })
+        }
+        if (url.endsWith("/quotes/quote-1")) return json(quote)
+        return failure(404, "not_found")
+      })
+    )
+    const view = renderCustomerQuote()
+    const header = (
+      await screen.findByRole("heading", { name: "Review quotation", level: 1 })
+    ).closest("header") as HTMLElement
+    await waitFor(() =>
+      expect(header.querySelector("img")).toHaveAttribute(
+        "src",
+        "blob:frozen-logo"
+      )
+    )
+    expect(logoRequests).toHaveLength(1)
+    expect(logoRequests[0]?.credentials).toBe("omit")
+    const logoHeaders = logoRequests[0]?.headers as
+      | Record<string, string>
+      | undefined
+    expect(logoHeaders?.Authorization).toMatch(/^Bearer link-token-/)
+    expect(create).toHaveBeenCalledOnce()
+    expect(screen.getByText("Payment details")).toBeInTheDocument()
+    expect(screen.getByText(/QNB 1234/)).toBeInTheDocument()
+    expect(screen.getByText("Returns within 7 days.")).toBeInTheDocument()
+    expect(screen.getByText("Thank you!")).toBeInTheDocument()
+    view.unmount()
+    expect(revoke).toHaveBeenCalledWith("blob:frozen-logo")
+    create.mockRestore()
+    revoke.mockRestore()
+  })
+
+  it("requests no logo when the revision froze none", async () => {
+    const { calls } = stubPublicQuote()
+    renderCustomerQuote()
+    await screen.findByText("USB-C Cable")
+    expect(calls.some((call) => call.url.endsWith("/logo"))).toBe(false)
+    expect(screen.queryByText("Payment details")).toBeNull()
+  })
+
   it("shows an already declined quotation without approval controls", async () => {
     stubPublicQuote({
       quotes: [

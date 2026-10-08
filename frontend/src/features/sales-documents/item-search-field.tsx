@@ -5,7 +5,6 @@ import { BarcodeScanIcon } from "@hugeicons/core-free-icons"
 import {
   Combobox,
   ComboboxContent,
-  ComboboxEmpty,
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
@@ -170,6 +169,9 @@ export function ItemSearchField({
   function choose(value: string | null) {
     const suggestion = suggestions.find((item) => item.value === value)
     if (!suggestion) return
+    // Close the list as soon as an item is chosen; nothing may stay open
+    // (or reopen empty) while the item resolves or after it is added.
+    setOpen(false)
     void run(() => lookup.resolveSuggestion(suggestion))
   }
 
@@ -184,9 +186,14 @@ export function ItemSearchField({
         inputValue={query}
         onInputValueChange={(next, details) => {
           // Closing the list (for example when typed digits stop matching)
-          // asks to reset the field to the empty selection; keep the typed
-          // or scanned code instead. The field clears itself after adding.
-          if (details.reason === "input-clear") return
+          // asks to reset the field to the empty selection, and choosing an
+          // item asks to fill it with the item's label; keep the typed or
+          // scanned code instead. The field clears itself after adding.
+          if (
+            details.reason === "input-clear" ||
+            details.reason === "item-press"
+          )
+            return
           setQuery(next)
           setError(null)
         }}
@@ -227,8 +234,10 @@ export function ItemSearchField({
             </InputGroupButton>
           </InputGroupAddon>
         </ComboboxInput>
+        {/* The list opens only with suggestions, so it has no empty state:
+            an empty "No matching items" popup could only linger after a
+            choice. Unmatched codes are explained under the field instead. */}
         <ComboboxContent>
-          <ComboboxEmpty>No matching items</ComboboxEmpty>
           <ComboboxList>
             {(value: string) => (
               <SuggestionOption

@@ -81,7 +81,8 @@ export const UNKNOWN_PRICE_SOURCE: ResolvedPrice = {
 }
 
 export function emptyInvoiceEditorState(
-  partyId: string | null = null
+  partyId: string | null = null,
+  defaultNotes: string | null = null
 ): InvoiceEditorState {
   return {
     party_id: partyId,
@@ -90,9 +91,19 @@ export function emptyInvoiceEditorState(
     manual_discount_reason: "",
     warranty_policy_id: "",
     customer_reference: "",
-    customer_notes: "",
+    customer_notes: defaultInvoiceNotes(defaultNotes),
     lines: [],
   }
+}
+
+/**
+ * Default customer notes for a NEW invoice from Invoices & quotes settings.
+ * Only a new invoice starts with them; a reloaded or duplicated draft keeps
+ * whatever it saved. Trimmed and bounded like the field itself.
+ */
+export function defaultInvoiceNotes(value: string | null | undefined): string {
+  const trimmed = value?.trim() ?? ""
+  return Array.from(trimmed).length <= CUSTOMER_NOTES_MAX_LENGTH ? trimmed : ""
 }
 
 function blankToNull(value: string): string | null {

@@ -4,19 +4,25 @@ import {
   PaperItemsTable,
   PaperMeta,
   PaperMetaFact,
+  PaperPresentationSections,
   PaperTotals,
   type PaperItemRow,
 } from "@/features/sales-documents/paper-parts"
+import { frozenPaperPresentation } from "@/features/sales-documents/document-branding"
 import { formatQatar } from "@/lib/qatar"
 import type { QuoteRevision } from "@/lib/quote-approval"
 
 /**
  * Customer paper of one frozen quotation revision: business, customer,
- * lines, totals and agreed terms exactly as recorded at issue. Heading
- * level 2 keeps the record page's own level-one title.
+ * lines, totals, agreed terms and the frozen logo, payment details, return
+ * policy and footer exactly as recorded at issue (never current settings).
+ * Heading level 2 keeps the record page's own level-one title.
  */
 export function QuoteRevisionPaper({ quote }: { quote: QuoteRevision }) {
   const { snapshot } = quote
+  const presentation = frozenPaperPresentation(
+    snapshot.issuer_presentation ?? quote.render_document?.issuer_presentation
+  )
   const rows: PaperItemRow[] = snapshot.lines.map((line) => ({
     key: line.line_no,
     title: line.description,
@@ -40,6 +46,7 @@ export function QuoteRevisionPaper({ quote }: { quote: QuoteRevision }) {
         title="Quotation"
         documentNumber={snapshot.quote_number}
         headingLevel={2}
+        logoSrc={presentation?.logoSrc}
       />
       <PaperMeta
         customerLabel="Customer"
@@ -94,10 +101,24 @@ export function QuoteRevisionPaper({ quote }: { quote: QuoteRevision }) {
           />
         </div>
       </section>
+      {presentation ? (
+        <PaperPresentationSections
+          paymentDetails={presentation.paymentDetails}
+          returnPolicy={presentation.returnPolicy}
+          headingLevel={3}
+        />
+      ) : null}
       <p className="invoice-paper-note">
         This offer does not reserve stock. Prices and availability are confirmed
         when the sale is invoiced.
       </p>
+      {presentation?.footerText ? (
+        <footer className="invoice-paper-footer">
+          <p dir="auto" className="invoice-paper-footer-text">
+            {presentation.footerText}
+          </p>
+        </footer>
+      ) : null}
     </article>
   )
 }

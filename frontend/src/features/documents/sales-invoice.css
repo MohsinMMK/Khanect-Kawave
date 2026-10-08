@@ -443,6 +443,38 @@
 .invoice-paper-header p {
   margin-top: 2mm;
 }
+/* Issuer block with a logo (0079 presentation); absent without a logo. */
+.invoice-paper-header > .invoice-paper-issuer {
+  text-align: start;
+  min-width: 0;
+}
+.customer-invoice .invoice-paper-issuer > :is(h2, h3) {
+  font-size: 21pt;
+  overflow-wrap: anywhere;
+}
+.invoice-paper-logo {
+  display: block;
+  max-width: 50mm;
+  max-height: 20mm;
+  width: auto;
+  height: auto;
+  margin-bottom: 3mm;
+}
+.invoice-paper-presentation {
+  margin-top: 5mm;
+  break-inside: avoid;
+}
+.invoice-paper-presentation :is(h2, h3, h4) {
+  margin-bottom: 2mm;
+}
+.invoice-paper-presentation p,
+.invoice-paper-footer .invoice-paper-footer-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.invoice-paper-presentation p {
+  font-size: 9pt;
+}
 .invoice-paper-meta {
   display: flex;
   justify-content: space-between;
@@ -636,6 +668,13 @@
 .invoice-paper-thermal .invoice-paper-header > div {
   text-align: start;
   margin-top: 4mm;
+}
+.invoice-paper-thermal .invoice-paper-header > .invoice-paper-issuer {
+  margin-top: 0;
+}
+.invoice-paper-thermal .invoice-paper-logo {
+  max-width: 40mm;
+  max-height: 16mm;
 }
 .invoice-paper-thermal .invoice-paper-meta {
   display: block;

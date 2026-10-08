@@ -1,9 +1,11 @@
+import type { PaperPresentation } from "./document-branding"
 import {
   PaperHeader,
   PaperHeading,
   PaperItemsTable,
   PaperMeta,
   PaperMetaFact,
+  PaperPresentationSections,
   PaperTotals,
   type PaperItemRow,
 } from "./paper-parts"
@@ -50,6 +52,7 @@ export function DraftDocumentPaper({
   title,
   record,
   footnote,
+  presentation,
 }: {
   kind: DraftDocumentKind
   issuerName: string
@@ -73,6 +76,11 @@ export function DraftDocumentPaper({
   record?: { number: string; state: string }
   /** Overrides the closing note under the lines. */
   footnote?: string
+  /**
+   * Current Invoices & quotes branding (logo, payment details, return
+   * policy, footer), previewed here and frozen only at post/issue.
+   */
+  presentation?: PaperPresentation | null
 }) {
   const text = {
     ...KIND_TEXT[kind],
@@ -81,6 +89,8 @@ export function DraftDocumentPaper({
   const trimmedReference = reference?.trim()
   const trimmedNotes = notes?.trim()
   const hasTerms = expectedTermsDays !== null && expectedTermsDays !== undefined
+  const frozenAt =
+    kind === "invoice" ? "invoice is posted" : "quotation is issued"
   return (
     <article
       className="customer-invoice"
@@ -96,6 +106,7 @@ export function DraftDocumentPaper({
         title={text.title}
         documentNumber={record ? record.number : "Draft — not issued"}
         headingLevel={2}
+        logoSrc={presentation?.logoSrc}
       />
       <PaperMeta
         customerLabel="Customer"
@@ -162,10 +173,29 @@ export function DraftDocumentPaper({
           </p>
         </section>
       ) : null}
+      {presentation ? (
+        <PaperPresentationSections
+          paymentDetails={presentation.paymentDetails}
+          returnPolicy={presentation.returnPolicy}
+          headingLevel={3}
+        />
+      ) : null}
       <p className="invoice-paper-note">
         {footnote ??
-          `Draft preview. Prices, availability and totals are checked again when the ${kind === "invoice" ? "invoice is posted" : "quotation is issued"}.`}
+          `Draft preview. Prices, availability and totals are checked again when the ${frozenAt}.`}
       </p>
+      {presentation ? (
+        <p className="invoice-paper-note">
+          {`Logo, payment details and footer preview the current Invoices & quotes settings; they are frozen when the ${frozenAt}.`}
+        </p>
+      ) : null}
+      {presentation?.footerText ? (
+        <footer className="invoice-paper-footer">
+          <p dir="auto" className="invoice-paper-footer-text">
+            {presentation.footerText}
+          </p>
+        </footer>
+      ) : null}
     </article>
   )
 }
