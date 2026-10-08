@@ -1173,4 +1173,61 @@ describe("SalesPlanningWorkspace", () => {
     expect(reservationQuantity).toHaveValue("0.5000")
     expect(requests).toHaveLength(1)
   })
+  it("opens quick customer creation from the draft and selects the saved customer", async () => {
+    const created = {
+      id: "customer-new",
+      display_name: "Noor Trading",
+      is_customer: true,
+      is_supplier: false,
+      is_active: true,
+    }
+    let partyCreated = false
+    const partyWrites: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : input.toString()
+        if (url.endsWith("/api/parties") && init?.method === "POST") {
+          if (typeof init.body === "string") partyWrites.push(init.body)
+          partyCreated = true
+          return json(created)
+        }
+        if (url.endsWith("/api/parties"))
+          return json(partyCreated ? [created] : [])
+        if (url.includes("/api/sales-work/page")) return page([])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", { name: "New planned sale" })
+    )
+    await user.click(screen.getByRole("button", { name: "Add customer" }))
+    const sheet = await screen.findByRole("dialog", { name: "Add customer" })
+    await user.type(
+      within(sheet).getByRole("textbox", { name: /name/i }),
+      "Noor Trading"
+    )
+    await user.click(
+      within(sheet).getByRole("button", { name: "Save and select" })
+    )
+    await waitFor(() => expect(partyWrites).toHaveLength(1))
+    expect(JSON.parse(partyWrites[0])).toMatchObject({
+      display_name: "Noor Trading",
+      is_customer: true,
+      source_context: "sale",
+    })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Add customer" })
+      ).not.toBeInTheDocument()
+    )
+    expect(
+      screen.getByRole("combobox", { name: "Customer" })
+    ).toHaveTextContent("Noor Trading")
+    expect(
+      screen.getByRole("heading", { name: "Plan a sale" })
+    ).toBeInTheDocument()
+  })
 })

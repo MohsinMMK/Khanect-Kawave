@@ -286,6 +286,8 @@ export function SalesPlanningWorkspace() {
     total: totalToFulfill,
   })
 
+  // The draft view's Add customer opens this sheet, so it renders with the
+  // draft as well as the list.
   const quickCustomerSheet = (
     <QuickPartySheet
       open={quickCustomerOpen}
@@ -300,6 +302,7 @@ export function SalesPlanningWorkspace() {
   if (view === "draft") {
     return (
       <>
+        {quickCustomerSheet}
         <QuoteDraftView
           editing={editing}
           kind={kind}
