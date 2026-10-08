@@ -14,7 +14,10 @@ import { optionalSearchText, useBatchedSearchPatch } from "@/lib/route-search"
 export const Route = createFileRoute("/_app/invoices/")({
   loader: ({ context }) => prefetchDocumentRegisters(context.queryClient),
   validateSearch: (search: Record<string, unknown>): InvoicesSearch => ({
-    tab: search.tab === "returns" ? "returns" : undefined,
+    tab:
+      search.tab === "returns" || search.tab === "drafts"
+        ? search.tab
+        : undefined,
     q: optionalSearchText(search.q),
     date: search.date === "today" ? "today" : undefined,
     returnFor: optionalSearchText(search.returnFor),

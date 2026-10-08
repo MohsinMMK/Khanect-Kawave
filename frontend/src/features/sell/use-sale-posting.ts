@@ -11,6 +11,13 @@ import type { SaleCommand } from "./sale-lines"
 
 export type SaleReviewEntry = { label: string; value: ReactNode }
 
+type DefiniteRejectionCodes = Parameters<typeof isDefiniteRejection>[1]
+
+/** Counter-sale rejection codes beyond the shared definite set. */
+const SALE_REJECTION_CODES: DefiniteRejectionCodes = {
+  400: ["unbalanced_journal"],
+}
+
 /**
  * Registers, stock, till, balances and Home totals refreshed after a posted
  * sale. Read at call time so each key belongs to the current business.
@@ -66,10 +73,16 @@ export function useSalePosting({
   onGuardChange,
   onRejected,
   onPosted,
+  rejectionCodes = SALE_REJECTION_CODES,
 }: {
   onGuardChange?: (guarded: boolean) => void
   onRejected: (error: unknown) => void
   onPosted: (document: DocumentView) => void
+  /**
+   * Extra application error codes, by status, that prove the attempt did
+   * not commit. Defaults to the counter sale's set.
+   */
+  rejectionCodes?: DefiniteRejectionCodes
 }) {
   const queryClient = useQueryClient()
   const taskEpoch = useRef(sessionRuntime.getSnapshot().epoch)
@@ -91,8 +104,7 @@ export function useSalePosting({
       )
         return
       const keepCommand =
-        outcomeUnknown.current ||
-        !isDefiniteRejection(error, { 400: ["unbalanced_journal"] })
+        outcomeUnknown.current || !isDefiniteRejection(error, rejectionCodes)
       outcomeUnknown.current = keepCommand
       setUncertain(keepCommand)
       if (keepCommand) return

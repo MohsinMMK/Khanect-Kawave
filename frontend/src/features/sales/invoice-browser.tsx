@@ -277,6 +277,27 @@ function InvoiceReceipt({
   )
 }
 
+/** Invoices | Drafts | Returns switch shared by the register views. */
+export function InvoiceRegisterTabs({
+  value,
+  onValueChange,
+  className,
+}: {
+  value: string
+  onValueChange: (value: string) => void
+  className?: string
+}) {
+  return (
+    <Tabs className={className} value={value} onValueChange={onValueChange}>
+      <TabsList>
+        <TabsTrigger value="invoices">Invoices</TabsTrigger>
+        <TabsTrigger value="drafts">Drafts</TabsTrigger>
+        <TabsTrigger value="returns">Returns</TabsTrigger>
+      </TabsList>
+    </Tabs>
+  )
+}
+
 export function InvoiceBrowser({
   documents,
   parties,
@@ -388,7 +409,7 @@ export function InvoiceBrowser({
             setPreviewOpen(false)
           }}
         />
-        <Tabs
+        <InvoiceRegisterTabs
           className="col-start-1 row-start-2 lg:col-start-2 lg:row-start-1"
           value={kind}
           onValueChange={(value) => {
@@ -396,12 +417,7 @@ export function InvoiceBrowser({
             setSelectedId(null)
             setPreviewOpen(false)
           }}
-        >
-          <TabsList>
-            <TabsTrigger value="invoices">Invoices</TabsTrigger>
-            <TabsTrigger value="returns">Returns</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        />
         <div className="col-start-2 row-start-2 min-w-28 sm:row-start-1 sm:min-w-36 lg:col-start-3">
           <label htmlFor="sales-date-filter" className="sr-only">
             Filter by date

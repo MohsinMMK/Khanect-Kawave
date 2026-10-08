@@ -1,0 +1,689 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+
+import type {
+  InvoiceDraftContent,
+  InvoiceDraftView,
+} from "@/lib/invoice-drafts"
+import type { AuthUser } from "@/lib/types"
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
+import { InvoiceDraftPage } from "./invoice-draft-page"
+import { emptyInvoiceEditorState } from "./invoice-editor-model"
+import { InvoiceEditorPage } from "./invoice-editor-page"
+import {
+  validateNewInvoiceSearch,
+  type NewInvoiceSearch,
+} from "./invoice-search"
+
+const authMock = vi.hoisted(() => ({
+  user: {
+    id: "owner-1",
+    username: "owner",
+    role: "owner",
+    capabilities: [],
+  } as unknown as AuthUser,
+}))
+
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({ user: authMock.user, isLoading: false, isError: false }),
+}))
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  })
+}
+
+function apiError(code: string, status: number, message = code) {
+  return json({ error: { code, message } }, status)
+}
+
+type Call = { method: string; url: string; body: unknown }
+
+const customers = [
+  {
+    id: "customer-1",
+    display_name: "Maya Stores",
+    is_customer: true,
+    is_supplier: false,
+    is_active: true,
+    effective_customer_payment_terms_days: 30,
+  },
+]
+
+const variants = [
+  {
+    id: "variant-phone",
+    sku: "PHONE-1",
+    barcode: null,
+    name: "Phone 15",
+    tracking_mode: "serialized",
+    base_selling_price: "1000.00",
+    base_unit_symbol: null,
+    is_active: true,
+  },
+  {
+    id: "variant-cable",
+    sku: "CABLE-1",
+    barcode: "CABLE-BAR",
+    name: "USB-C Cable",
+    tracking_mode: "quantity",
+    base_selling_price: "15.00",
+    base_unit_symbol: "pc",
+    is_active: true,
+  },
+]
+
+const services = [
+  { id: "service-repair", name: "Screen repair", is_active: true },
+]
+
+const phone = {
+  id: "device-1",
+  variant_id: "variant-phone",
+  condition_at_acquisition: "new",
+  status: "available",
+  acquisition_cost: null,
+  current_cost: null,
+  notes: "",
+  identifiers: [{ id: "i1", kind: "imei", value: "356000000000001" }],
+  warranties: [],
+}
+
+const october = {
+  id: "period-1",
+  name: "October",
+  starts_on: "2026-10-01",
+  ends_on: "2026-10-31",
+  status: "open",
+}
+
+function priceFor(url: URL) {
+  const id = url.searchParams.get("item_id")
+  const party = url.searchParams.get("party_id")
+  const price =
+    id === "variant-phone"
+      ? "1000.00"
+      : id === "variant-cable"
+        ? party === "customer-1"
+          ? "12.00"
+          : "15.00"
+        : "50.00"
+  return {
+    price,
+    source_type: party ? "price_group" : "base",
+    source_label: party ? "Customer price" : "Base price",
+    price_group_id: null,
+  }
+}
+
+function draftView(
+  overrides: Partial<InvoiceDraftView> & { content?: InvoiceDraftContent }
+): InvoiceDraftView {
+  return {
+    id: "draft-1",
+    status: "open",
+    version: 1,
+    party_id: null,
+    party_name: null,
+    content: {},
+    line_count: 0,
+    estimated_gross: null,
+    created_by_user_id: "owner-1",
+    created_by_name: "owner",
+    updated_by_user_id: null,
+    created_at: "2026-10-08T08:00:00Z",
+    updated_at: "2026-10-08T08:00:00Z",
+    consumed_document_id: null,
+    consumed_document_number: null,
+    consumed_at: null,
+    discarded_at: null,
+    ...overrides,
+  }
+}
+
+/** A draft with one customer-priced cable line, reference and notes. */
+function cableDraft(version = 4): InvoiceDraftView {
+  return draftView({
+    version,
+    party_id: "customer-1",
+    party_name: "Maya Stores",
+    content: {
+      party_id: "customer-1",
+      memo: "Theirs",
+      discount_amount: "0.00",
+      customer_reference: "PO-77",
+      customer_notes: "Gate 2",
+      lines: [
+        {
+          client_line_id: "line-1",
+          kind: "accessory",
+          variant_id: "variant-cable",
+          quantity: "2",
+          unit_price: "12.00",
+          pack_version_id: null,
+        },
+      ],
+    },
+  })
+}
+
+function promotionNet(body: unknown): string {
+  const lines = (body as { lines: { gross: string }[] }).lines
+  return lines.reduce((sum, line) => sum + Number(line.gross), 0).toFixed(2)
+}
+
+/** Stubs the API; `handle` answers first, then shared catalog defaults. */
+function stubApi(
+  handle: (call: Call) => Response | Promise<Response> | undefined
+) {
+  const calls: Call[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = input instanceof Request ? input.url : input.toString()
+      const url = new URL(raw, "http://localhost")
+      const call: Call = {
+        method: init?.method ?? "GET",
+        url: raw,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+      }
+      calls.push(call)
+      const answer = await handle(call)
+      if (answer) return answer
+      const path = url.pathname
+      if (path === "/api/transaction-date")
+        return json(foundationDateReadiness("2026-10-08"))
+      if (path === "/api/periods/open") return json([october])
+      if (path === "/api/parties") return json(customers)
+      if (path === "/api/variants") return json(variants)
+      if (path === "/api/services") return json(services)
+      if (path === "/api/settings")
+        return json({
+          shop_name: "Kawave shop",
+          tax_status: "not_configured",
+          capabilities: { warranties: true },
+        })
+      if (path === "/api/pricing/resolve") return json(priceFor(url))
+      if (path === "/api/promotions/preview")
+        return json({
+          discount: "0.00",
+          net: promotionNet(call.body),
+          token: "promo-token",
+        })
+      if (path === "/api/devices") {
+        return json(
+          url.searchParams.get("imei") === "356000000000001" ? [phone] : []
+        )
+      }
+      if (path === "/api/devices/device-1") return json(phone)
+      if (path === "/api/catalog/barcodes/CABLE-BAR")
+        return json({ ...variants[1], base_unit_id: "unit-each" })
+      if (path.startsWith("/api/catalog/barcodes/"))
+        return apiError("not_found", 404)
+      if (path === "/api/invoice-drafts/page")
+        return json({ items: [], next_cursor: null })
+      return json([])
+    })
+  )
+  return calls
+}
+
+function renderInvoices(path: string) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <Outlet />
+      </QueryClientProvider>
+    ),
+  })
+  const listRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/invoices",
+    component: () => <p>Invoices register</p>,
+  })
+  const newRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/invoices/new",
+    validateSearch: validateNewInvoiceSearch,
+    component: function NewInvoiceFixture() {
+      const search = newRoute.useSearch() as NewInvoiceSearch
+      return (
+        <InvoiceEditorPage
+          draft={null}
+          initialState={emptyInvoiceEditorState(search.customer ?? null)}
+        />
+      )
+    },
+  })
+  const draftRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/invoices/drafts/$draftId",
+    component: function DraftFixture() {
+      const { draftId } = draftRoute.useParams()
+      return <InvoiceDraftPage key={draftId} draftId={draftId} />
+    },
+  })
+  const documentRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/documents/$documentId",
+    component: () => <p>Invoice page</p>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      listRoute,
+      newRoute,
+      draftRoute,
+      documentRoute,
+    ]),
+    history: createMemoryHistory({ initialEntries: [path] }),
+  })
+  return { ...render(<RouterProvider router={router} />), router }
+}
+
+function autosaveStatus() {
+  return document
+    .querySelector('[data-slot="autosave-indicator"]')
+    ?.getAttribute("data-status")
+}
+
+function draftWrites(calls: Call[], method: "POST" | "PUT") {
+  return calls.filter(
+    (call) => call.method === method && call.url.includes("/api/invoice-drafts")
+  )
+}
+
+async function scan(user: ReturnType<typeof userEvent.setup>, code: string) {
+  const field = await screen.findByRole("combobox", { name: "Add item" })
+  await waitFor(() => expect(field).toBeEnabled())
+  await user.type(field, `${code}{Enter}`)
+}
+
+/** A draft API that stores content and increments versions. */
+function draftStore(initial: InvoiceDraftView | null = null) {
+  let current = initial
+  return {
+    get current() {
+      return current
+    },
+    handle(call: Call): Response | undefined {
+      if (call.url.endsWith("/api/invoice-drafts") && call.method === "POST") {
+        const body = call.body as { content: InvoiceDraftContent }
+        current = draftView({
+          version: 1,
+          content: body.content,
+          party_id: body.content.party_id ?? null,
+        })
+        return json(current, 201)
+      }
+      if (!current || !call.url.includes(`/api/invoice-drafts/${current.id}`))
+        return undefined
+      if (call.method === "PUT") {
+        const body = call.body as {
+          expected_version: number
+          content: InvoiceDraftContent
+        }
+        if (body.expected_version !== current.version)
+          return apiError("invoice_draft_changed", 409)
+        current = {
+          ...current,
+          version: current.version + 1,
+          content: body.content,
+        }
+        return json(current)
+      }
+      if (call.method === "GET") return json(current)
+      return undefined
+    },
+  }
+}
+
+describe("InvoiceEditorPage", () => {
+  it("adds by IMEI scan, barcode and autocomplete, creating the draft once and autosaving each version", async () => {
+    const store = draftStore()
+    const calls = stubApi((call) => store.handle(call))
+    const user = userEvent.setup()
+    const { router } = renderInvoices("/invoices/new")
+    expect(
+      await screen.findByRole("heading", { name: "New invoice" })
+    ).toBeInTheDocument()
+
+    await scan(user, "356000000000001")
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/invoices/drafts/draft-1")
+    )
+    expect(draftWrites(calls, "POST")).toHaveLength(1)
+    expect(draftWrites(calls, "POST")[0].body).toMatchObject({
+      content: {
+        party_id: null,
+        lines: [
+          { kind: "device", device_id: "device-1", unit_price: "1000.00" },
+        ],
+      },
+    })
+    expect(
+      await screen.findByRole("heading", { name: "Invoice draft" })
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("Phone 15").length).toBeGreaterThan(0)
+
+    await scan(user, "CABLE-BAR")
+    await waitFor(() => expect(draftWrites(calls, "PUT")).toHaveLength(1))
+    expect(draftWrites(calls, "PUT")[0].body).toMatchObject({
+      expected_version: 1,
+      content: {
+        lines: [
+          { kind: "device", device_id: "device-1" },
+          {
+            kind: "accessory",
+            variant_id: "variant-cable",
+            quantity: "1",
+            unit_price: "15.00",
+          },
+        ],
+      },
+    })
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+
+    await user.type(
+      screen.getByRole("combobox", { name: "Add item" }),
+      "Screen"
+    )
+    await user.click(
+      await screen.findByRole("option", { name: /Screen repair/ })
+    )
+    await waitFor(() => expect(draftWrites(calls, "PUT")).toHaveLength(2))
+    expect(draftWrites(calls, "PUT")[1].body).toMatchObject({
+      expected_version: 2,
+      content: {
+        lines: [
+          { kind: "device" },
+          { kind: "accessory" },
+          {
+            kind: "service",
+            service_id: "service-repair",
+            unit_price: "50.00",
+          },
+        ],
+      },
+    })
+    expect(draftWrites(calls, "POST")).toHaveLength(1)
+  })
+
+  it("reprices customer-following lines when the customer changes", async () => {
+    const store = draftStore()
+    const calls = stubApi((call) => store.handle(call))
+    const user = userEvent.setup()
+    const { router } = renderInvoices("/invoices/new")
+    await scan(user, "CABLE-BAR")
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/invoices/drafts/draft-1")
+    )
+    await user.type(
+      await screen.findByRole("combobox", { name: "Customer" }),
+      "Maya"
+    )
+    await user.click(await screen.findByRole("option", { name: /Maya Stores/ }))
+    await waitFor(() => expect(draftWrites(calls, "PUT")).toHaveLength(1))
+    expect(draftWrites(calls, "PUT")[0].body).toMatchObject({
+      expected_version: 1,
+      content: {
+        party_id: "customer-1",
+        lines: [{ variant_id: "variant-cable", unit_price: "12.00" }],
+      },
+    })
+    expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("12.00")
+  })
+
+  it("reviews a conflicting save and keeps local edits on the newer version", async () => {
+    let gets = 0
+    const puts: { expected_version: number; content: InvoiceDraftContent }[] =
+      []
+    stubApi((call) => {
+      if (!call.url.includes("/api/invoice-drafts/draft-1")) return undefined
+      if (call.method === "PUT") {
+        puts.push(call.body as (typeof puts)[number])
+        return puts.length === 1
+          ? apiError("invoice_draft_changed", 409, "invoice draft changed")
+          : json({ ...cableDraft(4), version: 4 })
+      }
+      gets += 1
+      return json(gets > 1 ? cableDraft(3) : cableDraft(2))
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    const memo = await screen.findByLabelText("Internal memo")
+    expect(memo).toHaveValue("Theirs")
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    await user.type(memo, " mine")
+    await waitFor(() => expect(autosaveStatus()).toBe("conflict"))
+    expect(puts[0].expected_version).toBe(2)
+    expect(
+      screen.getAllByRole("button", { name: "Review invoice" })[0]
+    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Review" }))
+    const dialog = await screen.findByRole("dialog", {
+      name: "This draft changed elsewhere",
+    })
+    await user.click(
+      within(dialog).getByRole("button", { name: "Reload and keep my edits" })
+    )
+    await waitFor(() => expect(puts).toHaveLength(2))
+    expect(puts[1]).toMatchObject({
+      expected_version: 3,
+      content: { memo: "Theirs mine" },
+    })
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+  })
+
+  it("shows an already posted draft with a link to its invoice", async () => {
+    stubApi((call) =>
+      call.url.includes("/api/invoice-drafts/draft-1")
+        ? json({
+            ...cableDraft(5),
+            status: "consumed",
+            consumed_document_id: "sale-9",
+            consumed_document_number: "SI-9",
+          })
+        : undefined
+    )
+    renderInvoices("/invoices/drafts/draft-1")
+    expect(
+      await screen.findByText("This draft was already posted")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "View invoice SI-9" })
+    ).toHaveAttribute("href", "/documents/sale-9")
+  })
+
+  it("stops autosave and shows the posted invoice when a save finds the draft closed", async () => {
+    let gets = 0
+    stubApi((call) => {
+      if (!call.url.includes("/api/invoice-drafts/draft-1")) return undefined
+      if (call.method === "PUT")
+        return apiError("invoice_draft_closed", 409, "invoice draft closed")
+      gets += 1
+      return json(
+        gets === 1
+          ? cableDraft(2)
+          : {
+              ...cableDraft(3),
+              status: "consumed",
+              consumed_document_id: "sale-10",
+              consumed_document_number: "SI-10",
+            }
+      )
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    await user.type(await screen.findByLabelText("Internal memo"), "!")
+    expect(
+      await screen.findByText("This draft was already posted")
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("link", { name: "View invoice SI-10" })
+    ).toHaveAttribute("href", "/documents/sale-10")
+  })
+
+  async function reviewAndPost(user: ReturnType<typeof userEvent.setup>) {
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    const review = screen.getAllByRole("button", { name: "Review invoice" })[0]
+    await waitFor(() => expect(review).toBeEnabled())
+    await user.click(review)
+    const sheet = await screen.findByRole("dialog", { name: "Review invoice" })
+    expect(within(sheet).getByText("Amount due")).toBeInTheDocument()
+    expect(
+      within(sheet).getByRole("button", { name: "Continue" })
+    ).toBeDisabled()
+    await user.click(within(sheet).getByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("option", { name: /October/ }))
+    expect(within(sheet).getByLabelText("Transaction date")).toBeInTheDocument()
+    await user.type(within(sheet).getByLabelText("On account QAR"), "24.00")
+    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    expect(within(sheet).getByText("PO-77")).toBeInTheDocument()
+    expect(within(sheet).getByText("Gate 2")).toBeInTheDocument()
+    await user.click(
+      within(sheet).getByRole("button", { name: "Post invoice" })
+    )
+    return sheet
+  }
+
+  it("posts the reviewed invoice with the draft link, reference and notes", async () => {
+    const calls = stubApi((call) => {
+      if (call.url.includes("/api/invoice-drafts/draft-1"))
+        return json(cableDraft(4))
+      if (call.url.endsWith("/api/sales") && call.method === "POST")
+        return json(
+          { id: "sale-77", doc_number: "SI-77", party_id: "customer-1" },
+          201
+        )
+      return undefined
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    await screen.findByLabelText("Internal memo")
+    await reviewAndPost(user)
+    expect(await screen.findByText("Invoice SI-77 posted")).toBeInTheDocument()
+    const sales = calls.filter(
+      (call) => call.url.endsWith("/api/sales") && call.method === "POST"
+    )
+    expect(sales).toHaveLength(1)
+    expect(sales[0].body).toMatchObject({
+      period_id: "period-1",
+      party_id: "customer-1",
+      memo: "Theirs",
+      discount_amount: "0.00",
+      promotion_preview_token: "promo-token",
+      customer_reference: "PO-77",
+      customer_notes: "Gate 2",
+      draft_id: "draft-1",
+      draft_version: 4,
+      lines: [
+        {
+          kind: "accessory",
+          variant_id: "variant-cable",
+          quantity: "2",
+          unit_price: "12.00",
+        },
+      ],
+      settlements: [{ method: "on_account", amount: "24.00" }],
+    })
+    expect(sales[0].body).not.toHaveProperty("transaction_date")
+    expect(screen.getByRole("link", { name: "View invoice" })).toHaveAttribute(
+      "href",
+      "/documents/sale-77"
+    )
+    expect(screen.getByRole("link", { name: "New invoice" })).toHaveAttribute(
+      "href",
+      "/invoices/new"
+    )
+  })
+
+  it("retries an uncertain posting with the identical command and key", async () => {
+    let attempts = 0
+    const calls = stubApi((call) => {
+      if (call.url.includes("/api/invoice-drafts/draft-1"))
+        return json(cableDraft(4))
+      if (call.url.endsWith("/api/sales") && call.method === "POST") {
+        attempts += 1
+        if (attempts === 1) throw new TypeError("network down")
+        return json(
+          { id: "sale-78", doc_number: "SI-78", party_id: "customer-1" },
+          201
+        )
+      }
+      return undefined
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    await screen.findByLabelText("Internal memo")
+    const sheet = await reviewAndPost(user)
+    expect(
+      await within(sheet).findByText("Invoice outcome unknown")
+    ).toBeInTheDocument()
+    await user.click(
+      within(sheet).getByRole("button", { name: "Retry same invoice" })
+    )
+    expect(await screen.findByText("Invoice SI-78 posted")).toBeInTheDocument()
+    const sales = calls.filter(
+      (call) => call.url.endsWith("/api/sales") && call.method === "POST"
+    )
+    expect(sales).toHaveLength(2)
+    expect(sales[1].body).toEqual(sales[0].body)
+    expect(sales[0].body).toMatchObject({
+      draft_id: "draft-1",
+      draft_version: 4,
+    })
+  })
+
+  it("keeps a sold device on a reloaded draft as a line needing attention", async () => {
+    stubApi((call) => {
+      if (call.url.includes("/api/invoice-drafts/draft-1"))
+        return json(
+          draftView({
+            version: 2,
+            content: {
+              lines: [
+                {
+                  client_line_id: "d1",
+                  kind: "device",
+                  device_id: "device-1",
+                  unit_price: "1000.00",
+                },
+              ],
+            },
+          })
+        )
+      if (call.url.endsWith("/api/devices/device-1"))
+        return json({ ...phone, status: "sold" })
+      return undefined
+    })
+    renderInvoices("/invoices/drafts/draft-1")
+    expect(
+      await screen.findByText("Device is sold, not available. Remove the line.")
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByRole("button", { name: "Review invoice" })[0]
+    ).toBeDisabled()
+    expect(
+      screen.getByText(/Fix the lines that need attention/)
+    ).toBeInTheDocument()
+  })
+})

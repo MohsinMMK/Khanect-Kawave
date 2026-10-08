@@ -23,3 +23,24 @@ export function recordPaymentLink(partyId: string) {
 export function viewCustomerLink(partyId: string) {
   return linkOptions({ to: "/parties/$partyId", params: { partyId } })
 }
+
+/** Opens the full-page invoice editor, optionally for a chosen customer. */
+export function newInvoiceLink(customerId?: string) {
+  return linkOptions({
+    to: "/invoices/new",
+    search: customerId ? { customer: customerId } : {},
+  })
+}
+
+/** Opens a saved invoice draft in the editor. */
+export function invoiceDraftLink(draftId: string) {
+  return linkOptions({
+    to: "/invoices/drafts/$draftId",
+    params: { draftId },
+  })
+}
+
+/** The Drafts tab of the invoice register. */
+export function invoiceDraftsLink() {
+  return linkOptions({ to: "/invoices", search: { tab: "drafts" } })
+}
