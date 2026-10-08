@@ -104,11 +104,8 @@ function LineItemRowView({
           ) : null}
         </div>
       </TableCell>
-      <TableCell variant="line-item">
-        <Label
-          htmlFor={`${id}-quantity`}
-          className="sr-only @max-2xl:not-sr-only"
-        >
+      <TableCell variant="line-item-quantity">
+        <Label htmlFor={`${id}-quantity`} variant="line-item">
           Quantity
         </Label>
         {quantityEditable ? (
@@ -130,8 +127,8 @@ function LineItemRowView({
           </output>
         )}
       </TableCell>
-      <TableCell variant="line-item">
-        <Label htmlFor={`${id}-unit`} className="sr-only @max-2xl:not-sr-only">
+      <TableCell variant="line-item-unit">
+        <Label htmlFor={`${id}-unit`} variant="line-item">
           Unit
         </Label>
         {row.packOptions.length > 0 && handlers.onPackChange ? (
@@ -150,8 +147,8 @@ function LineItemRowView({
           <output id={`${id}-unit`}>{row.unitLabel ?? "—"}</output>
         )}
       </TableCell>
-      <TableCell variant="line-item">
-        <Label htmlFor={`${id}-price`} className="sr-only @max-2xl:not-sr-only">
+      <TableCell variant="line-item-price">
+        <Label htmlFor={`${id}-price`} variant="line-item">
           Unit price (QAR)
         </Label>
         {handlers.onUnitPriceChange && row.priceEditable !== false ? (
@@ -174,7 +171,9 @@ function LineItemRowView({
         )}
       </TableCell>
       <TableCell variant="line-item-amount">
-        <span className="sr-only @max-2xl:not-sr-only">Amount </span>
+        <span className="sr-only @max-2xl:not-sr-only @max-2xl:mb-1 @max-2xl:text-xs @max-2xl:text-muted-foreground">
+          Amount{" "}
+        </span>
         {row.amount ? <MoneyText value={row.amount} /> : "—"}
       </TableCell>
       {handlers.onRemove ? (
@@ -197,8 +196,9 @@ function LineItemRowView({
 
 /**
  * Document line items. At wide container widths it is a table with item,
- * quantity, unit, price and amount columns; in narrow containers each row
- * stacks with visible field labels. Identifiers are LTR-isolated so IMEIs
+ * quantity, unit, price and amount columns. In narrower containers (such as
+ * the editor form pane) each line is two compact grid rows with small visible
+ * field labels, and three rows on phone-width containers. Identifiers are LTR-isolated so IMEIs
  * and SKUs read correctly in RTL layouts.
  */
 export function LineItemsTable({

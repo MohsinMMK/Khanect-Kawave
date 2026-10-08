@@ -1,10 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query"
 
 import {
+  fetchProducts,
   fetchServices,
   fetchVariantUnitProfiles,
   fetchVariants,
 } from "@/lib/api"
+import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import type { InvoiceDraftContent } from "@/lib/invoice-drafts"
 import { keys } from "@/lib/query-keys"
 import type {
@@ -46,23 +48,42 @@ export const createdInvoiceDraftHandoffs = new Map<
 export async function loadDraftCatalog(
   queryClient: QueryClient
 ): Promise<DraftCatalog> {
-  const [variants, services, profiles] = await Promise.all([
-    queryClient.ensureQueryData<(SellVariant | Variant)[]>({
-      queryKey: keys.sellVariants,
-      queryFn: () => fetchVariants(),
-    }),
-    queryClient.ensureQueryData<SellService[]>({
-      queryKey: keys.sellServices,
-      queryFn: fetchServices,
-    }),
-    queryClient
-      .ensureQueryData<VariantUnitProfile[]>({
-        queryKey: keys.catalogUnitProfiles,
-        queryFn: fetchVariantUnitProfiles,
-      })
-      .catch(() => [] as VariantUnitProfile[]),
-  ])
-  return { variants, services, profiles }
+  const [variants, services, profiles, products, catalogVariants] =
+    await Promise.all([
+      queryClient.ensureQueryData<(SellVariant | Variant)[]>({
+        queryKey: keys.sellVariants,
+        queryFn: () => fetchVariants(),
+      }),
+      queryClient.ensureQueryData<SellService[]>({
+        queryKey: keys.sellServices,
+        queryFn: fetchServices,
+      }),
+      queryClient
+        .ensureQueryData<VariantUnitProfile[]>({
+          queryKey: keys.catalogUnitProfiles,
+          queryFn: fetchVariantUnitProfiles,
+        })
+        .catch(() => [] as VariantUnitProfile[]),
+      // Product names only enrich titles; a failed read leaves variant names.
+      queryClient
+        .ensureQueryData({ queryKey: keys.products, queryFn: fetchProducts })
+        .catch(() => []),
+      queryClient
+        .ensureQueryData<Variant[]>({
+          queryKey: keys.variants,
+          queryFn: () => fetchVariants(),
+        })
+        .catch(() => [] as Variant[]),
+    ])
+  const productNames = new Map(
+    products.map((product) => [product.id, product.name] as const)
+  )
+  const variantTitles = new Map(
+    catalogVariants.map(
+      (variant) => [variant.id, variantTitle(variant, productNames)] as const
+    )
+  )
+  return { variants, services, profiles, variantTitles }
 }
 
 /** Editor state rebuilt from a saved draft (titles and prices read again). */

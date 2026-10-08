@@ -100,7 +100,8 @@ export function catalogItemTitle(
   return `${product} · ${variant}`
 }
 
-function variantTitle(
+/** A catalog variant's display name with its product (see catalogItemTitle). */
+export function variantTitle(
   variant: CatalogVariant,
   productNames: ProductNames = NO_PRODUCTS
 ): string {

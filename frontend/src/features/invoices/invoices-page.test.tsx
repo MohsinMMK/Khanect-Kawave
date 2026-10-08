@@ -405,7 +405,7 @@ describe("InvoicesPage", () => {
     const overdueRow = rowFor("SI-3")
     expect(overdueRow.getByText("Overdue")).toBeInTheDocument()
     expect(overdueRow.getByText("QAR 30.00")).toBeInTheDocument()
-    expect(overdueRow.getByText("Has returns")).toBeInTheDocument()
+    expect(overdueRow.getAllByText("Has returns").length).toBeGreaterThan(0)
 
     const paidRow = rowFor("SI-2")
     expect(paidRow.getByText("Paid")).toBeInTheDocument()

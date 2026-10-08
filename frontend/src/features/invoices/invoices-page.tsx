@@ -605,17 +605,22 @@ function registerColumns(
           <Link
             to="/documents/$documentId"
             params={{ documentId: row.id }}
-            className="font-medium underline-offset-4 hover:underline"
+            className="font-medium whitespace-nowrap underline-offset-4 hover:underline"
           >
             <bdi>{row.doc_number}</bdi>
           </Link>
-          <span className="text-xs break-words text-muted-foreground md:hidden">
-            {registerCustomerName(row)} ·{" "}
+          {/* Customer, date and status columns show from 1280px; fold them in below. */}
+          <span className="text-xs break-words text-muted-foreground xl:hidden">
+            <bdi dir="auto">{registerCustomerName(row)}</bdi> ·{" "}
             {formatBusinessDate(registerBusinessDay(row))}
           </span>
           {reversed(row) ? (
-            <span className="text-xs text-muted-foreground md:hidden">
+            <span className="text-xs text-muted-foreground xl:hidden">
               Reversed
+            </span>
+          ) : invoices && row.has_returns ? (
+            <span className="text-xs text-muted-foreground xl:hidden">
+              Has returns
             </span>
           ) : null}
         </span>
@@ -625,6 +630,7 @@ function registerColumns(
       id: "customer",
       header: "Customer",
       hideOnMobile: true,
+      hideBelowWide: true,
       wrap: true,
       cell: (row) => <span dir="auto">{registerCustomerName(row)}</span>,
     },
@@ -632,6 +638,7 @@ function registerColumns(
       id: "date",
       header: "Date",
       hideOnMobile: true,
+      hideBelowWide: true,
       cell: (row) => formatBusinessDate(registerBusinessDay(row)),
     },
     invoices
@@ -639,6 +646,7 @@ function registerColumns(
           id: "due",
           header: "Due",
           hideOnMobile: true,
+          hideBelowWide: true,
           cell: (row) => formatBusinessDate(row.due_on),
         }
       : null,
@@ -647,6 +655,7 @@ function registerColumns(
       header: "Status",
       kind: "status",
       hideOnMobile: true,
+      hideBelowWide: true,
       cell: (row) => (
         <span className="flex flex-col items-start gap-1">
           <DocumentStatusBadge
@@ -669,7 +678,17 @@ function registerColumns(
           id: "payment",
           header: "Payment",
           kind: "status",
-          cell: (row) => <PaymentStatusBadge state={row.payment_state} />,
+          cell: (row) => (
+            <span className="flex flex-col items-start gap-1">
+              <PaymentStatusBadge state={row.payment_state} />
+              {/* The Due column shows from 1280px; fold it in below. */}
+              {row.due_on && row.payment_state !== "paid" ? (
+                <span className="hidden text-xs whitespace-nowrap text-muted-foreground md:inline xl:hidden">
+                  Due {formatBusinessDate(row.due_on)}
+                </span>
+              ) : null}
+            </span>
+          ),
         }
       : null,
     invoices

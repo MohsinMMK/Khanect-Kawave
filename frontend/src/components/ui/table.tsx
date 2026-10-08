@@ -106,10 +106,11 @@ function TableRow({
         variant === "tree-item" && "border-0 hover:bg-transparent",
         variant === "total" &&
           "font-heading font-semibold hover:bg-transparent",
-        // Document line items stack into a two-column grid in narrow
-        // @container parents and stay a table row at wide widths.
+        // Document line items stay a table row in wide @container parents.
+        // Below 42rem each row is two grid lines (item and remove, then
+        // quantity, unit, price and amount); below 24rem it becomes three.
         variant === "line-item" &&
-          "hover:bg-transparent @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-x-3 @max-2xl:gap-y-2 @max-2xl:py-3",
+          "hover:bg-transparent @max-2xl:grid @max-2xl:grid-cols-[5rem_minmax(0,1fr)_7rem_minmax(0,auto)_auto] @max-2xl:items-end @max-2xl:gap-x-3 @max-2xl:gap-y-2 @max-2xl:py-3 @max-2xl:[grid-template-areas:'item_item_item_item_remove'_'qty_unit_price_amount_amount'] @max-sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @max-sm:[grid-template-areas:'item_item_remove'_'qty_unit_unit'_'price_amount_amount']",
         className
       )}
       {...props}
@@ -120,6 +121,8 @@ function TableRow({
 type RecordColumnProps = {
   columnWidth?: "identity" | "compact" | "money"
   hideOnMobile?: boolean
+  /** Shown from 1280px only; for detail columns a caller folds into another cell. */
+  hideBelowWide?: boolean
   numeric?: boolean
 }
 
@@ -128,6 +131,7 @@ function TableHead({
   variant = "default",
   columnWidth,
   hideOnMobile = false,
+  hideBelowWide = false,
   numeric = false,
   printHidden = false,
   ...props
@@ -142,7 +146,11 @@ function TableHead({
       data-variant={variant}
       className={cn(
         "h-12 px-3 text-start align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pe-0",
-        variant === "records" && hideOnMobile && "hidden md:table-cell",
+        variant === "records" &&
+          hideOnMobile &&
+          !hideBelowWide &&
+          "hidden md:table-cell",
+        variant === "records" && hideBelowWide && "hidden xl:table-cell",
         variant === "records" && columnWidth === "identity" && "min-w-56",
         variant === "records" && columnWidth === "compact" && "w-28",
         variant === "records" && columnWidth === "money" && "w-32",
@@ -162,6 +170,7 @@ function TableCell({
   variant = "default",
   columnWidth,
   hideOnMobile = false,
+  hideBelowWide = false,
   numeric = false,
   wrap = false,
   printHidden = false,
@@ -186,7 +195,9 @@ function TableCell({
     | "records"
     | "row-actions"
     | "catalog-actions"
-    | "line-item"
+    | "line-item-quantity"
+    | "line-item-unit"
+    | "line-item-price"
     | "line-item-identity"
     | "line-item-amount"
     | "line-item-action"
@@ -217,15 +228,25 @@ function TableCell({
         variant === "catalog-branch" && treeLevel === 2 && "ps-20",
         variant === "nested-empty" && "ps-12 whitespace-normal",
         variant === "tree-action" && "py-2 ps-8",
-        // Cells of a stacked `line-item` row (see TableRow).
-        variant === "line-item" && "@max-2xl:p-0",
+        // Cells of a compact `line-item` row (see TableRow grid areas).
+        variant === "line-item-quantity" &&
+          "@max-2xl:p-0 @max-2xl:[grid-area:qty]",
+        variant === "line-item-unit" &&
+          "@max-2xl:p-0 @max-2xl:[grid-area:unit]",
+        variant === "line-item-price" &&
+          "@max-2xl:p-0 @max-2xl:[grid-area:price]",
         variant === "line-item-identity" &&
-          "whitespace-normal @max-2xl:col-span-2 @max-2xl:p-0",
+          "whitespace-normal @max-2xl:p-0 @max-2xl:[grid-area:item]",
         variant === "line-item-amount" &&
-          "text-end tabular-nums @max-2xl:p-0 @max-2xl:text-start",
-        variant === "line-item-action" && "text-end @max-2xl:p-0",
+          "text-end tabular-nums @max-2xl:flex @max-2xl:min-h-9 @max-2xl:flex-col @max-2xl:items-end @max-2xl:justify-end @max-2xl:p-0 @max-2xl:[grid-area:amount]",
+        variant === "line-item-action" &&
+          "text-end @max-2xl:self-start @max-2xl:p-0 @max-2xl:[grid-area:remove]",
         variant === "records" && !wrap && "max-w-[16rem] truncate",
-        variant === "records" && hideOnMobile && "hidden md:table-cell",
+        variant === "records" &&
+          hideOnMobile &&
+          !hideBelowWide &&
+          "hidden md:table-cell",
+        variant === "records" && hideBelowWide && "hidden xl:table-cell",
         wrap && "whitespace-normal",
         tone === "destructive" && "font-semibold text-destructive",
         variant === "records" &&

@@ -272,4 +272,41 @@ describe("hydrateInvoiceDraftLines", () => {
       "customer-1"
     )
   })
+
+  it("titles reloaded lines with their product when catalog titles are known", async () => {
+    const lines = await hydrateInvoiceDraftLines(
+      [
+        {
+          client_line_id: "a",
+          kind: "device",
+          device_id: "device-1",
+          unit_price: "900.00",
+        },
+        {
+          client_line_id: "c",
+          kind: "accessory",
+          variant_id: "variant-cable",
+          quantity: "1",
+          unit_price: "12.00",
+        },
+      ],
+      null,
+      {
+        variants: [
+          { ...cable.variant, id: "variant-phone", name: "128 GB" },
+          cable.variant,
+        ] as never,
+        services: [],
+        profiles: [],
+        variantTitles: new Map([["variant-phone", "iPhone 16 · 128 GB"]]),
+      },
+      {
+        fetchDevice: vi.fn(async () => device),
+        resolvePrice: vi.fn(async () => saved("12.00")),
+      }
+    )
+    expect(lines[0].title).toBe("iPhone 16 · 128 GB")
+    // Without a known title the variant name stands alone.
+    expect(lines[1].title).toBe("USB-C Cable")
+  })
 })

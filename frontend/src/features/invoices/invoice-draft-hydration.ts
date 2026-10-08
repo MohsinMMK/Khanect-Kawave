@@ -23,6 +23,8 @@ export type DraftCatalog = {
   variants: readonly (SellVariant | Variant)[]
   services: readonly SellService[]
   profiles: readonly VariantUnitProfile[]
+  /** Display titles by variant ID (“Product · Variant”); falls back to the variant name. */
+  variantTitles?: ReadonlyMap<string, string>
 }
 
 export type HydrationDeps = {
@@ -114,7 +116,9 @@ async function hydrateLine(
     return {
       ...base,
       variant_id: device.variant_id,
-      title: variant?.name ?? "Device",
+      title: variant
+        ? (catalog.variantTitles?.get(variant.id) ?? variant.name)
+        : "Device",
       identifiers: device.identifiers.map((item) => item.value),
       price_source: source,
       ...reloadedPriceFlags(unitPrice, source),
@@ -163,7 +167,7 @@ async function hydrateLine(
     : await savedPrice(deps, "variant", variant.id, partyId)
   return {
     ...base,
-    title: variant.name,
+    title: catalog.variantTitles?.get(variant.id) ?? variant.name,
     identifiers: [
       `SKU ${variant.sku}`,
       ...(variant.barcode ? [`Barcode ${variant.barcode}`] : []),

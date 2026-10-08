@@ -26,6 +26,8 @@ export type RecordsTableColumn<T> = {
   header: string
   cell: (row: T) => ReactNode
   hideOnMobile?: boolean
+  /** Hidden below 1280px; fold its value into another cell there. */
+  hideBelowWide?: boolean
   kind?: "status" | "actions" | "default"
   width?: "identity" | "compact" | "money"
   wrap?: boolean
@@ -90,6 +92,7 @@ export function RecordsTable<T extends { id: string }>({
               variant="records"
               columnWidth={column.width}
               hideOnMobile={column.hideOnMobile}
+              hideBelowWide={column.hideBelowWide}
               numeric={column.numeric}
             >
               {column.header}
@@ -120,6 +123,7 @@ export function RecordsTable<T extends { id: string }>({
                   variant="records"
                   columnWidth={column.width}
                   hideOnMobile={column.hideOnMobile}
+                  hideBelowWide={column.hideBelowWide}
                   numeric={column.numeric}
                   wrap={
                     column.kind === "status" ||
