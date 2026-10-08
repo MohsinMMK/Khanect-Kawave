@@ -94,7 +94,6 @@ export function InvoiceTermsField({
               aria-labelledby={`${id}-mode`}
               value={[value.mode]}
               variant="outline"
-              spacing={0}
               disabled={disabled}
               onValueChange={(values) => {
                 const next = MODES.find((mode) => mode.value === values[0])

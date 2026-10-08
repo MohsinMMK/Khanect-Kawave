@@ -1003,18 +1003,22 @@ describe("InvoiceEditorPage payment terms (0081)", () => {
 
     await user.click(screen.getByRole("button", { name: "Specific date" }))
     await user.click(screen.getByRole("button", { name: "Due date" }))
-    await user.click(await screen.findByRole("button", { name: /next month/i }))
+    // The calendar opens on the invoice date's month; earlier days are disabled.
+    const calendar = await screen.findByRole("grid", {}, { timeout: 5000 })
+    expect(
+      within(calendar).getByRole("button", { name: /October 7(th)?, 2026/ })
+    ).toBeDisabled()
     await user.click(
-      await screen.findByRole("button", { name: /November 14(th)?, 2026/ })
+      within(calendar).getByRole("button", { name: /October 20(th)?, 2026/ })
     )
     expect(
       await screen.findByText(
-        "Due 14 Nov 2026 · 37-day terms (changed for this invoice)"
+        "Due 20 Oct 2026 · 12-day terms (changed for this invoice)"
       )
     ).toBeInTheDocument()
     await waitFor(() =>
       expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
-        content: { due_on: "2026-11-14" },
+        content: { due_on: "2026-10-20" },
       })
     )
     expect(lastDraftContent(calls)).not.toHaveProperty("payment_terms_days")
