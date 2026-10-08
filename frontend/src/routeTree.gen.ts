@@ -46,6 +46,7 @@ import { Route as AppPartiesPartyIdRouteImport } from './routes/_app/parties/$pa
 import { Route as AppQuotesIndexRouteImport } from './routes/_app/quotes/index'
 import { Route as AppQuotesWorkIdRouteImport } from './routes/_app/quotes/$workId'
 import { Route as AppQuotesNewRouteImport } from './routes/_app/quotes/new'
+import { Route as IBusinessIdInvoiceIdRouteImport } from './routes/i.$businessId.$invoiceId'
 import { Route as QuotesBusinessIdQuoteIdRouteImport } from './routes/quotes.$businessId.$quoteId'
 import { Route as AppInvoicesDraftsDraftIdRouteImport } from './routes/_app/invoices/drafts/$draftId'
 
@@ -233,6 +234,11 @@ const AppQuotesNewRoute = AppQuotesNewRouteImport.update({
   path: '/quotes/new',
   getParentRoute: () => AppRoute,
 } as any)
+const IBusinessIdInvoiceIdRoute = IBusinessIdInvoiceIdRouteImport.update({
+  id: '/i/$businessId/$invoiceId',
+  path: '/i/$businessId/$invoiceId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const QuotesBusinessIdQuoteIdRoute = QuotesBusinessIdQuoteIdRouteImport.update({
   id: '/quotes/$businessId/$quoteId',
   path: '/quotes/$businessId/$quoteId',
@@ -278,6 +284,7 @@ export interface FileRoutesByFullPath {
   '/parties/$partyId': typeof AppPartiesPartyIdRoute
   '/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/quotes/new': typeof AppQuotesNewRoute
+  '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/devices/': typeof AppDevicesIndexRoute
   '/invoices/': typeof AppInvoicesIndexRoute
@@ -318,6 +325,7 @@ export interface FileRoutesByTo {
   '/parties/$partyId': typeof AppPartiesPartyIdRoute
   '/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/quotes/new': typeof AppQuotesNewRoute
+  '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/devices': typeof AppDevicesIndexRoute
   '/invoices': typeof AppInvoicesIndexRoute
@@ -360,6 +368,7 @@ export interface FileRoutesById {
   '/_app/parties/$partyId': typeof AppPartiesPartyIdRoute
   '/_app/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/_app/quotes/new': typeof AppQuotesNewRoute
+  '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/_app/devices/': typeof AppDevicesIndexRoute
   '/_app/invoices/': typeof AppInvoicesIndexRoute
@@ -402,6 +411,7 @@ export interface FileRouteTypes {
     | '/parties/$partyId'
     | '/quotes/$workId'
     | '/quotes/new'
+    | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
     | '/devices/'
     | '/invoices/'
@@ -442,6 +452,7 @@ export interface FileRouteTypes {
     | '/parties/$partyId'
     | '/quotes/$workId'
     | '/quotes/new'
+    | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
     | '/devices'
     | '/invoices'
@@ -483,6 +494,7 @@ export interface FileRouteTypes {
     | '/_app/parties/$partyId'
     | '/_app/quotes/$workId'
     | '/_app/quotes/new'
+    | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
     | '/_app/devices/'
     | '/_app/invoices/'
@@ -500,6 +512,7 @@ export interface RootRouteChildren {
   ResetRoute: typeof ResetRoute
   SetupRoute: typeof SetupRoute
   SignupRoute: typeof SignupRoute
+  IBusinessIdInvoiceIdRoute: typeof IBusinessIdInvoiceIdRoute
   QuotesBusinessIdQuoteIdRoute: typeof QuotesBusinessIdQuoteIdRoute
 }
 
@@ -764,6 +777,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppQuotesNewRouteImport
       parentRoute: typeof AppRoute
     }
+    '/i/$businessId/$invoiceId': {
+      id: '/i/$businessId/$invoiceId'
+      path: '/i/$businessId/$invoiceId'
+      fullPath: '/i/$businessId/$invoiceId'
+      preLoaderRoute: typeof IBusinessIdInvoiceIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/quotes/$businessId/$quoteId': {
       id: '/quotes/$businessId/$quoteId'
       path: '/quotes/$businessId/$quoteId'
@@ -858,6 +878,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetRoute: ResetRoute,
   SetupRoute: SetupRoute,
   SignupRoute: SignupRoute,
+  IBusinessIdInvoiceIdRoute: IBusinessIdInvoiceIdRoute,
   QuotesBusinessIdQuoteIdRoute: QuotesBusinessIdQuoteIdRoute,
 }
 export const routeTree = rootRouteImport
