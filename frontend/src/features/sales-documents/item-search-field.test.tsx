@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import {
+  fetchDevicePage,
   fetchDevices,
   fetchProducts,
   fetchServices,
@@ -21,7 +22,30 @@ import type {
 import { ItemSearchField } from "./item-search-field"
 import { catalogItemTitle, itemSuggestions } from "./use-item-lookup"
 
+const cameraScan = vi.hoisted(() => ({ code: "" }))
+
+vi.mock("@/features/sell/identifier-camera-scanner", () => ({
+  IdentifierCameraScanner: ({
+    onScan,
+    onOpenChange,
+  }: {
+    onScan: (value: string) => void
+    onOpenChange: (open: boolean) => void
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onScan(cameraScan.code)
+        onOpenChange(false)
+      }}
+    >
+      Capture test barcode
+    </button>
+  ),
+}))
+
 vi.mock("@/lib/api", () => ({
+  fetchDevicePage: vi.fn(),
   fetchDevices: vi.fn(),
   fetchProducts: vi.fn(),
   fetchServices: vi.fn(),
@@ -57,7 +81,7 @@ const phone = {
   ...cable,
   id: "phone",
   sku: "PHONE-1",
-  barcode: null,
+  barcode: "0012345678001",
   name: "Phone 17",
   tracking_mode: "serialized",
 } as Variant
@@ -95,12 +119,30 @@ const device: DeviceView = {
   warranties: [],
 }
 
+function phoneUnit(id: string, imei: string, variantId = "phone"): DeviceView {
+  return {
+    ...device,
+    id,
+    variant_id: variantId,
+    location_name: "Main shop",
+    identifiers: [
+      {
+        id: `${id}-imei`,
+        identifier_type: "imei",
+        value: imei,
+        manufacturer_scope: null,
+      },
+    ],
+  }
+}
+
 beforeEach(() => {
   vi.mocked(fetchVariants).mockResolvedValue([cable, charger, phone])
   vi.mocked(fetchServices).mockResolvedValue([fitting] as never)
   vi.mocked(fetchProducts).mockResolvedValue([caseProduct])
   vi.mocked(resolvePrice).mockResolvedValue(price)
   vi.mocked(fetchDevices).mockResolvedValue([])
+  vi.mocked(fetchDevicePage).mockResolvedValue({ items: [], next_cursor: null })
   vi.mocked(fetchVariantByBarcode).mockRejectedValue(
     new ApiRequestError("Not found", 404, "not_found")
   )
@@ -133,7 +175,13 @@ describe("itemSuggestions", () => {
     expect(
       itemSuggestions("629100", [cable], []).map((item) => item.id)
     ).toEqual(["cable"])
-    expect(itemSuggestions("phone", [phone], [])).toEqual([])
+    expect(itemSuggestions("phone", [phone], [])).toEqual([
+      expect.objectContaining({
+        value: "device_model:phone",
+        kind: "device_model",
+        detail: "PHONE-1 · choose a unit",
+      }),
+    ])
     expect(itemSuggestions("screen", [], [fitting])[0]).toMatchObject({
       kind: "service",
       detail: "Service",
@@ -209,7 +257,7 @@ describe("ItemSearchField", () => {
     const { onResolved, input } = renderField(vi.fn(), ["device-1"])
     await user.type(input, "356000000000001{Enter}")
     expect(
-      await screen.findByText("Device already in cart")
+      await screen.findByText("This device is already on the document")
     ).toBeInTheDocument()
     expect(input).toHaveAttribute("aria-invalid", "true")
     expect(fetchVariantByBarcode).not.toHaveBeenCalled()
@@ -260,6 +308,133 @@ describe("ItemSearchField", () => {
         })
       )
     )
+  })
+
+  it("looks up and adds a camera scan like a keyboard scan", async () => {
+    vi.mocked(fetchVariantByBarcode).mockResolvedValue(cable)
+    cameraScan.code = "6291000000001"
+    const user = userEvent.setup()
+    const { onResolved } = renderField()
+    await user.click(screen.getByRole("button", { name: "Scan with camera" }))
+    await user.click(
+      screen.getByRole("button", { name: "Capture test barcode" })
+    )
+    await waitFor(() =>
+      expect(onResolved).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "variant", id: "cable" })
+      )
+    )
+    expect(fetchVariantByBarcode).toHaveBeenCalledWith("6291000000001")
+  })
+
+  it("keeps a failed camera scan in the field with the reason", async () => {
+    cameraScan.code = "0000000000000"
+    const user = userEvent.setup()
+    const { onResolved, input } = renderField()
+    await user.click(screen.getByRole("button", { name: "Scan with camera" }))
+    await user.click(
+      screen.getByRole("button", { name: "Capture test barcode" })
+    )
+    expect(
+      await screen.findByText("No item matches “0000000000000”")
+    ).toBeInTheDocument()
+    expect(input).toHaveValue("0000000000000")
+    expect(onResolved).not.toHaveBeenCalled()
+  })
+
+  it("opens a unit picker for a serialized model barcode and adds the chosen unit", async () => {
+    vi.mocked(fetchVariantByBarcode).mockResolvedValue(phone)
+    vi.mocked(fetchDevicePage)
+      .mockResolvedValueOnce({
+        items: [
+          phoneUnit("unit-1", "990000000000010"),
+          phoneUnit("other", "990000000000099", "tablet"),
+        ],
+        next_cursor: "next",
+      })
+      .mockResolvedValueOnce({
+        items: [phoneUnit("unit-2", "990000000000028")],
+        next_cursor: null,
+      })
+    const user = userEvent.setup()
+    const { onResolved, input } = renderField(vi.fn(), ["unit-1"])
+    await waitFor(() => expect(fetchVariants).toHaveBeenCalled())
+    await user.type(input, "0012345678001{Enter}")
+
+    const picker = await screen.findByRole("dialog", { name: "Choose a unit" })
+    expect(picker).toHaveTextContent("Phone 17 is sold by IMEI or serial")
+    const unit = await screen.findByRole("button", { name: /990000000000028/ })
+    expect(
+      screen.queryByRole("button", { name: /990000000000010/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /990000000000099/ })
+    ).not.toBeInTheDocument()
+    expect(fetchDevicePage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "available", cursor: "next" })
+    )
+    expect(screen.queryByText(/Device tab/)).not.toBeInTheDocument()
+
+    await user.click(unit)
+    await waitFor(() =>
+      expect(onResolved).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "device",
+          id: "unit-2",
+          variantId: "phone",
+          identifiers: ["990000000000028"],
+          resolvedPrice: price,
+        })
+      )
+    )
+    expect(input).toHaveValue("")
+    expect(
+      screen.queryByRole("dialog", { name: "Choose a unit" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("opens the unit picker from a model suggestion and explains an empty model", async () => {
+    const user = userEvent.setup()
+    const { onResolved, input } = renderField()
+    await waitFor(() => expect(fetchVariants).toHaveBeenCalled())
+    await user.type(input, "phone 17")
+    await user.click(await screen.findByRole("option", { name: /Phone 17/ }))
+    expect(
+      await screen.findByText("No Phone 17 units in stock")
+    ).toBeInTheDocument()
+    expect(onResolved).not.toHaveBeenCalled()
+  })
+
+  it("says when every available unit is already on the document", async () => {
+    vi.mocked(fetchDevicePage).mockResolvedValue({
+      items: [phoneUnit("unit-1", "990000000000010")],
+      next_cursor: null,
+    })
+    const user = userEvent.setup()
+    const { input } = renderField(vi.fn(), ["unit-1"])
+    await waitFor(() => expect(fetchVariants).toHaveBeenCalled())
+    await user.type(input, "PHONE-1{Enter}")
+    expect(
+      await screen.findByText("No other Phone 17 units in stock")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Every available unit is already on this document.")
+    ).toBeInTheDocument()
+  })
+
+  it("keeps typed text when the suggestion list closes", async () => {
+    const user = userEvent.setup()
+    const { input } = renderField()
+    await waitFor(() => expect(fetchVariants).toHaveBeenCalled())
+    await user.type(input, "usb")
+    expect(
+      await screen.findByRole("option", { name: /USB-C cable/ })
+    ).toBeInTheDocument()
+    await user.type(input, "zz")
+    await waitFor(() =>
+      expect(screen.queryByRole("option")).not.toBeInTheDocument()
+    )
+    expect(input).toHaveValue("usbzz")
   })
 
   it("explains when nothing matches", async () => {
