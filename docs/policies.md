@@ -39,6 +39,15 @@ Owner decisions of 8 October 2026 (round 2):
 - Any staff role may create a public link for a posted, unreversed sale invoice, valid for 1 to 90 days (default 30). The link shows the frozen issued invoice, its current outstanding amount and payment state, and offers the PDF in the business default style and paper. It never shows the internal memo, costs, journal or settlement detail. Only a hash of the secret is stored, so the link is shown once; a lost link is revoked and replaced. Revocation is permanent. Expired, revoked and reversed-invoice links stop working without revealing why. Views and PDF downloads are counted for the activity timeline.
 - Activity timelines are read-only views of existing facts. They show no costs or internal memos, and cashiers get no links to documents they may not open.
 
+## Invoice payment terms and line discounts
+
+Owner decisions of 8 October 2026 (round 2, lane R2-BC):
+
+- **Payment terms / due date override.** Any staff role may set either payment terms in days (0–3650) or an explicit due date (from the invoice's business date up to 3650 days later) on a direct customer invoice, overriding the customer's effective terms for that invoice only. It matters for on-account receivables but is allowed and frozen on any customer invoice. Walk-in sales and accepted-order fulfillment (whose accepted offer already carries terms) reject it. The receivable records provenance `invoice_override`; the override, its actor and the customer's effective terms it replaced are immutable and audited. Without an override, terms and frozen documents are unchanged.
+- **Per-line discounts.** Any staff role may give a discount on a direct invoice line (device, accessory or service) as an amount, or as a percent the server converts with half-away rounding at 2 decimals. It must be greater than zero and at most the line amount; no reason is required, but the actor and every discounted line are audited. A cashier still cannot change a saved unit price: the line discount is separate.
+- **Never stack with promotions.** Any line discount replaces automatic promotions for the whole invoice: promotions are not evaluated and no promotion review is required. A document manual discount may be combined with line discounts and is then allocated over the amounts left after line discounts. Without line discounts, the existing manual-discount rules below are unchanged (a manual discount that replaces a promotion still needs owner/accountant and a reason).
+- **Accounting.** Line discounts post like the manual discount: revenue at gross, the total of all discounts debited to contra-revenue discounts, so net revenue is gross minus discounts. Cost of sales and stock are unaffected. Each line's frozen net entitlement includes its discount, so returns and credit notes refund at most the discounted net.
+
 ## Credit
 
 - Exposure is positive posted open customer AR plus proposed new on-account amount. Never net supplier AP.
@@ -56,6 +65,7 @@ Owner decisions of 8 October 2026 (round 2):
 - One winning promotion per line: priority, then stable ID tie-break. No stacking.
 - Owner/accountant configure rules; cashier price-override authority does not expand.
 - Automatic promotions cannot coexist with manual document discounts. Owner/accountant may explicitly replace promotions with a manual discount and mandatory reason; cashier cannot. Preserve standalone manual-discount permissions.
+- Any staff per-line discount replaces automatic promotions for the whole invoice (round 2 decision above); promotions are then not evaluated.
 - Allocate new-document discounts proportionally over eligible gross lines using deterministic largest remainder; stable line order breaks cent ties.
 - A winning fixed-QAR promotion applies once per document, clamps to the aggregate gross of only the lines it wins, then allocates across those lines. Percentage promotions remain line-based.
 - Snapshot each line's net entitlement. Partial fulfillment/returns allocate remaining entitlement by remaining stock quantity; final movement exhausts residual cents.

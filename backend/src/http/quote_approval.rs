@@ -845,6 +845,7 @@ fn render_quote_snapshot(
                         .clone()
                         .unwrap_or_else(|| line.unit_price.clone()),
                     amount: line.net_amount.clone().ok_or_else(AppError::internal)?,
+                    discount: None,
                 })
             })
             .collect::<Result<Vec<_>, AppError>>()?,

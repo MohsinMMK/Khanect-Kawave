@@ -48,6 +48,10 @@ export type RenderDocument = {
     gross_amount: string
     net_amount: string | null
     identity: RenderLineIdentity
+    /** Frozen staff line discount (0081), included in `net_amount`. */
+    line_discount_amount?: string
+    /** Present when the line discount was entered as a percent. */
+    line_discount_percent?: string
   }[]
   amounts: { subtotal: string; discount: string; tax: string; total: string }
   original_on_account: string

@@ -17,8 +17,8 @@ use crate::domain::daily_money::{
     reconciliation, update_expense_category,
 };
 use crate::domain::devices::{
-    DeviceView, IdentifierCorrection, WriteOffRequest, correct_identifier, get_device,
-    list_device_page, list_devices, release_hold, write_off,
+    DeviceFilter, DeviceView, IdentifierCorrection, WriteOffRequest, correct_identifier,
+    get_device, list_device_page_filtered, list_devices_filtered, release_hold, write_off,
 };
 use crate::domain::home_summary::home_summary;
 use crate::domain::invoice_drafts::{DraftLinkedSale, DraftPostingLink};
@@ -129,6 +129,7 @@ pub struct DeviceQuery {
     pub imei: Option<String>,
     pub serial: Option<String>,
     pub status: Option<String>,
+    pub variant_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -136,8 +137,19 @@ pub struct DevicePageQuery {
     pub imei: Option<String>,
     pub serial: Option<String>,
     pub status: Option<String>,
+    pub variant_id: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<i64>,
+}
+
+/// Optional exact model filter for the editors' unit picker.
+fn device_variant_filter(value: Option<&str>) -> Result<Option<&str>, AppError> {
+    match value {
+        Some(id) if id.is_empty() || id.len() > 128 || id.chars().any(char::is_control) => {
+            Err(AppError::validation("invalid variant_id"))
+        }
+        other => Ok(other),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -531,11 +543,14 @@ pub async fn devices(
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     let pool = &__tenant_pool;
-    let rows = list_devices(
+    let rows = list_devices_filtered(
         pool,
-        query.imei.as_deref(),
-        query.serial.as_deref(),
-        query.status.as_deref(),
+        DeviceFilter {
+            imei: query.imei.as_deref(),
+            serial: query.serial.as_deref(),
+            status: query.status.as_deref(),
+            variant_id: device_variant_filter(query.variant_id.as_deref())?,
+        },
     )
     .await?;
     let rows: Vec<DeviceView> = rows
@@ -563,11 +578,14 @@ pub async fn devices_page(
     {
         return Err(AppError::validation("invalid device cursor"));
     }
-    let mut page = list_device_page(
+    let mut page = list_device_page_filtered(
         &__tenant_pool,
-        query.imei.as_deref(),
-        query.serial.as_deref(),
-        query.status.as_deref(),
+        DeviceFilter {
+            imei: query.imei.as_deref(),
+            serial: query.serial.as_deref(),
+            status: query.status.as_deref(),
+            variant_id: device_variant_filter(query.variant_id.as_deref())?,
+        },
         query.cursor.as_deref(),
         limit,
     )

@@ -61,6 +61,8 @@ TanStack Query manages server state; mutations invalidate relevant queries. Loca
 5. Commit document, journal, stock effects, subledger, immutable snapshots and audit atomically.
 6. Return the committed result. UI refreshes affected server state.
 
+Sale discounts (automatic promotions, the document manual discount and staff per-line discounts, which replace promotions for the whole invoice) never net revenue lines: revenue posts at gross, one contra-revenue debit carries the total discount, and each line's frozen net entitlement records its share for returns and credit notes. A staff payment-terms override on a direct invoice changes only that invoice's receivable due facts (`invoice_override` provenance) and frozen terms.
+
 Draft purchase orders, sales work, invoice drafts, counts and previews do not post accounting. An invoice draft is syntax-validated working state (no catalog, party or price lookup and no business lock) that carries no authority: `POST /api/sales` fully revalidates the submitted sale, and a linked draft is locked after idempotency replay and consumed by version CAS in the same transaction as the posting, so a failed post leaves it open. Order acceptance does not reserve stock: reservation is a separate explicit action. Fulfillment posts a sale; linked returns do not reopen order demand.
 
 ## Data invariants

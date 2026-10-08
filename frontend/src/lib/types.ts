@@ -705,6 +705,10 @@ export type PricingSnapshot = {
   discount_entitlement?: string | null
   net_entitlement?: string | null
   manual_discount_replacement_reason?: string | null
+  /** Staff line discount (0081), already part of `discount_entitlement`. */
+  line_discount_amount?: string | null
+  /** Present when the line discount was entered as a percent. */
+  line_discount_percent?: string | null
 }
 
 export type Product = {
@@ -1128,6 +1132,53 @@ export type SaleLineInput = {
   quantity?: string | null
   unit_price: string
   pack_version_id?: string | null
+  /**
+   * Staff line discount on a direct invoice line (0081): money > 0 and at
+   * most the line amount, or a percent (0 < p ≤ 100, two decimals) the server
+   * converts. Never both. Any line discount replaces automatic promotions
+   * for the whole invoice; omit when there is none.
+   */
+  discount_amount?: string
+  discount_percent?: string
+}
+
+/**
+ * Optional staff payment-terms override on `POST /api/sales` (0081): either
+ * `payment_terms_days` (0–3650) or `due_on` (`YYYY-MM-DD`, from the invoice
+ * date up to 3650 days later), never both. Customer invoices only; rejected
+ * for walk-in sales and accepted-order fulfillment.
+ */
+export type SalePaymentTermsOverride = {
+  payment_terms_days?: number
+  due_on?: string
+}
+
+export type PromotionPreviewRequest = {
+  party_id?: string | null
+  lines: {
+    item_kind: "variant" | "service"
+    item_id: string
+    gross: string
+    /** Intended staff line discount; any positive one disables promotions. */
+    discount_amount?: string | null
+    discount_percent?: string | null
+  }[]
+  /** Intended document manual discount (owner/accountant replacement). */
+  manual_discount_amount?: string | null
+}
+
+/**
+ * `discount`/`net`/`token` always describe what the active promotions would
+ * give. `promotions_applied` is false when a staff discount replaces them.
+ * The 0081 server always sends both flags; they are optional here so
+ * existing callers and mocks stay valid (treat a missing flag as applied).
+ */
+export type PromotionPreview = {
+  discount: string
+  net: string
+  token: string
+  promotions_applied?: boolean
+  promotions_replaced_by?: "line_discount" | "manual_discount" | null
 }
 
 export type CashSessionView = {
@@ -1198,7 +1249,11 @@ export type DueQueueRow = {
   due_on: string | null
   due_status: "overdue" | "due_today" | "upcoming" | "unavailable"
   payment_terms_days_snapshot: number | null
-  payment_terms_snapshot_source: "captured_at_posting" | "legacy_unknown"
+  payment_terms_snapshot_source:
+    | "captured_at_posting"
+    | "legacy_unknown"
+    | "accepted_quote_revision"
+    | "invoice_override"
   original_amount: string
   open_amount: string
 }

@@ -195,6 +195,14 @@ pub struct PricingSnapshot {
     pub net_entitlement: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manual_discount_replacement_reason: Option<String>,
+    /// Staff per-line discount on a direct invoice line (0081), already part of
+    /// `discount_entitlement`. Omitted when the line had none, so earlier
+    /// snapshots and digests are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_discount_amount: Option<String>,
+    /// The percent staff entered when the line discount was given as a percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_discount_percent: Option<String>,
 }
 
 fn require_name<'a>(value: &'a str, field: &str) -> Result<&'a str, AppError> {
@@ -698,6 +706,8 @@ pub fn snapshot_for_price(resolved: &ResolvedPrice, final_price: Decimal) -> Pri
         discount_entitlement: None,
         net_entitlement: None,
         manual_discount_replacement_reason: None,
+        line_discount_amount: None,
+        line_discount_percent: None,
     }
 }
 

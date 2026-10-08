@@ -35,6 +35,7 @@ pub(super) fn fixture() -> RenderSnapshot {
             quantity: "1.2500".into(),
             unit_price: "17.31".into(),
             amount: "20.01".into(),
+            discount: None,
         }],
         totals: vec![
             DisplayFact {

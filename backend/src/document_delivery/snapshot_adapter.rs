@@ -157,6 +157,12 @@ pub fn from_render_document(
                     .net_amount
                     .clone()
                     .unwrap_or_else(|| line.gross_amount.clone()),
+                discount: line.line_discount_amount.as_ref().map(|amount| {
+                    match &line.line_discount_percent {
+                        Some(percent) => format!("{amount} ({percent}%)"),
+                        None => amount.clone(),
+                    }
+                }),
             }
         })
         .collect();

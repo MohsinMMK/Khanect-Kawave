@@ -15,6 +15,8 @@ pub mod snapshot_adapter;
 pub mod transport;
 
 #[cfg(test)]
+mod line_discount_tests;
+#[cfg(test)]
 mod live_tests;
 #[cfg(test)]
 mod presentation_tests;

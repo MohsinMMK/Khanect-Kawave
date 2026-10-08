@@ -206,6 +206,8 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
                 pack_version_id: None,
 
                 line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
             }],
             settlements: vec![
                 SettlementInput {
@@ -221,6 +223,8 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
                     cash_session_id: None,
                 },
             ],
+            due_on: None,
+            payment_terms_days: None,
         },
     )
     .await
@@ -367,6 +371,8 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
                 pack_version_id: None,
 
                 line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
             }],
             settlements: vec![SettlementInput {
                 method: "card_terminal".into(),
@@ -374,6 +380,8 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
                 terminal_reference: Some("phase8-race-terminal".into()),
                 cash_session_id: None,
             }],
+            due_on: None,
+            payment_terms_days: None,
         },
     )
     .await

@@ -53,22 +53,71 @@ pub struct DevicePage {
     pub next_cursor: Option<String>,
 }
 
+/// Legacy positional form kept for existing callers and tests.
+#[cfg_attr(not(test), allow(dead_code))]
 pub async fn list_devices(
     pool: &PgPool,
     imei: Option<&str>,
     serial: Option<&str>,
     status: Option<&str>,
 ) -> Result<Vec<DeviceView>, AppError> {
-    Ok(list_device_page(pool, imei, serial, status, None, 200)
+    list_devices_filtered(
+        pool,
+        DeviceFilter {
+            imei,
+            serial,
+            status,
+            variant_id: None,
+        },
+    )
+    .await
+}
+
+/// Exact optional filters applied before paging. `variant_id` lets the invoice
+/// and quote editors list one serialized model's units directly.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DeviceFilter<'a> {
+    pub imei: Option<&'a str>,
+    pub serial: Option<&'a str>,
+    pub status: Option<&'a str>,
+    pub variant_id: Option<&'a str>,
+}
+
+pub async fn list_devices_filtered(
+    pool: &PgPool,
+    filter: DeviceFilter<'_>,
+) -> Result<Vec<DeviceView>, AppError> {
+    Ok(list_device_page_filtered(pool, filter, None, 200)
         .await?
         .items)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub async fn list_device_page(
     pool: &PgPool,
     imei: Option<&str>,
     serial: Option<&str>,
     status: Option<&str>,
+    cursor: Option<&str>,
+    limit: i64,
+) -> Result<DevicePage, AppError> {
+    list_device_page_filtered(
+        pool,
+        DeviceFilter {
+            imei,
+            serial,
+            status,
+            variant_id: None,
+        },
+        cursor,
+        limit,
+    )
+    .await
+}
+
+pub async fn list_device_page_filtered(
+    pool: &PgPool,
+    filter: DeviceFilter<'_>,
     cursor: Option<&str>,
     limit: i64,
 ) -> Result<DevicePage, AppError> {
@@ -88,14 +137,16 @@ pub async fn list_device_page(
                ))
            AND ($3::text IS NULL OR d.status = $3)
            AND ($4::text IS NULL OR d.id > $4)
+           AND ($6::text IS NULL OR d.variant_id = $6)
          ORDER BY d.id
          LIMIT $5",
     )
-    .bind(imei)
-    .bind(serial)
-    .bind(status)
+    .bind(filter.imei)
+    .bind(filter.serial)
+    .bind(filter.status)
     .bind(cursor)
     .bind(limit + 1)
+    .bind(filter.variant_id)
     .fetch_all(pool)
     .await?;
     let has_more = rows.len() as i64 > limit;

@@ -131,8 +131,12 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 unit_price: "0.01".into(),
                 pack_version_id: None,
                 line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
             }],
             settlements: on_account("0.03"),
+            due_on: None,
+            payment_terms_days: None,
         };
         let hash = crate::domain::ledger::hash_payload(&serde_json::to_value(&request).unwrap());
         let mut tx = pool.begin().await.unwrap();
@@ -423,8 +427,12 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 pack_version_id: None,
 
                 line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
             }],
             settlements: on_account("15.00"),
+            due_on: None,
+            payment_terms_days: None,
         },
     )
     .await
@@ -973,8 +981,12 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 pack_version_id: Some(pack.id.clone()),
 
                 line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
             }],
             settlements: on_account("66.67"),
+            due_on: None,
+            payment_terms_days: None,
         },
     )
     .await
@@ -1020,8 +1032,12 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 pack_version_id: Some(pack.id.clone()),
 
                 line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
             }],
             settlements: on_account("200.01"),
+            due_on: None,
+            payment_terms_days: None,
         },
     )
     .await
@@ -1062,8 +1078,12 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 pack_version_id: Some(pack.id.clone()),
 
                 line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
             }],
             settlements: on_account("200.01"),
+            due_on: None,
+            payment_terms_days: None,
         },
     )
     .await
@@ -1213,8 +1233,12 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 pack_version_id: Some(pack.id.clone()),
 
                 line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
             }],
             settlements: on_account("66.67"),
+            due_on: None,
+            payment_terms_days: None,
         },
     )
     .await

@@ -25,6 +25,8 @@ fn public_contract_drops_internal_fields_and_preserves_unknown_net() {
         gross_amount: "0.01".into(),
         net_amount: None,
         identity,
+        line_discount_amount: None,
+        line_discount_percent: None,
     };
     let json = serde_json::to_value(line).unwrap();
     assert!(json["net_amount"].is_null());
@@ -184,6 +186,8 @@ fn request(key: &str) -> SaleRequest {
             unit_price: "0.01".into(),
             pack_version_id: None,
             line_amount_override: None,
+            discount_amount: None,
+            discount_percent: None,
         }],
         settlements: vec![SettlementInput {
             method: "on_account".into(),
@@ -191,6 +195,8 @@ fn request(key: &str) -> SaleRequest {
             terminal_reference: None,
             cash_session_id: None,
         }],
+        due_on: None,
+        payment_terms_days: None,
     }
 }
 

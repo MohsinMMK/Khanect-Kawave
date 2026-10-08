@@ -218,6 +218,37 @@ pub async fn insert_entry_with_accepted_terms(
     .await
 }
 
+/// Staff override of the customer's effective terms on one direct invoice
+/// (0081). The due date derives from this invoice's business date exactly as
+/// for captured policy terms; provenance records that staff chose it.
+pub async fn insert_entry_with_invoice_override(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: &str,
+    document_id: &str,
+    journal_id: &str,
+    amount: Decimal,
+    payment_terms_days: i32,
+) -> Result<String, AppError> {
+    if amount <= Decimal::ZERO || !(0..=3650).contains(&payment_terms_days) {
+        return Err(AppError::validation(
+            "invoice terms override requires a positive receivable and 0 to 3650 days",
+        ));
+    }
+    insert_entry_snapshot(
+        tx,
+        party_id,
+        "receivable",
+        document_id,
+        journal_id,
+        amount,
+        EntryTermsSnapshot {
+            days: Some(payment_terms_days),
+            source: Some("invoice_override"),
+        },
+    )
+    .await
+}
+
 struct EntryTermsSnapshot {
     days: Option<i32>,
     source: Option<&'static str>,
