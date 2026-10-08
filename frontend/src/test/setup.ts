@@ -46,6 +46,48 @@ if (!window.matchMedia) {
     }) as MediaQueryList
 }
 
+// Node's BroadcastChannel reaches every worker thread in the process, so a
+// login/logout notice from one parallel test file would re-check the session
+// in another. Keep channel delivery inside the current test file.
+const fileChannels = new Map<string, Set<FileLocalBroadcastChannel>>()
+class FileLocalBroadcastChannel extends EventTarget {
+  readonly name: string
+  onmessage: ((event: MessageEvent) => void) | null = null
+  onmessageerror: ((event: MessageEvent) => void) | null = null
+  private closed = false
+  constructor(name: string) {
+    super()
+    this.name = String(name)
+    const peers = fileChannels.get(this.name) ?? new Set()
+    peers.add(this)
+    fileChannels.set(this.name, peers)
+  }
+  postMessage(message: unknown) {
+    if (this.closed)
+      throw new DOMException("Channel is closed", "InvalidStateError")
+    for (const peer of fileChannels.get(this.name) ?? []) {
+      if (peer === this) continue
+      setTimeout(() => {
+        if (peer.closed) return
+        const event = new MessageEvent("message", {
+          data: structuredClone(message),
+        })
+        peer.onmessage?.(event)
+        peer.dispatchEvent(event)
+      }, 0)
+    }
+  }
+  close() {
+    this.closed = true
+    fileChannels.get(this.name)?.delete(this)
+  }
+}
+Object.defineProperty(globalThis, "BroadcastChannel", {
+  configurable: true,
+  writable: true,
+  value: FileLocalBroadcastChannel,
+})
+
 afterEach(() => {
   cleanup()
 })

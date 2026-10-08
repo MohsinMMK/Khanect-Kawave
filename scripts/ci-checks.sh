@@ -20,8 +20,8 @@ case "$1" in
     pnpm run lint
     pnpm run design:lint
     pnpm exec vp fmt --check
-    # Parallel test files. The timing-sensitive Sell suite drops clicks when it
-    # shares a worker pool, so it runs in its own process alongside the rest.
+    # Parallel test files. The long Sell suite starts at once in its own
+    # process beside the rest, which finishes sooner than one shared pool.
     sell_suite=src/features/sell/sell-workspace.test.tsx
     pnpm exec vp test --run "$sell_suite" &
     sell_pid=$!

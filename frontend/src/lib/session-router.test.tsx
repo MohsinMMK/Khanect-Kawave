@@ -16,7 +16,6 @@ import type { AuthUser } from "./types"
 import { routeTree } from "@/routeTree.gen"
 import { Route as MoneyRoute } from "@/routes/_app/money"
 import { Route as LoginRoute } from "@/routes/login"
-import { openUntil } from "@/test/open-popup"
 
 const staff: AuthUser = {
   id: "old-staff",
@@ -132,26 +131,10 @@ it("re-reads retired Me through real logout, auth query and login guard without 
     const user = userEvent.setup()
     const initialEpoch = sessionRuntime.getSnapshot().epoch
     deferMe = true
-    // A menu item click can be dropped while the popup is still mounting under
-    // parallel load; retry only while no logout request has been sent.
-    const logoutCalls = () =>
-      fetchMock.mock.calls.filter(([path]) => path === "/api/auth/logout")
-        .length
-    for (let attempt = 1; logoutCalls() === 0 && attempt <= 4; attempt += 1) {
-      await user.click(
-        await openUntil(
-          user,
-          () =>
-            screen.findByRole("button", {
-              name: "Account menu for gate_staff",
-            }),
-          () => screen.queryByRole("button", { name: "Sign out" })
-        )
-      )
-      await waitFor(() => expect(logoutCalls()).toBe(1), {
-        timeout: 1500,
-      }).catch(() => undefined)
-    }
+    await user.click(
+      await screen.findByRole("button", { name: "Account menu for gate_staff" })
+    )
+    await user.click(await screen.findByRole("button", { name: "Sign out" }))
     await waitFor(() => expect(retiredReads).toHaveLength(1))
     expect(sessionRuntime.getSnapshot().epoch).toBe(initialEpoch + 1)
     expect(sessionRuntime.getSnapshot().user).toBeNull()

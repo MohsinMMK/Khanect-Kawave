@@ -68,13 +68,34 @@ PYFLAGS
   exit 0
 fi
 
-if [[ "$verification_mode" == full ]]; then require_renderer; fi
-bash "$repository_root/scripts/ci-checks.sh" backend
 if [[ "$verification_mode" == full ]]; then
+  require_renderer
+  bash "$repository_root/scripts/ci-checks.sh" backend
   (cd "$repository_root/backend" && cargo audit && cargo test --locked -- --ignored --test-threads=1)
-fi
-bash "$repository_root/scripts/ci-checks.sh" frontend
-if [[ "$verification_mode" == full ]]; then
+  bash "$repository_root/scripts/ci-checks.sh" frontend
   (cd "$repository_root/frontend" && pnpm audit --json)
+  bash "$repository_root/scripts/ci-checks.sh" python
+  exit 0
 fi
-bash "$repository_root/scripts/ci-checks.sh" python
+
+# Quick mode: the lanes are independent, so the short backend and Python lanes
+# run beside the longer frontend lane. Their output is buffered and printed whole.
+lane_logs="$(mktemp -d "${TMPDIR:-/tmp}/kawave-lanes.XXXXXX")"
+trap 'rm -rf "$lane_logs"' EXIT
+bash "$repository_root/scripts/ci-checks.sh" backend > "$lane_logs/backend" 2>&1 &
+backend_pid=$!
+bash "$repository_root/scripts/ci-checks.sh" python > "$lane_logs/python" 2>&1 &
+python_pid=$!
+frontend_status=0
+bash "$repository_root/scripts/ci-checks.sh" frontend || frontend_status=$?
+backend_status=0
+wait "$backend_pid" || backend_status=$?
+python_status=0
+wait "$python_pid" || python_status=$?
+for lane in backend python; do
+  printf '\n==> %s lane\n' "$lane"
+  cat "$lane_logs/$lane"
+done
+printf '\nLanes: frontend=%s backend=%s python=%s (0 = passed)\n' \
+  "$frontend_status" "$backend_status" "$python_status"
+if (( frontend_status != 0 || backend_status != 0 || python_status != 0 )); then exit 1; fi

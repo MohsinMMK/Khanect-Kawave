@@ -281,7 +281,7 @@ class LocalCommandTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(marker.exists())
 
-    def test_quick_full_order_and_first_failure_stop(self):
+    def test_quick_lanes_concurrent_full_order_and_first_failure_stop(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "scripts").mkdir()
@@ -306,7 +306,9 @@ class LocalCommandTests(unittest.TestCase):
             quick = subprocess.run(["bash", str(script)], env=env, capture_output=True)
             self.assertEqual(quick.returncode, 0)
             quick_commands = log.read_text().splitlines()
-            self.assertEqual(quick_commands[:3], ["cargo fmt --all -- --check", "cargo clippy --locked --all-targets -- -D warnings", "cargo test --locked"])
+            # Quick lanes run concurrently; each lane keeps its own order.
+            self.assertEqual([command for command in quick_commands if command.startswith("cargo")],
+                             ["cargo fmt --all -- --check", "cargo clippy --locked --all-targets -- -D warnings", "cargo test --locked"])
             self.assertIn("pnpm run typecheck", quick_commands)
             self.assertIn("pnpm run build", quick_commands)
             self.assertFalse(any("audit" in command or "--ignored" in command for command in quick_commands))
@@ -320,7 +322,16 @@ class LocalCommandTests(unittest.TestCase):
             log.unlink()
             env["CI_FAIL_COMMAND"] = "clippy --locked --all-targets -- -D warnings"
             failed = subprocess.run(["bash", str(script)], env=env, capture_output=True)
-            self.assertEqual(failed.returncode, 9)
+            self.assertEqual(failed.returncode, 1)
+            failed_commands = log.read_text().splitlines()
+            # The failing lane stops at its first failure; the other lanes still report.
+            self.assertEqual([command for command in failed_commands if command.startswith("cargo")],
+                             ["cargo fmt --all -- --check", "cargo clippy --locked --all-targets -- -D warnings"])
+            self.assertIn("pnpm run build", failed_commands)
+            self.assertIn(b"backend=9", failed.stdout)
+            log.unlink()
+            failed_full = subprocess.run(["bash", str(script), "full"], env=env, capture_output=True)
+            self.assertEqual(failed_full.returncode, 9)
             self.assertEqual(len(log.read_text().splitlines()), 2)
 
     def test_help_bad_arguments_and_renderer_preflight_do_not_start_checks(self):
