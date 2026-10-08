@@ -13,6 +13,14 @@ These are binding approved rules, not a feature wish list or production certific
 - Never use or migrate protected PostgreSQL 5433, load/change `backend/.env` for newer-code testing, or disturb existing services on 5173/8080. Use owned disposable databases and alternate ports. Do not modify Git history/staging without permission.
 - Implementation, automated tests, independent review, browser acceptance, hardware checks and production approval are distinct claims.
 
+## Invoice drafts, presentation and quote decline
+
+Owner decisions of 8 October 2026:
+
+- Invoice drafts are server-saved, non-posting and carry no authority. Owner and accountant see and edit every open draft; a cashier sees and edits only drafts they created. Drafts are discarded, never deleted. Posting fully revalidates the submitted sale and consumes the draft atomically; a failed post leaves it open.
+- A direct invoice may carry an optional customer reference (PO) and customer-visible notes. They are frozen into the issued invoice and shown on its PDF. The memo stays internal.
+- A customer may decline a pending quotation from their link with an optional reason. The decline is immutable evidence; the quotation stays issued until staff revise or cancel it. The reason is visible to staff only.
+
 ## Credit
 
 - Exposure is positive posted open customer AR plus proposed new on-account amount. Never net supplier AP.

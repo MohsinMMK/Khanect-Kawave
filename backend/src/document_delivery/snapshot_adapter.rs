@@ -95,6 +95,21 @@ pub fn from_render_document(
             value: offer.quote_id.clone(),
         });
     }
+    // Frozen customer-visible presentation (0077); internal memo never appears.
+    if let Some(presentation) = &document.presentation {
+        if let Some(value) = &presentation.customer_reference {
+            references.push(DisplayFact {
+                label: "Customer reference".into(),
+                value: value.clone(),
+            });
+        }
+        if let Some(value) = &presentation.customer_notes {
+            references.push(DisplayFact {
+                label: "Notes".into(),
+                value: value.clone(),
+            });
+        }
+    }
     let lines = document
         .lines
         .iter()

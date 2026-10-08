@@ -185,6 +185,8 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
         &owner_id,
         true,
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: "phase8-real-sale".into(),
             period_id: period.id.clone(),
             party_id: None,
@@ -344,6 +346,8 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
         &owner_id,
         true,
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: "phase8-reversal-race-sale".into(),
             period_id: period.id.clone(),
             party_id: None,

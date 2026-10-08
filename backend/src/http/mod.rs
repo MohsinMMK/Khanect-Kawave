@@ -21,6 +21,7 @@ pub(crate) mod document_delivery;
 mod fulfillment;
 mod health;
 mod inventory;
+mod invoice_drafts;
 mod journals;
 mod locations;
 mod lots;
@@ -308,6 +309,14 @@ pub(crate) fn router_with_document_dependencies(
             axum::routing::put(reorder::upsert).delete(reorder::delete),
         )
         .route("/api/sales", post(business::create_sale))
+        .route("/api/invoice-drafts", post(invoice_drafts::create))
+        .route("/api/invoice-drafts/page", get(invoice_drafts::page))
+        .route(
+            "/api/invoice-drafts/{id}",
+            get(invoice_drafts::get)
+                .put(invoice_drafts::update)
+                .delete(invoice_drafts::discard),
+        )
         .route(
             "/api/sales-work",
             get(sales_work::list).post(sales_work::create),

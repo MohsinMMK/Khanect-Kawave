@@ -725,6 +725,63 @@ fn accepted_offer_terms_reference_and_business_binding_are_preserved() {
 }
 
 #[test]
+fn sale_presentation_reference_and_notes_reach_the_detailed_invoice() {
+    use crate::domain::ledger::document_snapshot::{RenderDocument, RenderPresentation};
+    let mut document: RenderDocument =
+        serde_json::from_str(include_str!("fixtures/render_document_v1.json")).unwrap();
+    let original =
+        super::snapshot_adapter::from_render_document("business_alpha", &document).unwrap();
+    assert!(
+        !original
+            .references
+            .iter()
+            .any(|fact| fact.label == "Customer reference" || fact.label == "Notes")
+    );
+    document.presentation = Some(RenderPresentation {
+        customer_reference: Some("PO<&>-77".into()),
+        customer_notes: Some("Deliver to gate 2.\nملاحظة".into()),
+    });
+    let snapshot =
+        super::snapshot_adapter::from_render_document("business_alpha", &document).unwrap();
+    assert_eq!(snapshot.totals, original.totals);
+    assert_ne!(snapshot.snapshot_checksum, original.snapshot_checksum);
+    assert!(
+        snapshot
+            .references
+            .iter()
+            .any(|fact| fact.label == "Customer reference" && fact.value == "PO<&>-77")
+    );
+    assert!(
+        snapshot
+            .references
+            .iter()
+            .any(|fact| fact.label == "Notes" && fact.value == "Deliver to gate 2.\nملاحظة")
+    );
+    let detailed = render_html(
+        &snapshot,
+        &ArtifactSelection {
+            template: Template::Detailed,
+            ..selection()
+        },
+    )
+    .unwrap();
+    assert!(detailed.contains("PO&lt;&amp;&gt;-77"));
+    assert!(detailed.contains("Deliver to gate 2.\nملاحظة"));
+    document.presentation = Some(RenderPresentation {
+        customer_reference: None,
+        customer_notes: Some("Only notes".into()),
+    });
+    let notes_only =
+        super::snapshot_adapter::from_render_document("business_alpha", &document).unwrap();
+    assert!(
+        !notes_only
+            .references
+            .iter()
+            .any(|fact| fact.label == "Customer reference")
+    );
+}
+
+#[test]
 fn quotation_templates_keep_identity_terms_validity_and_reference() {
     let mut snapshot = fixture();
     snapshot.document_label = "Quotation".into();

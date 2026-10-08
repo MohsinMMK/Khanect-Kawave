@@ -15,6 +15,7 @@ pub mod daily_money;
 pub mod devices;
 pub mod fulfillment;
 pub mod home_summary;
+pub mod invoice_drafts;
 pub mod ledger;
 pub mod locations;
 pub mod lots;

@@ -90,12 +90,55 @@ pub struct DocumentSummary {
     pub transaction_date_source: Option<String>,
     pub transaction_sequence: Option<i64>,
     pub search_text: String,
+    /// Current open receivable (`subledger_entries.open_amount` sum) for sales;
+    /// `None` for every other document type. Live state, not a posting fact.
+    pub outstanding_amount: Option<String>,
+    /// Earliest receivable due date for an on-account sale; otherwise `None`.
+    pub due_on: Option<chrono::NaiveDate>,
+    /// `paid | partially_paid | unpaid | overdue | not_applicable`; see
+    /// [`derive_payment_state`].
+    pub payment_state: String,
+    /// A posted reversal document references this document.
+    pub reversed: bool,
+    /// At least one posted sale return references this sale.
+    pub has_returns: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct DocumentPage {
     pub rows: Vec<DocumentSummary>,
     pub has_more: bool,
+    /// Asia/Qatar business date used to classify `overdue` rows on this page.
+    pub business_date: chrono::NaiveDate,
+}
+
+/// Register payment state for a sale row. Reversal zeroes the original
+/// receivable open amount, so the reversal check must run before `paid`.
+/// "Paid" means the receivable is settled (receipts, deposits, credit notes,
+/// returns or trade-in offsets), not proof that cash was collected.
+pub fn derive_payment_state(
+    doc_type: &str,
+    reversed: bool,
+    total: Decimal,
+    receivable_entries: i64,
+    receivable_open: Decimal,
+    due_on: Option<chrono::NaiveDate>,
+    business_date: chrono::NaiveDate,
+) -> &'static str {
+    if doc_type != "sale" || reversed || total == Decimal::ZERO {
+        return "not_applicable";
+    }
+    if receivable_entries == 0 || receivable_open <= Decimal::ZERO {
+        return "paid";
+    }
+    if due_on.is_some_and(|due| due < business_date) {
+        return "overdue";
+    }
+    if receivable_open >= total {
+        "unpaid"
+    } else {
+        "partially_paid"
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1161,7 +1204,11 @@ pub async fn list_documents(
     pool: &sqlx::PgPool,
     doc_type: Option<&str>,
 ) -> Result<Vec<DocumentSummary>, AppError> {
-    list_documents_page(pool, doc_type, None, false, 200, 0, None, None, None, false).await
+    Ok(
+        list_documents_page(pool, doc_type, None, false, 200, 0, None, None, None, false)
+            .await?
+            .0,
+    )
 }
 
 pub async fn list_document_register_page(
@@ -1204,7 +1251,7 @@ pub async fn list_document_register_page(
     if date_from.zip(date_to).is_some_and(|(from, to)| from > to) {
         return Err(AppError::validation("date_from must not exceed date_to"));
     }
-    let mut rows = list_documents_page(
+    let (mut rows, business_date) = list_documents_page(
         pool,
         Some(scope),
         None,
@@ -1219,7 +1266,11 @@ pub async fn list_document_register_page(
     .await?;
     let has_more = rows.len() > limit as usize;
     rows.truncate(limit as usize);
-    Ok(DocumentPage { rows, has_more })
+    Ok(DocumentPage {
+        rows,
+        has_more,
+        business_date,
+    })
 }
 
 pub async fn list_party_documents(
@@ -1229,7 +1280,7 @@ pub async fn list_party_documents(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<DocumentSummary>, AppError> {
-    list_documents_page(
+    Ok(list_documents_page(
         pool,
         None,
         Some(party_id),
@@ -1241,7 +1292,8 @@ pub async fn list_party_documents(
         None,
         false,
     )
-    .await
+    .await?
+    .0)
 }
 
 async fn list_documents_page(
@@ -1255,7 +1307,12 @@ async fn list_documents_page(
     date_from: Option<chrono::NaiveDate>,
     date_to: Option<chrono::NaiveDate>,
     oldest_first: bool,
-) -> Result<Vec<DocumentSummary>, AppError> {
+) -> Result<(Vec<DocumentSummary>, chrono::NaiveDate), AppError> {
+    // One business date per page so every row is classified consistently.
+    let business_date: chrono::NaiveDate =
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date")
+            .fetch_one(pool)
+            .await?;
     let rows = sqlx::query(
         "SELECT d.id, d.doc_type, d.status, d.doc_number, d.party_id,
                 COALESCE(i.customer->>'name',p.display_name) AS party_name,
@@ -1324,7 +1381,18 @@ async fn list_documents_page(
                         ) tokens
                         WHERE token IS NOT NULL AND token <> ''
                     ) deduped
-                ), '') AS search_text
+                ), '') AS search_text,
+                ar.ar_open, ar.ar_due_on, ar.ar_entries,
+                (d.status = 'reversed' OR EXISTS (
+                    SELECT 1 FROM documents rev
+                    WHERE rev.originating_document_id = d.id
+                      AND rev.doc_type = 'reversal' AND rev.status = 'posted'
+                )) AS reversed,
+                EXISTS (
+                    SELECT 1 FROM documents ret
+                    WHERE ret.originating_document_id = d.id
+                      AND ret.doc_type = 'sale_return' AND ret.status = 'posted'
+                ) AS has_returns
          FROM (
             SELECT id FROM documents
             WHERE ($1::text IS NULL OR doc_type = $1 OR
@@ -1365,7 +1433,14 @@ async fn list_documents_page(
          LEFT JOIN parties p ON p.id = d.party_id
          LEFT JOIN document_issue_snapshots i ON i.document_id = d.id
          LEFT JOIN document_lines dl ON dl.document_id = d.id
-         GROUP BY d.id, p.display_name, i.document_id
+         LEFT JOIN LATERAL (
+            SELECT SUM(se.open_amount) AS ar_open, MIN(se.due_on) AS ar_due_on,
+                   COUNT(*) AS ar_entries
+            FROM subledger_entries se
+            WHERE se.document_id = d.id AND se.entry_kind = 'receivable'
+              AND d.doc_type = 'sale'
+         ) ar ON TRUE
+         GROUP BY d.id, p.display_name, i.document_id, ar.ar_open, ar.ar_due_on, ar.ar_entries
          ORDER BY CASE WHEN $9 THEN COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) END ASC NULLS LAST,
                   CASE WHEN NOT $9 THEN COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) END DESC NULLS LAST,
                   CASE WHEN $9 THEN d.transaction_sequence END ASC NULLS FIRST,
@@ -1388,7 +1463,8 @@ async fn list_documents_page(
     .bind(oldest_first)
     .fetch_all(pool)
     .await?;
-    rows.into_iter()
+    let rows = rows
+        .into_iter()
         .map(|row| {
             let doc_type: String = row.try_get("doc_type")?;
             let gross: Decimal = row.try_get("gross")?;
@@ -1400,6 +1476,20 @@ async fn list_documents_page(
             } else {
                 gross - discount
             };
+            let reversed: bool = row.try_get("reversed")?;
+            let ar_open: Option<Decimal> = row.try_get("ar_open")?;
+            let ar_due_on: Option<chrono::NaiveDate> = row.try_get("ar_due_on")?;
+            let ar_entries: i64 = row.try_get("ar_entries")?;
+            let is_sale = doc_type == "sale";
+            let payment_state = derive_payment_state(
+                &doc_type,
+                reversed,
+                total,
+                ar_entries,
+                ar_open.unwrap_or(Decimal::ZERO),
+                ar_due_on,
+                business_date,
+            );
             Ok(DocumentSummary {
                 id: row.try_get("id")?,
                 doc_type,
@@ -1418,9 +1508,15 @@ async fn list_documents_page(
                     .try_get::<Option<DateTime<Utc>>, _>("posted_at")?
                     .map(|value| value.to_rfc3339()),
                 search_text: row.try_get("search_text")?,
+                outstanding_amount: is_sale.then(|| money_string(ar_open.unwrap_or(Decimal::ZERO))),
+                due_on: if is_sale { ar_due_on } else { None },
+                payment_state: payment_state.to_string(),
+                reversed,
+                has_returns: row.try_get("has_returns")?,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok((rows, business_date))
 }
 
 async fn load_journal_lines(
@@ -1613,5 +1709,58 @@ mod tests {
             "reversal",
             Some("customer_purchase")
         ));
+    }
+
+    #[test]
+    fn payment_state_follows_open_receivable_due_date_and_reversal() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 10, 8).unwrap();
+        let yesterday = today.pred_opt().unwrap();
+        let total = Decimal::new(10000, 2);
+        let state = |doc_type, reversed, total, entries, open, due| {
+            derive_payment_state(doc_type, reversed, total, entries, open, due, today)
+        };
+        // Cash sale: no receivable entry at all.
+        assert_eq!(state("sale", false, total, 0, Decimal::ZERO, None), "paid");
+        // Settled receivable (receipt, credit note, return or offset).
+        assert_eq!(
+            state("sale", false, total, 1, Decimal::ZERO, Some(yesterday)),
+            "paid"
+        );
+        assert_eq!(state("sale", false, total, 1, total, None), "unpaid");
+        assert_eq!(state("sale", false, total, 1, total, Some(today)), "unpaid");
+        assert_eq!(
+            state("sale", false, total, 1, Decimal::new(4000, 2), Some(today)),
+            "partially_paid"
+        );
+        assert_eq!(
+            state(
+                "sale",
+                false,
+                total,
+                1,
+                Decimal::new(4000, 2),
+                Some(yesterday)
+            ),
+            "overdue"
+        );
+        assert_eq!(
+            state("sale", false, total, 1, total, Some(yesterday)),
+            "overdue"
+        );
+        // Reversal zeroes the open amount; it must not read as paid.
+        assert_eq!(
+            state("sale", true, total, 1, Decimal::ZERO, Some(yesterday)),
+            "not_applicable"
+        );
+        assert_eq!(
+            state("sale", false, Decimal::ZERO, 0, Decimal::ZERO, None),
+            "not_applicable"
+        );
+        for doc_type in ["sale_return", "supplier_purchase", "customer_receipt"] {
+            assert_eq!(
+                state(doc_type, false, total, 1, total, Some(yesterday)),
+                "not_applicable"
+            );
+        }
     }
 }

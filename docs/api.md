@@ -22,7 +22,9 @@ Sale/purchase totals and settlements must match exactly as decimal strings. Tax 
 
 ## Sales-work pack fulfillment
 
-`GET /api/sales-work/page?search=&kind=&stage=&cursor=&limit=` returns `{items, next_cursor}` for Sales planning, newest update first. Search, kind and stage apply before paging; the default page is 50 and the maximum is 200. Continue with the returned cursor and unchanged filters. The legacy `GET /api/sales-work` remains capped at 200 for existing callers.
+`GET /api/sales-work/page?search=&kind=&stage=&cursor=&limit=` returns `{items, next_cursor}` for Sales planning, newest update first. Search, kind and stage apply before paging; the default page is 50 and the maximum is 200. Continue with the returned cursor and unchanged filters. The legacy `GET /api/sales-work` remains capped at 200 for existing callers. Each summary also carries nullable `quote_state`: the state of the work item's current frozen quotation revision (`pending`, `accepted`, `declined`, ...), or `null` when none is current (never issued, or returned to draft by a revision).
+
+Frozen quotation revisions, scoped customer links, approval and decline are specified in [quote approval](specs/quote-approval.md). `POST /api/public/businesses/{business}/quotes/{id}/decline` lets the customer decline the current pending revision with an approve-scope bearer link and `{idempotency_key, expected_version, revision_id, snapshot_hash, recipient_email, reason?}` (reason optional, at most 1000 characters). It returns `{decline_id, business_id, quote_id, revision_id, snapshot_hash, version, declined_at}`. The work item stays `issued`; the revision becomes `declined`, and staff revision views carry `decline: {declined_at, reason, recipient_email}`. The customer view gains `declined_at` but never echoes the reason.
 
 `POST`/`PUT /api/sales-work` accessory line accepts optional `pack_version_id`. With pack, draft `quantity` and `unit_price` are transaction-unit facts; accepted response `quantity`, `fulfilled_quantity`, and `remaining_quantity` stay stock quantities. Acceptance freezes pack/version/ratio, transaction quantity, immutable line amount, pricing, and identity. Superseded pack versions remain fulfillable through frozen identity.
 
@@ -108,6 +110,7 @@ Idempotency: mutating business posts take `idempotency_key` (1–80 chars). Boun
 | Catalog write | Y | Y | N |
 | Pricing groups and item pricing write | Y | Y | N |
 | Sales, sale returns, customer receipts/deposits | Y | Y | Y |
+| Invoice drafts: every open draft | Y | Y | N (own drafts only) |
 | Purchases, purchase returns, trade-ins, supplier payments/advances | Y | Y | N |
 | Expenses, opening balances, reversal, card settlement, write-off, identifier correction, hold release | Y | Y | N |
 | Cash sessions | Y | Y | Y |
@@ -230,6 +233,18 @@ Sales and purchases may send optional `pack_version_id` on quantity accessory li
 
 `GET /api/documents/page?scope=&search=&date_from=&date_to=&oldest_first=&offset=&limit=` returns `{rows: DocumentSummary[], has_more}` for the Sales and Purchasing registers. Scope is `sale`, `sale_return`, `purchases` (supplier purchases plus individual buybacks), `supplier_purchase`, `customer_purchase`, or `purchase_return`. Search covers document number, current party name, walk-in customers and frozen line identity; inclusive dates use the Asia/Qatar business day. The default page is 50, maximum 100, and offsets start at zero. Filters and sort apply before paging; clients should reset offset when these change. Cashiers may use only sale scopes. The existing list endpoint remains capped for legacy callers.
 
+The page also returns `business_date` (`YYYY-MM-DD`, Asia/Qatar), the day used to classify overdue rows. Every `DocumentSummary` (register page, legacy `GET /api/documents` and party activity) carries live receivable state:
+
+| Field | Meaning |
+| --- | --- |
+| `outstanding_amount` | Money string: the sum of open receivable `open_amount` for a sale (`"0.00"` when settled or never on account); `null` for every other document type. |
+| `due_on` | Earliest receivable due date of an on-account sale; otherwise `null`. |
+| `payment_state` | `paid`, `partially_paid`, `unpaid`, `overdue` or `not_applicable`. |
+| `reversed` | A posted reversal references this document (or its status is `reversed`). |
+| `has_returns` | At least one posted sale return references this sale. |
+
+`payment_state` rules, in order: non-sale, reversed or zero-total documents are `not_applicable` (reversal zeroes the original open amount, so a reversed sale is never `paid`); a sale with no receivable entry or a fully settled one is `paid`; an open receivable past `due_on` is `overdue`; an open amount at least the sale total is `unpaid`; otherwise `partially_paid`. "Paid" means the receivable is settled by receipts, deposits, credit notes, returns or trade-in offsets, not proof of cash. These are live facts, unlike the frozen `render_document`. Cashiers receive the same values. Payment-state filters before paging are deferred.
+
 `GET /api/documents/{id}/returns` returns every posted return linked to a sale or purchase origin as full document views, newest first. This is the source for return-form remaining-quantity previews; a capped register page must never be used to infer that an origin has no prior returns. Staff may read sale returns; purchase-origin history remains unavailable to cashiers. As with posting, the server revalidates entitlements transactionally.
 
 `GET /api/documents/{id}` full view: lines, journal_lines, settlements, `original_on_account`, `tax_status`, `tax_applied`.
@@ -292,6 +307,8 @@ Posts device rows + identifiers, stock_cost_events, inventory GL, AP/cash/card/b
   "party_id": "…",
   "discount_amount": "0.00",
   "warranty_policy_id": null,
+  "customer_reference": "PO-1234",
+  "customer_notes": "Deliver to gate 2",
   "lines": [
     {"kind": "device", "device_id": "…", "unit_price": "3000.00"},
     {"kind": "accessory", "variant_id": "…", "quantity": "1", "unit_price": "200.00", "pack_version_id": "…"},
@@ -306,6 +323,39 @@ Posts device rows + identifiers, stock_cost_events, inventory GL, AP/cash/card/b
 ```
 
 On-account requires a customer party. Discount is explicit contra-revenue; settlements equal gross − discount. Pack accessory prices never reuse stock-unit price groups. No pack-specific saved-price contract exists yet, so a cashier pack-price request fails `403` before any document, stock, journal, or settlement write. Owner/accountant may enter an authorized transaction-unit price; its immutable pricing snapshot is `transaction_unit_manual`, `overridden: true`, and document posting records actor audit. Accessory COGS uses **provisional** moving weighted average (review before real business use). Device COGS uses the device `current_cost`. Services do not move stock. Sold devices snapshot warranty text/duration from settings or `warranty_policy_id` (not legal guidance). Concurrent double-sale of one device is rejected (`conflict`). Duplicate `device_id`, accessory `variant_id`, or `service_id` in one sale request is `validation_failed`. Accessory issue that exhausts on-hand quantity posts the remaining aggregate value as COGS/stock (not rounded average × qty).
+
+**Customer reference and notes.** Optional `customer_reference` (customer PO or reference, at most 200 characters, single line) and `customer_notes` (customer-visible, at most 2000 characters, newlines allowed) are trimmed; blank means none. When either is present the sale captures them once into an immutable presentation row before commit, and the issued `render_document` gains `"presentation": {"customer_reference": "…" | null, "customer_notes": "…" | null}`; the detailed PDF lists them as "Customer reference" and "Notes" under references (the simple receipt template does not show references). `memo` stays internal and never reaches the customer document. Omitted fields leave the request hash, render JSON and digest exactly as before. Accepted-order fulfillment rejects these fields (`400`); its accepted offer already carries the customer reference. Trade-in sales accept them as direct sales.
+
+**Posting an invoice draft.** The body may also carry top-level `"draft_id": "…"` and `"draft_version": 3` (both or neither; otherwise `400 invoice_draft_link_invalid`). They are removed before the strict `SaleRequest`, and they join the idempotency payload only when present, so unlinked requests keep their existing hashes. Order inside one transaction: idempotency lock (an exact replay returns the original document before any draft check), then the draft row lock with visibility, open status and version checks, then date admission and the full sale validation, then the draft consume. A missing or out-of-scope draft is `404`; a posted or discarded draft is `409 invoice_draft_closed`; a different version is `409 invoice_draft_changed`. Any failure (price, credit, stock, period, date) rolls back and leaves the draft open. The draft carries no authority: the submitted sale is what posts, and the server never reads draft content while posting.
+
+### Invoice drafts
+
+Server-saved, non-posting working state for the invoice editor. Owner and accountant see and edit every draft; a cashier sees and edits only drafts they created, and other drafts are `404`. Reads need `SalesDocumentRead`; writes need `SalesDocumentWrite`. Only create, discard and consume are audited; autosave updates are not.
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/invoice-drafts/page?mine=&search=&cursor=&limit=` | `{items: InvoiceDraftSummary[], next_cursor}`; open drafts only, newest save first; default 50, max 100; `mine=true` narrows owner/accountant lists; search covers party name, customer reference and creator username |
+| POST | `/api/invoice-drafts` | `{idempotency_key, content}` → `201 InvoiceDraftView`; same creator + key + content replays, changed content is `409 idempotency_mismatch` |
+| GET | `/api/invoice-drafts/{id}` | `InvoiceDraftView` (any status) |
+| PUT | `/api/invoice-drafts/{id}` | `{expected_version, content}` → `InvoiceDraftView` with `version + 1`; stale version `409 invoice_draft_changed`, closed draft `409 invoice_draft_closed` |
+| DELETE | `/api/invoice-drafts/{id}?expected_version=` | Soft discard → `204`; repeating a discard is `204`; a consumed draft is `409 invoice_draft_closed` |
+
+`content` (unknown fields rejected; every field optional except a line's `kind`):
+
+```json
+{
+  "party_id": "…", "memo": "internal", "discount_amount": "5.00",
+  "manual_discount_reason": null, "warranty_policy_id": null,
+  "customer_reference": "PO-1234", "customer_notes": "Deliver to gate 2",
+  "lines": [{"client_line_id": "l1", "kind": "service", "service_id": "…",
+             "device_id": null, "variant_id": null, "quantity": "1",
+             "unit_price": "100.00", "pack_version_id": null}]
+}
+```
+
+Validation is syntax only: ids are non-empty, money/quantity strings parse, memo ≤500, customer reference ≤200 (single line), notes ≤2000, at most 200 lines, content ≤256 KiB. There are no catalog, price or stock lookups; `party_id` must exist. Drafts never store period, settlements, `transaction_date`/`backdate_reason`, promotion tokens or credit override reasons; those are chosen at review and sent with the sale.
+
+`InvoiceDraftView`: `id, status (open|consumed|discarded), version, party_id, party_name (current), content, line_count, estimated_gross (sum of complete lines before discount, null while any line is incomplete), created_by_user_id, created_by_name, updated_by_user_id, created_at, updated_at, consumed_document_id, consumed_document_number, consumed_at, discarded_at`. `InvoiceDraftSummary`: `id, status, version, party_id, party_name, customer_reference, line_count, estimated_gross, created_by_user_id, created_by_name, created_at, updated_at`. Continue a page with the returned cursor and unchanged filters.
 
 ### Returns
 

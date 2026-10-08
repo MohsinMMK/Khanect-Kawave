@@ -12,7 +12,7 @@ The domain extension is temporarily exported through `domain::sales_work::quote_
 
 ## Stored revision and live envelopes
 
-`quote_revisions` contains a monotonically numbered, immutable typed public snapshot, SHA-256, issuer, timestamp and expiry, bound to business + saved-work ID + revision ID. A current pointer on the existing work row distinguishes an issued frozen quote from legacy quotations. Pending revisions can become accepted, superseded or cancelled, but cannot return to pending. Revision content, approval receipts and mutation results reject update/delete and statement-level truncate. Grant identity and expiry cannot change; revocation cannot be undone. These are ordinary SQL guards, not protection from a privileged database administrator.
+`quote_revisions` contains a monotonically numbered, immutable typed public snapshot, SHA-256, issuer, timestamp and expiry, bound to business + saved-work ID + revision ID. A current pointer on the existing work row distinguishes an issued frozen quote from legacy quotations. Pending revisions can become accepted, superseded, cancelled or (since `0076_quote_decline.sql`) declined, but cannot return to pending; every other state is terminal. Revision content, approval receipts and mutation results reject update/delete and statement-level truncate. Grant identity and expiry cannot change; revocation cannot be undone. These are ordinary SQL guards, not protection from a privileged database administrator.
 
 Issuing reuses the existing keep/refresh commercial review token and promotion computation. Under the work lock, it freezes exact existing gross/discount/net entitlements and line identities, captures available issuer/customer fields and effective payment terms, then commits the revision, audit and idempotency result together. There is no pricing calculation in the public projection or renderer. Pack presentation uses recorded transaction quantity, symbol and price. Saved S1/S2 `business_address`, `business_phone` and `business_email` are captured with shop name in the same issue query through optional `to_jsonb(shop_settings)` fields; absent/empty fields in older schemas remain null. Missing legal name stays null; no jurisdiction or tax fields are invented. QAR and the explicit non-tax-invoice label remain required.
 
@@ -52,6 +52,7 @@ All staff routes require S1's trusted staff tenant context. `SalesDocumentRead` 
 | POST | `/api/sales-work/{id}/quote-grants/{grant}/revoke` | `QuoteRevisionMutation` → new work version |
 | GET | `/api/public/businesses/{business}/quotes/{id}` | scoped bearer → `CustomerQuoteView` |
 | POST | `/api/public/businesses/{business}/quotes/{id}/approve` | scoped bearer + `CustomerQuoteApprove` → receipt |
+| POST | `/api/public/businesses/{business}/quotes/{id}/decline` | scoped bearer + `CustomerQuoteDecline` → `QuoteDeclineReceipt` |
 
 S1 mounting requirement: merge the public bearer router outside the staff `require_write_origin`/cookie-CSRF layer, while keeping the public factory's bounded body limit and outer privacy headers. Its POST authorization is the scoped bearer grant plus explicit bound consent, not a staff session. The two authored non-DB tests use `crate::app(AppState::for_tests(DatabaseState::Missing))`, so they will fail if S1 merely declares a module but omits actual mounting, if cookie/query/duplicate bearer proof substitutes for the grant, if staff Origin/CSRF blocks public approval before private error wrapping, or if JSON/body-limit errors miss no-store/referrer headers. They are not run before the shared heavy grant.
 
@@ -60,6 +61,26 @@ Commands deny unknown fields. Mutations carry trimmed 1–80 character idempoten
 Current staff authority gates send replay before mail configuration is loaded: disabling mail after a committed queue request does not invalidate its immutable queued receipt. Send creates a grant, seals subject/text with the raw approval URL, creates S5 required-artifact intent and queued delivery, and records the staff request in one transaction. The binding authenticates business, document, numeric revision, hash, grant, delivery, recipient and expiry. A rollback leaves neither usable grant nor partial delivery. A successful response means queued only. It does not claim provider acceptance or receipt.
 
 `QuoteDispatchGuard` is the S5 quote-purpose adapter. It rechecks staff authority, current pending revision, exact grant/recipient/hash, revocation and live expiry under the work lock before opening the S1 envelope. Obsolete/revoked/expired work is suppressed. S5 owns the required PDF gate, attachment transport, provider attempt marker, retry/uncertainty state and ciphertext purge. The coordinator must connect this guard to the registered pinned business lease; no network/provider experiment occurred in S3.
+
+## Customer decline (invoice/quotation redesign B3)
+
+Owner decision of 8 October 2026: a customer may decline a pending quotation from their link, with an optional reason; staff see the decline and can revise.
+
+Revision state machine:
+
+```text
+pending ──approve (customer or staff)──▶ accepted
+pending ──customer decline────────────▶ declined   (work item stays issued)
+pending ──staff revise────────────────▶ superseded (work item → draft)
+pending ──staff cancel────────────────▶ cancelled  (work item → cancelled)
+declined ─staff revise────────────────▶ declined   (kept; grants revoked; work item → draft)
+```
+
+`CustomerQuoteDecline` is `{idempotency_key, expected_version, revision_id, snapshot_hash, recipient_email, reason?}` with unknown fields denied. The reason is trimmed, blank means none, and it allows at most 1000 characters (newlines permitted, other controls rejected). Decline mirrors customer approval step for step: an approve-scope grant (a view-scope, revoked or expired grant, an expired quotation or a cancelled work item is uniform `404 quote_link_unavailable`), proof validated before idempotent replay, the work lock before grant/revision locks, `clock_timestamp()` checks after waiting, and a CAS on expected work version, current revision, `issued` status and `pending` state (otherwise `409 quote_revision_conflict`). A changed payload under the same key is `idempotency_mismatch`. Success inserts one immutable `quote_decline_receipts` row (grant, normalized recipient, reason, bounded user agent and actor evidence), sets the revision `declined`, increments the work version without changing `issued` status, records `quote.decline` audit with a null staff actor, and stores the receipt for exact replay. It never touches stock, reservations, ledger or receivables.
+
+Declined revisions refuse customer and staff approval, are no longer delivery-eligible, and cannot be declined again. The customer view reports `state: "declined"` and `declined_at` only; the reason is never echoed publicly. Staff `QuoteRevisionView` adds `decline: {declined_at, reason, recipient_email}` when present, and sales-work summaries expose `quote_state`. `revise_quote` accepts a pending or declined current revision; a declined revision keeps its terminal state and evidence while its grants are revoked and the work returns to draft for a new issue. Cancellation of an issued work item with a declined revision cancels the work and revokes grants; the declined revision stays declined. `0076_quote_decline.sql` replaces only the relation-scoped state CHECK (located via `pg_constraint.conrelid`), redefines `protect_quote_revision_snapshot()` with the extra transition, and protects the receipts with the existing `protect_quote_immutable_fact()` row and truncate triggers.
+
+The public quotation payload already carries the issuer name, address, phone and email frozen at issue; later shop-settings edits do not change it (asserted by `live_tests_quote_approval_customer_decline_revise_and_guards`). Shop logo storage remains deferred.
 
 ## Staff quote artifact/history adapter (S6 gap)
 

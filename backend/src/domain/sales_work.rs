@@ -795,6 +795,9 @@ pub struct SalesWorkSummary {
     pub total: String,
     pub line_count: i64,
     pub updated_at: String,
+    /// State of the current frozen quotation revision (`pending`, `accepted`,
+    /// `declined`, ...); `None` when no revision is current.
+    pub quote_state: Option<String>,
 }
 
 pub async fn list_sales_work(pool: &PgPool) -> Result<Vec<SalesWorkSummary>, AppError> {
@@ -841,11 +844,13 @@ pub async fn list_sales_work_page(
     let rows = sqlx::query(
         "SELECT swi.id, swi.work_number, swi.kind, swi.status, swi.version,
                 swi.party_id, p.display_name AS party_name, swi.updated_at,
+                qr.state AS quote_state,
                 COUNT(swl.id) AS line_count,
                 COALESCE(SUM(COALESCE(swl.net_entitlement, swl.line_amount, ROUND(swl.quantity * swl.unit_price, 2))), 0) AS total
          FROM sales_work_items swi
          LEFT JOIN parties p ON p.id = swi.party_id
          LEFT JOIN sales_work_lines swl ON swl.work_item_id = swi.id
+         LEFT JOIN quote_revisions qr ON qr.id = swi.quote_revision_id
          WHERE ($1::text IS NULL OR swi.kind = $1)
            AND ($2::text IS NULL OR
                 CASE WHEN $2 = 'closed' THEN swi.status IN ('fulfilled', 'cancelled')
@@ -854,7 +859,7 @@ pub async fn list_sales_work_page(
                 strpos(lower(swi.work_number || ' ' || COALESCE(p.display_name, 'Walk-in customer')),
                        lower($3)) > 0)
            AND ($4::timestamptz IS NULL OR (swi.updated_at, swi.id) < ($4, $5))
-         GROUP BY swi.id, p.display_name
+         GROUP BY swi.id, p.display_name, qr.state
          ORDER BY swi.updated_at DESC, swi.id DESC
          LIMIT $6",
     )
@@ -884,6 +889,7 @@ pub async fn list_sales_work_page(
                 updated_at: row
                     .try_get::<chrono::DateTime<chrono::Utc>, _>("updated_at")?
                     .to_rfc3339(),
+                quote_state: row.try_get("quote_state")?,
             })
         })
         .collect::<Result<_, AppError>>()?;
@@ -1540,6 +1546,8 @@ pub async fn fulfill_sales_work_authorized(
         true,
         can_override_credit,
         SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
             idempotency_key: request.idempotency_key.clone(),
             period_id: request.period_id.clone(),
             party_id: work.try_get("party_id")?,

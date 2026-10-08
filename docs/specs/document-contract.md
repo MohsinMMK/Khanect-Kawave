@@ -56,6 +56,8 @@ type RenderDocument = {
   accepted_offer?: { business_id: string; quote_id: string; revision_id: string;
     snapshot_hash: string; offered_terms: string | null;
     customer_reference: string | null; payment_terms_days: number | null }
+  presentation?: { customer_reference: string | null;
+    customer_notes: string | null } // 0077; direct sales only
 }
 ```
 
@@ -203,3 +205,18 @@ profile rename/edit/archive never mutates an existing document or inserts missin
 history. Supplier/customer/both share this descriptive profile while AR/AP remain
 separate. No customer email/address/legal name is required for a walk-in sale.
 New fields do not introduce tax identifiers or legal verification claims.
+
+## Sale presentation extension (0077)
+
+A new direct sale may send optional `customer_reference` (≤200 characters, single
+line) and `customer_notes` (≤2000 characters) on `POST /api/sales`. When either is
+present the posting transaction inserts one immutable `document_issue_presentations`
+row before commit; the deferred seal then freezes `presentation` into the stored
+render document. The 0077 builder is the 0073 builder plus a trailing optional
+`presentation` object, appended only when a row exists, so documents without one
+keep byte-identical JSON and digests (fixture `render_document_v1.sha256` and the
+golden sale idempotency hash are unchanged). An insert guard admits rows only for an
+issued, not yet sealed sale; update, delete and truncate are rejected. Accepted-order
+fulfillment rejects the fields because the accepted offer already carries its
+reference. Delivery facts add "Customer reference" and "Notes" references. Memo
+remains internal and is never part of this object.

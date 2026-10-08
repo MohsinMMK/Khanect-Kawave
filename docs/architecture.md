@@ -26,7 +26,7 @@ Frontend and backend are sibling applications, not a generated JavaScript monore
 | `backend/src/domain/posting.rs`, `ledger.rs`, `subledger.rs` | Posting, balanced journals, party balances and allocations |
 | `domain/catalog*.rs`, `devices.rs`, `pricing.rs` | Catalog/import, identifiers, base units, immutable pack versions and pricing |
 | `domain/purchase*.rs`, `reorder.rs`, `returns.rs`, `trade_in.rs` | Purchasing, receiving, linked returns and trade-ins |
-| `domain/sale.rs`, `sales_work.rs`, `fulfillment.rs` | Direct sale, saved sales work, accepted snapshots and fulfillment |
+| `domain/sale.rs`, `sales_work.rs`, `fulfillment.rs`, `invoice_drafts.rs` | Direct sale, server-saved invoice drafts, saved sales work, accepted snapshots and fulfillment |
 | `domain/credit.rs`, `promotions.rs`, `reservations.rs` | Credit exposure, discount entitlements and explicit stock holds |
 | `domain/stock*.rs`, `cost.rs`, `locations.rs`, `adjustments.rs`, `transfers.rs`, `lots.rs` | Physical stock, valuation, counts, transfers, lot identity and quarantine |
 | `domain/payments.rs`, `cash.rs`, `card.rs`, `daily_money.rs` | Collections/payments, tills, terminal clearing and reconciliation |
@@ -61,7 +61,7 @@ TanStack Query manages server state; mutations invalidate relevant queries. Loca
 5. Commit document, journal, stock effects, subledger, immutable snapshots and audit atomically.
 6. Return the committed result. UI refreshes affected server state.
 
-Draft purchase orders, sales work, counts and previews do not post accounting. Order acceptance does not reserve stock: reservation is a separate explicit action. Fulfillment posts a sale; linked returns do not reopen order demand.
+Draft purchase orders, sales work, invoice drafts, counts and previews do not post accounting. An invoice draft is syntax-validated working state (no catalog, party or price lookup and no business lock) that carries no authority: `POST /api/sales` fully revalidates the submitted sale, and a linked draft is locked after idempotency replay and consumed by version CAS in the same transaction as the posting, so a failed post leaves it open. Order acceptance does not reserve stock: reservation is a separate explicit action. Fulfillment posts a sale; linked returns do not reopen order demand.
 
 ## Data invariants
 

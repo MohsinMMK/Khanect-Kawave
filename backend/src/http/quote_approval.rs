@@ -71,6 +71,10 @@ pub fn public_routes() -> Router<AppState> {
             "/api/public/businesses/{business}/quotes/{id}/approve",
             post(customer_approve),
         )
+        .route(
+            "/api/public/businesses/{business}/quotes/{id}/decline",
+            post(customer_decline),
+        )
         .layer(DefaultBodyLimit::max(PUBLIC_QUOTE_COMMAND_MAX_BYTES))
         .layer(middleware::from_fn(private_quote_headers))
 }
@@ -242,6 +246,30 @@ pub async fn customer_approve(
         .and_then(|value| value.to_str().ok());
     Ok(Json(
         quotes::approve_customer_quote(&scope, &id, token, request, agent).await?,
+    ))
+}
+
+/// Customer decline with the same scoped bearer proof as approval: no staff
+/// cookie/CSRF, uniform `quote_link_unavailable` and private response headers.
+pub async fn customer_decline(
+    State(state): State<AppState>,
+    Path((business, id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(request): Json<CustomerQuoteDecline>,
+) -> Result<Json<QuoteDeclineReceipt>, AppError> {
+    let token = bearer(&headers)?;
+    let lease = resolve_registered_business(&state, &business)
+        .await
+        .map_err(public_resolution_error)?;
+    let scope = QuoteBusinessScope {
+        business_id: lease.business_id(),
+        pool: lease.pool(),
+    };
+    let agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok());
+    Ok(Json(
+        quotes::decline_customer_quote(&scope, &id, token, request, agent).await?,
     ))
 }
 
@@ -1029,6 +1057,64 @@ mod tests {
                 .method("POST")
                 .uri(path)
                 .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(text))
+                .unwrap();
+            let response = router().oneshot(request).await.unwrap();
+            assert!(response.status().is_client_error());
+            private_headers(&response);
+        }
+    }
+
+    #[tokio::test]
+    async fn quote_public_http_decline_needs_bearer_proof_and_bounds_private_errors() {
+        let raw = NewQuoteGrant::generate().unwrap();
+        let path = "/api/public/businesses/legacy-public/quotes/quote-a/decline";
+        let body = serde_json::json!({
+            "idempotency_key":"synthetic-decline", "expected_version":1,
+            "revision_id":"revision-a","snapshot_hash":"a".repeat(64),
+            "recipient_email":"customer@example.com","reason":"Found a better price",
+        });
+        for authorization in [None, Some("Bearer malformed".to_string())] {
+            let mut builder = Request::builder()
+                .method("POST")
+                .uri(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(
+                    header::COOKIE,
+                    "khanect_session=synthetic-staff-session; khanect_csrf=synthetic-csrf",
+                );
+            if let Some(value) = authorization {
+                builder = builder.header(header::AUTHORIZATION, value);
+            }
+            let response = router()
+                .oneshot(
+                    builder
+                        .body(Body::from(serde_json::to_vec(&body).unwrap()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            private_headers(&response);
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(value["error"]["code"], "quote_link_unavailable");
+        }
+        let mut unknown = body.clone();
+        unknown["signer_name"] = serde_json::json!("Not part of a decline");
+        for text in [
+            serde_json::to_string(&unknown).unwrap(),
+            "{".to_string(),
+            "x".repeat(PUBLIC_QUOTE_COMMAND_MAX_BYTES + 1),
+        ] {
+            let request = Request::builder()
+                .method("POST")
+                .uri(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", raw.delivery_secret()),
+                )
                 .body(Body::from(text))
                 .unwrap();
             let response = router().oneshot(request).await.unwrap();
