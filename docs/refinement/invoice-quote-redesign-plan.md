@@ -90,7 +90,8 @@ Backend phases B1–B4 and frontend phases F0–F5 are independent and may run i
 | --- | --- | --- |
 | Research and plan | Done | This document |
 | B1–B4 | Not started | |
-| F0–F6 | Not started | |
+| F0 | Done 8 Oct | 13 commits `beeb63b`…`ce2afa3`: public-route fix; Sell pure/lookup/totals/posting extraction (Sell suite unchanged, 59/59); planning split into `features/quotes/` + draft-view Add customer fix; badges, Actions menu, autosave/leave guard, editor layout, paper parts (innerHTML identical on 13 fixtures), line table, totals, Combobox, CustomerCombobox, ItemSearchField. `verify-local.sh` passed (1093 tests); no browser check yet. |
+| F1–F6 | Not started | |
 
 ## Deferred
 
