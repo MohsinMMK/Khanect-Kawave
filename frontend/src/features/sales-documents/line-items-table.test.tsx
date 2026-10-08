@@ -107,7 +107,129 @@ describe("LineItemsTable", () => {
   })
 })
 
+describe("LineItemsTable line discounts", () => {
+  const discountRow = (
+    discount: NonNullable<LineItemRow["discount"]>
+  ): LineItemRow => ({
+    ...rows[0],
+    amount: "3780.00",
+    discount,
+  })
+
+  it("keeps the discount inside the item cell behind Add discount and moves focus", async () => {
+    const user = userEvent.setup()
+    const onDiscountChange = vi.fn()
+    const { rerender } = render(
+      <LineItemsTable
+        rows={[
+          discountRow({ mode: "amount", value: "", label: null, error: null }),
+        ]}
+        onDiscountChange={onDiscountChange}
+        onRemove={vi.fn()}
+      />
+    )
+    const row = screen.getAllByRole("row")[1]
+    // Same cells as before: the discount does not add a grid column.
+    expect(within(row).getAllByRole("cell")).toHaveLength(6)
+    const add = within(row).getAllByRole("cell")[0].querySelector("button")
+    expect(add).toHaveAccessibleName("Add discount to iPhone 17 Pro")
+    expect(screen.queryByLabelText(/Line discount/)).not.toBeInTheDocument()
+
+    await user.click(add!)
+    const field = screen.getByLabelText("Line discount (QAR)")
+    expect(field).toHaveFocus()
+    expect(within(row).getAllByRole("cell")[0].contains(field)).toBe(true)
+    await user.type(field, "4")
+    expect(onDiscountChange).toHaveBeenLastCalledWith("phone", {
+      mode: "amount",
+      value: "4",
+    })
+    await user.click(screen.getByRole("button", { name: "Percent" }))
+    expect(onDiscountChange).toHaveBeenLastCalledWith("phone", {
+      mode: "percent",
+      value: "",
+    })
+
+    rerender(
+      <LineItemsTable
+        rows={[
+          discountRow({
+            mode: "percent",
+            value: "10",
+            label: "−QAR 420.00 (10%)",
+            error: null,
+          }),
+        ]}
+        onDiscountChange={onDiscountChange}
+        onRemove={vi.fn()}
+      />
+    )
+    expect(screen.getByLabelText("Line discount (%)")).toHaveValue("10")
+    expect(screen.getByText("QAR 3,780.00")).toBeInTheDocument()
+    expect(screen.getByText("−QAR 420.00 (10%)")).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole("button", { name: "Remove discount on iPhone 17 Pro" })
+    )
+    expect(onDiscountChange).toHaveBeenLastCalledWith("phone", {
+      mode: "percent",
+      value: "",
+    })
+    rerender(
+      <LineItemsTable
+        rows={[
+          discountRow({ mode: "percent", value: "", label: null, error: null }),
+        ]}
+        onDiscountChange={onDiscountChange}
+        onRemove={vi.fn()}
+      />
+    )
+    expect(
+      screen.getByRole("button", { name: "Add discount to iPhone 17 Pro" })
+    ).toHaveFocus()
+  })
+
+  it("associates a discount error with its field", () => {
+    render(
+      <LineItemsTable
+        rows={[
+          discountRow({
+            mode: "amount",
+            value: "5000",
+            label: null,
+            error:
+              "The discount cannot be more than the line amount (QAR 4200.00).",
+          }),
+        ]}
+        onDiscountChange={vi.fn()}
+      />
+    )
+    const field = screen.getByLabelText("Line discount (QAR)")
+    expect(field).toHaveAttribute("aria-invalid", "true")
+    expect(field).toHaveAccessibleDescription(
+      "The discount cannot be more than the line amount (QAR 4200.00)."
+    )
+  })
+})
+
 describe("DocumentTotals", () => {
+  it("lists line discounts above the document discount", () => {
+    render(
+      <DocumentTotals
+        subtotal="100.00"
+        lineDiscounts="10.00"
+        discount="5.00"
+        discountLabel="Document discount"
+        total="85.00"
+      />
+    )
+    const totals = screen.getByRole("region", { name: "Document totals" })
+    expect(within(totals).getByText("Line discounts")).toBeInTheDocument()
+    expect(within(totals).getByText("QAR 10.00")).toBeInTheDocument()
+    expect(within(totals).getByText("Document discount")).toBeInTheDocument()
+    expect(within(totals).getByText("QAR 85.00")).toBeInTheDocument()
+  })
+
   it("shows discount only when nonzero and never invents a total", () => {
     const { rerender } = render(
       <DocumentTotals subtotal="100.00" discount="0.00" total="100.00" />

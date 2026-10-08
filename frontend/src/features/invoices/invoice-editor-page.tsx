@@ -58,7 +58,7 @@ import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { useEditorShortcuts } from "@/features/sales-documents/use-editor-shortcuts"
 import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
 import { repriceLinesForCustomer } from "@/features/sell/sale-item-lookup"
-import type { CartLine } from "@/features/sell/sale-lines"
+import { hasLineDiscounts, type CartLine } from "@/features/sell/sale-lines"
 import { useSaleTotals } from "@/features/sell/use-sale-totals"
 import { useAutosave, type AutosaveStatus } from "@/hooks/use-autosave"
 import { autosaveNeedsLeaveGuard, useLeaveGuard } from "@/hooks/use-leave-guard"
@@ -84,6 +84,7 @@ import { moneyEqual, parseStaffMoney, subMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import { businessQueryKey } from "@/lib/session-runtime"
+import { fetchTransactionDateReadiness } from "@/lib/transaction-date-api"
 import type { DocumentView } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { cn } from "@/lib/utils"
@@ -99,11 +100,15 @@ import {
   confirmInvoiceLinePrice,
   CUSTOMER_NOTES_MAX_LENGTH,
   CUSTOMER_REFERENCE_MAX_LENGTH,
+  CUSTOMER_TERMS,
   defaultInvoiceNotes,
   invoiceCartLines,
   invoiceDeviceIds,
   invoiceDraftContent,
   invoiceLineAmount,
+  invoiceLineBaseError,
+  invoiceLineDiscountError,
+  invoiceLineDiscountLabel,
   invoiceLineError,
   invoiceLineRepriceable,
   invoicePaperRows,
@@ -118,6 +123,8 @@ import {
 import { duplicateInvoiceFromDraft } from "./invoice-duplicate"
 import { invoiceDraftsLink } from "./invoice-links"
 import { InvoiceReviewSheet } from "./invoice-review-sheet"
+import { InvoiceTermsField } from "./invoice-terms-field"
+import { invoiceTermsError, plannedInvoiceTerms } from "./invoice-terms"
 import { useDuplicateInvoiceDraft } from "./use-duplicate-invoice"
 
 const NO_CART_LINES: CartLine[] = []
@@ -144,11 +151,13 @@ function reviewBlock({
   lines,
   autosaveStatus,
   customerPending,
+  termsError,
 }: {
   saved: boolean
   lines: readonly InvoiceEditorLine[]
   autosaveStatus: AutosaveStatus
   customerPending: boolean
+  termsError: string | null
 }): string | null {
   if (!lines.length) return "Add at least one item."
   if (!saved) return "Saving the draft…"
@@ -157,6 +166,7 @@ function reviewBlock({
     return "Fix the lines that need attention."
   if (lines.some((line) => line.price_needs_confirmation))
     return "Confirm the changed prices."
+  if (termsError) return "Fix the payment terms."
   if (autosaveStatus === "conflict")
     return "This draft changed elsewhere. Review it first."
   if (autosaveStatus === "failed")
@@ -353,9 +363,14 @@ export function InvoiceEditorPage({
     const sequence = customerSequence.current + 1
     customerSequence.current = sequence
     setActionError(null)
+    // Terms changed for one customer do not carry over to another.
+    const terms =
+      partyId === latest.current.party_id
+        ? latest.current.terms
+        : CUSTOMER_TERMS
     const targets = latest.current.lines.filter(invoiceLineRepriceable)
     if (!targets.length) {
-      commit({ ...latest.current, party_id: partyId }, true)
+      commit({ ...latest.current, party_id: partyId, terms }, true)
       return
     }
     setCustomerPending(true)
@@ -370,6 +385,7 @@ export function InvoiceEditorPage({
         {
           ...latest.current,
           party_id: partyId,
+          terms,
           lines: latest.current.lines.map((line) => {
             const next = byKey.get(line.key)
             return next ? applyRepricedLine(line, next) : line
@@ -405,12 +421,15 @@ export function InvoiceEditorPage({
     commit({ ...latest.current, lines: result.lines }, true)
   }
 
-  // Live totals through the shared sale totals (gross, promotions, net).
+  // Live totals through the shared sale totals (gross, discounts, net).
+  // Line discounts and the manual discount are sent to the preview, which
+  // reports that they replace automatic promotions (never stacked).
   const cartLines = useMemo(() => invoiceCartLines(state.lines), [state.lines])
   const totals = useSaleTotals({
     lines: cartLines ?? NO_CART_LINES,
     partyId: state.party_id ?? "",
     discount: state.discount,
+    previewManualDiscount: true,
   })
   const complete = Boolean(cartLines && cartLines.length)
   const gross = complete ? totals.draftGross : null
@@ -419,24 +438,48 @@ export function InvoiceEditorPage({
   const manualDiscountActive = Boolean(
     manualDiscount && !moneyEqual(manualDiscount, "0.00")
   )
-  const shownDiscount = manualDiscountActive
-    ? manualDiscount
-    : promotionDiscount(gross, net)
+  const lineDiscountActive = Boolean(cartLines && hasLineDiscounts(cartLines))
+  const staffDiscountActive = manualDiscountActive || lineDiscountActive
+  // Every discount between gross and net (promotions or staff discounts).
+  const totalDiscount = promotionDiscount(gross, net)
   const totalsPending =
     complete &&
     (!totals.cartSettled ||
-      (totals.promotionPreview.isFetching && !manualDiscountActive))
+      (totals.promotionPreview.isFetching && !staffDiscountActive))
+  const replacedBy = staffDiscountActive
+    ? totals.promotionPreview.data?.promotions_replaced_by
+    : null
+  const replacedPromotion = totals.promotionPreview.data?.discount
 
   const partyList = parties.data ?? []
   const customer = state.party_id
     ? partyList.find((party) => party.id === state.party_id)
     : undefined
 
+  // Planned invoice date for the due date: the server's Qatar business date.
+  const readiness = useQuery({
+    queryKey: keys.transactionDate,
+    queryFn: fetchTransactionDateReadiness,
+    enabled: Boolean(state.party_id),
+  })
+  const businessDate = readiness.data?.today ?? null
+  const plannedTerms = customer
+    ? plannedInvoiceTerms(
+        customer.effective_customer_payment_terms_days,
+        state.terms,
+        businessDate
+      )
+    : null
+  const termsError = state.party_id
+    ? invoiceTermsError(state.terms, businessDate)
+    : null
+
   const block = reviewBlock({
     saved: Boolean(draft),
     lines: state.lines,
     autosaveStatus: autosave.status,
     customerPending,
+    termsError,
   })
   const busy = preparing || create.isPending || customerPending
 
@@ -600,8 +643,14 @@ export function InvoiceEditorPage({
           (!line.pack_version_id && !line.price_source?.price) ||
           false),
       amount: invoiceLineAmount(line),
-      error: invoiceLineError(line),
+      error: invoiceLineBaseError(line),
       needsConfirmation: line.price_needs_confirmation,
+      discount: {
+        mode: line.discount_mode,
+        value: line.discount_value,
+        label: invoiceLineDiscountLabel(line),
+        error: invoiceLineDiscountError(line),
+      },
     }
   })
 
@@ -735,6 +784,15 @@ export function InvoiceEditorPage({
             Updating prices for the customer…
           </p>
         ) : null}
+        {customer ? (
+          <InvoiceTermsField
+            customerTermsDays={customer.effective_customer_payment_terms_days}
+            invoiceDate={businessDate}
+            value={state.terms}
+            onChange={(terms) => patch({ terms })}
+            disabled={customerPending}
+          />
+        ) : null}
         <div ref={searchRegion} className="contents">
           <ItemSearchField
             customerId={state.party_id}
@@ -762,6 +820,13 @@ export function InvoiceEditorPage({
           patchLine(key, (line) => withEnteredInvoicePrice(line, price))
         }
         onConfirmPrice={(key) => patchLine(key, confirmInvoiceLinePrice)}
+        onDiscountChange={(key, discount) =>
+          patchLine(key, (line) => ({
+            ...line,
+            discount_mode: discount.mode,
+            discount_value: discount.value,
+          }))
+        }
         onPackChange={
           books
             ? (key, packVersionId) =>
@@ -792,13 +857,31 @@ export function InvoiceEditorPage({
       />
       <DocumentTotals
         subtotal={gross}
-        discount={shownDiscount}
-        discountLabel={manualDiscountActive ? "Manual discount" : "Promotions"}
+        lineDiscounts={complete ? totals.lineDiscount : null}
+        discount={
+          manualDiscountActive
+            ? manualDiscount
+            : staffDiscountActive
+              ? null
+              : totalDiscount
+        }
+        discountLabel={
+          manualDiscountActive ? "Document discount" : "Promotions"
+        }
         total={net}
         pending={totalsPending}
         note="Estimated from current prices and promotions. The posted invoice is authoritative."
       />
-      {complete && totals.promotionPreview.isError && !manualDiscountActive ? (
+      {replacedBy ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Automatic promotions are replaced by your discounts
+          {replacedPromotion && !moneyEqual(replacedPromotion, "0.00")
+            ? ` (they would have given QAR ${replacedPromotion})`
+            : ""}
+          . They never stack.
+        </p>
+      ) : null}
+      {complete && totals.promotionPreview.isError && !staffDiscountActive ? (
         <ErrorAlert
           error={totals.promotionPreview.error}
           title="Promotions unavailable"
@@ -818,11 +901,11 @@ export function InvoiceEditorPage({
             onChange={(event) => patch({ discount: event.target.value })}
           />
           <FieldDescription>
-            Automatic promotions are chosen by the server. A manual discount
-            replaces them; they never stack.
+            Automatic promotions are chosen by the server. A manual discount or
+            line discounts replace them; they never stack.
           </FieldDescription>
         </Field>
-        {books && manualDiscountActive ? (
+        {books && manualDiscountActive && !lineDiscountActive ? (
           <Field>
             <FieldLabel htmlFor="invoice-discount-reason">
               Promotion replacement reason
@@ -927,16 +1010,15 @@ export function InvoiceEditorPage({
           gross && net
             ? {
                 subtotal: gross,
-                discount: shownDiscount ?? "0.00",
+                discount: totalDiscount ?? "0.00",
                 total: net,
               }
             : null
         }
         reference={state.customer_reference}
         notes={state.customer_notes}
-        expectedTermsDays={
-          customer ? customer.effective_customer_payment_terms_days : null
-        }
+        expectedTermsDays={plannedTerms ? plannedTerms.days : null}
+        expectedDueOn={plannedTerms?.dueOn ?? null}
         presentation={currentPaperPresentation(settings.data)}
       />
     </PaperPreview>
@@ -976,9 +1058,13 @@ export function InvoiceEditorPage({
           lines={cartLines ?? NO_CART_LINES}
           customerLabel={customer?.display_name}
           customerHasOverdue={Boolean(customer?.has_overdue_receivables)}
+          customerTermsDays={
+            customer ? customer.effective_customer_payment_terms_days : null
+          }
           totals={{
             draftGross: gross,
             draftNet: net,
+            lineDiscount: totals.lineDiscount,
             cartSettled: totals.cartSettled,
             promotionToken: totals.promotionPreview.data?.token,
             promotionPending: totals.promotionPreview.isPending,

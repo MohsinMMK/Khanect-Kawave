@@ -2,10 +2,16 @@ import { describe, expect, it } from "vite-plus/test"
 
 import type { DocumentBalance } from "@/lib/document-balances"
 import {
+  addCalendarDays,
+  calendarDaysBetween,
   deriveInvoicePaymentState,
   formatDueDate,
   invoiceDueText,
   invoiceReceivable,
+  invoiceTermsError,
+  parseTermsDays,
+  plannedInvoiceTerms,
+  plannedTermsText,
   qatarToday,
 } from "./invoice-terms"
 
@@ -171,5 +177,92 @@ describe("current payment state", () => {
         balances: { balances: [receivable("100.00", "100.00")] },
       })
     ).toBe("unpaid")
+  })
+})
+
+describe("planned invoice terms (0081 override)", () => {
+  const customer = { mode: "customer", days: "", dueOn: "" } as const
+
+  it("marks frozen override terms as changed for this invoice", () => {
+    expect(
+      invoiceDueText({
+        due_on: "2026-11-22",
+        payment_terms_days: 45,
+        provenance: "invoice_override",
+      })
+    ).toBe("Due 22 Nov 2026 · 45-day terms (changed for this invoice)")
+  })
+
+  it("adds and counts calendar days across months and leap years", () => {
+    expect(addCalendarDays("2026-10-08", 30)).toBe("2026-11-07")
+    expect(addCalendarDays("2028-02-28", 1)).toBe("2028-02-29")
+    expect(addCalendarDays("2026-02-30", 1)).toBeNull()
+    expect(calendarDaysBetween("2026-10-08", "2026-11-22")).toBe(45)
+    expect(calendarDaysBetween("2026-10-08", "2026-10-07")).toBe(-1)
+  })
+
+  it("parses whole days from 0 to 3650 only", () => {
+    expect(parseTermsDays("0")).toBe(0)
+    expect(parseTermsDays(" 45 ")).toBe(45)
+    expect(parseTermsDays("3650")).toBe(3650)
+    expect(parseTermsDays("3651")).toBeNull()
+    expect(parseTermsDays("4.5")).toBeNull()
+    expect(parseTermsDays("-1")).toBeNull()
+    expect(parseTermsDays("")).toBeNull()
+  })
+
+  it("validates days and due dates like the server", () => {
+    expect(invoiceTermsError(customer, "2026-10-08")).toBeNull()
+    expect(
+      invoiceTermsError({ ...customer, mode: "days", days: "abc" }, null)
+    ).toBe("Enter whole days from 0 to 3650.")
+    expect(
+      invoiceTermsError({ ...customer, mode: "date", dueOn: "" }, null)
+    ).toBe("Choose the due date.")
+    expect(
+      invoiceTermsError(
+        { ...customer, mode: "date", dueOn: "2026-10-07" },
+        "2026-10-08"
+      )
+    ).toBe("The due date cannot be before the invoice date (8 Oct 2026).")
+    expect(
+      invoiceTermsError(
+        { ...customer, mode: "date", dueOn: "2036-10-06" },
+        "2026-10-08"
+      )
+    ).toBe("The due date must be within 3650 days of the invoice date.")
+    expect(
+      invoiceTermsError(
+        { ...customer, mode: "date", dueOn: "2026-10-08" },
+        "2026-10-08"
+      )
+    ).toBeNull()
+  })
+
+  it("describes customer, days and date terms for the planned invoice date", () => {
+    expect(
+      plannedTermsText(plannedInvoiceTerms(30, customer, "2026-10-08"))
+    ).toBe("Due 7 Nov 2026 · 30-day terms (customer terms)")
+    expect(
+      plannedTermsText(
+        plannedInvoiceTerms(
+          30,
+          { ...customer, mode: "days", days: "45" },
+          "2026-10-08"
+        )
+      )
+    ).toBe("Due 22 Nov 2026 · 45-day terms (changed for this invoice)")
+    expect(
+      plannedTermsText(
+        plannedInvoiceTerms(
+          30,
+          { ...customer, mode: "date", dueOn: "2026-11-14" },
+          "2026-10-08"
+        )
+      )
+    ).toBe("Due 14 Nov 2026 · 37-day terms (changed for this invoice)")
+    expect(plannedTermsText(plannedInvoiceTerms(30, customer, null))).toBe(
+      "30-day terms (customer terms)"
+    )
   })
 })

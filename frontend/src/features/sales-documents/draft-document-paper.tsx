@@ -1,3 +1,4 @@
+import { formatDueDate } from "@/features/invoices/invoice-terms"
 import type { PaperPresentation } from "./document-branding"
 import {
   PaperHeader,
@@ -49,6 +50,7 @@ export function DraftDocumentPaper({
   reference,
   notes,
   expectedTermsDays,
+  expectedDueOn = null,
   title,
   record,
   footnote,
@@ -67,6 +69,11 @@ export function DraftDocumentPaper({
   notes?: string
   /** Payment terms the document is expected to carry, in days. */
   expectedTermsDays?: number | null
+  /**
+   * Expected due date (YYYY-MM-DD) for the planned document date, printed
+   * as on the posted invoice; the server freezes the real one.
+   */
+  expectedDueOn?: string | null
   /** Overrides the paper title, e.g. "Sales order". */
   title?: string
   /**
@@ -88,7 +95,9 @@ export function DraftDocumentPaper({
   }
   const trimmedReference = reference?.trim()
   const trimmedNotes = notes?.trim()
-  const hasTerms = expectedTermsDays !== null && expectedTermsDays !== undefined
+  const hasDays = expectedTermsDays !== null && expectedTermsDays !== undefined
+  const dueText = formatDueDate(expectedDueOn)
+  const hasTerms = hasDays || Boolean(dueText)
   const frozenAt =
     kind === "invoice" ? "invoice is posted" : "quotation is issued"
   return (
@@ -136,7 +145,8 @@ export function DraftDocumentPaper({
           {hasTerms ? (
             <div>
               <strong>Payment terms</strong>
-              <p>{expectedTermsDays} days</p>
+              {hasDays ? <p>{expectedTermsDays} days</p> : null}
+              {dueText ? <p>Due {dueText}</p> : null}
             </div>
           ) : null}
         </section>

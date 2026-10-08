@@ -8,6 +8,7 @@ import {
   moneyEqual,
   multiplyMoneyByQuantity,
   parseStaffMoney,
+  percentOfMoney,
   subMoney,
 } from "@/lib/money"
 import {
@@ -16,10 +17,14 @@ import {
   type SettlementDraft,
 } from "@/lib/settlement"
 import type { TransactionDateInput } from "@/lib/transaction-date"
-import type { ResolvedPrice, SaleLineInput } from "@/lib/types"
-import type { CartLine } from "./sell-cart"
+import type {
+  ResolvedPrice,
+  SaleLineInput,
+  SalePaymentTermsOverride,
+} from "@/lib/types"
+import type { CartLine, CartLineDiscount } from "./sell-cart"
 
-export type { CartLine, ConversionPreview } from "./sell-cart"
+export type { CartLine, CartLineDiscount, ConversionPreview } from "./sell-cart"
 
 export type AccessoryCartLine = Extract<CartLine, { kind: "accessory" }>
 export type DeviceCartLine = Extract<CartLine, { kind: "device" }>
@@ -61,6 +66,9 @@ export type SaleCommand = TransactionDateInput & {
   customer_notes?: string
   lines: SaleLineInput[]
   settlements: SaleSettlements
+  /** Staff payment-terms override (invoice editor only), never both. */
+  payment_terms_days?: number
+  due_on?: string
   /** Invoice draft consumed by this posting; sent with `draft_version`. */
   draft_id?: string
   draft_version?: number
@@ -81,6 +89,64 @@ export function lineAmount(line: CartLine): string | null {
   }
 }
 
+/** The line's discount fields exactly as set; empty for POS cart lines. */
+function lineDiscountFields(line: CartLine): CartLineDiscount {
+  if (line.discount_amount) return { discount_amount: line.discount_amount }
+  if (line.discount_percent) return { discount_percent: line.discount_percent }
+  return {}
+}
+
+/**
+ * Money value of the line's staff discount ("0.00" when there is none), with
+ * a percent converted like the server (half away from zero, 2 decimals).
+ * Null while the gross or discount cannot be computed.
+ */
+export function lineDiscountAmount(line: CartLine): string | null {
+  if (line.discount_amount) return parseStaffMoney(line.discount_amount)
+  if (!line.discount_percent) return "0.00"
+  const gross = lineAmount(line)
+  if (!gross) return null
+  try {
+    return percentOfMoney(gross, line.discount_percent)
+  } catch {
+    return null
+  }
+}
+
+/** Line amount after its staff discount, or null when not computable. */
+export function lineNetAmount(line: CartLine): string | null {
+  const gross = lineAmount(line)
+  const discount = lineDiscountAmount(line)
+  if (!gross || !discount) return null
+  try {
+    return subMoney(gross, discount)
+  } catch {
+    return null
+  }
+}
+
+/** True when any line carries a staff discount. */
+export function hasLineDiscounts(lines: readonly CartLine[]): boolean {
+  return lines.some((line) => line.discount_amount || line.discount_percent)
+}
+
+/** Total of line discounts ("0.00" for none), or null when not computable. */
+export function saleLineDiscountTotal(
+  lines: readonly CartLine[]
+): string | null {
+  let total = "0.00"
+  for (const line of lines) {
+    const discount = lineDiscountAmount(line)
+    if (!discount) return null
+    try {
+      total = addMoney(total, discount)
+    } catch {
+      return null
+    }
+  }
+  return total
+}
+
 /** Sum of line amounts, or null while any line amount is invalid. */
 export function saleDraftGross(lines: readonly CartLine[]): string | null {
   const amounts = lines.map(lineAmount)
@@ -98,30 +164,41 @@ export function saleDraftGross(lines: readonly CartLine[]): string | null {
 }
 
 /**
- * Net after either the server promotion preview or a manual document discount.
- * A manual document discount replaces automatic promotions; it never stacks.
- * Returns null while the preview is unsettled or any amount is invalid.
+ * Net after either the server promotion preview or staff discounts. Line
+ * discounts and a manual document discount replace automatic promotions;
+ * they never stack. Returns null while the preview is unsettled or any
+ * amount is invalid.
  */
 export function saleDraftNet({
   gross,
   discount,
+  lineDiscount = "0.00",
   promotionNet,
   promotionPending,
   promotionError,
 }: {
   gross: string | null
   discount: string
+  /** Total staff line discounts (document editors only). */
+  lineDiscount?: string | null
   promotionNet: string | undefined
   promotionPending: boolean
   promotionError: boolean
 }): string | null {
   const discountMoney = parseStaffMoney(discount.trim() || "0.00")
-  if (!gross || !discountMoney || promotionPending || promotionError) {
+  if (
+    !gross ||
+    !discountMoney ||
+    !lineDiscount ||
+    promotionPending ||
+    promotionError
+  ) {
     return null
   }
   try {
+    const replaced = discountMoney !== "0.00" || lineDiscount !== "0.00"
     return subMoney(
-      discountMoney !== "0.00" ? gross : (promotionNet ?? gross),
+      replaced ? subMoney(gross, lineDiscount) : (promotionNet ?? gross),
       discountMoney
     )
   } catch {
@@ -167,26 +244,34 @@ export function editedLinePrice(
   }
 }
 
-/** Stable identity of the priced cart used to debounce promotion previews. */
+/**
+ * Stable identity of the priced cart used to debounce promotion previews. A
+ * line discount is appended only when present, so POS keys are unchanged.
+ */
 export function cartPreviewKey(lines: readonly CartLine[]): string {
   return lines
-    .map(
-      (line) =>
-        `${line.kind}:${line.kind === "service" ? line.service_id : line.variant_id}:${lineAmount(line) ?? ""}`
-    )
+    .map((line) => {
+      const discount = line.discount_amount
+        ? `:d${line.discount_amount}`
+        : line.discount_percent
+          ? `:p${line.discount_percent}`
+          : ""
+      return `${line.kind}:${line.kind === "service" ? line.service_id : line.variant_id}:${lineAmount(line) ?? ""}${discount}`
+    })
     .join("|")
 }
 
-/** Promotion preview request lines for the current cart. */
-export function promotionPreviewLines(lines: readonly CartLine[]): {
+/** Promotion preview request lines; discounts only when a line has one. */
+export function promotionPreviewLines(lines: readonly CartLine[]): ({
   item_kind: "variant" | "service"
   item_id: string
   gross: string
-}[] {
+} & CartLineDiscount)[] {
   return lines.map((line) => ({
     item_kind: line.kind === "service" ? "service" : "variant",
     item_id: line.kind === "service" ? line.service_id : line.variant_id,
     gross: lineAmount(line) ?? "0.00",
+    ...lineDiscountFields(line),
   }))
 }
 
@@ -198,6 +283,7 @@ export function toSaleLineInputs(lines: readonly CartLine[]): SaleLineInput[] {
         kind: "device",
         device_id: line.device_id,
         unit_price: line.unit_price,
+        ...lineDiscountFields(line),
       }
     }
     if (line.kind === "accessory") {
@@ -209,12 +295,14 @@ export function toSaleLineInputs(lines: readonly CartLine[]): SaleLineInput[] {
         ...(line.pack_version_id
           ? { pack_version_id: line.pack_version_id }
           : {}),
+        ...lineDiscountFields(line),
       }
     }
     return {
       kind: "service",
       service_id: line.service_id,
       unit_price: line.unit_price,
+      ...lineDiscountFields(line),
     }
   })
 }
@@ -238,6 +326,7 @@ export function buildSaleCommand({
   settlements,
   customerReference = "",
   customerNotes = "",
+  paymentTerms = null,
   draftLink = null,
 }: {
   transactionDate: TransactionDateInput
@@ -255,6 +344,8 @@ export function buildSaleCommand({
   /** Optional; blank values are omitted so unlinked sales keep their payload. */
   customerReference?: string
   customerNotes?: string
+  /** Invoice editor terms override; omitted when null (POS never sets it). */
+  paymentTerms?: SalePaymentTermsOverride | null
   draftLink?: SaleDraftLink | null
 }): Readonly<SaleCommand> {
   const command: SaleCommand = {
@@ -277,6 +368,11 @@ export function buildSaleCommand({
       ? { customer_reference: customerReference.trim() }
       : {}),
     ...(customerNotes.trim() ? { customer_notes: customerNotes.trim() } : {}),
+    ...(paymentTerms?.payment_terms_days !== undefined
+      ? { payment_terms_days: paymentTerms.payment_terms_days }
+      : paymentTerms?.due_on
+        ? { due_on: paymentTerms.due_on }
+        : {}),
     lines: toSaleLineInputs(lines),
     settlements,
     ...(draftLink
@@ -295,6 +391,21 @@ export type SaleReviewItem = {
   label: string
   value: string
   money?: boolean
+}
+
+/** "10" for "10.00" and "12.5" for "12.50": a percent as staff typed it. */
+export function plainPercent(value: string): string {
+  return value.includes(".") ? value.replace(/\.?0+$/, "") : value
+}
+
+/** " · line discount QAR 10.00 (10%)" for a discounted line, else "". */
+function lineDiscountReview(line: CartLine): string {
+  if (!line.discount_amount && !line.discount_percent) return ""
+  const amount = lineDiscountAmount(line)
+  const percent = line.discount_percent
+    ? ` (${plainPercent(line.discount_percent)}%)`
+    : ""
+  return ` · line discount QAR ${amount ?? "—"}${percent}`
 }
 
 /** Frozen review facts shown beside an attempted (possibly uncertain) sale. */
@@ -326,7 +437,7 @@ export function saleReviewItems(
     },
     ...context.lines.map((line, index) => ({
       label: `Line ${index + 1} · ${line.label}`,
-      value: `${line.kind === "device" ? `${line.identifier} · ` : ""}${line.kind === "accessory" ? line.quantity : "1"} × QAR ${line.unit_price}${line.kind === "accessory" && line.conversion ? ` · ${line.conversion.stock_quantity} ${line.base_unit_symbol ?? "stock"}` : ""}`,
+      value: `${line.kind === "device" ? `${line.identifier} · ` : ""}${line.kind === "accessory" ? line.quantity : "1"} × QAR ${line.unit_price}${line.kind === "accessory" && line.conversion ? ` · ${line.conversion.stock_quantity} ${line.base_unit_symbol ?? "stock"}` : ""}${lineDiscountReview(line)}`,
     })),
     { label: "Draft gross", value: context.draftGross, money: true },
     { label: "Draft net", value: context.draftNet, money: true },

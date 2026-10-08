@@ -13,6 +13,7 @@ function Amount({ value }: { value: string | null }) {
  */
 export function DocumentTotals({
   subtotal,
+  lineDiscounts = null,
   discount = null,
   discountLabel = "Discount",
   total,
@@ -20,12 +21,16 @@ export function DocumentTotals({
   note,
 }: {
   subtotal: string | null
+  /** Total staff line discounts; shown above the document discount when non-zero. */
+  lineDiscounts?: string | null
   discount?: string | null
   discountLabel?: string
   total: string | null
   pending?: boolean
   note?: string
 }) {
+  const showLineDiscounts =
+    lineDiscounts !== null && !moneyEqual(lineDiscounts, "0.00")
   const showDiscount = discount !== null && !moneyEqual(discount, "0.00")
   return (
     <section
@@ -40,6 +45,14 @@ export function DocumentTotals({
             <Amount value={subtotal} />
           </dd>
         </div>
+        {showLineDiscounts ? (
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-muted-foreground">Line discounts</dt>
+            <dd>
+              <MoneyText value={lineDiscounts} />
+            </dd>
+          </div>
+        ) : null}
         {showDiscount ? (
           <div className="flex items-center justify-between gap-3">
             <dt className="text-muted-foreground">{discountLabel}</dt>

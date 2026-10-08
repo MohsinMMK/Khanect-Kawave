@@ -1,4 +1,5 @@
 import type { PaperItemRow } from "@/features/sales-documents/paper-parts"
+import { plainPercent } from "@/features/sell/sale-lines"
 import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
 import { staffLabel } from "@/lib/staff-labels"
 import {
@@ -28,11 +29,31 @@ export function invoiceDisplayLines(
   }))
 }
 
+/**
+ * "Line discount −QAR 10.00 (10%)" for a frozen staff line discount (0081),
+ * as the PDF prints it under the unit price; undefined otherwise.
+ */
+function frozenLineDiscountNote(
+  document: DocumentView,
+  lineNo: number
+): string | undefined {
+  const line = document.render_document?.lines.find(
+    (item) => item.line_no === lineNo
+  )
+  if (!line?.line_discount_amount) return undefined
+  const percent = line.line_discount_percent
+    ? ` (${plainPercent(line.line_discount_percent)}%)`
+    : ""
+  return `Line discount −QAR ${line.line_discount_amount}${percent}`
+}
+
 /** Paper item rows for a posted document's display lines. */
 export function invoicePaperRows(document: DocumentView): PaperItemRow[] {
   return invoiceDisplayLines(document).map((line) => {
     const identity = lineIdentityLines(line)
+    const discountNote = frozenLineDiscountNote(document, line.line_no)
     return {
+      ...(discountNote ? { discountNote } : {}),
       key: line.line_no,
       title: identity[0] || staffLabel(line.line_kind),
       identity: identity.slice(1),

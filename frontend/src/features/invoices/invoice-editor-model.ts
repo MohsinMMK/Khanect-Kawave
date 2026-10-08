@@ -10,8 +10,10 @@ import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
 import {
   editedLinePrice,
   lineAmount,
+  plainPercent,
   transactionUnitPriceSource,
   type CartLine,
+  type CartLineDiscount,
 } from "@/features/sell/sale-lines"
 import type {
   InvoiceDraftContent,
@@ -22,11 +24,21 @@ import {
   addQuantity,
   isQuantityString,
   isWholeQuantity,
+  moneyAtLeast,
   moneyEqual,
+  moneyPositive,
+  parsePercent,
   parseStaffMoney,
+  percentOfMoney,
   quantityPositive,
+  subMoney,
 } from "@/lib/money"
-import type { ResolvedPrice } from "@/lib/types"
+import type { ResolvedPrice, SalePaymentTermsOverride } from "@/lib/types"
+import {
+  isCalendarDate,
+  parseTermsDays,
+  type InvoiceTermsChoice,
+} from "./invoice-terms"
 
 /** Character limits enforced by the drafts and sales APIs. */
 export const MEMO_MAX_LENGTH = 500
@@ -59,7 +71,13 @@ export type InvoiceEditorLine = {
   price_basis: string
   /** Why the line cannot be posted as saved (for example a sold device). */
   attention: string | null
+  /** How the staff line discount is entered (0081). */
+  discount_mode: LineDiscountMode
+  /** Line discount exactly as typed; "" (or zero) means no discount. */
+  discount_value: string
 }
+
+export type LineDiscountMode = "amount" | "percent"
 
 export type InvoiceEditorState = {
   party_id: string | null
@@ -69,7 +87,16 @@ export type InvoiceEditorState = {
   warranty_policy_id: string
   customer_reference: string
   customer_notes: string
+  /** Payment terms: the customer's, or a staff override for this invoice. */
+  terms: InvoiceTermsChoice
   lines: InvoiceEditorLine[]
+}
+
+/** The customer's own terms: no override is sent. */
+export const CUSTOMER_TERMS: InvoiceTermsChoice = {
+  mode: "customer",
+  days: "",
+  dueOn: "",
 }
 
 /** Price source used when the saved price could not be read. */
@@ -92,6 +119,7 @@ export function emptyInvoiceEditorState(
     warranty_policy_id: "",
     customer_reference: "",
     customer_notes: defaultInvoiceNotes(defaultNotes),
+    terms: CUSTOMER_TERMS,
     lines: [],
   }
 }
@@ -115,17 +143,37 @@ export function singleLine(value: string): string {
   return value.replace(/[\r\n]+/g, " ")
 }
 
+/**
+ * The line discount the draft saves: a positive amount, or a percent above 0
+ * and at most 100. Empty, zero and unparseable text are left out (so drafts
+ * without discounts keep their earlier content).
+ */
+function draftLineDiscount(line: InvoiceEditorLine): CartLineDiscount {
+  const text = line.discount_value.trim()
+  if (!text) return {}
+  if (line.discount_mode === "percent") {
+    const percent = parsePercent(text)
+    return percent && moneyPositive(percent) && moneyAtLeast("100.00", percent)
+      ? { discount_percent: percent }
+      : {}
+  }
+  const amount = parseStaffMoney(text)
+  return amount && moneyPositive(amount) ? { discount_amount: amount } : {}
+}
+
 /** Saved form of one line; text that does not parse is saved as missing. */
 export function invoiceDraftLine(
   line: InvoiceEditorLine
 ): InvoiceDraftLineContent {
   const unitPrice = parseStaffMoney(line.unit_price)
+  const discount = draftLineDiscount(line)
   if (line.kind === "device")
     return {
       client_line_id: line.key,
       kind: "device",
       device_id: line.device_id,
       unit_price: unitPrice,
+      ...discount,
     }
   if (line.kind === "service")
     return {
@@ -133,6 +181,7 @@ export function invoiceDraftLine(
       kind: "service",
       service_id: line.service_id,
       unit_price: unitPrice,
+      ...discount,
     }
   const quantity = line.quantity.trim()
   return {
@@ -142,7 +191,28 @@ export function invoiceDraftLine(
     quantity: isQuantityString(quantity) ? quantity : null,
     unit_price: unitPrice,
     pack_version_id: line.pack_version_id,
+    ...discount,
   }
+}
+
+/**
+ * The staff terms override to save and post: exactly one of days or a due
+ * date, only for a customer invoice and only once it parses. Customer terms
+ * (and walk-in invoices) send nothing.
+ */
+export function invoiceTermsOverride(
+  state: Pick<InvoiceEditorState, "party_id" | "terms">
+): SalePaymentTermsOverride | null {
+  if (!state.party_id) return null
+  if (state.terms.mode === "days") {
+    const days = parseTermsDays(state.terms.days)
+    return days === null ? null : { payment_terms_days: days }
+  }
+  if (state.terms.mode === "date")
+    return isCalendarDate(state.terms.dueOn)
+      ? { due_on: state.terms.dueOn }
+      : null
+  return null
 }
 
 /**
@@ -160,6 +230,7 @@ export function invoiceDraftContent(
     warranty_policy_id: state.warranty_policy_id || null,
     customer_reference: blankToNull(singleLine(state.customer_reference)),
     customer_notes: blankToNull(state.customer_notes),
+    ...invoiceTermsOverride(state),
     lines: state.lines.map(invoiceDraftLine),
   }
 }
@@ -177,7 +248,31 @@ export function invoiceEditorFields(
     warranty_policy_id: content.warranty_policy_id ?? "",
     customer_reference: content.customer_reference ?? "",
     customer_notes: content.customer_notes ?? "",
+    terms:
+      typeof content.payment_terms_days === "number"
+        ? {
+            ...CUSTOMER_TERMS,
+            mode: "days",
+            days: String(content.payment_terms_days),
+          }
+        : content.due_on
+          ? { ...CUSTOMER_TERMS, mode: "date", dueOn: content.due_on }
+          : CUSTOMER_TERMS,
   }
+}
+
+/** Editor discount fields from a saved draft line. */
+export function invoiceLineDiscountFields(
+  line: Pick<InvoiceDraftLineContent, "discount_amount" | "discount_percent">
+): Pick<InvoiceEditorLine, "discount_mode" | "discount_value"> {
+  if (line.discount_percent)
+    return {
+      discount_mode: "percent",
+      discount_value: plainPercent(line.discount_percent),
+    }
+  if (line.discount_amount)
+    return { discount_mode: "amount", discount_value: line.discount_amount }
+  return { discount_mode: "amount", discount_value: "" }
 }
 
 /** A new line from an item resolved by scan or search. */
@@ -200,6 +295,8 @@ export function invoiceLineFromResolved(
     price_needs_confirmation: false,
     price_basis: price,
     attention: null,
+    discount_mode: "amount" as const,
+    discount_value: "",
   }
   if (item.kind === "device")
     return {
@@ -361,8 +458,16 @@ export function withInvoicePack(
   }
 }
 
-/** Guidance for one line, or null when it can be posted. */
+/**
+ * Guidance for one line, or null when it can be posted: the line itself
+ * first, then its discount.
+ */
 export function invoiceLineError(line: InvoiceEditorLine): string | null {
+  return invoiceLineBaseError(line) ?? invoiceLineDiscountError(line)
+}
+
+/** Guidance for the line's item, quantity and price (not its discount). */
+export function invoiceLineBaseError(line: InvoiceEditorLine): string | null {
   if (line.attention) return line.attention
   if (line.kind === "accessory") {
     const quantity = line.quantity.trim()
@@ -382,6 +487,76 @@ export function invoiceLineError(line: InvoiceEditorLine): string | null {
   if (!parseStaffMoney(line.unit_price))
     return "Enter a QAR price with no more than 2 decimal places."
   return null
+}
+
+/** Line gross (quantity × price) ignoring the discount, or null. */
+export function invoiceLineGross(line: InvoiceEditorLine): string | null {
+  return invoiceLineBaseError(line) ? null : lineAmount(cartLineShape(line))
+}
+
+/** True when staff typed a non-zero line discount. */
+export function invoiceLineHasDiscount(line: InvoiceEditorLine): boolean {
+  const text = line.discount_value.trim()
+  if (!text) return false
+  const parsed = parseStaffMoney(text)
+  return parsed === null || !moneyEqual(parsed, "0.00")
+}
+
+/**
+ * Why the line discount cannot be posted, or null. Mirrors the server: an
+ * amount above zero and at most the line amount; a percent above 0 and at
+ * most 100 with 2 decimals that does not round to zero. Empty or zero means
+ * no discount and is never an error.
+ */
+export function invoiceLineDiscountError(
+  line: InvoiceEditorLine
+): string | null {
+  if (!invoiceLineHasDiscount(line)) return null
+  const text = line.discount_value.trim()
+  const gross = invoiceLineGross(line)
+  if (line.discount_mode === "percent") {
+    const percent = parsePercent(text)
+    if (!percent || !moneyAtLeast("100.00", percent))
+      return "Enter a discount percent above 0 and at most 100, with up to 2 decimals."
+    if (!gross) return null
+    if (!moneyPositive(percentOfMoney(gross, percent)))
+      return "This percent rounds to QAR 0.00 on this line. Enter a larger discount."
+    return null
+  }
+  const amount = parseStaffMoney(text)
+  if (!amount || !moneyPositive(amount))
+    return "Enter a discount in QAR above zero with up to 2 decimals."
+  if (gross && !moneyAtLeast(gross, amount))
+    return `The discount cannot be more than the line amount (QAR ${gross}).`
+  return null
+}
+
+/** The valid, positive discount sent for the line (none when empty or zero). */
+export function invoiceLineDiscount(line: InvoiceEditorLine): CartLineDiscount {
+  if (!invoiceLineHasDiscount(line) || invoiceLineDiscountError(line)) return {}
+  return draftLineDiscount(line)
+}
+
+/** Money value of a valid line discount, or null when there is none. */
+export function invoiceLineDiscountAmount(
+  line: InvoiceEditorLine
+): string | null {
+  const discount = invoiceLineDiscount(line)
+  const gross = invoiceLineGross(line)
+  if (discount.discount_amount) return discount.discount_amount
+  if (discount.discount_percent && gross)
+    return percentOfMoney(gross, discount.discount_percent)
+  return null
+}
+
+/** "−QAR 10.00 (10%)" for a discounted line, else null. */
+export function invoiceLineDiscountLabel(
+  line: InvoiceEditorLine
+): string | null {
+  const amount = invoiceLineDiscountAmount(line)
+  if (!amount) return null
+  const percent = invoiceLineDiscount(line).discount_percent
+  return `−QAR ${amount}${percent ? ` (${plainPercent(percent)}%)` : ""}`
 }
 
 function cartLineShape(line: InvoiceEditorLine): CartLine {
@@ -423,7 +598,10 @@ function cartLineShape(line: InvoiceEditorLine): CartLine {
   }
 }
 
-/** The cart line posted for an editor line, or null while it is incomplete. */
+/**
+ * The cart line posted for an editor line (with its valid line discount, if
+ * any), or null while it is incomplete.
+ */
 export function invoiceCartLine(line: InvoiceEditorLine): CartLine | null {
   if (invoiceLineError(line)) return null
   if (
@@ -432,7 +610,7 @@ export function invoiceCartLine(line: InvoiceEditorLine): CartLine | null {
     (line.kind === "service" && !line.service_id)
   )
     return null
-  return cartLineShape(line)
+  return { ...cartLineShape(line), ...invoiceLineDiscount(line) }
 }
 
 /** Every line as a cart line, or null while any line is incomplete. */
@@ -478,9 +656,22 @@ export function invoiceLineRepriceable(line: InvoiceEditorLine): boolean {
   )
 }
 
+/**
+ * Line amount shown on the line and paper: gross minus a valid line
+ * discount (the gross while the discount needs fixing), or null.
+ */
 export function invoiceLineAmount(line: InvoiceEditorLine): string | null {
-  const cartLine = invoiceCartLine(line)
-  return cartLine ? lineAmount(cartLine) : null
+  const gross = invoiceLineGross(line)
+  const discount = invoiceLineDiscountAmount(line)
+  if (!gross || !discount) return gross
+  return subMoney(gross, discount)
+}
+
+function lineDiscountNote(
+  line: InvoiceEditorLine
+): Pick<PaperItemRow, "discountNote"> {
+  const label = invoiceLineDiscountLabel(line)
+  return label ? { discountNote: `Line discount ${label}` } : {}
 }
 
 /** Draft paper rows for the live preview. */
@@ -499,6 +690,7 @@ export function invoicePaperRows(
       quantityLabel: `${line.kind === "accessory" ? line.quantity : "1"}${unit ? ` ${unit}` : ""}`,
       unitPrice: parseStaffMoney(line.unit_price) ?? "0.00",
       amount: invoiceLineAmount(line),
+      ...lineDiscountNote(line),
     }
   })
 }

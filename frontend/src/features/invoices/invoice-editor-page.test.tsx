@@ -7,7 +7,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -187,6 +193,26 @@ function promotionNet(body: unknown): string {
   return lines.reduce((sum, line) => sum + Number(line.gross), 0).toFixed(2)
 }
 
+/** The 0081 preview flags: staff discounts replace promotions. */
+function replacedBy(body: unknown) {
+  const request = body as {
+    lines: { discount_amount?: string; discount_percent?: string }[]
+    manual_discount_amount?: string
+  }
+  const line = request.lines.some(
+    (item) => item.discount_amount || item.discount_percent
+  )
+  const manual = Boolean(request.manual_discount_amount)
+  return {
+    promotions_applied: !line && !manual,
+    promotions_replaced_by: line
+      ? "line_discount"
+      : manual
+        ? "manual_discount"
+        : null,
+  }
+}
+
 /** Stubs the API; `handle` answers first, then shared catalog defaults. */
 function stubApi(
   handle: (call: Call) => Response | Promise<Response> | undefined
@@ -224,6 +250,7 @@ function stubApi(
           discount: "0.00",
           net: promotionNet(call.body),
           token: "promo-token",
+          ...replacedBy(call.body),
         })
       if (path === "/api/devices") {
         return json(
@@ -884,5 +911,379 @@ describe("InvoiceEditorPage quick wins", () => {
     expect(posts[0].content.lines?.[0].client_line_id).not.toBe("line-1")
     expect(await screen.findByLabelText("Internal memo")).toHaveValue("")
     expect(screen.getByLabelText("Customer reference (PO)")).toHaveValue("")
+  })
+})
+
+/** Content of the latest autosave. */
+function lastDraftContent(calls: Call[]): InvoiceDraftContent | undefined {
+  const body = draftWrites(calls, "PUT").at(-1)?.body as
+    | { content: InvoiceDraftContent }
+    | undefined
+  return body?.content
+}
+
+/** The cable draft with extra saved content (terms, discounts). */
+function cableDraftWith(
+  content: Partial<InvoiceDraftContent>,
+  version = 4
+): InvoiceDraftView {
+  const base = cableDraft(version)
+  return { ...base, content: { ...base.content, ...content } }
+}
+
+const cableLine = cableDraft().content.lines![0]
+
+function salePosts(calls: Call[]) {
+  return calls.filter(
+    (call) => call.url.endsWith("/api/sales") && call.method === "POST"
+  )
+}
+
+function postedSale(call: Call) {
+  return call.url.endsWith("/api/sales") && call.method === "POST"
+    ? json({ id: "sale-81", doc_number: "SI-81", party_id: "customer-1" }, 201)
+    : undefined
+}
+
+/** Opens the review, picks October and settles on account. */
+async function openReviewOnAccount(
+  user: ReturnType<typeof userEvent.setup>,
+  amount: string
+) {
+  await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+  const review = screen.getAllByRole("button", { name: "Review invoice" })[0]
+  await waitFor(() => expect(review).toBeEnabled())
+  await user.click(review)
+  const sheet = await screen.findByRole("dialog", { name: "Review invoice" })
+  await user.click(within(sheet).getByRole("combobox", { name: "Period" }))
+  await user.click(await screen.findByRole("option", { name: /October/ }))
+  await user.type(within(sheet).getByLabelText("On account QAR"), amount)
+  return sheet
+}
+
+describe("InvoiceEditorPage payment terms (0081)", () => {
+  it("shows the customer's terms and saves a change to days or a specific date", async () => {
+    const store = draftStore(cableDraft(4))
+    const calls = stubApi((call) => store.handle(call))
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    expect(
+      await screen.findByText("Due 7 Nov 2026 · 30-day terms (customer terms)")
+    ).toBeInTheDocument()
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+
+    await user.click(screen.getByRole("button", { name: "Change" }))
+    await user.click(screen.getByRole("button", { name: "Terms in days" }))
+    const days = screen.getByLabelText("Days after the invoice date")
+    await user.type(days, "4000")
+    expect(
+      screen.getByText("Enter whole days from 0 to 3650.")
+    ).toBeInTheDocument()
+    expect(days).toHaveAttribute("aria-invalid", "true")
+    expect(
+      screen.getAllByRole("button", { name: "Review invoice" })[0]
+    ).toBeDisabled()
+    expect(
+      screen.getByText("Review invoice: Fix the payment terms.")
+    ).toBeInTheDocument()
+
+    await user.clear(days)
+    await user.type(days, "45")
+    expect(
+      screen.getByText(
+        "Due 22 Nov 2026 · 45-day terms (changed for this invoice)"
+      )
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
+        content: { payment_terms_days: 45 },
+      })
+    )
+    expect(lastDraftContent(calls)).not.toHaveProperty("due_on")
+
+    await user.click(screen.getByRole("button", { name: "Specific date" }))
+    await user.click(screen.getByRole("button", { name: "Due date" }))
+    await user.click(await screen.findByRole("button", { name: /next month/i }))
+    await user.click(
+      await screen.findByRole("button", { name: /November 14(th)?, 2026/ })
+    )
+    expect(
+      await screen.findByText(
+        "Due 14 Nov 2026 · 37-day terms (changed for this invoice)"
+      )
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
+        content: { due_on: "2026-11-14" },
+      })
+    )
+    expect(lastDraftContent(calls)).not.toHaveProperty("payment_terms_days")
+
+    // Back to the customer's terms: no override is saved.
+    await user.click(screen.getByRole("button", { name: "Customer terms" }))
+    await waitFor(() => {
+      const content = lastDraftContent(calls)
+      expect(content).not.toHaveProperty("due_on")
+      expect(content).not.toHaveProperty("payment_terms_days")
+    })
+  })
+
+  it("hides payment terms on a walk-in invoice", async () => {
+    stubApi((call) =>
+      call.url.includes("/api/invoice-drafts/draft-1")
+        ? json(
+            draftView({
+              version: 2,
+              content: {
+                lines: [
+                  {
+                    client_line_id: "s1",
+                    kind: "service",
+                    service_id: "service-repair",
+                    unit_price: "50.00",
+                  },
+                ],
+              },
+            })
+          )
+        : undefined
+    )
+    renderInvoices("/invoices/drafts/draft-1")
+    expect(await screen.findByLabelText("Internal memo")).toBeInTheDocument()
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    expect(screen.queryByText(/Payment terms:/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Change" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("posts changed terms, shows them in review and follows the transaction date", async () => {
+    const calls = stubApi((call) => {
+      if (call.url.includes("/api/invoice-drafts/draft-1"))
+        return json(cableDraftWith({ payment_terms_days: 45 }))
+      return postedSale(call)
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    expect(
+      await screen.findByText(
+        "Due 22 Nov 2026 · 45-day terms (changed for this invoice)"
+      )
+    ).toBeInTheDocument()
+    const sheet = await openReviewOnAccount(user, "24.00")
+    expect(
+      within(sheet).getByText(
+        "Due 22 Nov 2026 · 45-day terms (changed for this invoice)"
+      )
+    ).toBeInTheDocument()
+    // Days-based terms follow the transaction date chosen here.
+    const date = within(sheet).getByLabelText("Transaction date")
+    fireEvent.change(date, { target: { value: "2026-10-05" } })
+    expect(
+      within(sheet).getByText(
+        "Due 19 Nov 2026 · 45-day terms (changed for this invoice)"
+      )
+    ).toBeInTheDocument()
+    fireEvent.change(date, { target: { value: "" } })
+
+    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    expect(within(sheet).getByText("Payment terms")).toBeInTheDocument()
+    await user.click(
+      within(sheet).getByRole("button", { name: "Post invoice" })
+    )
+    expect(await screen.findByText("Invoice SI-81 posted")).toBeInTheDocument()
+    expect(salePosts(calls)).toHaveLength(1)
+    expect(salePosts(calls)[0].body).toMatchObject({ payment_terms_days: 45 })
+    expect(salePosts(calls)[0].body).not.toHaveProperty("due_on")
+  })
+
+  it("blocks posting when a due date no longer fits the transaction date", async () => {
+    // 3650 days after today (8 Oct 2026): valid for today, not a day earlier.
+    stubApi((call) =>
+      call.url.includes("/api/invoice-drafts/draft-1")
+        ? json(cableDraftWith({ due_on: "2036-10-05" }))
+        : undefined
+    )
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    expect(
+      await screen.findByText(
+        "Due 5 Oct 2036 · 3650-day terms (changed for this invoice)"
+      )
+    ).toBeInTheDocument()
+    const sheet = await openReviewOnAccount(user, "24.00")
+    expect(
+      within(sheet).getByRole("button", { name: "Continue" })
+    ).toBeEnabled()
+    fireEvent.change(within(sheet).getByLabelText("Transaction date"), {
+      target: { value: "2026-10-07" },
+    })
+    expect(
+      within(sheet).getByText(
+        /The due date must be within 3650 days of the invoice date\. Close this review and change the due date/
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).getByRole("button", { name: "Continue" })
+    ).toBeDisabled()
+  })
+})
+
+describe("InvoiceEditorPage line discounts (0081)", () => {
+  it("adds a percent or amount discount per line, nets totals and replaces promotions", async () => {
+    const store = draftStore(cableDraft(4))
+    const calls = stubApi((call) => store.handle(call))
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    await screen.findByLabelText("Internal memo")
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+
+    await user.click(
+      screen.getByRole("button", { name: "Add discount to USB-C Cable" })
+    )
+    const field = screen.getByLabelText("Line discount (QAR)")
+    expect(field).toHaveFocus()
+    await user.click(screen.getByRole("button", { name: "Percent" }))
+    await user.type(screen.getByLabelText("Line discount (%)"), "10")
+    const table = screen.getByRole("table", { name: "Line items" })
+    expect(within(table).getByText("QAR 21.60")).toBeInTheDocument()
+    expect(within(table).getByText("−QAR 2.40 (10%)")).toBeInTheDocument()
+    const totals = screen.getByRole("region", { name: "Document totals" })
+    expect(within(totals).getByText("Line discounts")).toBeInTheDocument()
+    expect(within(totals).getByText("QAR 2.40")).toBeInTheDocument()
+    expect(within(totals).queryByText("Promotions")).not.toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        /Automatic promotions are replaced by your discounts/
+      )
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(within(totals).getByText("QAR 21.60")).toBeInTheDocument()
+    )
+    await waitFor(() =>
+      expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
+        content: { lines: [{ discount_percent: "10.00" }] },
+      })
+    )
+    const previews = calls.filter((call) =>
+      call.url.includes("/api/promotions/preview")
+    )
+    expect(previews.at(-1)?.body).toMatchObject({
+      lines: [{ item_id: "variant-cable", discount_percent: "10.00" }],
+    })
+
+    // The preview paper shows the line discount and the net amount.
+    await user.click(screen.getByRole("tab", { name: "Preview" }))
+    const paper = await screen.findByRole("article", {
+      name: "Draft invoice preview",
+    })
+    expect(
+      within(paper).getByText("Line discount −QAR 2.40 (10%)")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Edit" }))
+
+    // Validation mirrors the server.
+    await user.click(screen.getByRole("button", { name: "QAR" }))
+    const amount = screen.getByLabelText("Line discount (QAR)")
+    await user.clear(amount)
+    await user.type(amount, "30")
+    expect(
+      screen.getByText(
+        "The discount cannot be more than the line amount (QAR 24.00)."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Review invoice: Fix the lines that need attention.")
+    ).toBeInTheDocument()
+    await user.clear(amount)
+    await user.type(amount, "4")
+    await waitFor(() =>
+      expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
+        content: { lines: [{ discount_amount: "4.00" }] },
+      })
+    )
+    expect(within(table).getByText("−QAR 4.00")).toBeInTheDocument()
+  })
+
+  it("reloads a saved percent discount into the line", async () => {
+    stubApi((call) =>
+      call.url.includes("/api/invoice-drafts/draft-1")
+        ? json(
+            cableDraftWith({
+              lines: [{ ...cableLine, discount_percent: "12.50" }],
+            })
+          )
+        : undefined
+    )
+    renderInvoices("/invoices/drafts/draft-1")
+    expect(await screen.findByLabelText("Line discount (%)")).toHaveValue(
+      "12.5"
+    )
+    expect(screen.getByRole("button", { name: "Percent" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByText("−QAR 3.00 (12.5%)")).toBeInTheDocument()
+  })
+
+  it("posts line discounts with the manual discount, no reason and no zero discounts", async () => {
+    const calls = stubApi((call) => {
+      if (call.url.includes("/api/invoice-drafts/draft-1"))
+        return json(
+          cableDraftWith({
+            discount_amount: "1.00",
+            manual_discount_reason: "Loyal customer",
+            lines: [
+              { ...cableLine, discount_amount: "4.00" },
+              {
+                client_line_id: "line-2",
+                kind: "service",
+                service_id: "service-repair",
+                unit_price: "50.00",
+                discount_amount: "0.00",
+              },
+            ],
+          })
+        )
+      return postedSale(call)
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    await screen.findByLabelText("Internal memo")
+    // 24.00 + 50.00 − 4.00 line − 1.00 document discount.
+    const totals = screen.getByRole("region", { name: "Document totals" })
+    await waitFor(() =>
+      expect(within(totals).getByText("QAR 69.00")).toBeInTheDocument()
+    )
+    expect(within(totals).getByText("Document discount")).toBeInTheDocument()
+    // Line discounts replace promotions, so no replacement reason is asked.
+    expect(
+      screen.queryByLabelText("Promotion replacement reason")
+    ).not.toBeInTheDocument()
+
+    const sheet = await openReviewOnAccount(user, "69.00")
+    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    expect(within(sheet).getByText("Line discounts")).toBeInTheDocument()
+    expect(
+      within(sheet).getByText("2 × QAR 12.00 · line discount QAR 4.00")
+    ).toBeInTheDocument()
+    await user.click(
+      within(sheet).getByRole("button", { name: "Post invoice" })
+    )
+    expect(await screen.findByText("Invoice SI-81 posted")).toBeInTheDocument()
+    const body = salePosts(calls)[0].body as {
+      lines: Record<string, unknown>[]
+    }
+    expect(body).toMatchObject({
+      discount_amount: "1.00",
+      lines: [
+        { kind: "accessory", discount_amount: "4.00" },
+        { kind: "service", service_id: "service-repair" },
+      ],
+      settlements: [{ method: "on_account", amount: "69.00" }],
+    })
+    expect(body).not.toHaveProperty("manual_discount_reason")
+    expect(body.lines[1]).not.toHaveProperty("discount_amount")
+    expect(body.lines[1]).not.toHaveProperty("discount_percent")
   })
 })

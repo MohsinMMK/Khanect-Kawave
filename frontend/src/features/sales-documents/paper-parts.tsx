@@ -145,6 +145,11 @@ export type PaperItemRow = {
   amount: string | null
   /** Staff-only note hidden on paper, e.g. the price source. */
   screenNote?: string
+  /**
+   * Customer-visible line discount under the price, e.g. "Line discount
+   * −QAR 10.00 (10%)"; `amount` is then the discounted net.
+   */
+  discountNote?: string
 }
 
 export function PaperItemsTable({
@@ -193,6 +198,11 @@ export function PaperItemsTable({
                 <span className="invoice-item-price" dir="ltr">
                   {row.quantityLabel} × <MoneyText value={row.unitPrice} />
                 </span>
+                {row.discountNote ? (
+                  <span className="invoice-item-identity" dir="auto">
+                    {row.discountNote}
+                  </span>
+                ) : null}
                 {row.screenNote ? (
                   <span className="invoice-item-identity no-print">
                     {row.screenNote}

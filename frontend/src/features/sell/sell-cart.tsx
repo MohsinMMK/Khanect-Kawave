@@ -23,45 +23,57 @@ export type ConversionPreview = {
   stock_precision_class: string
 }
 
-export type CartLine =
-  | {
-      key: string
-      kind: "device"
-      device_id: string
-      identifier: string
-      label: string
-      unit_price: string
-      variant_id: string
-      price_source: ResolvedPrice
-      price_overridden: boolean
-      price_needs_confirmation: boolean
-    }
-  | {
-      key: string
-      kind: "accessory"
-      variant_id: string
-      label: string
-      quantity: string
-      base_unit_symbol: string | null
-      stock_precision_class: "whole" | "measured" | null
-      pack_version_id?: string
-      transaction_unit_symbol?: string
-      conversion?: ConversionPreview
-      unit_price: string
-      price_source: ResolvedPrice
-      price_overridden: boolean
-      price_needs_confirmation: boolean
-    }
-  | {
-      key: string
-      kind: "service"
-      service_id: string
-      label: string
-      unit_price: string
-      price_source: ResolvedPrice
-      price_overridden: boolean
-      price_needs_confirmation: boolean
-    }
+/**
+ * Optional staff line discount carried by document-editor lines only (the
+ * POS cart never sets it): money or a percent, never both. Absent fields keep
+ * the sale command, preview key and request hash unchanged.
+ */
+export type CartLineDiscount = {
+  discount_amount?: string
+  discount_percent?: string
+}
+
+export type CartLine = CartLineDiscount &
+  (
+    | {
+        key: string
+        kind: "device"
+        device_id: string
+        identifier: string
+        label: string
+        unit_price: string
+        variant_id: string
+        price_source: ResolvedPrice
+        price_overridden: boolean
+        price_needs_confirmation: boolean
+      }
+    | {
+        key: string
+        kind: "accessory"
+        variant_id: string
+        label: string
+        quantity: string
+        base_unit_symbol: string | null
+        stock_precision_class: "whole" | "measured" | null
+        pack_version_id?: string
+        transaction_unit_symbol?: string
+        conversion?: ConversionPreview
+        unit_price: string
+        price_source: ResolvedPrice
+        price_overridden: boolean
+        price_needs_confirmation: boolean
+      }
+    | {
+        key: string
+        kind: "service"
+        service_id: string
+        label: string
+        unit_price: string
+        price_source: ResolvedPrice
+        price_overridden: boolean
+        price_needs_confirmation: boolean
+      }
+  )
 
 export const SellCart = memo(function SellCart({
   lines,

@@ -93,6 +93,46 @@ describe("useSaleTotals", () => {
     })
     rerender({ lines: [service], discount: "5" })
     expect(result.current.draftNet).toBe("15.00")
+    // The POS never sends its manual discount to the preview.
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    expect(previewPromotions).toHaveBeenCalledTimes(1)
+  })
+
+  it("sends editor line and manual discounts to the preview and nets them", async () => {
+    sessionRuntime.adopt(owner, true)
+    vi.mocked(previewPromotions).mockResolvedValue({
+      discount: "2.00",
+      net: "18.00",
+      token: "token",
+      promotions_applied: false,
+      promotions_replaced_by: "line_discount",
+    })
+    const { wrapper } = createWrapper()
+    const discounted: CartLine = { ...service, discount_percent: "25.00" }
+    const { result } = renderHook(
+      () =>
+        useSaleTotals({
+          lines: [discounted],
+          partyId: "customer-1",
+          discount: "1.00",
+          previewManualDiscount: true,
+        }),
+      { wrapper }
+    )
+    await waitFor(() => expect(result.current.draftNet).toBe("14.00"))
+    expect(result.current.lineDiscount).toBe("5.00")
+    expect(previewPromotions).toHaveBeenCalledWith({
+      party_id: "customer-1",
+      lines: [
+        {
+          item_kind: "service",
+          item_id: "service-1",
+          gross: "20.00",
+          discount_percent: "25.00",
+        },
+      ],
+      manual_discount_amount: "1.00",
+    })
   })
 })
 

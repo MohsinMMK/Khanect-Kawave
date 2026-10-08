@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { BarcodeScanIcon, Delete02Icon } from "@hugeicons/core-free-icons"
 
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
   Table,
   TableBody,
@@ -25,6 +26,18 @@ import {
 } from "@/components/ui/table"
 
 export type LineItemKind = "device" | "variant" | "service"
+
+export type LineDiscountMode = "amount" | "percent"
+
+/** A line's staff discount as entered (invoice editor, 0081). */
+export type LineItemDiscount = {
+  mode: LineDiscountMode
+  /** Exactly as typed; "" means no discount. */
+  value: string
+  /** "−QAR 10.00 (10%)" for a valid discount, shown under the amount. */
+  label: string | null
+  error: string | null
+}
 
 /** Editor row model; callers derive it from their own draft lines. */
 export type LineItemRow = {
@@ -50,6 +63,11 @@ export type LineItemRow = {
   amount: string | null
   error: string | null
   needsConfirmation: boolean
+  /**
+   * Staff line discount, when the document allows one (`amount` is then the
+   * net after it). Omit for documents without line discounts.
+   */
+  discount?: LineItemDiscount
 }
 
 export type LineItemsTableHandlers = {
@@ -58,6 +76,127 @@ export type LineItemsTableHandlers = {
   onUnitPriceChange?: (key: string, unitPrice: string) => void
   onConfirmPrice?: (key: string) => void
   onRemove?: (key: string) => void
+  onDiscountChange?: (
+    key: string,
+    discount: { mode: LineDiscountMode; value: string }
+  ) => void
+}
+
+/**
+ * The optional line discount inside the item cell: a small “Add discount”
+ * text button reveals an amount field with a QAR / % choice and Remove, so
+ * the compact two-row grid keeps its shape. Focus moves into the field when
+ * it opens and back to Add discount when it is removed.
+ */
+function LineDiscountControl({
+  title,
+  discount,
+  disabled,
+  onChange,
+}: {
+  title: string
+  discount: LineItemDiscount
+  disabled: boolean
+  onChange: (discount: { mode: LineDiscountMode; value: string }) => void
+}) {
+  const id = useId()
+  const [adding, setAdding] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const addRef = useRef<HTMLButtonElement>(null)
+  const pendingFocus = useRef<"input" | "add" | null>(null)
+  const open = adding || discount.value !== ""
+  useEffect(() => {
+    // The target may appear a render later (after the parent clears the value).
+    const target =
+      pendingFocus.current === "input"
+        ? inputRef.current
+        : pendingFocus.current === "add"
+          ? addRef.current
+          : null
+    if (!target) return
+    target.focus()
+    pendingFocus.current = null
+  })
+  if (!open)
+    return (
+      <Button
+        ref={addRef}
+        type="button"
+        variant="link"
+        size="text-link"
+        className="self-start"
+        disabled={disabled}
+        aria-label={`Add discount to ${title}`}
+        onClick={() => {
+          pendingFocus.current = "input"
+          setAdding(true)
+        }}
+      >
+        Add discount
+      </Button>
+    )
+  const errorId = `${id}-error`
+  return (
+    <div data-slot="line-discount" className="flex min-w-0 flex-col gap-1">
+      <Label htmlFor={`${id}-value`} variant="line-item-caption">
+        Line discount {discount.mode === "percent" ? "(%)" : "(QAR)"}
+      </Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          ref={inputRef}
+          id={`${id}-value`}
+          className="w-28"
+          inputMode="decimal"
+          autoComplete="off"
+          value={discount.value}
+          disabled={disabled}
+          aria-invalid={discount.error ? true : undefined}
+          aria-describedby={discount.error ? errorId : undefined}
+          onChange={(event) => {
+            // Clearing the text keeps the field open until Remove.
+            setAdding(true)
+            onChange({ mode: discount.mode, value: event.target.value })
+          }}
+        />
+        <ToggleGroup
+          aria-label={`Discount type for ${title}`}
+          value={[discount.mode]}
+          variant="outline"
+          spacing={0}
+          disabled={disabled}
+          onValueChange={(values) => {
+            const mode = values[0]
+            // Choosing the active type again keeps it.
+            if (mode === "amount" || mode === "percent")
+              onChange({ mode, value: discount.value })
+          }}
+        >
+          <ToggleGroupItem value="amount">QAR</ToggleGroupItem>
+          <ToggleGroupItem value="percent" aria-label="Percent">
+            %
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={disabled}
+          aria-label={`Remove discount on ${title}`}
+          onClick={() => {
+            pendingFocus.current = "add"
+            setAdding(false)
+            onChange({ mode: discount.mode, value: "" })
+          }}
+        >
+          Remove
+        </Button>
+      </div>
+      {discount.error ? (
+        <p id={errorId} role="alert" className="text-sm text-destructive">
+          {discount.error}
+        </p>
+      ) : null}
+    </div>
+  )
 }
 
 function LineItemRowView({
@@ -108,6 +247,16 @@ function LineItemRowView({
             <p id={errorId} role="alert" className="text-sm text-destructive">
               {row.error}
             </p>
+          ) : null}
+          {row.discount && handlers.onDiscountChange ? (
+            <LineDiscountControl
+              title={row.title}
+              discount={row.discount}
+              disabled={disabled}
+              onChange={(discount) =>
+                handlers.onDiscountChange?.(row.key, discount)
+              }
+            />
           ) : null}
         </div>
       </TableCell>
@@ -182,6 +331,11 @@ function LineItemRowView({
           Amount{" "}
         </span>
         {row.amount ? <MoneyText value={row.amount} /> : "—"}
+        {row.discount?.label ? (
+          <span className="block text-xs text-muted-foreground" dir="ltr">
+            {row.discount.label}
+          </span>
+        ) : null}
       </TableCell>
       {handlers.onRemove ? (
         <TableCell variant="line-item-action">
