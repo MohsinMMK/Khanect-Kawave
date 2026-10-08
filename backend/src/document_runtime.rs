@@ -8,7 +8,7 @@ use crate::http::document_delivery::DocumentDeliveryDependencies;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 #[path = "document_dispatch_guard.rs"]
-mod guard;
+pub(crate) mod guard;
 
 #[derive(Clone)]
 pub struct DocumentRuntime {

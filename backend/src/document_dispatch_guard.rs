@@ -103,7 +103,7 @@ impl CanonicalDispatchGuard {
                 };
                 return quote.prepare(tx, claim).await;
             }
-            "document" => {}
+            "document" | "reminder" => {}
             _ => return Ok(GuardDecision::Suppress("unsupported_delivery_purpose")),
         }
         if claim.grant_id.is_some()
@@ -147,6 +147,12 @@ impl CanonicalDispatchGuard {
             || snapshot.snapshot_checksum != claim.delivery.snapshot_checksum
         {
             return Ok(GuardDecision::Suppress("document_snapshot_changed"));
+        }
+        if claim.purpose == "reminder" {
+            if kind != "sale" {
+                return Ok(GuardDecision::Suppress("document_no_longer_eligible"));
+            }
+            return crate::domain::invoice_reminders::prepare_reminder_dispatch(tx, claim).await;
         }
         Ok(GuardDecision::Send(PreparedMessage {
             subject: format!("{} {}", snapshot.document_label, snapshot.document_number),
