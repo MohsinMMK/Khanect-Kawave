@@ -1,6 +1,11 @@
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { fetchServices, fetchVariants, resolvePrice } from "@/lib/api"
+import {
+  fetchProducts,
+  fetchServices,
+  fetchVariants,
+  resolvePrice,
+} from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type {
   DeviceView,
@@ -62,8 +67,44 @@ export type ExactLookupOutcome =
 
 export const SUGGESTION_LIMIT = 20
 
-function variantTitle(variant: CatalogVariant): string {
-  return variant.name
+/** Product names by product ID, from the cached catalog products. */
+export type ProductNames = ReadonlyMap<string, string>
+
+const NO_PRODUCTS: ProductNames = new Map()
+
+function productNameOf(
+  variant: CatalogVariant,
+  productNames: ProductNames
+): string | undefined {
+  return "product_id" in variant
+    ? productNames.get(variant.product_id)?.trim() || undefined
+    : undefined
+}
+
+/**
+ * A catalog item's display name: the product with its variant (“iPhone case ·
+ * White”). A variant name that already contains the product name is used as
+ * is; without a known product the variant name stands alone.
+ */
+export function catalogItemTitle(
+  variantName: string,
+  productName: string | undefined
+): string {
+  const variant = variantName.trim()
+  const product = productName?.trim()
+  if (!product) return variant
+  const lowerVariant = variant.toLocaleLowerCase()
+  const lowerProduct = product.toLocaleLowerCase()
+  if (!variant || lowerVariant === lowerProduct) return product
+  if (lowerVariant.includes(lowerProduct)) return variant
+  return `${product} · ${variant}`
+}
+
+function variantTitle(
+  variant: CatalogVariant,
+  productNames: ProductNames = NO_PRODUCTS
+): string {
+  return catalogItemTitle(variant.name, productNameOf(variant, productNames))
 }
 
 function variantIdentifiers(variant: CatalogVariant): string[] {
@@ -73,12 +114,13 @@ function variantIdentifiers(variant: CatalogVariant): string[] {
   ]
 }
 
-/** Every token must match the item name, SKU or barcode. */
+/** Every token must match the product or item name, SKU or barcode. */
 export function itemSuggestions(
   query: string,
   variants: readonly CatalogVariant[],
   services: readonly SellService[],
-  limit = SUGGESTION_LIMIT
+  limit = SUGGESTION_LIMIT,
+  productNames: ProductNames = NO_PRODUCTS
 ): ItemSuggestion[] {
   const tokens = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   if (!tokens.length) return []
@@ -89,13 +131,15 @@ export function itemSuggestions(
       (variant) =>
         variant.is_active &&
         variant.tracking_mode === "quantity" &&
-        matches(`${variant.name} ${variant.sku} ${variant.barcode ?? ""}`)
+        matches(
+          `${productNameOf(variant, productNames) ?? ""} ${variant.name} ${variant.sku} ${variant.barcode ?? ""}`
+        )
     )
     .map((variant) => ({
       value: `variant:${variant.id}`,
       kind: "variant",
       id: variant.id,
-      title: variantTitle(variant),
+      title: variantTitle(variant, productNames),
       detail: variant.sku,
     }))
   const serviceSuggestions: ItemSuggestion[] = services
@@ -111,8 +155,10 @@ export function itemSuggestions(
 }
 
 /**
- * Item lookup for document editors, built on the Sell lookup helpers and the
- * shared `keys.sellVariants` / `keys.sellServices` caches warmed by Sell.
+ * Item lookup for document editors, built on the Sell lookup helpers, the
+ * catalog `keys.variants` / `keys.products` caches (variants carry their
+ * product, so suggestions read “iPhone case · White”) and the
+ * `keys.sellServices` cache warmed by Sell.
  *
  * - `resolveCode`: exact device IMEI/serial, then catalog barcode.
  * - `suggest`: autocomplete over cached active quantity items and services.
@@ -126,8 +172,13 @@ export function useItemLookup({
   existingDeviceIds?: readonly string[]
 }) {
   const variants = useQuery<CatalogVariant[]>({
-    queryKey: keys.sellVariants,
+    queryKey: keys.variants,
     queryFn: () => fetchVariants(),
+  })
+  // Product names only enrich titles; a failed read leaves variant names.
+  const products = useQuery({
+    queryKey: keys.products,
+    queryFn: fetchProducts,
   })
   const services = useQuery<SellService[]>({
     queryKey: keys.sellServices,
@@ -135,6 +186,13 @@ export function useItemLookup({
   })
   const variantList = useMemo(() => variants.data ?? [], [variants.data])
   const serviceList = useMemo(() => services.data ?? [], [services.data])
+  const productNames = useMemo<ProductNames>(
+    () =>
+      new Map(
+        (products.data ?? []).map((product) => [product.id, product.name])
+      ),
+    [products.data]
+  )
 
   async function price(kind: "variant" | "service", id: string) {
     return resolvePrice(kind, id, customerId || undefined)
@@ -153,7 +211,7 @@ export function useItemLookup({
           kind: "device",
           id: found.id,
           variantId: found.variant_id,
-          title: variant?.name ?? "Device",
+          title: variant ? variantTitle(variant, productNames) : "Device",
           identifiers: found.identifiers.map((item) => item.value),
           device: found,
           resolvedPrice: await price("variant", found.variant_id),
@@ -170,7 +228,7 @@ export function useItemLookup({
         item: {
           kind: "variant",
           id: variant.id,
-          title: variantTitle(variant),
+          title: variantTitle(variant, productNames),
           identifiers: variantIdentifiers(variant),
           baseUnitSymbol: variant.base_unit_symbol ?? null,
           variant,
@@ -184,7 +242,13 @@ export function useItemLookup({
   }
 
   function suggest(query: string): ItemSuggestion[] {
-    return itemSuggestions(query, variantList, serviceList)
+    return itemSuggestions(
+      query,
+      variantList,
+      serviceList,
+      SUGGESTION_LIMIT,
+      productNames
+    )
   }
 
   async function resolveSuggestion(
@@ -207,7 +271,7 @@ export function useItemLookup({
     return {
       kind: "variant",
       id: variant.id,
-      title: variantTitle(variant),
+      title: variantTitle(variant, productNames),
       identifiers: variantIdentifiers(variant),
       baseUnitSymbol: variant.base_unit_symbol ?? null,
       variant,

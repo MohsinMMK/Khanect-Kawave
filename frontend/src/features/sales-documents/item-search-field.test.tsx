@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import {
   fetchDevices,
+  fetchProducts,
   fetchServices,
   fetchVariantByBarcode,
   fetchVariants,
@@ -12,15 +13,17 @@ import {
 import { ApiRequestError } from "@/lib/http"
 import type {
   DeviceView,
+  Product,
   ResolvedPrice,
   SellService,
   Variant,
 } from "@/lib/types"
 import { ItemSearchField } from "./item-search-field"
-import { itemSuggestions } from "./use-item-lookup"
+import { catalogItemTitle, itemSuggestions } from "./use-item-lookup"
 
 vi.mock("@/lib/api", () => ({
   fetchDevices: vi.fn(),
+  fetchProducts: vi.fn(),
   fetchServices: vi.fn(),
   fetchVariantByBarcode: vi.fn(),
   fetchVariants: vi.fn(),
@@ -58,6 +61,15 @@ const phone = {
   name: "Phone 17",
   tracking_mode: "serialized",
 } as Variant
+const iphoneCase = {
+  ...cable,
+  id: "case-white",
+  product_id: "product-case",
+  sku: "CASE-W",
+  barcode: null,
+  name: "White",
+} as Variant
+const caseProduct = { id: "product-case", name: "iPhone case" } as Product
 const fitting: SellService = {
   id: "fit",
   name: "Screen fitting",
@@ -86,6 +98,7 @@ const device: DeviceView = {
 beforeEach(() => {
   vi.mocked(fetchVariants).mockResolvedValue([cable, charger, phone])
   vi.mocked(fetchServices).mockResolvedValue([fitting] as never)
+  vi.mocked(fetchProducts).mockResolvedValue([caseProduct])
   vi.mocked(resolvePrice).mockResolvedValue(price)
   vi.mocked(fetchDevices).mockResolvedValue([])
   vi.mocked(fetchVariantByBarcode).mockRejectedValue(
@@ -126,6 +139,34 @@ describe("itemSuggestions", () => {
       detail: "Service",
     })
     expect(itemSuggestions("  ", [cable], [fitting])).toEqual([])
+  })
+
+  it("names variants with their product and matches the product name", () => {
+    const products = new Map([["product-case", "iPhone case"]])
+    expect(
+      itemSuggestions("iphone white", [iphoneCase], [], 20, products)
+    ).toEqual([
+      expect.objectContaining({
+        id: "case-white",
+        title: "iPhone case · White",
+      }),
+    ])
+    expect(itemSuggestions("iphone", [iphoneCase], [], 20)).toEqual([])
+    expect(itemSuggestions("white", [iphoneCase], [], 20)[0].title).toBe(
+      "White"
+    )
+  })
+})
+
+describe("catalogItemTitle", () => {
+  it("joins product and variant without repeating the product", () => {
+    expect(catalogItemTitle("White", "iPhone case")).toBe("iPhone case · White")
+    expect(catalogItemTitle("iPhone case Black", "iPhone case")).toBe(
+      "iPhone case Black"
+    )
+    expect(catalogItemTitle("iPhone case", "iPhone Case")).toBe("iPhone Case")
+    expect(catalogItemTitle("White", undefined)).toBe("White")
+    expect(catalogItemTitle("White", "  ")).toBe("White")
   })
 })
 
@@ -196,6 +237,27 @@ describe("ItemSearchField", () => {
     await waitFor(() =>
       expect(onResolved).toHaveBeenLastCalledWith(
         expect.objectContaining({ kind: "service", id: "fit" })
+      )
+    )
+  })
+
+  it("suggests and resolves a variant under its product name", async () => {
+    vi.mocked(fetchVariants).mockResolvedValue([cable, iphoneCase])
+    const user = userEvent.setup()
+    const { onResolved, input } = renderField()
+    await waitFor(() => expect(fetchProducts).toHaveBeenCalled())
+    await user.type(input, "iphone")
+    expect(
+      await screen.findByRole("option", { name: /iPhone case · White/ })
+    ).toBeInTheDocument()
+    await user.keyboard("{Enter}")
+    await waitFor(() =>
+      expect(onResolved).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "variant",
+          id: "case-white",
+          title: "iPhone case · White",
+        })
       )
     )
   })
