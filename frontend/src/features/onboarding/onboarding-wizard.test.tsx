@@ -17,7 +17,11 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import type { RouterContext } from "@/routes/__root"
 import { onboardingSearch, Route as OnboardingRoute } from "@/routes/onboarding"
 
-import { resetOnboardingCompletionForTests } from "./onboarding-access"
+import {
+  markOnboardingCompletedInTab,
+  resetOnboardingCompletionForTests,
+  settleOnboardingCompletion,
+} from "./onboarding-access"
 import { OnboardingWizard } from "./onboarding-wizard"
 
 const authState = vi.hoisted(() => ({
@@ -724,6 +728,42 @@ describe("OnboardingWizard", () => {
     expect(authState.refreshSession).not.toHaveBeenCalled()
     await user.click(screen.getByRole("link", { name: "Go to Home" }))
     expect(await screen.findByText("Home")).toBeInTheDocument()
+    await router.navigate({ to: "/onboarding", search: { step: 5 } })
+    expect(await screen.findByText("Home")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: "Done" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("does not show Done for another business after this tab completed setup", async () => {
+    const other = {
+      id: "u2",
+      username: "other",
+      role: "owner" as const,
+      current_business: { business_id: "b2", display_name: "Other" },
+      onboarding: { managed: true, complete: true },
+    }
+    sessionRuntime.adopt(other, true)
+    markOnboardingCompletedInTab(other)
+    settleOnboardingCompletion()
+    sessionRuntime.adopt(
+      {
+        id: "u1",
+        username: "owner@example.test",
+        role: "owner",
+        current_business: { business_id: "b1", display_name: "Al Noor" },
+        onboarding: { managed: true, complete: false },
+      },
+      true
+    )
+    installFetch()
+    renderWizard("?step=5")
+    expect(
+      await screen.findByRole("heading", { name: "Documents look" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: "Done" })
+    ).not.toBeInTheDocument()
   })
 
   it("redirects a fresh visit from a completed owner before Done", async () => {

@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from "react"
+
 import { PeriodField } from "@/components/period-field"
 import { MoneyText } from "@/components/money-text"
 import { StepContinue, StepFlow, StepPanel } from "@/components/step-flow"
@@ -46,10 +48,22 @@ export function CashShiftSuccess({
   onPrint?: () => void
 }) {
   const closed = outcome === "closed" && tillClose
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  // The Open or Close button that had focus is gone. Move focus here so
+  // keyboard users hear the result and can tab to the next action.
+  useLayoutEffect(() => {
+    headingRef.current?.focus()
+  }, [title])
   return (
     <div className="flex flex-1 flex-col gap-5">
       <Alert role="status">
-        <AlertTitle>{title}</AlertTitle>
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-sm font-medium outline-none"
+        >
+          {title}
+        </h2>
         <AlertDescription>{description}</AlertDescription>
       </Alert>
       {closed ? (

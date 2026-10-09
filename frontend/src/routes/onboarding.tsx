@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import { useAuth } from "@/lib/auth"
 import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 
@@ -5,6 +6,7 @@ import { AuthLayout } from "@/components/auth-layout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
+  clearOnboardingCompletionHandoff,
   onboardingGate,
   onboardingJustCompleted,
   showsSetupWizard,
@@ -38,9 +40,15 @@ export const Route = createFileRoute("/onboarding")({
 
 function OnboardingPage() {
   const { user } = useAuth()
+  // Leaving this page ends the Done handoff. A later visit uses the normal gate.
+  useEffect(() => {
+    return () => {
+      clearOnboardingCompletionHandoff()
+    }
+  }, [])
   // Keep this tab's wizard mounted after the session flips to complete,
-  // until Done has rendered. Fresh visits never set the in-memory flag.
-  if (showsSetupWizard(user) || onboardingJustCompleted()) {
+  // until Done has rendered. Only the business and user that just finished match.
+  if (showsSetupWizard(user) || onboardingJustCompleted(user)) {
     return (
       <AuthLayout
         title="Set up your shop"
