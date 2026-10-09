@@ -11,6 +11,7 @@ import {
   DayPicker,
   getDefaultClassNames,
   type DayButton,
+  type RootProps,
 } from "react-day-picker"
 import { cn } from "cn"
 
@@ -122,14 +123,7 @@ function Calendar({
         ...classNames,
       }}
       components={{
-        Root: ({ className: rootClassName, rootRef, ...rootProps }) => (
-          <div
-            data-slot="calendar"
-            ref={rootRef}
-            className={cn(rootClassName)}
-            {...rootProps}
-          />
-        ),
+        Root: CalendarRoot,
         Chevron: ({ className: chevronClassName, orientation }) => {
           const icon =
             orientation === "left"
@@ -162,6 +156,18 @@ function Calendar({
         ),
         ...components,
       }}
+      {...props}
+    />
+  )
+}
+
+// Keep the subtree mounted when a parent update arrives during a day click.
+function CalendarRoot({ className, rootRef, ...props }: RootProps) {
+  return (
+    <div
+      data-slot="calendar"
+      ref={rootRef}
+      className={cn(className)}
       {...props}
     />
   )

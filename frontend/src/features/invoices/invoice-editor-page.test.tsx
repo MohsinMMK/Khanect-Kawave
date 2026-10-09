@@ -1485,6 +1485,61 @@ async function openReviewOnAccount(
 }
 
 describe("InvoiceEditorPage payment terms (0081)", () => {
+  it("keeps a due-date selection when an outstanding autosave finishes during the click", async () => {
+    const store = draftStore(cableDraft(4))
+    let finishSave: (() => void) | undefined
+    const calls = stubApi((call) => {
+      const response = store.handle(call)
+      if (call.method === "PUT" && !finishSave && response) {
+        return new Promise<Response>((resolve) => {
+          finishSave = () => resolve(response)
+        })
+      }
+      return response
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    expect(
+      await screen.findByText("Due 7 Nov 2026 · 30-day terms (customer terms)")
+    ).toBeInTheDocument()
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    await user.click(screen.getByRole("button", { name: "Change" }))
+    await user.click(screen.getByRole("button", { name: "Terms in days" }))
+    await user.type(screen.getByLabelText("Days after the invoice date"), "45")
+    await waitFor(() =>
+      expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
+        content: { payment_terms_days: 45 },
+      })
+    )
+    expect(autosaveStatus()).toBe("saving")
+    await user.click(screen.getByRole("button", { name: "Specific date" }))
+    await user.click(screen.getByRole("button", { name: "Due date" }))
+    const calendar = await screen.findByRole("grid")
+    const day = within(calendar).getByRole("button", {
+      name: /October 20(th)?, 2026/,
+    })
+    await user.pointer({ keys: "[MouseLeft>]", target: day })
+    // Resolve the real save path at a controlled point in the pointer gesture.
+    const completeSave = finishSave
+    if (!completeSave) throw new Error("The delayed autosave was not started.")
+    await act(async () => completeSave())
+    const currentDay = screen.getByRole("button", {
+      name: /October 20(th)?, 2026/,
+    })
+    await user.pointer({ keys: "[/MouseLeft]", target: currentDay })
+    expect(
+      await screen.findByText(
+        "Due 20 Oct 2026 · 12-day terms (changed for this invoice)"
+      )
+    ).toBeInTheDocument()
+    expect(currentDay).toBe(day)
+    await waitFor(() =>
+      expect(lastDraftContent(calls)).toMatchObject({ due_on: "2026-10-20" })
+    )
+    expect(lastDraftContent(calls)).not.toHaveProperty("payment_terms_days")
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+  })
+
   it("shows the customer's terms and saves a change to days or a specific date", async () => {
     const store = draftStore(cableDraft(4))
     const calls = stubApi((call) => store.handle(call))
