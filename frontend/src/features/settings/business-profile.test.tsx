@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { BusinessProfileSection } from "./business-profile"
@@ -219,5 +219,187 @@ describe("saved business configuration", () => {
     )
     await screen.findByText(/Business profile saved. Previously issued/)
     expect(bodies[1]).toBe(bodies[0])
+  })
+})
+
+describe("settings business profile cards", () => {
+  function setupCards() {
+    const bodies: Record<string, unknown>[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_path: string, options: RequestInit) => {
+        if (options.method === "GET") return json(configuration)
+        const body = JSON.parse(options.body as string) as {
+          expected_version: number
+          settings: Record<string, unknown>
+        }
+        bodies.push(body)
+        return json({
+          ...configuration,
+          settings: {
+            ...configuration.settings,
+            ...body.settings,
+            configuration_version: 4,
+          },
+        })
+      })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <BusinessProfileSection
+          canConfigure
+          onOpenDocumentSettings={() => {}}
+        />
+      </QueryClientProvider>
+    )
+    return { bodies, user: userEvent.setup() }
+  }
+
+  it("saves the name and contact cards separately with only their fields", async () => {
+    const { bodies, user } = setupCards()
+    const name = await screen.findByLabelText("Business name")
+    expect(
+      screen.getByRole("button", { name: "Save business name" })
+    ).toBeDisabled()
+
+    await user.clear(name)
+    await user.type(name, "New business name")
+    await user.click(screen.getByRole("button", { name: "Save business name" }))
+    await screen.findByText(
+      /Business profile saved. Previously issued documents/
+    )
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toMatchObject({
+      expected_version: 3,
+      idempotency_key: expect.any(String),
+      settings: { shop_name: "New business name" },
+    })
+    expect(Object.keys(bodies[0].settings as object).sort()).toEqual([
+      "shop_name",
+    ])
+
+    const phone = screen.getByLabelText("Business phone (optional)")
+    await user.type(phone, "+974 4400 0000")
+    await user.click(
+      screen.getByRole("button", { name: "Save contact details" })
+    )
+    await waitFor(() => expect(bodies).toHaveLength(2))
+    expect(bodies[1]).toMatchObject({
+      expected_version: 4,
+      idempotency_key: expect.any(String),
+      settings: { business_phone: "+974 4400 0000" },
+    })
+    expect(Object.keys(bodies[1].settings as object).sort()).toEqual([
+      "business_phone",
+    ])
+  })
+
+  it("rejects business names longer than 120 bytes before sending", async () => {
+    const { bodies, user } = setupCards()
+    const name = await screen.findByLabelText("Business name")
+    // 41 Arabic presentation letters encode as 123 UTF-8 bytes.
+    await user.clear(name)
+    await user.type(name, "ﻡ".repeat(41))
+    await user.click(screen.getByRole("button", { name: "Save business name" }))
+    expect(
+      screen.getByText("Business name must be 120 bytes or fewer.")
+    ).toBeInTheDocument()
+    expect(bodies).toHaveLength(0)
+  })
+
+  it("retries the identical uncertain name command after a reload made the draft match", async () => {
+    let current = configuration
+    const bodies: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_path: string, options: RequestInit) => {
+        if (options.method === "GET") return json(current)
+        bodies.push(options.body as string)
+        // First name save loses its response; the contact save conflicts.
+        if (bodies.length === 1) throw new TypeError("lost response")
+        if (bodies.length === 2)
+          return json(
+            {
+              error: {
+                code: "version_conflict",
+                message: "Changed",
+                details: { current_version: 4 },
+              },
+            },
+            409
+          )
+        const retry = JSON.parse(bodies[bodies.length - 1]) as {
+          settings: Record<string, unknown>
+        }
+        return json({
+          ...configuration,
+          settings: {
+            ...configuration.settings,
+            ...retry.settings,
+            configuration_version: 5,
+          },
+        })
+      })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <BusinessProfileSection
+          canConfigure
+          onOpenDocumentSettings={() => {}}
+        />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+    const name = await screen.findByLabelText("Business name")
+    await user.clear(name)
+    await user.type(name, "Committed name")
+    await user.click(screen.getByRole("button", { name: "Save business name" }))
+    await screen.findByRole("button", {
+      name: "Retry the same profile request",
+    })
+
+    await user.type(
+      screen.getByLabelText("Business phone (optional)"),
+      "+974 4400 0000"
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Save contact details" })
+    )
+    await screen.findByRole("button", {
+      name: "Load latest profile for review",
+    })
+
+    // The uncertain name save had committed server-side before the reload.
+    current = {
+      ...configuration,
+      settings: {
+        ...configuration.settings,
+        shop_name: "Committed name",
+        configuration_version: 4,
+      },
+    }
+    await user.click(
+      screen.getByRole("button", { name: "Load latest profile for review" })
+    )
+    // The reload landed: the contact card shows the review notice while the
+    // name draft now matches the committed saved value.
+    await screen.findByText(/Latest saved profile loaded/)
+    expect(screen.getByLabelText("Business name")).toHaveValue("Committed name")
+    // The draft now matches the saved value, but Retry resubmits the
+    // retained command with its original idempotency key.
+    const retry = screen.getByRole("button", {
+      name: "Retry the same profile request",
+    })
+    expect(retry).toBeEnabled()
+    await user.click(retry)
+    await screen.findByText(/Business profile saved. Previously issued/)
+    expect(bodies).toHaveLength(3)
+    expect(bodies[2]).toBe(bodies[0])
   })
 })

@@ -112,11 +112,38 @@ export function errorMessage(error: unknown): string {
     : "The request could not be completed. Retry when the service is available."
 }
 
+/**
+ * UTF-8 byte length, mirroring the server rule that trims the name and
+ * rejects it when empty or longer than 120 bytes (`domain/settings.rs`).
+ * Character counts do not match: non-ASCII names reach the limit sooner.
+ */
+export function shopNameByteLength(value: string): number {
+  return new TextEncoder().encode(value).length
+}
+
 export function shopNameError(value: string): string | undefined {
   const trimmed = value.trim()
   if (!trimmed) return "Shop name is required."
-  if (trimmed.length > 120) return "Shop name must be 120 characters or fewer."
+  if (shopNameByteLength(trimmed) > 120)
+    return "Shop name must be 120 bytes or fewer."
   return undefined
+}
+
+/**
+ * Splits a server-provided readiness `action_href` (path plus query string)
+ * into a router `to` + `search` pair so the link navigates without a full
+ * page reload.
+ */
+export function readinessTarget(href: string): {
+  to: string
+  search: Record<string, string>
+} {
+  const [to, query] = href.split("?", 2)
+  const search: Record<string, string> = {}
+  if (query) {
+    for (const [key, value] of new URLSearchParams(query)) search[key] = value
+  }
+  return { to: to || "/", search }
 }
 
 export function warrantyDaysError(value: string): string | undefined {

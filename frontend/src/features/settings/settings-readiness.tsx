@@ -4,6 +4,7 @@ import {
   CircleArrowRightIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { Link } from "@tanstack/react-router"
 import type { UseQueryResult } from "@tanstack/react-query"
 
 import { QueryGate } from "@/components/query-state"
@@ -13,7 +14,7 @@ import { buttonVariants } from "@/components/ui/button"
 import type { LocalReadiness } from "@/lib/types"
 
 import { SectionHeader } from "./settings-chrome"
-import { errorMessage } from "./settings-model"
+import { errorMessage, readinessTarget } from "./settings-model"
 
 export function ReadinessSection({
   readiness,
@@ -27,7 +28,7 @@ export function ReadinessSection({
     >
       <SectionHeader
         id="readiness-heading"
-        title="Local pilot readiness"
+        title="Readiness"
         description="A source-backed walkthrough. Completing it does not certify tax, hardware, providers, or production deployment."
       />
       <QueryGate
@@ -80,25 +81,14 @@ function ReadinessBody({ data }: { data: LocalReadiness }) {
             <p dir="auto" className="mt-1 text-sm text-muted-foreground">
               {step.description}
             </p>
-            <a
+            <ReadinessActionLink
               href={step.action_href}
-              className={buttonVariants({
-                variant: "ghost",
-                size: "sm",
-                className: "-ms-3 mt-2",
-              })}
-            >
-              {step.status === "observed" ||
-              step.status === "optional_observed" ? (
-                <HugeiconsIcon
-                  icon={CheckmarkCircle02Icon}
-                  aria-hidden="true"
-                />
-              ) : (
-                <HugeiconsIcon icon={CircleArrowRightIcon} aria-hidden="true" />
-              )}
-              {step.action_label}
-            </a>
+              label={step.action_label}
+              observed={
+                step.status === "observed" ||
+                step.status === "optional_observed"
+              }
+            />
           </li>
         ))}
       </RecordPanel>
@@ -113,6 +103,37 @@ function ReadinessBody({ data }: { data: LocalReadiness }) {
         </ul>
       </RecordPanel>
     </div>
+  )
+}
+
+function ReadinessActionLink({
+  href,
+  label,
+  observed,
+}: {
+  href: string
+  label: string
+  observed: boolean
+}) {
+  const target = readinessTarget(href)
+  return (
+    <Link
+      // Server hrefs are internal app paths; the types below are dynamic.
+      to={target.to as never}
+      search={target.search as never}
+      className={buttonVariants({
+        variant: "ghost",
+        size: "sm",
+        className: "-ms-3 mt-2",
+      })}
+    >
+      {observed ? (
+        <HugeiconsIcon icon={CheckmarkCircle02Icon} aria-hidden="true" />
+      ) : (
+        <HugeiconsIcon icon={CircleArrowRightIcon} aria-hidden="true" />
+      )}
+      {label}
+    </Link>
   )
 }
 

@@ -1,11 +1,26 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react"
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { InformationCircleIcon } from "@hugeicons/core-free-icons"
+import {
+  ArrowDown01Icon,
+  InformationCircleIcon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import { ErrorAlert } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -64,6 +79,7 @@ import {
   type DocumentTextField,
   type LogoMime,
 } from "./document-settings-model"
+import { useReportSettingsDirty } from "./settings-dirty"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 
 const PAPER_LABELS = { a4: "A4", a5: "A5", thermal: "80 mm thermal" } as const
@@ -116,6 +132,10 @@ export function DocumentSettingsSection({
     version === undefined ? null : documentSettingsPatch(draft, saved, version)
   const changes = patch ? patchFieldCount(patch) : 0
   const savedDraft = documentSettingsDraft(saved)
+  const changedFields: ReadonlySet<string> = patch
+    ? new Set(Object.keys(patch))
+    : new Set()
+  useReportSettingsDirty("documents", canEdit && changes > 0)
 
   function update<K extends keyof DocumentSettingsDraft>(
     field: K,
@@ -214,6 +234,7 @@ export function DocumentSettingsSection({
           name={field}
           value={draft[field]}
           dir="auto"
+          disabled={frozen}
           aria-invalid={Boolean(errors[field]) || undefined}
           aria-describedby={`${id}-help${errors[field] ? ` ${id}-error` : ""}`}
           onChange={(event) => update(field, event.target.value)}
@@ -314,7 +335,10 @@ export function DocumentSettingsSection({
         className="flex min-w-0 flex-col gap-4"
         aria-label="Invoice and quote settings"
       >
-        <fieldset disabled={frozen} className="flex min-w-0 flex-col gap-4">
+        {/* No disabled fieldset: the collapsible group triggers stay
+            interactive for read-only roles, so every control below carries
+            its own disabled state instead. */}
+        <div className="flex min-w-0 flex-col gap-4">
           <RecordPanel padding="default">
             <FieldSet density="form">
               <FieldLegend>Defaults</FieldLegend>
@@ -337,6 +361,7 @@ export function DocumentSettingsSection({
                     inputMode="numeric"
                     autoComplete="off"
                     className="max-w-40"
+                    disabled={frozen}
                     value={draft.quote_validity_days}
                     aria-invalid={
                       Boolean(errors.quote_validity_days) || undefined
@@ -374,92 +399,108 @@ export function DocumentSettingsSection({
               </FieldGroup>
             </FieldSet>
           </RecordPanel>
-          <RecordPanel padding="default">
-            <FieldSet density="form">
-              <FieldLegend>Payment details</FieldLegend>
-              <FieldGroup density="form-compact">
-                {textField(
-                  "payment_details_text",
-                  "Payment details printed on invoices",
-                  "Bank or payment instructions, one per line. Printed on invoices and quotations and frozen with each one."
-                )}
-              </FieldGroup>
-            </FieldSet>
-          </RecordPanel>
-          <RecordPanel padding="default">
-            <FieldSet density="form">
-              <FieldLegend>Receipt</FieldLegend>
-              <FieldGroup density="form-compact">
-                {textField(
-                  "receipt_footer_text",
-                  "Footer message",
-                  "A short closing line, for example a thank-you."
-                )}
-                {textField(
-                  "return_policy_text",
-                  "Return policy",
-                  "Printed on invoices, receipts and quotations. Not legal guidance."
-                )}
-                <Field orientation="horizontal">
-                  <FieldContent>
-                    <FieldLabel
-                      id="documents-receipt-flag-label"
-                      htmlFor="documents-receipt_shows_reference_notes"
-                    >
-                      Show PO number and notes on simple receipts
-                    </FieldLabel>
-                    <FieldDescription id="documents-receipt-flag-help">
-                      The Simple receipt then also prints the customer reference
-                      and notes. Detailed invoices always show them.
-                    </FieldDescription>
-                  </FieldContent>
-                  <Switch
-                    id="documents-receipt_shows_reference_notes"
-                    name="receipt_shows_reference_notes"
-                    aria-labelledby="documents-receipt-flag-label"
-                    aria-describedby="documents-receipt-flag-help"
-                    checked={draft.receipt_shows_reference_notes}
-                    disabled={frozen}
-                    onCheckedChange={(checked) =>
-                      update("receipt_shows_reference_notes", checked)
-                    }
-                  />
-                </Field>
-              </FieldGroup>
-            </FieldSet>
-          </RecordPanel>
-          <RecordPanel padding="default">
-            <FieldSet density="form">
-              <FieldLegend>Numbering</FieldLegend>
-              <FieldDescription>
-                Applies to new invoices and quotations only. Existing numbers
-                never change, and returns, credit notes and other documents keep
-                their usual numbers.
-              </FieldDescription>
-              <FieldGroup density="form-compact" layout="responsive-two-column">
-                <PrefixField
-                  field="invoice_number_prefix"
-                  label="Invoice prefix"
-                  kind="invoice"
-                  draft={draft}
-                  savedValue={savedDraft.invoice_number_prefix}
-                  comparing={comparing}
-                  error={errors.invoice_number_prefix}
-                  onChange={(value) => update("invoice_number_prefix", value)}
+          <DocumentGroup
+            title="Payment details"
+            changed={changedFields.has("payment_details_text")}
+            hasError={Boolean(errors.payment_details_text)}
+          >
+            <FieldGroup density="form-compact">
+              {textField(
+                "payment_details_text",
+                "Payment details printed on invoices",
+                "Bank or payment instructions, one per line. Printed on invoices and quotations and frozen with each one."
+              )}
+            </FieldGroup>
+          </DocumentGroup>
+          <DocumentGroup
+            title="Receipt"
+            changed={
+              changedFields.has("receipt_footer_text") ||
+              changedFields.has("return_policy_text") ||
+              changedFields.has("receipt_shows_reference_notes")
+            }
+            hasError={Boolean(
+              errors.receipt_footer_text || errors.return_policy_text
+            )}
+          >
+            <FieldGroup density="form-compact">
+              {textField(
+                "receipt_footer_text",
+                "Footer message",
+                "A short closing line, for example a thank-you."
+              )}
+              {textField(
+                "return_policy_text",
+                "Return policy",
+                "Printed on invoices, receipts and quotations. Not legal guidance."
+              )}
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel
+                    id="documents-receipt-flag-label"
+                    htmlFor="documents-receipt_shows_reference_notes"
+                  >
+                    Show PO number and notes on simple receipts
+                  </FieldLabel>
+                  <FieldDescription id="documents-receipt-flag-help">
+                    The Simple receipt then also prints the customer reference
+                    and notes. Detailed invoices always show them.
+                  </FieldDescription>
+                </FieldContent>
+                <Switch
+                  id="documents-receipt_shows_reference_notes"
+                  name="receipt_shows_reference_notes"
+                  aria-labelledby="documents-receipt-flag-label"
+                  aria-describedby="documents-receipt-flag-help"
+                  checked={draft.receipt_shows_reference_notes}
+                  disabled={frozen}
+                  onCheckedChange={(checked) =>
+                    update("receipt_shows_reference_notes", checked)
+                  }
                 />
-                <PrefixField
-                  field="quote_number_prefix"
-                  label="Quote prefix"
-                  kind="quote"
-                  draft={draft}
-                  savedValue={savedDraft.quote_number_prefix}
-                  comparing={comparing}
-                  error={errors.quote_number_prefix}
-                  onChange={(value) => update("quote_number_prefix", value)}
-                />
-              </FieldGroup>
-            </FieldSet>
-          </RecordPanel>
+              </Field>
+            </FieldGroup>
+          </DocumentGroup>
+          <DocumentGroup
+            title="Numbering"
+            changed={
+              changedFields.has("invoice_number_prefix") ||
+              changedFields.has("quote_number_prefix")
+            }
+            hasError={Boolean(
+              errors.invoice_number_prefix || errors.quote_number_prefix
+            )}
+          >
+            <p className="text-sm text-muted-foreground">
+              Applies to new invoices and quotations only. Existing numbers
+              never change, and returns, credit notes and other documents keep
+              their usual numbers.
+            </p>
+            <FieldGroup density="form-compact" layout="responsive-two-column">
+              <PrefixField
+                field="invoice_number_prefix"
+                label="Invoice prefix"
+                kind="invoice"
+                draft={draft}
+                savedValue={savedDraft.invoice_number_prefix}
+                comparing={comparing}
+                error={errors.invoice_number_prefix}
+                disabled={frozen}
+                onChange={(value) => update("invoice_number_prefix", value)}
+              />
+              <PrefixField
+                field="quote_number_prefix"
+                label="Quote prefix"
+                kind="quote"
+                draft={draft}
+                savedValue={savedDraft.quote_number_prefix}
+                comparing={comparing}
+                error={errors.quote_number_prefix}
+                disabled={frozen}
+                onChange={(value) => update("quote_number_prefix", value)}
+              />
+            </FieldGroup>
+          </DocumentGroup>
           <RecordPanel padding="default">
             <FieldSet density="form">
               <FieldLegend>PDF style and paper</FieldLegend>
@@ -475,6 +516,7 @@ export function DocumentSettingsSection({
                   <NativeSelect
                     id="documents-template"
                     name="document_template_default"
+                    disabled={frozen}
                     value={draft.document_template_default}
                     onChange={(event) => {
                       const value = event.target.value
@@ -497,6 +539,7 @@ export function DocumentSettingsSection({
                   <NativeSelect
                     id="documents-paper"
                     name="document_paper_default"
+                    disabled={frozen}
                     value={draft.document_paper_default}
                     onChange={(event) => {
                       const value = event.target.value
@@ -518,7 +561,7 @@ export function DocumentSettingsSection({
               </FieldGroup>
             </FieldSet>
           </RecordPanel>
-        </fieldset>
+        </div>
         {canEdit ? (
           <div className="flex flex-wrap items-center gap-3">
             <Button
@@ -562,6 +605,45 @@ export function DocumentSettingsSection({
   )
 }
 
+/**
+ * A collapsible Invoices & quotes group. Collapsed by default; it expands
+ * automatically while it holds an unsaved change or a validation error, so
+ * nothing needing attention stays hidden.
+ */
+function DocumentGroup({
+  title,
+  changed,
+  hasError,
+  children,
+}: {
+  title: string
+  changed: boolean
+  hasError: boolean
+  children: ReactNode
+}) {
+  const [manualOpen, setManualOpen] = useState(false)
+  return (
+    <RecordPanel padding="default">
+      <Collapsible
+        open={changed || hasError || manualOpen}
+        onOpenChange={setManualOpen}
+      >
+        <CollapsibleTrigger className="flex w-full items-center justify-between">
+          <span className="text-sm font-medium">{title}</span>
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            aria-hidden="true"
+            className="size-4 shrink-0"
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="flex min-w-0 flex-col gap-4 pt-4">{children}</div>
+        </CollapsibleContent>
+      </Collapsible>
+    </RecordPanel>
+  )
+}
+
 function SavedValue({ show, value }: { show: boolean; value: string }) {
   if (!show) return null
   return (
@@ -579,6 +661,7 @@ function PrefixField({
   savedValue,
   comparing,
   error,
+  disabled,
   onChange,
 }: {
   field: "invoice_number_prefix" | "quote_number_prefix"
@@ -588,6 +671,7 @@ function PrefixField({
   savedValue: string
   comparing: boolean
   error: string | undefined
+  disabled: boolean
   onChange: (value: string) => void
 }) {
   const id = `documents-${field}`
@@ -599,6 +683,7 @@ function PrefixField({
         id={id}
         name={field}
         value={value}
+        disabled={disabled}
         autoComplete="off"
         spellCheck={false}
         dir="ltr"
@@ -653,6 +738,10 @@ function LogoPanel({
   const [confirmRemove, setConfirmRemove] = useState(false)
   const logo = saved.logo ?? null
   const version = saved.configuration_version
+
+  // A chosen-but-not-uploaded logo is unsaved work: report it until upload,
+  // Cancel, or unmount clears the choice.
+  useReportSettingsDirty("documents-logo", canEdit && chosen !== null)
 
   useEffect(
     () => () => {

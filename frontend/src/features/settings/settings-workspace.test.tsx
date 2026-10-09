@@ -35,6 +35,7 @@ import type {
 } from "@/lib/types"
 
 import { SettingsWorkspace } from "./settings-workspace"
+import { readinessTarget } from "./settings-model"
 import type { SettingsSection } from "./settings-model"
 
 const authState = { role: "owner" as Role, managed: false, runtime: false }
@@ -342,7 +343,7 @@ function mockSettingsApi(
 }
 
 describe("SettingsWorkspace", () => {
-  it("reviews and saves a compatible general-retail profile", async () => {
+  it("saves a compatible general-retail profile from its inline card", async () => {
     const patches: unknown[] = []
     mockSettingsApi((url, init) => {
       if (url.endsWith("/api/settings") && init?.method === "PATCH") {
@@ -359,12 +360,11 @@ describe("SettingsWorkspace", () => {
     expect(
       screen.getByRole("heading", { name: "Business capabilities" })
     ).toBeVisible()
-    await user.click(screen.getByRole("button", { name: "Edit capabilities" }))
-    await user.click(screen.getByRole("radio", { name: /general retail/i }))
-    await user.click(screen.getByRole("button", { name: "Review changes" }))
     expect(
-      await screen.findByRole("heading", { name: "Confirm the configuration" })
-    ).toBeVisible()
+      screen.queryByRole("button", { name: "Edit capabilities" })
+    ).toBeNull()
+    await user.click(screen.getByRole("radio", { name: /general retail/i }))
+    expect(screen.getByText("Unsaved changes.")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save capabilities" }))
 
     await waitFor(() =>
@@ -379,6 +379,7 @@ describe("SettingsWorkspace", () => {
         },
       })
     )
+    expect(await screen.findByText("No unsaved changes.")).toBeInTheDocument()
   })
 
   it("keeps dependent device capabilities disabled without identity tracking", async () => {
@@ -389,7 +390,6 @@ describe("SettingsWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "Capabilities" })
     )
-    await user.click(screen.getByRole("button", { name: "Edit capabilities" }))
     await user.click(screen.getByRole("radio", { name: /general retail/i }))
     expect(
       screen.getByRole("checkbox", { name: /trade-ins/i })
@@ -630,7 +630,7 @@ describe("SettingsWorkspace", () => {
     )
   })
 
-  it("validates, reviews, retains, and saves the shop name", async () => {
+  it("validates and saves the shop name inline without a sheet", async () => {
     const patches: unknown[] = []
     mockSettingsApi((url, init) => {
       if (url.endsWith("/api/settings") && init?.method === "PATCH") {
@@ -641,39 +641,89 @@ describe("SettingsWorkspace", () => {
     const user = userEvent.setup()
     renderSettings()
 
-    await user.click(
-      await screen.findByRole("button", { name: "Edit shop name" })
-    )
-    const name = screen.getByLabelText("Shop name")
+    const name = await screen.findByLabelText("Shop name")
+    expect(screen.queryByRole("button", { name: "Edit shop name" })).toBeNull()
     await user.clear(name)
     expect(screen.getByText("Shop name is required.")).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Review changes" })
+      screen.getByRole("button", { name: "Save shop name" })
     ).toBeDisabled()
 
     await user.type(name, "Khanect Doha")
-    await user.click(screen.getByRole("button", { name: "Review changes" }))
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { name: "Confirm the saved name" })
-      ).toHaveFocus()
-    )
-    expect(screen.getByText("Khanect Doha")).toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: "Back" }))
-    expect(screen.getByLabelText("Shop name")).toHaveValue("Khanect Doha")
-    await user.click(screen.getByRole("button", { name: "Review changes" }))
     await user.click(screen.getByRole("button", { name: "Save shop name" }))
 
     await waitFor(() =>
       expect(patches).toContainEqual({ shop_name: "Khanect Doha" })
     )
     expect(
-      await screen.findByRole("heading", { name: "Shop name saved" })
+      await screen.findByText(/Shop name saved. Staff will now see/)
     ).toBeInTheDocument()
+    expect(screen.getByText("No unsaved changes.")).toBeInTheDocument()
   })
 
-  it("blocks invalid warranty days and reviews before saving", async () => {
+  it("leaves the shop card clean after the server trims the saved name", async () => {
+    mockSettingsApi()
+    const user = userEvent.setup()
+    renderSettings()
+
+    const name = await screen.findByLabelText("Shop name")
+    await user.clear(name)
+    await user.type(name, " Doha ")
+    await user.click(screen.getByRole("button", { name: "Save shop name" }))
+
+    expect(
+      await screen.findByText(/Shop name saved. Staff will now see/)
+    ).toBeInTheDocument()
+    // The draft adopts the canonical trimmed value, so the card is clean
+    // without waiting for the refetch.
+    expect(screen.getByLabelText("Shop name")).toHaveValue("Doha")
+    expect(screen.getByText("No unsaved changes.")).toBeInTheDocument()
+  })
+
+  it("leaves the warranty card clean after the server normalizes the duration", async () => {
+    mockSettingsApi()
+    const user = userEvent.setup()
+    renderSettings()
+
+    await user.click(await screen.findByRole("button", { name: "Warranty" }))
+    const days = screen.getByLabelText("Default duration in days")
+    await user.clear(days)
+    await user.type(days, "060")
+    await user.click(screen.getByRole("button", { name: "Save policy" }))
+
+    expect(
+      await screen.findByText(/Warranty policy saved. New warranty snapshots/)
+    ).toBeInTheDocument()
+    // The draft adopts the canonical numeric value ("60", not "060").
+    expect(screen.getByLabelText("Default duration in days")).toHaveValue("60")
+    expect(screen.getByText("No unsaved changes.")).toBeInTheDocument()
+  })
+
+  it("rejects a shop name longer than 120 bytes before sending", async () => {
+    mockSettingsApi()
+    const user = userEvent.setup()
+    renderSettings()
+
+    const name = await screen.findByLabelText("Shop name")
+    const save = screen.getByRole("button", { name: "Save shop name" })
+    // 41 Arabic presentation letters encode as 123 UTF-8 bytes.
+    await user.clear(name)
+    await user.type(name, "ﻡ".repeat(41))
+    expect(
+      screen.getByText("Shop name must be 120 bytes or fewer.")
+    ).toBeInTheDocument()
+    expect(save).toBeDisabled()
+
+    // Exactly 120 bytes stays valid.
+    await user.clear(name)
+    await user.type(name, "ﻡ".repeat(40))
+    expect(
+      screen.queryByText("Shop name must be 120 bytes or fewer.")
+    ).toBeNull()
+    expect(save).toBeEnabled()
+  })
+
+  it("blocks invalid warranty days and saves only changed fields inline", async () => {
     const patches: unknown[] = []
     mockSettingsApi((url, init) => {
       if (url.endsWith("/api/settings") && init?.method === "PATCH") {
@@ -685,7 +735,7 @@ describe("SettingsWorkspace", () => {
     renderSettings()
 
     await user.click(await screen.findByRole("button", { name: "Warranty" }))
-    await user.click(screen.getByRole("button", { name: "Edit policy" }))
+    expect(screen.queryByRole("button", { name: "Edit policy" })).toBeNull()
     const days = screen.getByLabelText("Default duration in days")
     await user.clear(days)
     await user.type(days, "-1")
@@ -695,28 +745,27 @@ describe("SettingsWorkspace", () => {
 
     await user.clear(days)
     await user.type(days, "60")
-    await user.click(screen.getByRole("button", { name: "Review changes" }))
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", {
-          name: "Confirm the new default policy",
-        })
-      ).toHaveFocus()
-    )
-    expect(screen.getAllByText("30 days")).toHaveLength(2)
-    expect(screen.getByText("60 days")).toBeInTheDocument()
-    expect(screen.getByText("Unchanged")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save policy" }))
 
     await waitFor(() =>
-      expect(patches).toContainEqual({
-        warranty_duration_days: 60,
-        warranty_terms_text: baseSettings.warranty_terms_text,
-      })
+      expect(patches).toContainEqual({ warranty_duration_days: 60 })
     )
     expect(
-      await screen.findByRole("heading", { name: "Warranty policy saved" })
+      await screen.findByText(/Warranty policy saved. New warranty snapshots/)
     ).toBeInTheDocument()
+  })
+
+  it("links the warranty defaults to the policies workspace", async () => {
+    mockSettingsApi()
+    const user = userEvent.setup()
+    renderSettings()
+
+    await user.click(await screen.findByRole("button", { name: "Warranty" }))
+    const link = await screen.findByRole("link", {
+      name: "Manage warranty policies",
+    })
+    expect(link).toHaveAttribute("href", "/warranties")
+    expect(screen.getByText(/holds the shop default terms/)).toBeInTheDocument()
   })
 
   it("creates staff through review without echoing the password", async () => {
@@ -894,7 +943,7 @@ describe("SettingsWorkspace", () => {
 
     await user.click(await screen.findByRole("button", { name: "Readiness" }))
     expect(
-      await screen.findByRole("heading", { name: "Local pilot readiness" })
+      await screen.findByRole("heading", { name: "Readiness" })
     ).toBeInTheDocument()
     expect(
       screen.getByText(
@@ -912,6 +961,312 @@ describe("SettingsWorkspace", () => {
     expect(
       screen.getByText("multi-location transfers, stocktakes, and expiry")
     ).toBeInTheDocument()
+  })
+})
+
+describe("Settings simplified rail and guards", () => {
+  it("groups the rail under You and Shop with matching phone optgroups", async () => {
+    mockSettingsApi()
+    renderSettings()
+
+    const rail = await screen.findByRole("navigation", {
+      name: "Settings sections",
+    })
+    expect(
+      within(rail).getByRole("heading", { name: "You" })
+    ).toBeInTheDocument()
+    expect(
+      within(rail).getByRole("heading", { name: "Shop" })
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      const buttons = within(rail).getAllByRole("button")
+      expect(buttons.map((button) => button.textContent)).toEqual([
+        "Appearance",
+        "Printer and scanner",
+        "Readiness",
+        "Shop",
+        "Locations",
+        "Invoices & quotes",
+        "Warranty",
+        "Team",
+        "Capabilities",
+        "System",
+      ])
+    })
+
+    const selector = screen.getByLabelText("Section")
+    expect(selector.tagName).toBe("SELECT")
+    expect(
+      within(selector).getByRole("group", { name: "You" })
+    ).toBeInTheDocument()
+    expect(
+      within(selector).getByRole("group", { name: "Shop" })
+    ).toBeInTheDocument()
+  })
+
+  it("hides Warranty while the warranties capability is off", async () => {
+    mockSettingsApi((url) =>
+      url.endsWith("/api/settings")
+        ? json({
+            ...baseSettings,
+            capabilities: { ...baseSettings.capabilities, warranties: false },
+          })
+        : null
+    )
+    renderSettings()
+
+    const rail = await screen.findByRole("navigation", {
+      name: "Settings sections",
+    })
+    // The rail renders before the settings answer; wait for the answer.
+    await screen.findByLabelText("Shop name")
+    await waitFor(() => {
+      expect(
+        within(rail).queryByRole("button", { name: "Warranty" })
+      ).toBeNull()
+    })
+    const selector = screen.getByLabelText("Section")
+    expect(
+      within(selector).queryByRole("option", { name: "Warranty" })
+    ).toBeNull()
+  })
+
+  it("falls back to the first visible section for a hidden warranty deep link", async () => {
+    mockSettingsApi((url) =>
+      url.endsWith("/api/settings")
+        ? json({
+            ...baseSettings,
+            capabilities: { ...baseSettings.capabilities, warranties: false },
+          })
+        : null
+    )
+    window.history.replaceState(null, "", "/settings?section=warranty")
+    try {
+      renderSettings()
+      // Hidden warranty content never renders; the first visible section
+      // does, and the phone selector matches it.
+      expect(
+        await screen.findByRole("heading", { name: "Appearance" })
+      ).toBeVisible()
+      expect(
+        screen.queryByRole("heading", { name: "Warranty policy" })
+      ).toBeNull()
+      const selector = screen.getByLabelText("Section")
+      expect(selector).toHaveValue("appearance")
+      expect(
+        within(selector).queryByRole("option", { name: "Warranty" })
+      ).toBeNull()
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
+  it("falls back to the first visible section for a role-hidden deep link", async () => {
+    authState.role = "cashier"
+    mockSettingsApi()
+    window.history.replaceState(null, "", "/settings?section=readiness")
+    try {
+      renderSettings()
+      expect(
+        await screen.findByRole("heading", { name: "Appearance" })
+      ).toBeVisible()
+      expect(screen.getByLabelText("Section")).toHaveValue("appearance")
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
+  it("keeps Readiness last once catalog, period and stock steps are observed", async () => {
+    const complete: LocalReadiness = {
+      ...baseReadiness,
+      steps: [
+        {
+          id: "catalog",
+          label: "Create the first sellable item",
+          status: "observed",
+          description: "One serialized variant is active.",
+          action_label: "Open catalog",
+          action_href: "/catalog",
+        },
+        {
+          id: "period",
+          label: "Open an accounting period",
+          status: "observed",
+          description: "An open period covers today.",
+          action_label: "Open accounting",
+          action_href: "/accounting?task=new-period",
+        },
+        {
+          id: "opening_stock",
+          label: "Stock activity is recorded",
+          status: "observed",
+          description: "Posted stock events exist.",
+          action_label: "Open accounting",
+          action_href: "/accounting",
+        },
+      ],
+    }
+    mockSettingsApi((url) =>
+      url.endsWith("/api/readiness") ? json(complete) : null
+    )
+    renderSettings()
+
+    const rail = await screen.findByRole("navigation", {
+      name: "Settings sections",
+    })
+    await waitFor(() => {
+      const buttons = within(rail).getAllByRole("button")
+      expect(buttons[buttons.length - 1]).toHaveTextContent("Readiness")
+    })
+  })
+
+  it("asks before switching sections with a dirty card and keeps the edit on cancel", async () => {
+    mockSettingsApi()
+    const user = userEvent.setup()
+    renderSettings()
+
+    const name = await screen.findByLabelText("Shop name")
+    await user.type(name, " (Doha)")
+    await user.click(screen.getByRole("button", { name: "Capabilities" }))
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Discard unsaved changes?",
+    })
+    expect(
+      within(dialog).getByRole("button", { name: "Keep editing" })
+    ).toBeInTheDocument()
+    await user.click(
+      within(dialog).getByRole("button", { name: "Keep editing" })
+    )
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(screen.getByLabelText("Shop name")).toHaveValue("Khanect POS (Doha)")
+    expect(
+      screen.getByRole("button", { name: "Save shop name" })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Capabilities" }))
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Discard unsaved changes?",
+        })
+      ).getByRole("button", { name: "Discard changes" })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Business capabilities" })
+    ).toBeVisible()
+    expect(screen.getByLabelText("Section")).toHaveValue("capabilities")
+  })
+
+  it("asks before switching sections with a chosen-but-not-uploaded logo", async () => {
+    const extended = {
+      ...baseSettings,
+      configuration_version: 7,
+      document_template_default: "detailed",
+      document_paper_default: "a4",
+      quote_validity_days: 14,
+      invoice_default_notes: "",
+      quote_default_terms: "",
+      payment_details_text: "",
+      receipt_footer_text: "",
+      return_policy_text: "",
+      receipt_shows_reference_notes: false,
+      invoice_number_prefix: "",
+      quote_number_prefix: "",
+      logo: null,
+    }
+    mockSettingsApi((url) =>
+      url.endsWith("/api/settings") ? json(extended) : null
+    )
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:logo")
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined)
+    const user = userEvent.setup()
+    renderSettings()
+
+    await user.click(
+      await screen.findByRole("button", { name: "Invoices & quotes" })
+    )
+    const input = await screen.findByLabelText("Choose an image")
+    await user.upload(
+      input,
+      new File([new Uint8Array([137, 80, 78, 71])], "logo.png", {
+        type: "image/png",
+      })
+    )
+    expect(await screen.findByAltText("New logo preview")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Capabilities" }))
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Discard unsaved changes?",
+    })
+    expect(
+      within(dialog).getByRole("button", { name: "Keep editing" })
+    ).toBeInTheDocument()
+    await user.click(
+      within(dialog).getByRole("button", { name: "Discard changes" })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Business capabilities" })
+    ).toBeVisible()
+    vi.restoreAllMocks()
+  })
+
+  it("asks before closing Settings with a dirty card", async () => {
+    mockSettingsApi()
+    const user = userEvent.setup()
+    const { history } = renderSettings()
+
+    const name = await screen.findByLabelText("Shop name")
+    await user.type(name, " (Doha)")
+    await user.keyboard("{Escape}")
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Discard unsaved changes?",
+    })
+    expect(history.location.pathname).toBe("/settings")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Discard changes" })
+    )
+    await waitFor(() => {
+      expect(history.location.pathname).toBe("/")
+      expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull()
+    })
+  })
+
+  it("renders Appearance when the settings request fails", async () => {
+    mockSettingsApi((url) =>
+      url.endsWith("/api/settings")
+        ? json({ error: { message: "Service unavailable" } }, 500)
+        : null
+    )
+    const user = userEvent.setup()
+    renderSettings()
+
+    expect(
+      await screen.findByText("Settings data is unavailable")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Appearance" }))
+    expect(
+      await screen.findByRole("heading", { name: "Appearance" })
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Printer and scanner" })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Printer and scanner" })
+    ).toBeInTheDocument()
+  })
+
+  it("parses readiness hrefs into router targets without reloading", () => {
+    expect(readinessTarget("/catalog")).toEqual({ to: "/catalog", search: {} })
+    expect(readinessTarget("/money?task=cash-shift")).toEqual({
+      to: "/money",
+      search: { task: "cash-shift" },
+    })
+    expect(readinessTarget("/settings?section=team")).toEqual({
+      to: "/settings",
+      search: { section: "team" },
+    })
   })
 })
 
@@ -1458,10 +1813,7 @@ describe("Settings managed Team task ownership", () => {
       async function requestTransition() {
         if (mode === "phone") {
           trigger = screen.getByLabelText("Section")
-          await user.click(trigger)
-          await user.click(
-            await screen.findByRole("option", { name: "Appearance" })
-          )
+          await user.selectOptions(trigger, "appearance")
         } else {
           trigger = screen.getByRole("button", {
             name: mode === "close" ? "Close" : "Appearance",
