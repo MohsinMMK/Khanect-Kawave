@@ -314,7 +314,7 @@ describe("AccountingWorkspace", () => {
     expect(
       screen.getByText(/missing required balances.*not treated as zero/i)
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
   })
 
   it("waits for Apply before changing a date-scoped report", async () => {

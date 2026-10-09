@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { Role, WarrantyClaim } from "@/lib/types"
 
+import { validateWarrantySearch } from "@/routes/_app/warranties"
+
 import { WarrantyWorkspace } from "./warranty-workspace"
 
 const authState = { role: "accountant" as Role }
@@ -993,6 +995,71 @@ describe("WarrantyWorkspace", () => {
       screen.getByRole("button", { name: "Update status" })
     ).toBeInTheDocument()
     expect(screen.queryByText("New policy")).not.toBeInTheDocument()
+  })
+
+  it("keeps technical copy out of every tab and links policies back to Settings Warranty", async () => {
+    installFetch()
+    const user = userEvent.setup()
+    renderWarrantyWorkspace()
+
+    const banned = [
+      "Server truth",
+      "provisional",
+      "Provisional",
+      "Idempotency",
+      "pilot",
+      "Pilot",
+    ]
+    const expectPlainCopy = () => {
+      for (const word of banned) {
+        expect(
+          screen.queryByText(word, { exact: false })
+        ).not.toBeInTheDocument()
+      }
+    }
+
+    await screen.findByRole("button", { name: /111111111111111.*Open/ })
+    expectPlainCopy()
+
+    await user.click(screen.getByRole("tab", { name: "Device warranties" }))
+    await screen.findByText("Saved snapshot: screen and battery cover.")
+    expectPlainCopy()
+
+    await user.click(screen.getByRole("tab", { name: "Policies" }))
+    await screen.findByText("Standard device cover")
+    expectPlainCopy()
+    const backLink = screen.getByRole("link", { name: "Settings › Warranty" })
+    expect(backLink.getAttribute("href")).toContain("section=warranty")
+  })
+
+  it("tells staff who can add policies when none exist", async () => {
+    authState.role = "cashier"
+    const saved = [...policies]
+    policies.length = 0
+    try {
+      installFetch()
+      const user = userEvent.setup()
+      renderWarrantyWorkspace()
+      await user.click(await screen.findByRole("tab", { name: "Policies" }))
+      expect(await screen.findByText("No policies")).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          "No policies yet. Only the owner or accountant can add policies."
+        )
+      ).toBeInTheDocument()
+    } finally {
+      policies.push(...saved)
+    }
+  })
+
+  it("validates the policies deep link tab and falls back to Claims", () => {
+    expect(validateWarrantySearch({ tab: "policies" })).toEqual({
+      tab: "policies",
+    })
+    expect(validateWarrantySearch({})).toEqual({ tab: undefined })
+    expect(validateWarrantySearch({ tab: "claims-table" })).toEqual({
+      tab: undefined,
+    })
   })
 
   it("shares search and status controls across tabs and resets them when the tab changes", async () => {

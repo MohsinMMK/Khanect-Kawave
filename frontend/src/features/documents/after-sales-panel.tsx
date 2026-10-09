@@ -7,6 +7,12 @@ import { AppSelect } from "@/components/app-select"
 import { ErrorAlert } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -446,9 +452,15 @@ export function AfterSalesPanel({
         ))}
       </div>
       {!workspace.data.records.length ? (
-        <p className="text-sm text-muted-foreground">
-          No fulfillment or service-completion records yet.
-        </p>
+        <Empty kind="nothing-yet" variant="compact">
+          <EmptyHeader>
+            <EmptyTitle>No fulfillment records yet</EmptyTitle>
+            <EmptyDescription>
+              Fulfillment and service-completion records appear here once they
+              are created.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : null}
       {previewId && preview.data ? (
         <Alert>

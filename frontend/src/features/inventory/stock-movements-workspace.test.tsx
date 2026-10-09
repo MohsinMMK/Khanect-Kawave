@@ -189,7 +189,7 @@ describe("StockMovementsWorkspace", () => {
     expect(
       await screen.findByText("Could not load stock movements")
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(
       await screen.findByText("No stock movements yet")
     ).toBeInTheDocument()
@@ -349,7 +349,7 @@ describe("StockMovementsWorkspace", () => {
     expect(
       await screen.findByText("Could not load location filters")
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() =>
       expect(
         screen.queryByText("Could not load location filters")

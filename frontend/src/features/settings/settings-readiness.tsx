@@ -58,7 +58,7 @@ function ReadinessBody({ data }: { data: LocalReadiness }) {
           {data.observed_required_steps} of {data.required_steps} required facts
           observed for the {data.business_profile.replace("_", " ")} profile;{" "}
           {data.manual_review_steps} manual review step(s) remain. This
-          inventory does not certify one linked pilot run.
+          inventory does not certify a trial run.
         </AlertDescription>
       </Alert>
       <RecordPanel render={<ol />} divided aria-label="Readiness steps">

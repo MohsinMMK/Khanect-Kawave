@@ -180,7 +180,7 @@ export function SetupChecklist() {
                 variant="outline"
                 onClick={() => void query.refetch()}
               >
-                Retry
+                Try again
               </Button>
             </p>
           ) : (

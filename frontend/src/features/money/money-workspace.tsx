@@ -1828,7 +1828,7 @@ export function MoneyWorkspace({
                             kind: "status",
                             cell: (row) => (
                               <StatusBadge
-                                value={row.due_status.replace("_", " ")}
+                                value={row.due_status.replaceAll("_", " ")}
                               />
                             ),
                           },
@@ -2249,7 +2249,7 @@ export function MoneyWorkspace({
                               value: expenseTender ? (
                                 <MoneyText value={expenseTender} />
                               ) : (
-                                "invalid"
+                                "Check the amount"
                               ),
                             },
                             {
@@ -2264,7 +2264,7 @@ export function MoneyWorkspace({
                                 ),
                             },
                             {
-                              label: "Server truth",
+                              label: "Posted record",
                               value: "Posted expense governs ledger.",
                             },
                           ]}
@@ -2283,8 +2283,7 @@ export function MoneyWorkspace({
                         />
 
                         <p className="text-xs text-muted-foreground">
-                          Idempotency {expenseKey.key}. Retry keeps this key
-                          until success.
+                          Safe to retry. A retry will not post twice.
                         </p>
                       </StepPanel>
                     </StepFlow>
@@ -2445,10 +2444,11 @@ export function MoneyWorkspace({
                             },
                             {
                               label: "Bank + fee",
-                              value: "Must equal clearing. Server validates.",
+                              value:
+                                "Must equal clearing. Checked when you post.",
                             },
                             {
-                              label: "Server truth",
+                              label: "Posted record",
                               value: "Posted settlement governs clearing.",
                             },
                           ]}
@@ -2462,8 +2462,7 @@ export function MoneyWorkspace({
                         />
 
                         <p className="text-xs text-muted-foreground">
-                          Idempotency {cardKey.key}. Retry keeps this key until
-                          success.
+                          Safe to retry. A retry will not post twice.
                         </p>
                       </StepPanel>
                     </StepFlow>

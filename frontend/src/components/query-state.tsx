@@ -20,7 +20,7 @@ export function ErrorAlert({
   onRetry,
   isRetrying = false,
   recovery,
-  retryLabel = "Retry",
+  retryLabel = "Try again",
 }: {
   error: unknown
   title?: string

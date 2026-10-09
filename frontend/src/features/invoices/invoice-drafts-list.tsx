@@ -107,7 +107,7 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
         error={rows.length ? null : drafts.error}
         onRetry={() => void drafts.refetch()}
         isRetrying={drafts.isFetching}
-        errorTitle="Drafts unavailable"
+        errorTitle="Could not load drafts"
       >
         <section
           aria-label="Invoice drafts"
@@ -116,6 +116,7 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
           <RecordsTable
             rows={rows}
             caption="Open invoice drafts, newest save first"
+            emptyKind={debouncedSearch ? "no-results" : "nothing-yet"}
             emptyTitle={debouncedSearch ? "No matching drafts" : "No drafts"}
             emptyDescription={
               debouncedSearch

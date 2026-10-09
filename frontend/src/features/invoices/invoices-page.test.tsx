@@ -271,7 +271,12 @@ function renderInvoices(path = "/invoices") {
           onSearchChange={(patch) =>
             void navigate({
               to: "/invoices",
-              search: (previous: InvoicesSearch) => ({ ...previous, ...patch }),
+              // Unscoped navigate types `previous` as the app-wide search
+              // union, so narrow to this register's shape before merging.
+              search: (previous: Record<string, unknown>) => ({
+                ...(previous as InvoicesSearch),
+                ...patch,
+              }),
               replace: true,
             })
           }

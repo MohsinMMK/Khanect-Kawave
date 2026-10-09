@@ -169,7 +169,7 @@ function deviceLabel(device: DeviceIdentity | null): string {
   if (!device) return "Unknown device"
   return device.identifiers.length
     ? device.identifiers.map(formatIdentifier).join(" / ")
-    : `Device ${device.id}`
+    : "Unlabelled device"
 }
 
 function primaryDeviceLabel(device: DeviceIdentity | null): string {
@@ -177,7 +177,7 @@ function primaryDeviceLabel(device: DeviceIdentity | null): string {
   return identifier
     ? `${identifier.identifier_type.toUpperCase()} ${identifier.value}`
     : device
-      ? `Device ${device.id}`
+      ? "Unlabelled device"
       : "Unknown device"
 }
 
@@ -204,13 +204,15 @@ function EmptyPanel({
   title,
   description,
   action,
+  kind,
 }: {
   title: string
   description: string
   action?: ReactNode
+  kind?: "nothing-yet" | "no-results" | "read-only"
 }) {
   return (
-    <Empty className="min-h-64">
+    <Empty className="min-h-64" kind={kind}>
       <EmptyHeader>
         <EmptyTitle>{title}</EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
@@ -666,7 +668,8 @@ function ClaimsReader({
         error={error}
         onRetry={onRetry}
         isRetrying={isRetrying}
-        recovery="Claim notes or their saved device context could not be loaded. Retry the request."
+        errorTitle="Could not load claim notes"
+        recovery="Claim notes or their saved device context could not be loaded. Try again."
       >
         {visible.length ? (
           <ClaimList
@@ -680,6 +683,7 @@ function ClaimsReader({
           />
         ) : (
           <EmptyPanel
+            kind={records.length ? "no-results" : "nothing-yet"}
             title={
               records.length ? "No matching claim notes" : "No claim notes yet"
             }
@@ -773,7 +777,8 @@ function DeviceWarranties({
         error={error}
         onRetry={onRetry}
         isRetrying={isRetrying}
-        recovery="Device warranty snapshots or device identifiers could not be loaded. Retry the request."
+        errorTitle="Could not load device warranties"
+        recovery="Device warranty snapshots or device identifiers could not be loaded. Try again."
       >
         {searchSettling ? (
           <p
@@ -842,6 +847,7 @@ function DeviceWarranties({
           </>
         ) : (
           <EmptyPanel
+            kind={isFiltered ? "no-results" : "nothing-yet"}
             title={
               isFiltered
                 ? "No matching device warranties"
@@ -926,12 +932,24 @@ function PoliciesList({
   )
   return (
     <div className="flex flex-col gap-4">
+      <p className="text-sm text-muted-foreground">
+        Shop default terms live in{" "}
+        <Link
+          to="/settings"
+          search={{ section: "warranty" }}
+          className="font-medium text-primary underline-offset-4 hover:underline focus-visible:underline"
+        >
+          Settings › Warranty
+        </Link>
+        .
+      </p>
       <QueryGate
         isPending={isPending}
         error={error}
         onRetry={onRetry}
         isRetrying={isRetrying}
-        recovery="Warranty policies could not be loaded. Retry the request."
+        errorTitle="Could not load warranty policies"
+        recovery="Warranty policies could not be loaded. Try again."
       >
         {visible.length ? (
           <RecordPanel divided>
@@ -966,11 +984,20 @@ function PoliciesList({
           </RecordPanel>
         ) : (
           <EmptyPanel
+            kind={
+              policies.length
+                ? "no-results"
+                : books
+                  ? "nothing-yet"
+                  : "read-only"
+            }
             title={policies.length ? "No matching policies" : "No policies"}
             description={
               policies.length
                 ? "Clear the search or change the status filter."
-                : "Policies provide shop wording for future warranty snapshots."
+                : books
+                  ? "Policies provide shop wording for future warranty snapshots."
+                  : "No policies yet. Only the owner or accountant can add policies."
             }
             action={
               policies.length ? (
@@ -994,11 +1021,17 @@ function PoliciesList({
   )
 }
 
-export function WarrantyWorkspace() {
+export function WarrantyWorkspace({
+  initialTab,
+}: {
+  initialTab?: WarrantyTab
+} = {}) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const books = user ? isBooksRole(user.role) : false
-  const [activeTab, setActiveTab] = useState<WarrantyTab>("claims")
+  const [activeTab, setActiveTab] = useState<WarrantyTab>(
+    initialTab ?? "claims"
+  )
   const [search, setSearch] = useState("")
   const [settledClaimSearch, setSettledClaimSearch] = useState("")
   const [status, setStatus] = useState("all")
@@ -1371,7 +1404,13 @@ function PolicySheet({
             }
           }}
         >
-          Save policy
+          {pending ? (
+            <>
+              <Spinner data-icon="inline-start" /> Saving…
+            </>
+          ) : (
+            "Save policy"
+          )}
         </Button>
       }
     >
@@ -1567,7 +1606,13 @@ function ClaimNoteSheet({
           }
         }}
       >
-        Save claim
+        {pending ? (
+          <>
+            <Spinner data-icon="inline-start" /> Saving…
+          </>
+        ) : (
+          "Save claim"
+        )}
       </Button>
     </div>
   )
@@ -1590,8 +1635,7 @@ function ClaimNoteSheet({
         <Alert>
           <AlertTitle>Claim note saved</AlertTitle>
           <AlertDescription>
-            The note was recorded as {staffLabel(savedClaim.status)}. Claim ID{" "}
-            {savedClaim.id}.
+            The note was recorded as {staffLabel(savedClaim.status)}.
           </AlertDescription>
         </Alert>
       ) : step === "details" ? (
@@ -1811,7 +1855,13 @@ function ClaimStatusSheet({
               }
             }}
           >
-            Update claim
+            {pending ? (
+              <>
+                <Spinner data-icon="inline-start" /> Saving…
+              </>
+            ) : (
+              "Update claim"
+            )}
           </Button>
         )
       }

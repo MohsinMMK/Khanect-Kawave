@@ -110,7 +110,7 @@ function PlanningEmpty({
   onClear: () => void
 }) {
   return (
-    <Empty className="min-h-64">
+    <Empty className="min-h-64" kind={hasItems ? "no-results" : "nothing-yet"}>
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <HugeiconsIcon icon={InboxIcon} aria-hidden="true" />

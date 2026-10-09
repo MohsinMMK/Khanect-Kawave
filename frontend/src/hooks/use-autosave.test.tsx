@@ -194,7 +194,7 @@ describe("AutosaveIndicator", () => {
       <AutosaveIndicator status="failed" onRetry={onRetry} />
     )
     expect(screen.getByRole("status")).toHaveTextContent("Not saved")
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(onRetry).toHaveBeenCalledOnce()
     rerender(<AutosaveIndicator status="conflict" onReview={onReview} />)
     expect(screen.getByRole("status")).toHaveTextContent("Changed elsewhere")

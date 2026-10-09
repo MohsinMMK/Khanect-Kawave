@@ -67,7 +67,7 @@ export const REPORTS: {
   {
     value: "stock",
     label: "Stock valuation",
-    description: "Current device and provisional accessory valuation.",
+    description: "Current device and average-cost accessory valuation.",
   },
   {
     value: "receivables",

@@ -21,7 +21,7 @@ export function InvalidReport({ onRetry }: { onRetry: () => void }) {
           zero.
         </span>
         <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-          Retry
+          Try again
         </Button>
       </AlertDescription>
     </Alert>

@@ -82,7 +82,7 @@ export function LoginForm() {
                 variant="outline"
                 onClick={() => void form.handleSubmit()}
               >
-                Retry
+                Try again
               </Button>
             ) : null}
           </AlertDescription>

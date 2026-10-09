@@ -20,7 +20,7 @@ const ANNOUNCED: ReadonlySet<AutosaveStatus> = new Set([
 
 /**
  * Compact draft save state for an editor header: Saved, Saving…, Unsaved
- * changes, Draft incomplete, Not saved · Retry or Changed elsewhere · Review.
+ * changes, Draft incomplete, Not saved · Try again or Changed elsewhere · Review.
  * Saved, failed and conflict states are announced in a polite live region.
  */
 export function AutosaveIndicator({
@@ -35,7 +35,7 @@ export function AutosaveIndicator({
   const text = STATUS_TEXT[status]
   const action =
     status === "failed" && onRetry
-      ? { label: "Retry", onClick: onRetry }
+      ? { label: "Try again", onClick: onRetry }
       : status === "conflict" && onReview
         ? { label: "Review", onClick: onReview }
         : null

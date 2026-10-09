@@ -229,7 +229,7 @@ describe("LoginForm", () => {
       await user.click(screen.getByRole("button", { name: "Sign in" }))
 
       expect(await screen.findByText("Service unavailable")).toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
       expect(
         screen.queryByText("Invalid username or password.")
       ).not.toBeInTheDocument()
@@ -255,7 +255,7 @@ describe("LoginForm", () => {
     await user.click(screen.getByRole("button", { name: "Sign in" }))
 
     expect(await screen.findByText("Service unavailable")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
   })
 
   it("labels the account field email or username and keeps its help", async () => {

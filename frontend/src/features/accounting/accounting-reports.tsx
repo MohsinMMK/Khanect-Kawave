@@ -377,7 +377,7 @@ export function ReportsPanel({
                 id: row.variant_id,
               }))}
               emptyTitle="No valued accessories"
-              emptyDescription="Moving average remains provisional."
+              emptyDescription="Average cost. Accountant review still required."
               columns={[
                 { id: "sku", header: "SKU", cell: (row) => row.sku },
                 {
