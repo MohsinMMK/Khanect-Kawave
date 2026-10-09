@@ -17,6 +17,7 @@ Parent approved 2 October 2026. Baseline business migrations remain through 0046
 | Invoice and quotation round 2 (R2-BA settings/numbering, logo/issuer presentation) | 0078–0079 | — |
 | Invoice and quotation redesign round 2, R2-BB (reminders, public invoice links, register filter index) | 0080 | — |
 | Invoice and quotation round 2 (R2-BC invoice terms override, line discounts) | 0081 | — |
+| UX simplification B1 (POS held carts) | 0082 | — |
 
 Only the assigned lane writes its reserved SQL. Unused ordinals remain gaps. S1 owns shared route/module/dependency registration. Control migrations are replayed only in kawave_control; every registered business replays business migrations in its pinned schema, including legacy public compatibility. No protected database migration is authorized by this registry.
 
@@ -54,3 +55,5 @@ Round 2 of the same plan reserves **0080** to lane R2-BB (0078–0079 belong to 
 | Migration | Content |
 | --- | --- |
 | `0080_invoice_followup.sql` | Partial index `subledger_entries_open_receivable_document_idx` (document, open receivables) for the register `payment_state` filter; immutable `invoice_payment_reminders` (one row per staff reminder, bound to a `reminder`-purpose document delivery, frozen subject/body/outstanding amount); `invoice_share_links` (SHA-256 token hash only, bound to business, sale and frozen render digest, 1–90 day expiry) with a guard trigger: no delete/truncate, identity and expiry immutable, revocation final, view/download counters only advance. No existing row is changed. |
+
+The [UX simplification program](../ux-simplification/program-plan.md) reserves **0082** to lane B1 on 10 October 2026 (owner decision D4): `0082_pos_held_carts.sql`, a new non-posting `pos_held_carts` table (open/consumed/discarded, version CAS, creator + idempotency key unique, bounded content, unique consumed document) with the same no-delete/no-truncate and open-only-change guards as 0075. No existing table, row or historical migration changes. The orchestrator verified 0082 is absent from `backend/migrations/` before reserving it.
