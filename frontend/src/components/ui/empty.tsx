@@ -1,20 +1,39 @@
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
+const emptyVariants = cva(
+  "flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 px-4 py-8 text-center text-balance md:px-8",
+  {
+    variants: {
+      variant: { default: "", compact: "p-4" },
+      kind: {
+        "nothing-yet": "gap-5 py-10",
+        "no-results": "gap-3 py-6",
+        "read-only": "gap-3 py-6 text-muted-foreground",
+      },
+    },
+    defaultVariants: { variant: "default" },
+  }
+)
+
+/**
+ * Presets own spacing and tone only. Compose caller-provided EmptyHeader,
+ * EmptyTitle and EmptyDescription; use EmptyContent for an allowed action
+ * (e.g. Clear filters for no-results, or a permitted next step for nothing-yet).
+ * Read-only descriptions explain who can act; never add an unavailable action.
+ */
 function Empty({
   className,
   variant = "default",
+  kind,
   ...props
-}: React.ComponentProps<"div"> & { variant?: "default" | "compact" }) {
+}: React.ComponentProps<"div"> & VariantProps<typeof emptyVariants>) {
   return (
     <div
       data-slot="empty"
       data-variant={variant}
-      className={cn(
-        "flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 px-4 py-8 text-center text-balance md:px-8",
-        variant === "compact" && "p-4",
-        className
-      )}
+      data-kind={kind}
+      className={cn(emptyVariants({ variant, kind }), className)}
       {...props}
     />
   )

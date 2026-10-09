@@ -751,6 +751,19 @@ mod live {
         assert_eq!(ledger.0, "ready");
         assert!(ledger.1 >= 1);
 
+        // The signup business name seeds the shop name; it is not a user edit.
+        let (shop_name, updated_by): (String, Option<String>) =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                // schema_name is the validated ^biz_[0-9a-f]{32}$ provisioning output.
+                "SELECT shop_name, updated_by_user_id FROM \"{}\".shop_settings WHERE id = 1",
+                biz_row.1
+            )))
+            .fetch_one(&pool)
+            .await
+            .expect("shop settings row");
+        assert_eq!(shop_name, "Retry Shop");
+        assert_eq!(updated_by, None);
+
         let ctx = lease_ctx(&registry, &pool, &base, &biz).await;
         // Control ledger lives in kawave_control; business ledger never
         // contains the control base migration.

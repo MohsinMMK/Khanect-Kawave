@@ -9,6 +9,7 @@ import {
 } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Progress, ProgressLabel } from "@/components/ui/progress"
 import { TaskActionBar } from "@/components/task-action-bar"
 import { useStepSheetClose } from "@/hooks/use-step-sheet-close"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -22,12 +23,17 @@ type Step = {
   valid?: boolean
   hint?: string
   inlineNavigation?: boolean
+  optional?: boolean
+  /** Optional step-specific cleanup before advancing. */
+  onSkip?: () => void
 }
 const StepContext = createContext(0)
 const NavigationContext = createContext<{
   disabled: boolean
   hint?: string
   next: () => void
+  skip?: () => void
+  pending: boolean
 } | null>(null)
 
 /** Places the same guarded Continue action beside a task summary. */
@@ -41,17 +47,35 @@ export function StepContinue({
   const navigation = useContext(NavigationContext)
   const hintId = useId()
   if (!navigation) return null
+  const continueAction = (
+    <Button
+      type="button"
+      className={className}
+      disabled={navigation.disabled}
+      aria-describedby={navigation.hint ? hintId : undefined}
+      onClick={navigation.next}
+    >
+      {children}
+    </Button>
+  )
   return (
     <div className="flex flex-col gap-2">
-      <Button
-        type="button"
-        className={className}
-        disabled={navigation.disabled}
-        aria-describedby={navigation.hint ? hintId : undefined}
-        onClick={navigation.next}
-      >
-        {children}
-      </Button>
+      {navigation.skip ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {continueAction}
+          <Button
+            type="button"
+            variant="link"
+            size="text-link"
+            disabled={navigation.pending}
+            onClick={navigation.skip}
+          >
+            Skip for now
+          </Button>
+        </div>
+      ) : (
+        continueAction
+      )}
       {navigation.hint ? (
         <p id={hintId} className="text-sm text-muted-foreground">
           {navigation.hint}
@@ -72,6 +96,8 @@ export function StepFlow({
   onClose,
   finalAction,
   fill = false,
+  showProgress = false,
+  onSkip,
 }: {
   steps: Step[]
   pending?: boolean
@@ -87,6 +113,9 @@ export function StepFlow({
   onClose?: () => void
   finalAction?: ReactNode
   fill?: boolean
+  showProgress?: boolean
+  /** Called with the zero-based optional step before advancing. */
+  onSkip?: (step: number) => void
 }) {
   const sheetClose = useStepSheetClose()
   const closeAction = onClose ?? sheetClose
@@ -100,7 +129,8 @@ export function StepFlow({
   const baseStep = step ?? requestedStep
   // Recheck prerequisites after background refreshes as well as user edits.
   const invalidPrevious = steps.findIndex(
-    (entry, index) => index < baseStep && entry.valid === false
+    (entry, index) =>
+      index < baseStep && !entry.optional && entry.valid === false
   )
   if (step === undefined && invalidPrevious >= 0)
     setRequestedStep(invalidPrevious)
@@ -124,13 +154,24 @@ export function StepFlow({
   }, [activeStep])
 
   if (!current) return null
+  const skip =
+    current.optional && activeStep < steps.length - 1
+      ? () => {
+          if (pending) return
+          current.onSkip?.()
+          onSkip?.(activeStep)
+          requestStep(activeStep + 1)
+        }
+      : undefined
 
   return (
     <section
       aria-labelledby={titleId}
       className={`flex w-full min-w-0 flex-col gap-5 ${compact ? "" : "max-w-4xl"} ${fill ? "min-h-full flex-1" : ""}`}
     >
-      <header className="flex items-center gap-3">
+      <header
+        className={cn("flex items-center gap-3", showProgress && "flex-wrap")}
+      >
         {activeStep > 0 ? (
           <Button
             type="button"
@@ -159,30 +200,46 @@ export function StepFlow({
           </h2>
           {current.titleAction}
         </div>
-        <div
-          role="progressbar"
-          aria-label="Task progress"
-          aria-valuemin={0}
-          aria-valuemax={steps.length}
-          aria-valuenow={activeStep + 1}
-          aria-valuetext={`Step ${activeStep + 1} of ${steps.length}`}
-          className="flex shrink-0 flex-col items-center gap-1.5 rounded-full border px-3 py-2"
-        >
-          <span aria-hidden="true" className="text-xs font-medium tabular-nums">
-            {activeStep + 1} / {steps.length}
-          </span>
-          <span aria-hidden="true" className="flex gap-1">
-            {steps.map((step, index) => (
-              <span
-                key={step.title}
-                className={cn(
-                  "h-1 w-4 rounded-full transition-colors duration-200 motion-reduce:transition-none",
-                  index <= activeStep ? "bg-primary" : "bg-muted-foreground/25"
-                )}
-              />
-            ))}
-          </span>
-        </div>
+        {showProgress ? (
+          <Progress
+            value={activeStep + 1}
+            max={steps.length}
+            getAriaValueText={() => `Step ${activeStep + 1} of ${steps.length}`}
+            className="w-full"
+          >
+            <ProgressLabel>{`Step ${activeStep + 1} of ${steps.length}`}</ProgressLabel>
+          </Progress>
+        ) : (
+          <div
+            role="progressbar"
+            aria-label="Task progress"
+            aria-valuemin={0}
+            aria-valuemax={steps.length}
+            aria-valuenow={activeStep + 1}
+            aria-valuetext={`Step ${activeStep + 1} of ${steps.length}`}
+            className="flex shrink-0 flex-col items-center gap-1.5 rounded-full border px-3 py-2"
+          >
+            <span
+              aria-hidden="true"
+              className="text-xs font-medium tabular-nums"
+            >
+              {activeStep + 1} / {steps.length}
+            </span>
+            <span aria-hidden="true" className="flex gap-1">
+              {steps.map((step, index) => (
+                <span
+                  key={step.title}
+                  className={cn(
+                    "h-1 w-4 rounded-full transition-colors duration-200 motion-reduce:transition-none",
+                    index <= activeStep
+                      ? "bg-primary"
+                      : "bg-muted-foreground/25"
+                  )}
+                />
+              ))}
+            </span>
+          </div>
+        )}
       </header>
       <fieldset disabled={pending} className="min-w-0">
         <StepContext.Provider value={activeStep}>
@@ -193,6 +250,8 @@ export function StepFlow({
                 current.valid === false ||
                 activeStep === steps.length - 1,
               hint: current.valid === false ? current.hint : undefined,
+              skip,
+              pending,
               next: () => {
                 if (
                   !pending &&
@@ -229,14 +288,38 @@ export function StepFlow({
             </Button>
           ) : null}
           {activeStep < steps.length - 1 ? (
-            <Button
-              type="button"
-              disabled={pending || current.valid === false}
-              aria-describedby={current.valid === false ? hintId : undefined}
-              onClick={() => requestStep(activeStep + 1)}
-            >
-              Continue
-            </Button>
+            skip ? (
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                <Button
+                  type="button"
+                  variant="link"
+                  size="text-link"
+                  disabled={pending}
+                  onClick={skip}
+                >
+                  Skip for now
+                </Button>
+                <Button
+                  type="button"
+                  disabled={pending || current.valid === false}
+                  aria-describedby={
+                    current.valid === false ? hintId : undefined
+                  }
+                  onClick={() => requestStep(activeStep + 1)}
+                >
+                  Continue
+                </Button>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                disabled={pending || current.valid === false}
+                aria-describedby={current.valid === false ? hintId : undefined}
+                onClick={() => requestStep(activeStep + 1)}
+              >
+                Continue
+              </Button>
+            )
           ) : (
             finalAction
           )}

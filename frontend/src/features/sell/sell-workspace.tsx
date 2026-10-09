@@ -1,3 +1,4 @@
+import { useDefaultPeriod } from "@/lib/use-default-period"
 import {
   PostingDateFields,
   PostingDateNotice,
@@ -959,6 +960,13 @@ export function SellWorkspace({
     accessoryAddPending ||
     serviceAddPending ||
     cartEditPending
+  const { markTouched: markPeriodTouched } = useDefaultPeriod({
+    periods: periods.data,
+    effectiveDate: transactionDate.state.effectiveDate,
+    value: periodId,
+    onChange: setPeriodId,
+    locked: checkoutPending || !open,
+  })
   const loading =
     periods.isPending ||
     parties.isPending ||
@@ -2057,7 +2065,10 @@ export function SellWorkspace({
                     <AppSelect
                       id="sell-period"
                       value={periodId}
-                      onChange={setPeriodId}
+                      onChange={(value) => {
+                        markPeriodTouched()
+                        setPeriodId(value)
+                      }}
                       placeholder="Open period"
                       options={openPeriodOptions}
                     />

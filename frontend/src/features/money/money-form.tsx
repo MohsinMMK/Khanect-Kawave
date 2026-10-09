@@ -1,3 +1,4 @@
+import { useDefaultPeriod } from "@/lib/use-default-period"
 import {
   PostingDateFields,
   PostingDateNotice,
@@ -36,7 +37,11 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { fetchParties, fetchPartyOpenDocuments } from "@/lib/api"
+import {
+  fetchOpenPeriods,
+  fetchParties,
+  fetchPartyOpenDocuments,
+} from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { isDefiniteRejection } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
@@ -200,6 +205,11 @@ function useMoneyFormTask({
     queryFn: fetchParties,
     enabled: !hosted,
   })
+  const periods = useQuery({
+    queryKey: keys.openPeriods,
+    queryFn: fetchOpenPeriods,
+    enabled: !hosted,
+  })
   const [periodId, setPeriodId] = useState("")
   const [partyId, setPartyId] = useState(initialPartyId ?? "")
   const [allocDoc, setAllocDoc] = useState("")
@@ -241,11 +251,23 @@ function useMoneyFormTask({
     enabled: !hosted && allowAllocations && Boolean(partyId && allocateKind),
   })
 
+  const {
+    markTouched: markPeriodTouched,
+    reset: resetPeriodDefault,
+    isDefault: periodIsDefault,
+  } = useDefaultPeriod({
+    periods: periods.data,
+    effectiveDate: transactionDate.state.effectiveDate,
+    value: periodId,
+    onChange: setPeriodId,
+    locked: Boolean(hosted) || pending || uncertain,
+  })
+
   const dirty =
     !posted &&
     Boolean(
       transactionDate.dirty ||
-      periodId ||
+      (periodId && !periodIsDefault) ||
       partyId !== (initialPartyId ?? "") ||
       allocDoc ||
       allocAmt ||
@@ -450,6 +472,7 @@ function useMoneyFormTask({
       transactionDate.reset()
       void transactionDate.refresh().catch(reportRefreshFailure)
       setPeriodId("")
+      resetPeriodDefault()
       setPartyId(initialPartyId ?? "")
       setAllocDoc("")
       setAllocAmt("")
@@ -518,7 +541,10 @@ function useMoneyFormTask({
     partyLabel,
     periodId,
     setPeriodId: (value) => {
-      if (!editsLocked()) setPeriodId(value)
+      if (!editsLocked()) {
+        markPeriodTouched()
+        setPeriodId(value)
+      }
     },
     partyId,
     allocDoc,

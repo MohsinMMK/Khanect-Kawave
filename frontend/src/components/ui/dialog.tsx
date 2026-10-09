@@ -1,10 +1,20 @@
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
+import { cva } from "class-variance-authority"
 
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
+
+const commandDialogVariants = cva("", {
+  variants: {
+    variant: {
+      command:
+        "flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:top-[10dvh] sm:max-h-[80dvh] sm:max-w-xl sm:-translate-y-0 [&_[data-slot=command-list]]:min-h-0 [&_[data-slot=command-list]]:flex-1 [&_[data-slot=command-list]]:overflow-y-auto [&_[data-slot=command-list]]:overscroll-contain [&_[data-slot=command]]:flex [&_[data-slot=command]]:min-h-0 [&_[data-slot=command]]:flex-1 [&_[data-slot=command]]:flex-col",
+    },
+  },
+})
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -51,7 +61,13 @@ function DialogContent({
     DialogPrimitive.Close.Props,
     "disabled" | "aria-describedby"
   >
-  variant?: "default" | "workspace" | "print-preview" | "label-print"
+  /** command bounds the popup; a data-slot="command-list" region scrolls internally. */
+  variant?:
+    | "default"
+    | "workspace"
+    | "print-preview"
+    | "label-print"
+    | "command"
 }) {
   return (
     <DialogPortal>
@@ -65,6 +81,7 @@ function DialogContent({
             "flex h-[min(44rem,calc(100dvh-2rem))] w-[calc(100vw-2rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(60rem,calc(100vw-3rem))]",
           variant === "print-preview" && "invoice-print-dialog",
           variant === "label-print" && "catalog-label-dialog",
+          variant === "command" && commandDialogVariants({ variant }),
           className
         )}
         {...props}
