@@ -1161,6 +1161,35 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     ).toBeVisible()
   })
 
+  it.each([
+    ["opened", "Till opened"],
+    ["closed", "Till closed"],
+  ] as const)(
+    "moves focus to the %s till success heading",
+    async (outcome, title) => {
+      const ledger = stubTillLifecycle(outcome === "opened" ? [] : [tillA])
+      const user = userEvent.setup()
+      renderMoney("cash-shift")
+      if (outcome === "opened") {
+        fireEvent.change(await screen.findByLabelText("Opening float"), {
+          target: { value: "15" },
+        })
+        await user.click(screen.getByRole("button", { name: "Open till" }))
+        await waitFor(() => expect(ledger.posts).toHaveLength(1))
+        ledger.sessions = [tillB]
+        await act(async () => ledger.gates[0].resolve(json(tillB)))
+      } else {
+        await fillTill(user, "cash-shift", "0")
+        await dispatchTill(user, "cash-shift")
+        await waitFor(() => expect(ledger.posts).toHaveLength(1))
+        await act(async () => ledger.gates[0].resolve(json(closedTill(tillA))))
+      }
+      const heading = await screen.findByRole("heading", { name: title })
+      expect(heading).toHaveAttribute("tabindex", "-1")
+      expect(heading).toHaveFocus()
+    }
+  )
+
   it("offers Start a sale after the till opens", async () => {
     const ledger = stubTillLifecycle([])
     const openSale = vi.fn()

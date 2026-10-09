@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it } from "vite-plus/test"
 
 import { Route as AppRoute } from "@/routes/_app"
 import { onboardingSearch, Route as OnboardingRoute } from "@/routes/onboarding"
+import { sessionRuntime } from "@/lib/session-runtime"
 import type { AuthUser } from "@/lib/types"
 
 import {
+  clearOnboardingCompletionHandoff,
   markOnboardingCompletedInTab,
   onboardingGate,
+  onboardingJustCompleted,
   resetOnboardingCompletionForTests,
   settleOnboardingCompletion,
   shellOnboardingRedirect,
@@ -16,19 +19,29 @@ import {
 
 function user(
   role: AuthUser["role"],
-  onboarding?: { managed: boolean; complete: boolean }
+  onboarding?: { managed: boolean; complete: boolean },
+  identity?: { id?: string; businessId?: string }
 ): AuthUser {
   return {
-    id: "u1",
+    id: identity?.id ?? "u1",
     username: "person",
     role,
+    ...(identity?.businessId
+      ? {
+          current_business: {
+            business_id: identity.businessId,
+            display_name: identity.businessId,
+          },
+        }
+      : {}),
     onboarding,
   } as AuthUser
 }
 
 async function redirectTo(
   load: ((args: never) => unknown) | undefined,
-  session: AuthUser | null
+  session: AuthUser | null,
+  search?: { step?: number }
 ) {
   expect(load).toBeTypeOf("function")
   try {
@@ -36,6 +49,7 @@ async function redirectTo(
       context: {
         queryClient: { fetchQuery: async () => session },
       },
+      search,
     } as never)
     return null
   } catch (error) {
@@ -47,6 +61,7 @@ async function redirectTo(
 
 afterEach(() => {
   resetOnboardingCompletionForTests()
+  sessionRuntime.adopt(null, true)
 })
 
 describe("onboarding access", () => {
@@ -97,13 +112,87 @@ describe("onboarding access", () => {
   it("keeps Done available only after this tab completes setup", () => {
     const completed = user("owner", { managed: true, complete: true })
     expect(onboardingGate(completed, { step: 5 })).toBe("/")
-    markOnboardingCompletedInTab()
+    sessionRuntime.adopt(completed)
+    markOnboardingCompletedInTab(completed)
     expect(onboardingGate(completed, { step: 4 })).toBeNull()
     expect(onboardingGate(completed, { step: 5 })).toBeNull()
     settleOnboardingCompletion()
     expect(onboardingGate(completed, { step: 4 })).toBe("/")
     expect(onboardingGate(completed, { step: 5 })).toBeNull()
     expect(onboardingGate(completed)).toBe("/")
+  })
+
+  it("drops Done when the business or user changes, and after Done is left", async () => {
+    const completedA = user(
+      "owner",
+      { managed: true, complete: true },
+      { id: "ua", businessId: "ba" }
+    )
+    const refreshingA = user(
+      "owner",
+      { managed: true, complete: false },
+      { id: "ua", businessId: "ba" }
+    )
+    const completedB = user(
+      "owner",
+      { managed: true, complete: true },
+      { id: "ua", businessId: "bb" }
+    )
+    const incompleteB = user(
+      "owner",
+      { managed: true, complete: false },
+      { id: "ua", businessId: "bb" }
+    )
+    const otherUser = user(
+      "owner",
+      { managed: true, complete: true },
+      { id: "ub", businessId: "ba" }
+    )
+
+    sessionRuntime.adopt(refreshingA)
+    markOnboardingCompletedInTab(refreshingA)
+    sessionRuntime.beginCheck()
+    expect(onboardingJustCompleted(refreshingA)).toBe(true)
+    sessionRuntime.adopt(completedA)
+    settleOnboardingCompletion()
+    expect(onboardingGate(completedA, { step: 5 })).toBeNull()
+    expect(onboardingJustCompleted(incompleteB)).toBe(false)
+    expect(onboardingJustCompleted(otherUser)).toBe(false)
+    expect(onboardingGate(completedB, { step: 5 })).toBe("/")
+    expect(onboardingGate(otherUser, { step: 5 })).toBe("/")
+
+    sessionRuntime.adopt(completedB)
+    expect(
+      await redirectTo(OnboardingRoute.options.beforeLoad, completedB, {
+        step: 5,
+      })
+    ).toBe("/")
+    expect(onboardingJustCompleted(incompleteB)).toBe(false)
+    expect(showsSetupWizard(incompleteB)).toBe(true)
+
+    sessionRuntime.adopt(completedA)
+    expect(onboardingGate(completedA, { step: 5 })).toBe("/")
+
+    sessionRuntime.adopt(completedA)
+    markOnboardingCompletedInTab(completedA)
+    settleOnboardingCompletion()
+    expect(onboardingGate(completedA, { step: 5 })).toBeNull()
+    sessionRuntime.adopt({ ...completedA, capabilities: ["books"] })
+    expect(onboardingGate(completedA, { step: 5 })).toBe("/")
+    sessionRuntime.adopt(completedA)
+    markOnboardingCompletedInTab(completedA)
+    settleOnboardingCompletion()
+    sessionRuntime.adopt(completedA, true)
+    expect(onboardingJustCompleted(completedA)).toBe(false)
+    expect(onboardingGate(completedA, { step: 5 })).toBe("/")
+
+    sessionRuntime.adopt(completedA)
+    markOnboardingCompletedInTab(completedA)
+    settleOnboardingCompletion()
+    expect(onboardingGate(completedA, { step: 5 })).toBeNull()
+    clearOnboardingCompletionHandoff()
+    expect(onboardingGate(completedA, { step: 5 })).toBe("/")
+    expect(onboardingJustCompleted(completedA)).toBe(false)
   })
 
   it("sends a signed-out visit to login", () => {

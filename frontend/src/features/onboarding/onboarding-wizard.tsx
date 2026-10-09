@@ -42,6 +42,7 @@ import { useBusinessMutation } from "@/lib/use-business-mutation"
 import {
   markOnboardingCompletedInTab,
   onboardingJustCompleted,
+  onboardingSubjectKey,
   settleOnboardingCompletion,
 } from "./onboarding-access"
 import {
@@ -151,7 +152,10 @@ function WizardEditor({
   const blockedRef = useRef(blocked)
   const uncertainRef = useRef(uncertain)
   const awaitingRef = useRef(awaitingSession)
-  const finishedRef = useRef(onboardingJustCompleted())
+  const userRef = useRef(user)
+  const completionScope = onboardingSubjectKey(user)
+  const completionScopeRef = useRef(completionScope)
+  const finishedRef = useRef(onboardingJustCompleted(user))
   const refreshSessionRef = useRef(refreshSession)
   const routerRef = useRef(router)
   const navigateRef = useRef(navigate)
@@ -180,6 +184,7 @@ function WizardEditor({
     blockedRef.current = blocked
     uncertainRef.current = uncertain
     awaitingRef.current = awaitingSession
+    userRef.current = user
     refreshSessionRef.current = refreshSession
     routerRef.current = router
     navigateRef.current = navigate
@@ -194,8 +199,14 @@ function WizardEditor({
   }, [shopName])
 
   useEffect(() => {
-    if (onboardingJustCompleted()) finishedRef.current = true
+    const currentUser = userRef.current
+    const allowed = onboardingJustCompleted(currentUser)
+    if (completionScopeRef.current !== completionScope) {
+      completionScopeRef.current = completionScope
+      finishedRef.current = allowed
+    } else if (allowed) finishedRef.current = true
     // A session refresh can remount the editor after the URL is already Done.
+    // Another business or user never inherits this tab's Done step.
     if (step === DONE_STEP && !finishedRef.current) {
       setStep(DOCUMENTS_STEP)
       return
@@ -206,7 +217,7 @@ function WizardEditor({
       !allowContact.current
     )
       setStep(DOCUMENTS_STEP)
-  }, [saved.settings, setStep, step])
+  }, [completionScope, saved.settings, setStep, step])
 
   function operationFor(current: number): Operation {
     return {
@@ -334,7 +345,8 @@ function WizardEditor({
             queryKey: businessQueryKey(["auth", "businesses"]),
           })
           if (operation.complete) {
-            markOnboardingCompletedInTab()
+            const actor = userRef.current
+            if (actor) markOnboardingCompletedInTab(actor)
             setAwaitingSession(true)
             awaitingRef.current = true
             try {
