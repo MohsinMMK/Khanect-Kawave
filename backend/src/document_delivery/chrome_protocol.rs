@@ -14,7 +14,40 @@ use std::time::{Duration, Instant};
 const MAX_FRAME: usize = MAX_PDF_BYTES * 4 / 3 + 65_536;
 enum CommandError {
     Failed,
+    Deadline,
+    PipeClosed,
     NavigationContextChanged,
+}
+impl CommandError {
+    fn cause(&self) -> &'static str {
+        match self {
+            Self::Failed => "protocol_or_io",
+            Self::Deadline => "deadline",
+            Self::PipeClosed => "pipe_closed",
+            Self::NavigationContextChanged => "navigation_context_changed",
+        }
+    }
+    fn io(error: std::io::Error) -> Self {
+        match error.kind() {
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => Self::Deadline,
+            _ => Self::Failed,
+        }
+    }
+}
+
+// Only fixed protocol names can enter diagnostics, never request data.
+fn operation_name(method: &str) -> &'static str {
+    match method {
+        "Target.createTarget" => "Target.createTarget",
+        "Target.attachToTarget" => "Target.attachToTarget",
+        "Page.enable" => "Page.enable",
+        "Page.bringToFront" => "Page.bringToFront",
+        "Page.navigate" => "Page.navigate",
+        "Runtime.evaluate" => "Runtime.evaluate",
+        "Page.printToPDF" => "Page.printToPDF",
+        "Browser.close" => "Browser.close",
+        _ => "unknown",
+    }
 }
 impl From<DeliveryError> for CommandError {
     fn from(_: DeliveryError) -> Self {
@@ -28,6 +61,9 @@ pub(crate) struct OwnedChrome {
     buffered: Vec<u8>,
     next_id: u64,
     deadline: Instant,
+    started: Instant,
+    stage: &'static str,
+    failure_cause: &'static str,
     reaped: bool,
 }
 impl OwnedChrome {
@@ -61,13 +97,17 @@ impl OwnedChrome {
             });
         }
         let child = command.spawn().map_err(|_| DeliveryError::Render)?;
+        let started = Instant::now();
         Ok(Self {
             child,
             input,
             output,
             buffered: Vec::new(),
             next_id: 0,
-            deadline: Instant::now() + timeout,
+            deadline: started + timeout,
+            started,
+            stage: "startup",
+            failure_cause: "protocol_or_io",
             reaped: false,
         })
     }
@@ -83,12 +123,30 @@ impl OwnedChrome {
         params: Value,
         session: Option<&str>,
     ) -> DeliveryResult<Value> {
-        self.command_detailed(method, params, session).map_err(|_| {
-            tracing::warn!(operation = method, "owned Chrome protocol command failed");
-            DeliveryError::Render
-        })
+        let started = Instant::now();
+        let result = self.command_detailed(method, params, session);
+        tracing::debug!(
+            operation = operation_name(method),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            successful = result.is_ok(),
+            "owned Chrome protocol stage completed"
+        );
+        result.map_err(|_| DeliveryError::Render)
     }
     fn command_detailed(
+        &mut self,
+        method: &str,
+        params: Value,
+        session: Option<&str>,
+    ) -> Result<Value, CommandError> {
+        let result = self.command_detailed_inner(method, params, session);
+        self.failure_cause = match &result {
+            Err(error) => error.cause(),
+            Ok(_) => "protocol_or_io",
+        };
+        result
+    }
+    fn command_detailed_inner(
         &mut self,
         method: &str,
         params: Value,
@@ -103,11 +161,9 @@ impl OwnedChrome {
         let mut frame = serde_json::to_vec(&request).map_err(|_| DeliveryError::Render)?;
         frame.push(0);
         self.input
-            .set_write_timeout(Some(self.remaining()?))
+            .set_write_timeout(Some(self.remaining().map_err(|_| CommandError::Deadline)?))
             .map_err(|_| DeliveryError::Render)?;
-        self.input
-            .write_all(&frame)
-            .map_err(|_| DeliveryError::Render)?;
+        self.input.write_all(&frame).map_err(CommandError::io)?;
         loop {
             if let Some(end) = self.buffered.iter().position(|byte| *byte == 0) {
                 let response: Value = serde_json::from_slice(&self.buffered[..end])
@@ -129,24 +185,58 @@ impl OwnedChrome {
                 }
             } else {
                 self.output
-                    .set_read_timeout(Some(self.remaining()?))
+                    .set_read_timeout(Some(self.remaining().map_err(|_| CommandError::Deadline)?))
                     .map_err(|_| DeliveryError::Render)?;
                 let mut block = [0; 16_384];
-                let count = self
-                    .output
-                    .read(&mut block)
-                    .map_err(|_| DeliveryError::Render)?;
-                if count == 0 || self.buffered.len() + count > MAX_FRAME {
+                let count = self.output.read(&mut block).map_err(CommandError::io)?;
+                if count == 0 {
+                    return Err(CommandError::PipeClosed);
+                }
+                if self.buffered.len() + count > MAX_FRAME {
                     return Err(CommandError::Failed);
                 }
                 self.buffered.extend_from_slice(&block[..count]);
             }
-            self.remaining()?;
+            self.remaining().map_err(|_| CommandError::Deadline)?;
         }
     }
     pub(crate) fn print(&mut self, url: &str) -> DeliveryResult<Vec<u8>> {
+        let result = self.print_document(url);
+        if let Err(error) = &result {
+            let stage = self.stage;
+            let cause = if matches!(error, DeliveryError::Integrity) || stage == "integrity" {
+                "integrity"
+            } else if self.remaining().is_err() {
+                "deadline"
+            } else {
+                self.failure_cause
+            };
+            let elapsed_ms = self.started.elapsed().as_millis() as u64;
+            let remaining_ms = self.remaining().map(|d| d.as_millis() as u64).unwrap_or(0);
+            let child_status = match self.child.try_wait() {
+                Ok(Some(status)) if status.success() => "exited_success",
+                Ok(Some(_)) => "exited_unsuccessful",
+                Ok(None) => "running",
+                Err(_) => "unavailable",
+            };
+            let cleanup_ok = self.cleanup().is_ok();
+            tracing::warn!(
+                stage,
+                cause,
+                elapsed_ms,
+                remaining_ms,
+                child_status,
+                cleanup_ok,
+                "owned Chrome render failed"
+            );
+        }
+        result
+    }
+    fn print_document(&mut self, url: &str) -> DeliveryResult<Vec<u8>> {
+        self.stage = "target";
         let target = self.command("Target.createTarget", json!({"url":"about:blank"}), None)?;
         let target = target["targetId"].as_str().ok_or(DeliveryError::Render)?;
+        self.stage = "attach";
         let attached = self.command(
             "Target.attachToTarget",
             json!({"targetId":target,"flatten":true}),
@@ -155,15 +245,28 @@ impl OwnedChrome {
         let session = attached["sessionId"]
             .as_str()
             .ok_or(DeliveryError::Render)?;
+        self.stage = "page_enable";
         self.command("Page.enable", json!({}), Some(session))?;
+        // The no-startup-window target is initially inactive. Background font
+        // readiness can stay pending until this owned page is activated.
+        self.stage = "activation";
+        self.command("Page.bringToFront", json!({}), Some(session))?;
+        self.stage = "navigation";
         let navigation = self.command("Page.navigate", json!({"url":url}), Some(session))?;
         if navigation.get("errorText").is_some() {
             return Err(DeliveryError::Render);
         }
-        self.await_document_ready(url, session).inspect_err(|_| {
-            tracing::warn!("owned Chrome document readiness failed");
-        })?;
+        self.stage = "readiness";
+        let readiness_started = Instant::now();
+        self.await_document_ready(url, session)?;
+        tracing::debug!(
+            operation = "document_readiness",
+            elapsed_ms = readiness_started.elapsed().as_millis() as u64,
+            "owned Chrome protocol stage completed"
+        );
+        self.stage = "print";
         let printed = self.command("Page.printToPDF", json!({"printBackground":true,"displayHeaderFooter":false,"preferCSSPageSize":true,"transferMode":"ReturnAsBase64"}), Some(session))?;
+        self.stage = "integrity";
         let data = printed["data"].as_str().ok_or(DeliveryError::Render)?;
         if data.len() > MAX_PDF_BYTES.div_ceil(3) * 4 {
             return Err(DeliveryError::Render);
@@ -174,8 +277,15 @@ impl OwnedChrome {
         verify_chrome_pdf(&bytes)?;
         // Printing succeeded explicitly. Browser.close is the supported
         // shutdown request; any remaining owned helpers are forcibly reaped.
+        self.stage = "shutdown";
         self.command("Browser.close", json!({}), None)?;
+        self.stage = "cleanup";
+        self.failure_cause = "cleanup";
         self.cleanup()?;
+        tracing::debug!(
+            elapsed_ms = self.started.elapsed().as_millis() as u64,
+            "owned Chrome render completed"
+        );
         Ok(bytes)
     }
     fn await_document_ready(&mut self, url: &str, session: &str) -> DeliveryResult<()> {
@@ -194,6 +304,7 @@ impl OwnedChrome {
                 Some(session),
             ) {
                 Ok(readiness) if readiness.get("exceptionDetails").is_some() => {
+                    self.failure_cause = "evaluation_exception";
                     return Err(DeliveryError::Render);
                 }
                 Ok(readiness) if readiness["result"]["value"]["ready"] == true => return Ok(()),
@@ -203,7 +314,13 @@ impl OwnedChrome {
                 Err(CommandError::NavigationContextChanged) => {
                     std::thread::sleep(Duration::from_millis(10).min(self.remaining()?));
                 }
-                Ok(_) | Err(CommandError::Failed) => return Err(DeliveryError::Render),
+                Ok(_) => {
+                    self.failure_cause = "invalid_readiness";
+                    return Err(DeliveryError::Render);
+                }
+                Err(CommandError::Failed | CommandError::Deadline | CommandError::PipeClosed) => {
+                    return Err(DeliveryError::Render);
+                }
             }
         }
     }
@@ -502,3 +619,7 @@ while True:
         }
     }
 }
+
+#[cfg(test)]
+#[path = "chrome_protocol_activation_tests.rs"]
+mod activation_tests;

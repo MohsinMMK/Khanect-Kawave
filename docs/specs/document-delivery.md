@@ -143,6 +143,8 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [deve
 ### Renderer process
 
 - Chrome runs headless through the DevTools pipe (no listening port) with a cleared environment (no database, provider or outbox secrets), a private 0700 temp profile, network blocked by host-resolver rules, one renderer process and the sandbox kept on. The owned process group is killed and reaped on timeout or error.
+- The renderer activates only its newly created private print target (`Page.bringToFront`) before navigation and font readiness, because background `document.fonts.ready` may wait for activation. One 30-second deadline covers the whole render; shutdown acknowledgement is still required.
+- Failure events record fixed stage/cause names, elapsed and remaining milliseconds, post-cleanup child status and cleanup outcome. Debug stage events carry only an allowlisted protocol name and timing. Document content, private URLs, protocol parameters, session IDs and raw Chrome stderr never enter them. Exit status is read only after the owned group is signalled and the child is reaped.
 - `container_renderer::ContainerRenderer` (digest-pinned image, `--network=none`, read-only root, non-root, memory/CPU/PID limits) and `document_delivery/runtime/Dockerfile` exist for a Linux production boundary. They are not wired into `DocumentRuntime`. Production renderer isolation, measured capacity and real mailbox receipt are open gates in [status](../status.md).
 
 ## Tests

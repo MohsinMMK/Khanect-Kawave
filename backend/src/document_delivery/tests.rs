@@ -320,6 +320,15 @@ fn renderer_configuration_is_explicit_and_bounded() {
 #[test]
 #[ignore = "coordinator scheduled real renderer/PDF inspection"]
 fn chrome_renders_real_pdf() {
+    // This synchronous test owns its subscriber; no global logger or request data.
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_target(false)
+        .with_ansi(false)
+        .without_time()
+        .with_writer(std::io::stderr)
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
     let executable = std::env::var_os("KHANECT_DOCUMENT_RENDERER_EXECUTABLE")
         .expect("explicit Chrome executable");
     let renderer = Arc::new(
