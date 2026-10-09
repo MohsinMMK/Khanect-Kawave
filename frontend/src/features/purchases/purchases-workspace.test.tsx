@@ -1,6 +1,11 @@
+import {
+  blockRetainedPosting,
+  hasRetainedPosting,
+} from "@/components/command-palette/retained-posting-guard"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
+  useBlocker,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -116,6 +121,15 @@ const purchase = {
   original_on_account: "0.00",
 }
 
+function TestPostingBoundary() {
+  useBlocker({
+    shouldBlockFn: blockRetainedPosting,
+    enableBeforeUnload: hasRetainedPosting,
+    withResolver: false,
+  })
+  return <Outlet />
+}
+
 function renderPurchases(options?: {
   fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>
 }) {
@@ -194,7 +208,7 @@ function renderPurchases(options?: {
   const rootRoute = createRootRoute({
     component: () => (
       <QueryClientProvider client={queryClient}>
-        <Outlet />
+        <TestPostingBoundary />
       </QueryClientProvider>
     ),
   })
@@ -208,8 +222,17 @@ function renderPurchases(options?: {
     path: "/documents/$documentId",
     component: () => <p>Document page</p>,
   })
+  const awayRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/reports",
+    component: () => <p>Away</p>,
+  })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([purchasesRoute, documentRoute]),
+    routeTree: rootRoute.addChildren([
+      purchasesRoute,
+      documentRoute,
+      awayRoute,
+    ]),
     history: createMemoryHistory({ initialEntries: ["/purchases"] }),
   })
   const renderResult = render(
@@ -557,7 +580,20 @@ describe("PurchasesWorkspace", () => {
       await user.click(screen.getByRole("button", { name: "Continue" }))
       await user.type(screen.getByLabelText("On account QAR"), "10")
       await user.click(screen.getByRole("button", { name: "Continue" }))
+      expect(
+        screen.getByRole("region", { name: "Review before post" })
+      ).toHaveTextContent("January")
+      queryClient.setQueryData(keys.periods, [
+        {
+          id: "per2",
+          name: "Replacement",
+          status: "open",
+          starts_on: "2026-01-01",
+          ends_on: "2026-01-31",
+        },
+      ])
       await user.click(screen.getByRole("button", { name: "Post purchase" }))
+      expect(JSON.parse(posts[0]).period_id).toBe("per1")
       if (initialRejection) {
         await screen.findByText(/Rejected first attempt/)
         expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
@@ -575,6 +611,7 @@ describe("PurchasesWorkspace", () => {
           screen.getByRole("button", { name: "Back to purchases" })
         )
         expect(retry).toBeVisible()
+        expect(blockRetainedPosting()).toBe(true)
         // Current prerequisites cannot rewrite or disable the retained request.
         queryClient.setQueryData(keys.periods, [])
         queryClient.setQueryData(keys.parties, [])
@@ -590,6 +627,8 @@ describe("PurchasesWorkspace", () => {
         expect(posts[1]).toBe(posts[0])
         expect(posts[2]).toBe(posts[0])
       }
+      await user.click(screen.getByRole("button", { name: "Receive another" }))
+      expect(screen.getByRole("heading", { name: /^Source$/ })).toBeVisible()
     }
   )
 
@@ -1628,109 +1667,179 @@ describe("PurchasesWorkspace", () => {
     expect(screen.getByText(/× 2 box/)).toBeInTheDocument()
   })
 
-  it("submits packed supplier return with allocated original line value", async () => {
-    const packedPurchase = {
-      ...purchase,
-      lines: [
-        {
-          ...purchase.lines[0],
-          quantity: "24.0000",
-          unit_price: "8.33",
-          unit_cost: "8.33",
-          line_amount: "200.00",
-          identity: {
-            ...purchase.lines[0].identity,
-            pack_version_id: "pack-box",
-            pack_name: "Box",
-            pack_symbol: "box",
-            stock_numerator: "12",
-            stock_denominator: "1",
-            transaction_quantity: "2.0000",
-            transaction_unit_cost: "100.00",
+  it.each(["success", "unknown", "rejected"] as const)(
+    "submits packed supplier return with exact retained command (%s)",
+    async (outcome) => {
+      const packedPurchase = {
+        ...purchase,
+        lines: [
+          {
+            ...purchase.lines[0],
+            quantity: "24.0000",
+            unit_price: "8.33",
+            unit_cost: "8.33",
+            line_amount: "200.00",
+            identity: {
+              ...purchase.lines[0].identity,
+              pack_version_id: "pack-box",
+              pack_name: "Box",
+              pack_symbol: "box",
+              stock_numerator: "12",
+              stock_denominator: "1",
+              transaction_quantity: "2.0000",
+              transaction_unit_cost: "100.00",
+            },
           },
-        },
-      ],
-    }
-    const posts: Record<string, unknown>[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-01-15"))
-        const url = String(input)
-        if (url.includes("/api/documents?doc_type=supplier_purchase")) {
-          return json([packedPurchase])
-        }
-        if (url.includes("/api/documents?doc_type=customer_purchase")) {
-          return json([])
-        }
-        if (url.includes("/api/documents?doc_type=purchase_return")) {
-          return json([])
-        }
-        if (url.endsWith("/api/documents/po1")) return json(packedPurchase)
-        if (url.endsWith("/api/periods/open")) {
-          return json([
-            {
-              id: "per1",
-              name: "January",
-              starts_on: "2026-01-01",
-              ends_on: "2026-01-31",
-            },
-          ])
-        }
-        if (url.endsWith("/api/parties")) return json([])
-        if (url.endsWith("/api/catalog/unit-profiles")) return json([])
-        if (url.endsWith("/api/variants")) {
-          return json([
-            {
-              id: "v-acc",
-              product_id: "p1",
-              sku: "QA-ACC",
-              name: "Case",
-              tracking_mode: "quantity",
-              condition_default: "new",
-              required_identifier_kind: null,
-              base_unit_id: "unit-each",
-              base_unit_name: "Each",
-              base_unit_symbol: "ea",
-              is_active: true,
-            },
-          ])
-        }
-        if (url.includes("/api/devices")) return json([])
-        if (url.endsWith("/api/cash-sessions")) return json([])
-        if (url.endsWith("/api/purchases/returns") && init?.method === "POST") {
-          posts.push(
-            (typeof init.body === "string"
-              ? JSON.parse(init.body)
-              : {}) as Record<string, unknown>
-          )
-          return json(packedPurchase)
-        }
-        return json({ error: { code: "not_found", message: url } }, 404)
+        ],
+      }
+      const posts: Record<string, unknown>[] = []
+      const bodies: string[] = []
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string, init?: RequestInit) => {
+          if (input.endsWith("/api/transaction-date"))
+            return json(foundationDateReadiness("2026-01-15"))
+          const url = String(input)
+          if (url.includes("/api/documents?doc_type=supplier_purchase")) {
+            return json([packedPurchase])
+          }
+          if (url.includes("/api/documents?doc_type=customer_purchase")) {
+            return json([])
+          }
+          if (url.includes("/api/documents?doc_type=purchase_return")) {
+            return json([])
+          }
+          if (url.endsWith("/api/documents/po1")) return json(packedPurchase)
+          if (url.endsWith("/api/periods/open")) {
+            return json([
+              {
+                id: "per1",
+                name: "January",
+                starts_on: "2026-01-01",
+                ends_on: "2026-01-31",
+              },
+            ])
+          }
+          if (url.endsWith("/api/parties")) return json([])
+          if (url.endsWith("/api/catalog/unit-profiles")) return json([])
+          if (url.endsWith("/api/variants")) {
+            return json([
+              {
+                id: "v-acc",
+                product_id: "p1",
+                sku: "QA-ACC",
+                name: "Case",
+                tracking_mode: "quantity",
+                condition_default: "new",
+                required_identifier_kind: null,
+                base_unit_id: "unit-each",
+                base_unit_name: "Each",
+                base_unit_symbol: "ea",
+                is_active: true,
+              },
+            ])
+          }
+          if (url.includes("/api/devices")) return json([])
+          if (url.endsWith("/api/cash-sessions")) return json([])
+          if (
+            url.endsWith("/api/purchases/returns") &&
+            init?.method === "POST"
+          ) {
+            if (typeof init.body !== "string")
+              throw new Error("Missing return body")
+            bodies.push(init.body)
+            posts.push(
+              (typeof init.body === "string"
+                ? JSON.parse(init.body)
+                : {}) as Record<string, unknown>
+            )
+            if (outcome === "unknown" && posts.length === 1)
+              throw new TypeError("Return response lost")
+            if (
+              (outcome === "unknown" && posts.length === 2) ||
+              (outcome === "rejected" && posts.length === 1)
+            )
+              return json(
+                {
+                  error: {
+                    code: "validation_failed",
+                    message: "Return rejected",
+                  },
+                },
+                400
+              )
+            return json(packedPurchase)
+          }
+          return json({ error: { code: "not_found", message: url } }, 404)
+        })
+      )
+      const user = userEvent.setup()
+      const { queryClient, router } = renderPurchases()
+      await user.click(await screen.findByRole("button", { name: "View PO-1" }))
+      await user.click(
+        await screen.findByRole("button", { name: "Start supplier return" })
+      )
+      await user.click(await screen.findByRole("combobox", { name: "Period" }))
+      await user.click(await screen.findByRole("option", { name: /January/ }))
+      await user.type(await screen.findByLabelText(/remaining 24.0000/i), "12")
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.type(screen.getByLabelText("Cash QAR"), "100")
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      expect(
+        screen.getByRole("region", { name: "Review before post" })
+      ).toHaveTextContent("January")
+      await user.click(
+        screen.getByRole("button", { name: "Post purchase return" })
+      )
+      await waitFor(() => expect(posts).toHaveLength(1))
+      if (outcome === "unknown") {
+        const retry = await screen.findByRole("button", {
+          name: "Retry purchase return",
+        })
+        expect(hasRetainedPosting()).toBe(true)
+        void router.navigate({ to: "/reports" })
+        expect(router.state.location.pathname).toBe("/purchases")
+        expect(blockRetainedPosting()).toBe(true)
+        expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+        await user.click(
+          screen.getByRole("button", { name: "Back to purchases" })
+        )
+        expect(retry).toBeVisible()
+        queryClient.setQueryData(keys.openPeriods, [])
+        queryClient.setQueryData(keys.document("po1"), {
+          ...packedPurchase,
+          lines: [],
+        })
+        await user.click(retry)
+        await screen.findByText(/Return rejected/)
+        expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+        expect(
+          screen.getByRole("region", { name: "Review before post" })
+        ).toHaveTextContent("January")
+        await user.click(
+          screen.getByRole("button", { name: "Retry purchase return" })
+        )
+        await screen.findByText("Document page")
+        expect(bodies).toHaveLength(3)
+        expect(bodies[1]).toBe(bodies[0])
+        expect(bodies[2]).toBe(bodies[0])
+        expect(hasRetainedPosting()).toBe(false)
+      } else if (outcome === "rejected") {
+        await screen.findByText(/Return rejected/)
+        expect(blockRetainedPosting()).toBe(false)
+        expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
+        await user.click(
+          screen.getByRole("button", { name: "Post purchase return" })
+        )
+        await screen.findByText("Document page")
+        expect(posts[1].idempotency_key).not.toBe(posts[0].idempotency_key)
+      }
+      expect(posts[0]).toMatchObject({
+        original_purchase_id: "po1",
+        accessories: [{ variant_id: "v-acc", quantity: "12" }],
       })
-    )
-    const user = userEvent.setup()
-    renderPurchases()
-    await user.click(await screen.findByRole("button", { name: "View PO-1" }))
-    await user.click(
-      await screen.findByRole("button", { name: "Start supplier return" })
-    )
-    await user.click(await screen.findByRole("combobox", { name: "Period" }))
-    await user.click(await screen.findByRole("option", { name: /January/ }))
-    await user.type(await screen.findByLabelText(/remaining 24.0000/i), "12")
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.type(screen.getByLabelText("Cash QAR"), "100")
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(
-      screen.getAllByRole("button", { name: "Post purchase return" })[0]
-    )
-    await waitFor(() => expect(posts).toHaveLength(1))
-    expect(posts[0]).toMatchObject({
-      original_purchase_id: "po1",
-      accessories: [{ variant_id: "v-acc", quantity: "12" }],
-    })
-  })
+    }
+  )
 
   it("closes the mobile bill drawer before focusing the contextual return", async () => {
     const originalWidth = window.innerWidth

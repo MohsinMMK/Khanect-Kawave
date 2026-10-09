@@ -1,3 +1,4 @@
+import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
@@ -275,6 +276,15 @@ export function AdjustmentsWorkspace({
     },
   })
 
+  useRetainedPostingGuard(() => create.isPending || uncertain)
+  useEffect(() => {
+    if (!postedDocument) return
+    const timer = window.setTimeout(() => {
+      document.getElementById("adjustment-posted-title")?.focus()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [postedDocument])
+
   if (user?.role !== "owner") {
     return (
       <Empty kind="read-only" className="min-h-64">
@@ -352,7 +362,14 @@ export function AdjustmentsWorkspace({
       />
       {postedDocument && (
         <Alert>
-          <AlertTitle>Adjustment posted</AlertTitle>
+          <AlertTitle
+            id="adjustment-posted-title"
+            tabIndex={-1}
+            role="heading"
+            aria-level={2}
+          >
+            Adjustment posted
+          </AlertTitle>
           <AlertDescription>
             <Link
               className="underline"
@@ -367,13 +384,13 @@ export function AdjustmentsWorkspace({
       <Sheet
         open={open}
         onOpenChange={(next) => {
-          if (!create.isPending) setOpen(next)
+          if (!create.isPending && !uncertain) setOpen(next)
         }}
       >
         <SheetContent
           side={mobile ? "bottom" : "right"}
           variant={mobile ? "compact-fields" : "default"}
-          showCloseButton={!create.isPending}
+          showCloseButton={!create.isPending && !uncertain}
           className={mobile ? "max-h-[85dvh]" : "sm:max-w-[400px]"}
         >
           <SheetHeader variant="task">
@@ -410,14 +427,14 @@ export function AdjustmentsWorkspace({
                 {
                   title: "Location and reason",
                   description: "Choose where and why stock changes.",
-                  valid: detailsValid,
+                  valid: create.isPending || uncertain || detailsValid,
                   hint: "Choose an open period. The Other reason needs a note.",
                   inlineNavigation: true,
                 },
                 {
                   title: "Lines",
                   description: "Enter the stock going in or out.",
-                  valid: linesValid,
+                  valid: create.isPending || uncertain || linesValid,
                   hint: "Enter at least one valid variant and quantity change.",
                   inlineNavigation: true,
                 },
