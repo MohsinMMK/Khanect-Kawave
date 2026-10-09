@@ -339,7 +339,11 @@ pub async fn public_invoice_pdf(
     Path((business, id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    use crate::document_delivery::{artifact, render::render_html, service::render_pdf};
+    use crate::document_delivery::{
+        artifact,
+        render::render_html_with_logo,
+        service::{frozen_logo, render_pdf},
+    };
     let token = bearer(&headers)?;
     let lease = resolve_registered_business(&state, &business)
         .await
@@ -363,7 +367,13 @@ pub async fn public_invoice_pdf(
         Some(existing) => existing,
         None => {
             let renderer = dependencies.renderer.ok_or_else(pdf_unavailable)?;
-            let html = render_html(&snapshot, &selection).map_err(pdf_error)?;
+            // Same as the delivery paths: a frozen logo is loaded by its id
+            // and exact hash, and a missing or altered asset fails the render.
+            let logo = frozen_logo(scope.pool, &snapshot)
+                .await
+                .map_err(pdf_error)?;
+            let html =
+                render_html_with_logo(&snapshot, &selection, logo.as_ref()).map_err(pdf_error)?;
             let bytes = render_pdf(renderer, html).await.map_err(pdf_error)?;
             let mut tx = scope.pool.begin().await?;
             let stored = artifact::store(&mut tx, &snapshot, &selection, &bytes)
