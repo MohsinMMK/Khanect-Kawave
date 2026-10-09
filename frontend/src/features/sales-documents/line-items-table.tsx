@@ -47,8 +47,16 @@ export type LineItemRow = {
   /** Exact identifiers (SKU, IMEI, serial) shown left-to-right isolated. */
   identifiers: readonly string[]
   quantity: string
+  /**
+   * False shows the quantity read-only even when a quantity handler is set,
+   * for example an invoice service sold once. Default: editable except for
+   * devices.
+   */
+  quantityEditable?: boolean
   /** Base or selected transaction unit, e.g. "pc". */
   unitLabel: string | null
+  /** Base unit named on the base choice of the pack select; defaults to `unitLabel`. */
+  baseUnitLabel?: string | null
   /** Active pack choices; empty when the item sells in its base unit only. */
   packOptions: readonly { value: string; label: string }[]
   /** Selected pack version id, or "" for the base unit. */
@@ -210,7 +218,9 @@ function LineItemRowView({
 }) {
   const id = useId()
   const errorId = `${id}-error`
-  const quantityEditable = row.kind !== "device" && handlers.onQuantityChange
+  const quantityEditable =
+    (row.quantityEditable ?? row.kind !== "device") &&
+    Boolean(handlers.onQuantityChange)
   return (
     <TableRow
       data-kind={row.kind}
@@ -294,7 +304,10 @@ function LineItemRowView({
             onChange={(value) => handlers.onPackChange?.(row.key, value)}
             placeholder={row.unitLabel ?? "Base unit"}
             options={[
-              { value: "", label: row.unitLabel ?? "Base unit" },
+              {
+                value: "",
+                label: row.baseUnitLabel ?? row.unitLabel ?? "Base unit",
+              },
               ...row.packOptions,
             ]}
             disabled={disabled}

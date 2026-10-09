@@ -93,6 +93,51 @@ describe("LineItemsTable", () => {
     expect(screen.getAllByText("QAR 4,200.00")).toHaveLength(2)
   })
 
+  it("shows a fixed quantity for a row whose quantity may not be edited", () => {
+    const service: LineItemRow = {
+      ...rows[0],
+      key: "repair",
+      kind: "service",
+      title: "Screen repair",
+      identifiers: [],
+    }
+    render(
+      <LineItemsTable
+        rows={[service, { ...service, key: "fixed", quantityEditable: false }]}
+        onQuantityChange={vi.fn()}
+      />
+    )
+    const quantities = screen.getAllByLabelText("Quantity")
+    // Services keep editable quantity by default (quotes); a fixed row does not.
+    expect(quantities[0].tagName).toBe("INPUT")
+    expect(quantities[1].tagName).toBe("OUTPUT")
+    expect(quantities[1]).toHaveTextContent("1")
+  })
+
+  it("names the base unit choice by the base unit while a pack is selected", async () => {
+    const user = userEvent.setup()
+    render(
+      <LineItemsTable
+        rows={[
+          {
+            ...rows[1],
+            unitLabel: "box",
+            baseUnitLabel: "pc",
+            packValue: "box",
+          },
+        ]}
+        onPackChange={vi.fn()}
+      />
+    )
+    await user.click(screen.getByRole("combobox", { name: "Unit" }))
+    expect(
+      await screen.findByRole("option", { name: "pc" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("option", { name: "Box (10 pc)" })
+    ).toBeInTheDocument()
+  })
+
   it("shows a first-run placeholder instead of an empty table", () => {
     const { rerender } = render(<LineItemsTable rows={[]} />)
     expect(
