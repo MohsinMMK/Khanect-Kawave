@@ -26,6 +26,7 @@
     "@tanstack/router-plugin": "1.168.41",
     "@zxing/browser": "^0.2.1",
     "class-variance-authority": "^0.7.1",
+    "cmdk": "^1.1.1",
     "cn": "^0.4.0",
     "jsbarcode": "^3.12.3",
     "react": "^19.3.0",
