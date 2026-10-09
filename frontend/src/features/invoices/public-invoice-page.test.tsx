@@ -348,6 +348,28 @@ describe("PublicInvoicePage", () => {
     expect(authorization(calls[1])).toBe("Bearer link-token-fresh")
   })
 
+  it("keeps the invoice when the same link is opened again in the tab", async () => {
+    const { calls } = stubPublicInvoice()
+    renderPublicInvoice()
+    expect(
+      await screen.findByRole("heading", { name: "Invoice KW-SI-000042" })
+    ).toBeInTheDocument()
+    window.history.replaceState(
+      null,
+      "",
+      "/i/business-1/invoice-1#token=link-token-1"
+    )
+    window.dispatchEvent(new HashChangeEvent("hashchange"))
+    // The same token refreshes the invoice in place instead of clearing it.
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(authorization(calls[1])).toBe("Bearer link-token-1")
+    expect(window.location.hash).toBe("")
+    expect(
+      await screen.findByRole("heading", { name: "Invoice KW-SI-000042" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Loading invoice/)).not.toBeInTheDocument()
+  })
+
   it("retries a failed load with the token kept in memory", async () => {
     const { calls } = stubPublicInvoice({
       view: (attempt) =>
