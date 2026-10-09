@@ -92,7 +92,8 @@ export function LoginForm() {
         <form.Field
           name="username"
           validators={{
-            onSubmit: ({ value }) => requiredTrimmed(value, "Username"),
+            onSubmit: ({ value }) =>
+              requiredTrimmed(value, "Email or username"),
           }}
         >
           {(field) => {
@@ -100,8 +101,10 @@ export function LoginForm() {
             return (
               <Field data-invalid={invalid || undefined}>
                 <div className="flex min-h-6 items-center gap-2">
-                  <FieldLabel htmlFor={field.name}>Username</FieldLabel>
-                  <AccountHelp label="About username">
+                  <FieldLabel htmlFor={field.name}>
+                    Email or username
+                  </FieldLabel>
+                  <AccountHelp label="About email or username">
                     Use your verified account email or the username supplied by
                     your business owner. For access or a password reset, contact
                     your owner.

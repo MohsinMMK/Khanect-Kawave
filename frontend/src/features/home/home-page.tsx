@@ -1,6 +1,7 @@
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import { SetupChecklist } from "@/features/home/setup-checklist"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -441,6 +442,8 @@ export function HomePage() {
           </div>
         }
       />
+
+      <SetupChecklist />
 
       <section
         aria-label="Today's overview"

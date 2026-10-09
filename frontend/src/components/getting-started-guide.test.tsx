@@ -1,0 +1,79 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { render, screen } from "@testing-library/react"
+import { describe, expect, it } from "vite-plus/test"
+
+import { GettingStartedGuide } from "./getting-started-guide"
+
+const paths = [
+  "/",
+  "/settings",
+  "/accounting",
+  "/parties",
+  "/catalog",
+  "/purchases",
+  "/purchase-orders",
+  "/sell",
+  "/invoices",
+  "/quotes",
+  "/money",
+  "/stock-movements",
+  "/stocktakes",
+  "/transfers",
+  "/lots",
+  "/reports",
+  "/devices",
+  "/trade-ins",
+  "/warranties",
+  "/adjustments",
+] as const
+
+function renderGuide(role: "owner" | "accountant" | "cashier") {
+  const root = createRootRoute({ component: () => <Outlet /> })
+  const router = createRouter({
+    routeTree: root.addChildren(
+      paths.map((path) =>
+        createRoute({
+          getParentRoute: () => root,
+          path,
+          component: () => (
+            <GettingStartedGuide
+              open
+              onOpenChange={() => undefined}
+              role={role}
+            />
+          ),
+        })
+      )
+    ),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  return render(<RouterProvider router={router} />)
+}
+
+describe("Getting started", () => {
+  it("links owners to the home checklist and hides that link from staff", async () => {
+    const owner = renderGuide("owner")
+    expect(
+      await screen.findByRole("link", { name: "Get ready to sell" })
+    ).toHaveAttribute("href", "/")
+    expect(
+      screen.getByText(/The card disappears when those are recorded/)
+    ).toBeInTheDocument()
+    owner.unmount()
+    const accountant = renderGuide("accountant")
+    expect(
+      await screen.findByRole("link", { name: "Settings" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: "Get ready to sell" })
+    ).not.toBeInTheDocument()
+    accountant.unmount()
+  })
+})

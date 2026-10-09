@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Moon02Icon, Sun01Icon } from "@hugeicons/core-free-icons"
 
-import { AccountHelp } from "@/components/account-fields"
 import { Button } from "@/components/ui/button"
 import { useTheme } from "@/components/theme-provider"
 
@@ -69,13 +68,11 @@ export function AuthLayout({
         </div>
         {/* Top-aligned account column: tab panels/errors grow downward, never recenter heading or tabs. */}
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col gap-6 pt-10 pb-8 sm:pt-12 lg:pt-16">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-col gap-2">
             <h1 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
               {title}
             </h1>
-            <AccountHelp label="About account access">
-              {description}
-            </AccountHelp>
+            <p className="text-sm text-muted-foreground">{description}</p>
           </div>
           {children}
         </div>

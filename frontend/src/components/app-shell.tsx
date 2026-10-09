@@ -51,7 +51,6 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useTheme } from "@/components/theme-provider"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -1540,19 +1539,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                     printHidden
                     className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
                   />
-                  {user.role === "owner" &&
-                  user.onboarding?.managed &&
-                  !user.onboarding.complete ? (
-                    <Alert layout="stacked" className="mb-6">
-                      <AlertTitle>Finish setting up</AlertTitle>
-                      <AlertDescription layout="inline-action">
-                        <span>Complete your shop setup when you’re ready.</span>
-                        <Button render={<Link to="/onboarding" />}>
-                          Continue setup
-                        </Button>
-                      </AlertDescription>
-                    </Alert>
-                  ) : null}
                   {children}
                 </main>
               </SidebarInset>

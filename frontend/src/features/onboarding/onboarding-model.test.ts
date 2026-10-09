@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vite-plus/test"
+
+import {
+  contactEmailError,
+  hasSavedContact,
+  prefilledShopName,
+  shopNameError,
+} from "./onboarding-model"
+
+describe("onboarding shop name", () => {
+  it("uses the signup name only while the stored name is still the default", () => {
+    expect(prefilledShopName("Khanect shop", " Al Noor ")).toBe("Al Noor")
+    expect(prefilledShopName("Khanect shop", "  ")).toBe("Khanect shop")
+    expect(prefilledShopName("Khanect shop", null)).toBe("Khanect shop")
+    expect(prefilledShopName("Already named", "Al Noor")).toBe("Already named")
+  })
+
+  it("measures 1 to 120 UTF-8 bytes after trim", () => {
+    expect(shopNameError("  ")).toBe("Shop name is required.")
+    expect(shopNameError("a".repeat(120))).toBeNull()
+    expect(shopNameError("a".repeat(121))).toBe(
+      "This shop name is too long. Please shorten it."
+    )
+    expect(shopNameError("🙂".repeat(30))).toBeNull()
+    expect(shopNameError("🙂".repeat(31))).toBe(
+      "This shop name is too long. Please shorten it."
+    )
+  })
+
+  it("accepts a blank contact email and rejects a malformed one", () => {
+    expect(contactEmailError("  ")).toBeNull()
+    expect(contactEmailError("owner@shop.test")).toBeNull()
+    expect(contactEmailError("not-an-email")).toBe(
+      "Enter a valid email address or leave it blank."
+    )
+  })
+
+  it("treats any saved contact as already collected", () => {
+    expect(
+      hasSavedContact({
+        business_address: null,
+        business_phone: "  ",
+        business_email: null,
+      })
+    ).toBe(false)
+    expect(
+      hasSavedContact({
+        business_address: null,
+        business_phone: "555",
+        business_email: null,
+      })
+    ).toBe(true)
+  })
+})

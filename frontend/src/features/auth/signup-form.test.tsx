@@ -81,6 +81,17 @@ describe("verified business registration", () => {
       ])
     )
     expect(screen.queryByText(/Account created/)).not.toBeInTheDocument()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Request another setup email" })
+    )
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "This request does not sign you in."
+    )
+    expect(screen.queryByText(/delivered/i)).not.toBeInTheDocument()
+    expect(
+      fetch.mock.calls.filter(([path]) => String(path).endsWith("/resend"))
+    ).toHaveLength(1)
   })
   it("keeps registration closed when the server reports unavailable and never offers staff role selection", async () => {
     const fetch = vi.fn(async () =>
