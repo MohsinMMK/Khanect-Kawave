@@ -257,6 +257,7 @@ export function SellWorkspace({
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
 
   const [periodId, setPeriodId] = useState("")
+  const [reviewPeriodLabel, setReviewPeriodLabel] = useState<string>()
   const [partyId, setPartyId] = useState("")
   const [promotionReviewRequired, setPromotionReviewRequired] = useState(false)
   const [pendingPartyId, setPendingPartyId] = useState<string | null>(null)
@@ -343,6 +344,11 @@ export function SellWorkspace({
         label: period.name,
       })),
     [periods.data]
+  )
+  const reviewedPeriodUnavailable = Boolean(
+    reviewPeriodLabel &&
+    periods.isSuccess &&
+    !openPeriodOptions.some((period) => period.value === periodId)
   )
   const customerOptions = useMemo(
     () =>
@@ -885,9 +891,7 @@ export function SellWorkspace({
       })
       const review = saleReviewItems(command, {
         reviewDate: transactionDate.reviewDate,
-        periodLabel: openPeriodOptions.find(
-          (period) => period.value === command.period_id
-        )?.label,
+        periodLabel: reviewPeriodLabel,
         customerLabel: customerOptions.find(
           (customer) => customer.value === command.party_id
         )?.label,
@@ -1029,7 +1033,7 @@ export function SellWorkspace({
       effectiveDate: transactionDate.state.effectiveDate,
       value: periodId,
       onChange: setPeriodId,
-      locked: checkoutPending || !open,
+      locked: checkoutPending || !open || checkoutStep === 2,
     })
   const loading =
     periods.isPending ||
@@ -1125,6 +1129,11 @@ export function SellWorkspace({
 
   async function continueToReview() {
     if (!canPost || checkoutPending || !paymentForReview) return
+    markPeriodTouched()
+    setReviewPeriodLabel(
+      openPeriodOptions.find((period) => period.value === periodId)?.label ??
+        reviewPeriodLabel
+    )
     if (held.active) {
       const saved = await held.save(currentHeldContent(paymentForReview))
       if (!saved) return
@@ -1423,6 +1432,7 @@ export function SellWorkspace({
       setCashReceived("")
       setNextPaymentAmount(null)
       setPeriodId("")
+      setReviewPeriodLabel(undefined)
       resetPeriodChoice()
       transactionDate.reset()
       setPromotionReviewRequired(false)
@@ -2493,14 +2503,21 @@ export function SellWorkspace({
                     <FieldLabel htmlFor="sell-period">Period</FieldLabel>
                     <AppSelect
                       id="sell-period"
-                      value={periodId}
+                      value={reviewedPeriodUnavailable ? "" : periodId}
                       onChange={(value) => {
                         markPeriodTouched()
+                        setReviewPeriodLabel(undefined)
                         setPeriodId(value)
                       }}
                       placeholder="Open period"
                       options={openPeriodOptions}
                     />
+                    {reviewedPeriodUnavailable ? (
+                      <FieldDescription>
+                        Selected period: {reviewPeriodLabel}. It is unavailable;
+                        choose another period to continue.
+                      </FieldDescription>
+                    ) : null}
                   </Field>
                   <div className="flex min-w-0 flex-col gap-2">
                     <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
@@ -2726,6 +2743,11 @@ export function SellWorkspace({
                       {
                         label: "Recorded time",
                         value: "Time when the sale is saved",
+                      },
+                      {
+                        label: "Period",
+                        value:
+                          reviewPeriodLabel ?? "Selected accounting period",
                       },
                       {
                         label: "Customer",

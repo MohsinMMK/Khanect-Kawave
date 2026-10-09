@@ -46,7 +46,7 @@ import { useIdempotencyKey } from "@/lib/idempotency"
 import { isDefiniteRejection } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
 import { moneyAtLeast, parseStaffMoney } from "@/lib/money"
-import type { OpenPartyDocument, OpenPeriod, Party } from "@/lib/types"
+import type { OpenPartyDocument, Party } from "@/lib/types"
 import type {
   HistoricalMoneyOperation,
   TransactionDateInput,
@@ -145,6 +145,8 @@ export type MoneyFormTask = {
   fieldId: string
   partyLabel: string
   periodId: string
+  periodLabel: string
+  reviewedPeriodUnavailable: boolean
   setPeriodId: (value: string) => void
   partyId: string
   allocDoc: string
@@ -211,6 +213,7 @@ function useMoneyFormTask({
     enabled: !hosted,
   })
   const [periodId, setPeriodId] = useState("")
+  const [reviewPeriodLabel, setReviewPeriodLabel] = useState<string>()
   const [partyId, setPartyId] = useState(initialPartyId ?? "")
   const [allocDoc, setAllocDoc] = useState("")
   const [allocAmt, setAllocAmt] = useState("")
@@ -260,8 +263,17 @@ function useMoneyFormTask({
     effectiveDate: transactionDate.state.effectiveDate,
     value: periodId,
     onChange: setPeriodId,
-    locked: Boolean(hosted) || pending || uncertain,
+    locked: Boolean(hosted) || pending || uncertain || step > 0,
   })
+  const selectedPeriod = periods.data?.find((period) => period.id === periodId)
+  const periodLabel =
+    reviewPeriodLabel ??
+    (selectedPeriod
+      ? `${selectedPeriod.name} ${selectedPeriod.starts_on}`
+      : "Selected accounting period")
+  const reviewedPeriodUnavailable = Boolean(
+    reviewPeriodLabel && periods.isSuccess && !selectedPeriod
+  )
 
   const dirty =
     !posted &&
@@ -433,17 +445,12 @@ function useMoneyFormTask({
       Object.freeze(command.allocations)
       Object.freeze(command)
       if (!retrying) {
-        const period = queryClient
-          .getQueryData<OpenPeriod[]>(keys.openPeriods)
-          ?.find((item) => item.id === command.period_id)
         setAttemptedReview(
           Object.freeze({
             partyName:
               parties.data?.find((party) => party.id === command.party_id)
                 ?.display_name ?? `Selected ${partyMode}`,
-            period: period
-              ? `${period.name} ${period.starts_on}`
-              : "Selected accounting period",
+            period: periodLabel,
             transactionDate:
               command.transaction_date ?? transactionDate.reviewDate,
             backdateReason: command.backdate_reason ?? null,
@@ -472,6 +479,7 @@ function useMoneyFormTask({
       transactionDate.reset()
       void transactionDate.refresh().catch(reportRefreshFailure)
       setPeriodId("")
+      setReviewPeriodLabel(undefined)
       resetPeriodDefault()
       setPartyId(initialPartyId ?? "")
       setAllocDoc("")
@@ -540,9 +548,12 @@ function useMoneyFormTask({
     fieldId,
     partyLabel,
     periodId,
+    periodLabel,
+    reviewedPeriodUnavailable,
     setPeriodId: (value) => {
       if (!editsLocked()) {
         markPeriodTouched()
+        setReviewPeriodLabel(undefined)
         setPeriodId(value)
       }
     },
@@ -573,7 +584,12 @@ function useMoneyFormTask({
     posted,
     step,
     setStep: (value) => {
-      if (!editsLocked()) setStep(value)
+      if (editsLocked()) return
+      if (step === 0 && value > 0) {
+        markPeriodTouched()
+        setReviewPeriodLabel(periodLabel)
+      }
+      setStep(value)
     },
     parties,
     openDocs,
@@ -619,6 +635,8 @@ export function MoneyForm(props: MoneyFormProps) {
     fieldId,
     partyLabel,
     periodId,
+    periodLabel,
+    reviewedPeriodUnavailable,
     setPeriodId,
     partyId,
     allocDoc,
@@ -743,11 +761,19 @@ export function MoneyForm(props: MoneyFormProps) {
               />
             ) : null}
             <FieldGroup density="compact" layout="responsive-two-column">
-              <PeriodField
-                id={`${fieldId}-period`}
-                value={periodId}
-                onChange={setPeriodId}
-              />
+              <FieldGroup density="compact">
+                <PeriodField
+                  id={`${fieldId}-period`}
+                  value={reviewedPeriodUnavailable ? "" : periodId}
+                  onChange={setPeriodId}
+                />
+                {reviewedPeriodUnavailable ? (
+                  <p className="text-sm text-muted-foreground">
+                    Selected period: {periodLabel}. It is unavailable; choose
+                    another period to continue.
+                  </p>
+                ) : null}
+              </FieldGroup>
               <Field>
                 <FieldLabel htmlFor={`${fieldId}-party`}>
                   {partyLabel}
@@ -919,17 +945,13 @@ export function MoneyForm(props: MoneyFormProps) {
                       },
                     ]
                   : []),
-                ...(frozenReview
+                { label: "Period", value: frozenReview?.period ?? periodLabel },
+                ...(frozenReview?.backdateReason
                   ? [
-                      { label: "Period", value: frozenReview.period },
-                      ...(frozenReview.backdateReason
-                        ? [
-                            {
-                              label: "Earlier date reason",
-                              value: frozenReview.backdateReason,
-                            },
-                          ]
-                        : []),
+                      {
+                        label: "Earlier date reason",
+                        value: frozenReview.backdateReason,
+                      },
                     ]
                   : []),
                 {

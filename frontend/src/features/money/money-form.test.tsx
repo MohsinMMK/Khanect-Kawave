@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { useState } from "react"
@@ -9,7 +16,8 @@ import {
   MoneyFormTaskHost,
   type MoneyFormPayload,
 } from "./money-form"
-import type { DocumentView } from "@/lib/types"
+import type { DocumentView, OpenPeriod } from "@/lib/types"
+import { keys } from "@/lib/query-keys"
 import { postReceipt } from "@/lib/api"
 import { useBusinessAction } from "@/lib/use-business-action"
 import { sessionRuntime } from "@/lib/session-runtime"
@@ -51,7 +59,8 @@ function postedDoc(docNumber: string, partyId: string) {
 
 function stubFetch(
   openDocs: unknown[] | (() => unknown[]),
-  onSubmitBody?: (body: never) => void
+  onSubmitBody?: (body: never) => void,
+  openPeriods?: () => OpenPeriod[]
 ) {
   vi.stubGlobal(
     "fetch",
@@ -69,15 +78,19 @@ function stubFetch(
           },
         ])
       }
+      if (url.endsWith("/api/transaction-date"))
+        return json(foundationDateReadiness("2026-01-15"))
       if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open")) {
-        return json([
-          {
-            id: "per1",
-            name: "January",
-            starts_on: "2026-01-01",
-            ends_on: "2026-01-31",
-          },
-        ])
+        return json(
+          openPeriods?.() ?? [
+            {
+              id: "per1",
+              name: "January",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+            },
+          ]
+        )
       }
       if (url.endsWith("/api/cash-sessions")) return json([])
       if (url.includes("/open-documents"))
@@ -93,7 +106,10 @@ function stubFetch(
   )
 }
 
-function renderForm(onSubmit: (payload: never) => Promise<never>) {
+function renderForm(
+  onSubmit: (payload: never) => Promise<never>,
+  historical = false
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -106,6 +122,7 @@ function renderForm(onSubmit: (payload: never) => Promise<never>) {
         allowAllocations
         allocateKind="receivable"
         submitLabel="Post receipt"
+        historicalOperation={historical ? "customer_receipt" : undefined}
         onSubmit={onSubmit as never}
         onBusyChange={() => {}}
       />
@@ -124,6 +141,102 @@ async function reachPaymentStep(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("MoneyForm allocation", () => {
+  it.each([false, true])(
+    "shows and retains the automatic period through review and Back (explicit change: %s)",
+    async (changePeriod) => {
+      const january: OpenPeriod = {
+        id: "per1",
+        name: "January",
+        starts_on: "2026-01-01",
+        ends_on: "2026-01-31",
+      }
+      let openPeriods = [january]
+      const commands: MoneyFormPayload[] = []
+      stubFetch([], undefined, () => openPeriods)
+      const user = userEvent.setup()
+      const { queryClient } = renderForm(async (payload: MoneyFormPayload) => {
+        commands.push(payload)
+        return postedDoc("CR-1", "cust1") as never
+      }, true)
+      await waitFor(() =>
+        expect(
+          screen.getByRole("combobox", { name: "Period" })
+        ).toHaveTextContent("January")
+      )
+      await user.click(screen.getByLabelText("Customer"))
+      await user.click(
+        await screen.findByRole("option", { name: "QA Customer" })
+      )
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.type(screen.getByLabelText("Bank transfer QAR"), "25")
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      const review = screen.getByRole("region", { name: "Review before post" })
+      expect(within(review).getByText("Period")).toBeInTheDocument()
+      expect(within(review).getByText("January 2026-01-01")).toBeInTheDocument()
+      openPeriods = [
+        { ...january, id: "replacement", name: "Replacement January" },
+      ]
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+      })
+      expect(within(review).getByText("January 2026-01-01")).toBeInTheDocument()
+      await screen.findByText(/Choose an open period before posting\./)
+      expect(
+        screen.queryByRole("button", { name: "Post receipt" })
+      ).not.toBeInTheDocument()
+      expect(commands).toHaveLength(0)
+      await user.click(screen.getByRole("button", { name: "Back" }))
+      expect(
+        screen.getByText(/Selected period: January 2026-01-01\./)
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("combobox", { name: "Period" })
+      ).toHaveTextContent("Open period")
+      openPeriods = [january]
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+      })
+      await waitFor(() =>
+        expect(
+          screen.getByRole("combobox", { name: "Period" })
+        ).toHaveTextContent("January")
+      )
+      openPeriods = [
+        january,
+        { ...january, id: "replacement", name: "Replacement January" },
+      ]
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+      })
+      expect(
+        screen.getByRole("combobox", { name: "Period" })
+      ).toHaveTextContent("January")
+      if (changePeriod) {
+        await user.click(screen.getByRole("combobox", { name: "Period" }))
+        await user.click(
+          await screen.findByRole("option", { name: /Replacement January/ })
+        )
+      }
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      expect(
+        screen.getByRole("region", { name: "Review before post" })
+      ).toHaveTextContent(
+        changePeriod ? "Replacement January 2026-01-01" : "January 2026-01-01"
+      )
+      await user.click(screen.getByRole("button", { name: "Post receipt" }))
+      await screen.findByText("Posted CR-1")
+      expect(commands).toEqual([
+        {
+          idempotency_key: expect.any(String),
+          period_id: changePeriod ? "replacement" : "per1",
+          party_id: "cust1",
+          settlements: [{ method: "bank_transfer", amount: "25.00" }],
+          allocations: [],
+        },
+      ])
+    }
+  )
   it("uses decimal input and reports a precise reason per allocation failure", async () => {
     stubFetch([
       {

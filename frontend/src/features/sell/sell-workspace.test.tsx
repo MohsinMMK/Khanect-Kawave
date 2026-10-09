@@ -24,6 +24,7 @@ import { AuthProvider, useAuth } from "@/lib/auth"
 import { previewPromotions, fetchPosHeldCartPage } from "@/lib/api"
 import { KEYBOARD_WEDGE_STORAGE_KEY } from "@/lib/keyboard-wedge"
 import { businessQueryKey } from "@/lib/session-runtime"
+import { keys } from "@/lib/query-keys"
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -3635,8 +3636,8 @@ function a3Fixture(openDocuments?: (partyId: string) => Promise<Response>) {
     return json([])
   })
   vi.stubGlobal("fetch", fetchMock)
-  renderSellWorkspace("cashier")
-  return { commands, fetchMock }
+  const queryClient = renderSellWorkspace("cashier")
+  return { commands, fetchMock, queryClient }
 }
 
 async function scanA3Item(user: ReturnType<typeof userEvent.setup>) {
@@ -3659,6 +3660,102 @@ async function a3Payment(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("Sell simplified checkout", () => {
+  it.each([390, 1280])(
+    "keeps the reviewed period through replacement refetches and Back at %i px",
+    async (width) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: width,
+      })
+      const { commands, fetchMock, queryClient } = a3Fixture()
+      const user = userEvent.setup()
+      await a3Payment(user)
+      expect(
+        screen.getByRole("combobox", { name: "Period" })
+      ).toHaveTextContent("September")
+      await user.click(
+        screen.getByRole("button", { name: "Continue to review" })
+      )
+      const review = screen.getByRole("region", { name: "Review before post" })
+      expect(within(review).getByText("Period")).toBeInTheDocument()
+      expect(within(review).getByText("September")).toBeInTheDocument()
+
+      const originalFetch = fetchMock.getMockImplementation()!
+      const replacement = {
+        id: "replacement-period",
+        name: "Replacement September",
+        starts_on: "2026-09-01",
+        ends_on: "2026-09-30",
+      }
+      fetchMock.mockImplementation((input, init) =>
+        input.endsWith("/api/periods/open")
+          ? Promise.resolve(json([replacement]))
+          : originalFetch(input, init)
+      )
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+      })
+      expect(within(review).getByText("September")).toBeInTheDocument()
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Post sale" })).toBeDisabled()
+      )
+      expect(within(review).getByText("September")).toBeInTheDocument()
+      expect(commands).toHaveLength(0)
+      await user.click(screen.getByRole("button", { name: "Back" }))
+      expect(
+        screen.getByText(/Selected period: September\./)
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("combobox", { name: "Period" })
+      ).toHaveTextContent("Open period")
+
+      fetchMock.mockImplementation(originalFetch)
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+      })
+      await waitFor(() =>
+        expect(
+          screen.getByRole("combobox", { name: "Period" })
+        ).toHaveTextContent("September")
+      )
+      fetchMock.mockImplementation(async (input, init) => {
+        if (input.endsWith("/api/periods/open")) {
+          const originalResponse = await originalFetch(input, init)
+          const originalPeriods: unknown = await originalResponse.json()
+          if (!Array.isArray(originalPeriods))
+            throw new Error("Expected period options")
+          return json([...originalPeriods, replacement])
+        }
+        return originalFetch(input, init)
+      })
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+      })
+      expect(
+        screen.getByRole("combobox", { name: "Period" })
+      ).toHaveTextContent("September")
+      await user.click(
+        screen.getByRole("button", { name: "Continue to review" })
+      )
+      await user.click(screen.getByRole("button", { name: "Post sale" }))
+      await screen.findByRole("heading", { name: "Sale posted" })
+      expect(commands).toEqual([
+        {
+          idempotency_key: expect.any(String),
+          period_id: "period",
+          party_id: null,
+          memo: null,
+          discount_amount: "0.00",
+          warranty_policy_id: null,
+          promotion_preview_token: "reviewed-promotion-token",
+          lines: [{ kind: "device", device_id: "device", unit_price: "42.35" }],
+          settlements: [
+            { method: "cash", amount: "42.35", cash_session_id: null },
+          ],
+        },
+      ])
+    }
+  )
   it.each([390, 1280])(
     "posts scanned cash in three actions at %i px with the matching period preselected",
     async (width) => {
