@@ -29,6 +29,7 @@ pub mod party;
 pub mod party_import;
 pub mod payments;
 pub mod period;
+pub mod pos_held_carts;
 pub mod posting;
 pub mod pricing;
 pub mod promotions;

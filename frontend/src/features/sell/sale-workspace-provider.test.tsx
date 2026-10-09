@@ -87,6 +87,8 @@ beforeEach(() => {
           party_id: null,
         })
       }
+      if (input.includes("/api/pos-held-carts/page"))
+        return json({ items: [], next_cursor: null })
       return json([])
     })
   )

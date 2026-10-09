@@ -216,6 +216,25 @@ describe("sale command", () => {
     expect(Object.isFrozen(command.settlements[0])).toBe(true)
   })
 
+  it("adds the held link only for resumed carts and preserves unlinked serialization", () => {
+    const counter = buildSaleCommand(commandInput)
+    expect(counter).not.toHaveProperty("held_cart_id")
+    expect(counter).not.toHaveProperty("held_cart_version")
+    expect(
+      JSON.stringify(buildSaleCommand({ ...commandInput, heldCartLink: null }))
+    ).toBe(JSON.stringify(counter))
+    const linked = buildSaleCommand({
+      ...commandInput,
+      heldCartLink: { id: "held", version: 3 },
+    })
+    const { held_cart_id, held_cart_version, ...rest } = linked
+    expect({ held_cart_id, held_cart_version }).toEqual({
+      held_cart_id: "held",
+      held_cart_version: 3,
+    })
+    expect(rest).toEqual(counter)
+  })
+
   it("adds a draft link, reference and notes only when supplied", () => {
     const counter = buildSaleCommand(commandInput)
     expect(Object.keys(counter)).not.toEqual(

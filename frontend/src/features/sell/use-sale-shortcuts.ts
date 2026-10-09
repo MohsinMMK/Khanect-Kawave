@@ -7,6 +7,7 @@ type SaleShortcutHandlers = {
   onComplete: () => void
   onCustomer: () => void
   onDiscount: () => void
+  onHold?: () => void
   onHelp: () => void
 }
 
@@ -40,6 +41,7 @@ export function useSaleShortcuts(handlers: SaleShortcutHandlers) {
         Enter: handlers.onComplete,
         KeyC: handlers.onCustomer,
         KeyD: handlers.onDiscount,
+        KeyH: handlers.onHold,
       }[event.code]
     } else if (!event.altKey && event.key === "?") action = handlers.onHelp
     if (action) {

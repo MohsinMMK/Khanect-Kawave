@@ -1,0 +1,116 @@
+//! Non-posting POS held-cart routes; linked completion stays in POST /api/sales.
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use serde::Deserialize;
+
+use crate::AppState;
+use crate::auth::capabilities::Capability;
+use crate::auth::extract::{AuthUser, Role};
+use crate::domain::pos_held_carts::{
+    HeldCartActor, PosHeldCartCreate, PosHeldCartPage, PosHeldCartUpdate, PosHeldCartView,
+    create_pos_held_cart, discard_pos_held_cart, get_pos_held_cart, list_pos_held_cart_page,
+    update_pos_held_cart,
+};
+use crate::error::AppError;
+
+fn staff(user: &AuthUser) -> Result<(), AppError> {
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])
+}
+
+fn actor(user: &AuthUser) -> HeldCartActor<'_> {
+    HeldCartActor {
+        user_id: &user.id,
+        sees_all: user.role != Role::Cashier,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HeldCartPageQuery {
+    pub mine: Option<bool>,
+    pub search: Option<String>,
+    pub cursor: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DiscardQuery {
+    pub expected_version: i32,
+}
+
+pub async fn page(
+    State(state): State<AppState>,
+    user: AuthUser,
+    query: Result<Query<HeldCartPageQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Json<PosHeldCartPage>, AppError> {
+    staff(&user)?;
+    user.require_capability(Capability::SalesDocumentRead)?;
+    let pool = user.tenant_pool(&state)?;
+    let Query(query) = query.map_err(|_| AppError::validation("invalid POS held cart query"))?;
+    Ok(Json(
+        list_pos_held_cart_page(
+            &pool,
+            actor(&user),
+            query.mine.unwrap_or(false),
+            query.search.as_deref(),
+            query.cursor.as_deref(),
+            query.limit.unwrap_or(50),
+        )
+        .await?,
+    ))
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    user: AuthUser,
+    request: Result<Json<PosHeldCartCreate>, axum::extract::rejection::JsonRejection>,
+) -> Result<(StatusCode, Json<PosHeldCartView>), AppError> {
+    staff(&user)?;
+    user.require_capability(Capability::SalesDocumentWrite)?;
+    let pool = user.tenant_pool(&state)?;
+    let Json(request) =
+        request.map_err(|_| AppError::validation("invalid POS held cart request"))?;
+    let view = create_pos_held_cart(&pool, actor(&user), request).await?;
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+pub async fn get(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<PosHeldCartView>, AppError> {
+    staff(&user)?;
+    user.require_capability(Capability::SalesDocumentRead)?;
+    let pool = user.tenant_pool(&state)?;
+    Ok(Json(get_pos_held_cart(&pool, actor(&user), &id).await?))
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    request: Result<Json<PosHeldCartUpdate>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<PosHeldCartView>, AppError> {
+    staff(&user)?;
+    user.require_capability(Capability::SalesDocumentWrite)?;
+    let pool = user.tenant_pool(&state)?;
+    let Json(request) =
+        request.map_err(|_| AppError::validation("invalid POS held cart request"))?;
+    Ok(Json(
+        update_pos_held_cart(&pool, actor(&user), &id, request).await?,
+    ))
+}
+
+pub async fn discard(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    query: Result<Query<DiscardQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<StatusCode, AppError> {
+    staff(&user)?;
+    user.require_capability(Capability::SalesDocumentWrite)?;
+    let pool = user.tenant_pool(&state)?;
+    let Query(query) = query.map_err(|_| AppError::validation("invalid POS held cart query"))?;
+    discard_pos_held_cart(&pool, actor(&user), &id, query.expected_version).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

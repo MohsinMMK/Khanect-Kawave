@@ -21,7 +21,7 @@ use crate::domain::devices::{
     get_device, list_device_page_filtered, list_devices_filtered, release_hold, write_off,
 };
 use crate::domain::home_summary::home_summary;
-use crate::domain::invoice_drafts::{DraftLinkedSale, DraftPostingLink};
+use crate::domain::invoice_drafts::DraftPostingLink;
 use crate::domain::ledger::{
     DocumentSummary, DocumentView, RegisterPageFilter, RegisterPaymentFilter,
     list_document_register_page_filtered, list_documents, list_origin_returns, load_document_pool,
@@ -36,6 +36,7 @@ use crate::domain::payments::{
     post_customer_receipt_dated, post_deposit_refund, post_expense, post_supplier_advance_dated,
     post_supplier_payment_dated,
 };
+use crate::domain::pos_held_carts::{HeldCartPostingLink, HeldLinkedSale};
 use crate::domain::purchase::{PurchaseRequest, post_purchase_dated};
 use crate::domain::reports::{
     balance_sheet, balance_sheet_csv, general_ledger, party_csv, party_open, party_open_documents,
@@ -47,7 +48,7 @@ use crate::domain::returns::{
     post_purchase_return, post_sale_return, preview_sale_return,
 };
 use crate::domain::reversal::{ReverseRequest, reverse_document};
-use crate::domain::sale::post_sale_authorized_dated_with_draft;
+use crate::domain::sale::{SaleCommand, post_sale_authorized_command};
 use crate::domain::stock_movements::{
     StockMovementFilter, list_stock_movements, stock_movements_csv,
 };
@@ -215,7 +216,7 @@ pub async fn create_purchase(
 pub async fn create_sale(
     State(state): State<AppState>,
     user: AuthUser,
-    body: DraftLinkedSale,
+    body: HeldLinkedSale,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
@@ -229,14 +230,21 @@ pub async fn create_sale(
         link,
         sees_all: user.role != Role::Cashier,
     });
-    let view = post_sale_authorized_dated_with_draft(
+    let held_cart = body.held_cart.map(|link| HeldCartPostingLink {
+        link,
+        sees_all: user.role != Role::Cashier,
+    });
+    let view = post_sale_authorized_command(
         pool,
         &user.id,
         user.role != Role::Cashier,
         user.role == Role::Owner,
-        body.sale.command,
-        body.sale.date,
-        draft,
+        SaleCommand {
+            request: body.sale.command,
+            date_input: body.sale.date,
+            draft,
+            held_cart,
+        },
     )
     .await?;
     Ok(created_document(view, user.role))

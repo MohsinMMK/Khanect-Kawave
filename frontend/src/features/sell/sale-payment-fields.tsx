@@ -41,6 +41,7 @@ export function SalePaymentFields({
   received,
   onReceivedChange,
   sessions,
+  requireTillSelection = false,
 }: {
   appliedPayments: readonly SaleAppliedPayment[]
   onRemove: (payment: SaleAppliedPayment) => void
@@ -55,6 +56,7 @@ export function SalePaymentFields({
   canApply: boolean
   received: string
   onReceivedChange: (received: string) => void
+  requireTillSelection?: boolean
   sessions: readonly CashSessionView[]
 }) {
   const nextCash = method === "cash" && moneyPositive(amount) ? amount : "0.00"
@@ -224,9 +226,13 @@ export function SalePaymentFields({
                 }))}
               />
               <FieldDescription>
-                {openSessions.length
-                  ? "Cash belongs to the selected till, or the first open till when left blank."
-                  : "No open till. Cash can still be recorded."}
+                {requireTillSelection
+                  ? openSessions.length
+                    ? "Select an open till for this resumed cash payment."
+                    : "No open till. Replace the cash payment to continue."
+                  : openSessions.length
+                    ? "Cash belongs to the selected till, or the first open till when left blank."
+                    : "No open till. Cash can still be recorded."}
               </FieldDescription>
             </Field>
           </>

@@ -7,6 +7,9 @@ export type WarrantyPagesFilter = {
 }
 
 export const keys = {
+  get posHeldCarts() {
+    return businessQueryKey(["pos-held-carts"] as const)
+  },
   me: ["auth", "me"] as const,
   get posBootstrap() {
     return businessQueryKey(["pos", "bootstrap"] as const)

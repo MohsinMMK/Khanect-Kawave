@@ -1,0 +1,245 @@
+import { sessionRuntime } from "@/lib/session-runtime"
+import type { QueryClient } from "@tanstack/react-query"
+import {
+  fetchCashSessions,
+  fetchServices,
+  fetchVariants,
+  fetchVariantUnitProfiles,
+  validateCatalogConversion,
+} from "@/lib/api"
+import { hydrateInvoiceDraftLines } from "@/features/invoices/invoice-draft-hydration"
+import { keys } from "@/lib/query-keys"
+import { EMPTY_SETTLEMENT, type SettlementDraft } from "@/lib/settlement"
+import type {
+  PosHeldCartContent,
+  PosHeldCartView,
+  ResolvedPrice,
+} from "@/lib/types"
+import { addMoney, moneyPositive, parseStaffMoney } from "@/lib/money"
+import type { CartLine } from "./sell-cart"
+import type { SaleAppliedPayment, SalePaymentMethod } from "./sale-payments"
+
+const METHODS = {
+  cash: "cash",
+  card: "card_terminal",
+  bank: "bank_transfer",
+  on_account: "on_account",
+} as const
+
+/** An allowlist: posting authority and cash received never enter held content. */
+export function heldCartContent({
+  lines,
+  partyId,
+  memo,
+  discount,
+  manualDiscountReason,
+  warrantyId,
+  settlement,
+  plannedMethod,
+  plannedAmount,
+}: {
+  lines: readonly CartLine[]
+  partyId: string
+  memo: string
+  discount: string
+  manualDiscountReason: string
+  warrantyId: string
+  settlement: SettlementDraft
+  plannedMethod?: SalePaymentMethod
+  plannedAmount?: string | null
+}): PosHeldCartContent {
+  const tender = { ...settlement }
+  if (plannedMethod && plannedAmount?.trim()) {
+    // The next unapplied payment is intent only; never record received cash.
+    const current = parseStaffMoney(tender[plannedMethod] || "0.00")
+    const planned = parseStaffMoney(plannedAmount)
+    if (planned && current) tender[plannedMethod] = addMoney(current, planned)
+  }
+  return {
+    schema_version: 1,
+    party_id: partyId || null,
+    memo: memo || null,
+    discount_amount: parseStaffMoney(discount || "0.00") ?? discount,
+    manual_discount_reason: manualDiscountReason.trim() || null,
+    warranty_policy_id: warrantyId || null,
+    lines: lines.map((line) => ({
+      client_line_id: line.key,
+      kind: line.kind,
+      unit_price: line.unit_price,
+      ...(line.kind === "device"
+        ? { device_id: line.device_id }
+        : line.kind === "service"
+          ? { service_id: line.service_id }
+          : {
+              variant_id: line.variant_id,
+              quantity: line.quantity,
+              ...(line.pack_version_id
+                ? { pack_version_id: line.pack_version_id }
+                : {}),
+            }),
+      ...(line.discount_amount
+        ? { discount_amount: line.discount_amount }
+        : {}),
+      ...(line.discount_percent
+        ? { discount_percent: line.discount_percent }
+        : {}),
+    })),
+    tender_intent: (Object.keys(METHODS) as SalePaymentMethod[])
+      .filter((method) => tender[method].trim() || method === plannedMethod)
+      .map((method) => ({
+        method: METHODS[method],
+        amount: tender[method].trim()
+          ? (parseStaffMoney(tender[method]) ?? tender[method])
+          : null,
+        ...(method === "card"
+          ? { terminal_reference: tender.terminal_reference.trim() || null }
+          : {}),
+        ...(method === "cash"
+          ? { cash_session_id: tender.cash_session_id || null }
+          : {}),
+      })),
+  }
+}
+
+const UNKNOWN_PRICE: ResolvedPrice = {
+  price: null,
+  source_type: "manual",
+  source_label: "Saved price unavailable",
+  price_group_id: null,
+}
+
+/** Fresh catalog and tender reads; missing items remain removable attention lines. */
+export async function resumeHeldCart(
+  cart: PosHeldCartView,
+  queryClient: QueryClient
+) {
+  const authority = sessionRuntime.capture()
+  const [variants, services, profiles, sessions] = await Promise.all([
+    fetchVariants(),
+    fetchServices(),
+    fetchVariantUnitProfiles(),
+    fetchCashSessions(),
+  ])
+  authority.assertCurrent()
+  const hydrated = await hydrateInvoiceDraftLines(
+    cart.content.lines,
+    cart.content.party_id,
+    { variants, services, profiles }
+  )
+  const lines = await Promise.all(
+    hydrated.map(async (line, index): Promise<CartLine> => {
+      const saved = cart.content.lines[index]!
+      const common = {
+        key: line.key,
+        label: line.title,
+        unit_price: line.unit_price,
+        price_source: line.price_source ?? UNKNOWN_PRICE,
+        price_overridden: line.price_overridden,
+        price_needs_confirmation:
+          line.price_needs_confirmation ||
+          (!line.price_source?.price && !saved.pack_version_id),
+        attention: line.attention,
+        ...(saved.discount_amount
+          ? { discount_amount: saved.discount_amount }
+          : {}),
+        ...(saved.discount_percent
+          ? { discount_percent: saved.discount_percent }
+          : {}),
+      }
+      if (line.kind === "device") {
+        const variant = variants.find((item) => item.id === line.variant_id)
+        return {
+          ...common,
+          kind: "device",
+          device_id: saved.device_id ?? "",
+          variant_id: line.variant_id ?? "",
+          identifier: line.identifiers.join(" · "),
+          attention:
+            common.attention ??
+            (!variant
+              ? "This item's variant is unavailable. Remove the line."
+              : !variant.is_active
+                ? "This item's variant is inactive. Remove the line."
+                : null),
+        }
+      }
+      if (line.kind === "service")
+        return {
+          ...common,
+          kind: "service",
+          service_id: saved.service_id ?? "",
+        }
+      const accessory: CartLine = {
+        ...common,
+        kind: "accessory",
+        variant_id: saved.variant_id ?? "",
+        quantity: line.quantity,
+        base_unit_symbol: line.base_unit_symbol,
+        stock_precision_class:
+          line.stock_precision_class === "whole" ||
+          line.stock_precision_class === "measured"
+            ? line.stock_precision_class
+            : null,
+        ...(saved.pack_version_id
+          ? {
+              pack_version_id: saved.pack_version_id,
+              transaction_unit_symbol: line.pack_symbol ?? "Pack",
+            }
+          : {}),
+      }
+      if (accessory.pack_version_id && !accessory.attention) {
+        try {
+          accessory.conversion = await validateCatalogConversion({
+            pack_version_id: accessory.pack_version_id,
+            quantity: accessory.quantity,
+          })
+        } catch (error) {
+          accessory.held_conversion_attention = true
+          accessory.attention =
+            error instanceof Error
+              ? error.message
+              : "Pack quantity could not be checked. Remove the line and add it again."
+        }
+      }
+      return accessory
+    })
+  )
+  const settlement = { ...EMPTY_SETTLEMENT }
+  const payments: SaleAppliedPayment[] = []
+  let tillNeedsSelection = false
+  let nextMethod: SalePaymentMethod = "cash"
+  for (const intent of cart.content.tender_intent ?? []) {
+    const method = (Object.keys(METHODS) as SalePaymentMethod[]).find(
+      (key) => METHODS[key] === intent.method
+    )!
+    nextMethod = method
+    settlement[method] =
+      intent.amount && moneyPositive(intent.amount) ? intent.amount : ""
+    if (method === "card")
+      settlement.terminal_reference = intent.terminal_reference ?? ""
+    if (
+      method === "cash" &&
+      !sessions.some(
+        (session) =>
+          session.id === intent.cash_session_id && session.status === "open"
+      )
+    )
+      tillNeedsSelection = true
+    if (
+      method === "cash" &&
+      sessions.some(
+        (session) =>
+          session.id === intent.cash_session_id && session.status === "open"
+      )
+    )
+      settlement.cash_session_id = intent.cash_session_id!
+    if (intent.amount && Number(intent.amount) > 0)
+      payments.push({ id: payments.length + 1, method, amount: intent.amount })
+  }
+  authority.assertCurrent()
+  queryClient.setQueryData(keys.sellCash, sessions)
+  queryClient.setQueryData(keys.sellVariants, variants)
+  queryClient.setQueryData(keys.sellServices, services)
+  queryClient.setQueryData(keys.catalogUnitProfiles, profiles)
+  return { lines, settlement, payments, tillNeedsSelection, nextMethod }
+}

@@ -462,6 +462,9 @@ export async function editAccessoryLine({
           quantity,
           unit_price: canonicalPrice,
           conversion,
+          ...(line.held_conversion_attention
+            ? { attention: null, held_conversion_attention: false }
+            : {}),
           price_source: transactionUnitPriceSource,
           price_overridden: false,
           price_needs_confirmation:

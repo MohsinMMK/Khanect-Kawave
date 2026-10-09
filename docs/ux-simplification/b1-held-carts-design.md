@@ -98,3 +98,16 @@ Add after invoice drafts in `docs/policies.md:20`:
 
 **Open questions for the orchestrator:** None requiring the owner; D4/B1 already authorize the recommended storage and lifecycle.
 
+
+## Frontend implementation notes (Codex, run p4-b1-frontend-codex)
+
+
+Hold (button or Alt+H outside editable fields and other dialogs) explicitly saves server working state. Close/Escape still preserves only the in-memory draft while the app stays open. Holding clears that draft only after acknowledgement and remounts Sell to obtain a fresh sale retry key.
+
+The held-content allowlist excludes received cash/change, credit overrides, promotion tokens, period, date and location. Optional tender entries are planned payments. Resume rereads catalog and prices, keeps unavailable items visible for removal, validates pack conversions, clears received cash/credit approval, and requires payment review. A closed or unavailable saved till requires an explicit open-till selection or replacement of the cash payment.
+
+Resumed edits use one explicit CAS PUT immediately before Review (including the effective planned payment), and posting uses its acknowledged version. A validation rejection retains editable local state; stale/closed or unknown CAS outcomes require Reload with replacement confirmation. Unknown CAS is never blindly retried. POST Hold and POST sale retain identical requests after uncertainty; pending/uncertain posting prevents hold, discard and replacement. Business/session generations gate delayed results and cache writes.
+
+Held paging relies on server scope: cashier-own versus owner/accountant-all. Estimated subtotal is the server's gross before discounts. Discard asks for confirmation and soft-discards the reviewed version; discarding the active held sale also clears its local workspace. No posting or settlement serialization changes apply to unlinked sales.
+
+Verification: Sell tests cover hold acknowledgement/retry, reload/resume/CAS/linked completion, frozen linked sale retries, scope labels, paging, confirmation, unavailable items and content exclusions. The worker environment cannot bind a frontend listener, so desktop/phone, dark/RTL visual review and disposable backend integration remain orchestrator acceptance checks.

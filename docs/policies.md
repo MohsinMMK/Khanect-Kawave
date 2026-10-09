@@ -21,6 +21,12 @@ Owner decisions of 8 October 2026:
 - A direct invoice may carry an optional customer reference (PO) and customer-visible notes. They are frozen into the issued invoice and shown on its PDF. The memo stays internal.
 - A customer may decline a pending quotation from their link with an optional reason. The decline is immutable evidence; the quotation stays issued until staff revise or cancel it. The reason is visible to staff only.
 
+## POS held carts
+
+Owner decision D4 of 9 October 2026 (UX simplification program):
+
+- POS held carts are server-saved working state without authority. Cashiers access their own; owner/accountant access all. Hold, edit, resume and discard create no stock, ledger, receivable, settlement or reservation effect. Discard never deletes history. Optional tender intent is not payment evidence; PAN is never stored. Posting fully revalidates the submitted sale and consumes the cart atomically once; failure leaves it open. Legacy sales-work carts retain their existing contract.
+
 ## Invoices & quotes settings
 
 Owner decisions of 8 October 2026 (round 2):

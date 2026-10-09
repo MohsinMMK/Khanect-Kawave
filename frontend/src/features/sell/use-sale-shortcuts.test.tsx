@@ -10,6 +10,7 @@ function setup(enabled = true) {
     onCustomer: vi.fn(),
     onDiscount: vi.fn(),
     onHelp: vi.fn(),
+    onHold: vi.fn(),
   }
   function Harness() {
     const region = useRef<HTMLDivElement>(null)
@@ -42,6 +43,7 @@ const bindings = [
   { code: "Enter", action: "onComplete" },
   { code: "KeyC", action: "onCustomer" },
   { code: "KeyD", action: "onDiscount" },
+  { code: "KeyH", action: "onHold" },
 ] as const
 
 describe("Sell keyboard guards", () => {

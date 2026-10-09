@@ -25,6 +25,10 @@ use super::ledger::{
     post_ledger_with_issue_identity, post_zero_effect_ledger_with_issue_identity,
     record_idempotency, require_idempotency_key,
 };
+use super::pos_held_carts::{
+    HeldCartLink, HeldCartPostingLink, consume_held_cart_tx, lock_held_cart_for_posting_tx,
+    validate_link_exclusion,
+};
 use super::pricing::{PricingSnapshot, lock_pricing_truth, resolve_price, snapshot_for_price};
 use super::promotions::{
     DiscountLine, LineDiscount, apply_automatic_promotions, apply_line_discounts,
@@ -341,6 +345,16 @@ pub fn sale_payload_hash(
     date_input: &super::transaction_date::DateInput,
     draft: Option<&InvoiceDraftLink>,
 ) -> Result<String, AppError> {
+    sale_payload_hash_with_links(request, date_input, draft, None)
+}
+
+pub fn sale_payload_hash_with_links(
+    request: &SaleRequest,
+    date_input: &super::transaction_date::DateInput,
+    draft: Option<&InvoiceDraftLink>,
+    held_cart: Option<&HeldCartLink>,
+) -> Result<String, AppError> {
+    validate_link_exclusion(held_cart, draft)?;
     let mut payload = super::transaction_date::dated_payload(
         serde_json::to_value(request).map_err(|_| AppError::internal())?,
         date_input,
@@ -351,6 +365,14 @@ pub fn sale_payload_hash(
         object.insert(
             "draft_version".into(),
             serde_json::json!(link.draft_version),
+        );
+    }
+    if let Some(link) = held_cart {
+        let object = payload.as_object_mut().ok_or_else(AppError::internal)?;
+        object.insert("held_cart_id".into(), serde_json::json!(link.held_cart_id));
+        object.insert(
+            "held_cart_version".into(),
+            serde_json::json!(link.held_cart_version),
         );
     }
     Ok(hash_payload(&payload))
@@ -370,6 +392,47 @@ pub async fn post_sale_authorized_dated_with_draft(
     date_input: super::transaction_date::DateInput,
     draft: Option<DraftPostingLink>,
 ) -> Result<DocumentView, AppError> {
+    post_sale_authorized_command(
+        pool,
+        actor_id,
+        can_override_price,
+        can_override_credit,
+        SaleCommand {
+            request,
+            date_input,
+            draft,
+            held_cart: None,
+        },
+    )
+    .await
+}
+
+/// Links carry only identity/version and trusted actor scope. Submitted sale
+/// facts go through the existing complete posting validation unchanged.
+pub struct SaleCommand {
+    pub request: SaleRequest,
+    pub date_input: super::transaction_date::DateInput,
+    pub draft: Option<DraftPostingLink>,
+    pub held_cart: Option<HeldCartPostingLink>,
+}
+
+pub async fn post_sale_authorized_command(
+    pool: &PgPool,
+    actor_id: &str,
+    can_override_price: bool,
+    can_override_credit: bool,
+    command: SaleCommand,
+) -> Result<DocumentView, AppError> {
+    let SaleCommand {
+        request,
+        date_input,
+        draft,
+        held_cart,
+    } = command;
+    validate_link_exclusion(
+        held_cart.as_ref().map(|posting| &posting.link),
+        draft.as_ref().map(|posting| &posting.link),
+    )?;
     require_idempotency_key(&request.idempotency_key)?;
     if request
         .lines
@@ -378,11 +441,16 @@ pub async fn post_sale_authorized_dated_with_draft(
     {
         return Err(AppError::forbidden());
     }
-    let hash = sale_payload_hash(
-        &request,
-        &date_input,
-        draft.as_ref().map(|posting| &posting.link),
-    )?;
+    let hash = match held_cart.as_ref() {
+        Some(posting) => {
+            sale_payload_hash_with_links(&request, &date_input, None, Some(&posting.link))?
+        }
+        None => sale_payload_hash(
+            &request,
+            &date_input,
+            draft.as_ref().map(|posting| &posting.link),
+        )?,
+    };
     let mut tx = pool.begin().await?;
     if let Some((document_id, _)) =
         lock_idempotency(&mut tx, actor_id, &request.idempotency_key, &hash).await?
@@ -393,6 +461,9 @@ pub async fn post_sale_authorized_dated_with_draft(
     }
     if let Some(posting) = draft.as_ref() {
         lock_draft_for_posting_tx(&mut tx, actor_id, posting).await?;
+    }
+    if let Some(posting) = held_cart.as_ref() {
+        lock_held_cart_for_posting_tx(&mut tx, actor_id, posting).await?;
     }
     let date_context = super::transaction_date::admit(&mut tx, actor_id, &date_input, true).await?;
     if date_context.is_historical {
@@ -414,6 +485,9 @@ pub async fn post_sale_authorized_dated_with_draft(
     .await?;
     if let Some(posting) = draft.as_ref() {
         consume_draft_tx(&mut tx, actor_id, &posting.link, &view.id).await?;
+    }
+    if let Some(posting) = held_cart.as_ref() {
+        consume_held_cart_tx(&mut tx, actor_id, &posting.link, &view.id).await?;
     }
     tx.commit().await?;
     Ok(view)
@@ -2025,6 +2099,57 @@ mod tests {
         assert_ne!(
             sale_payload_hash(&dated.command, &dated.date, Some(&next_version)).unwrap(),
             with_link
+        );
+    }
+    #[test]
+    fn sale_hash_preserves_unlinked_golden() {
+        let linked =
+            super::super::pos_held_carts::HeldLinkedSale::from_value(golden_sale_body()).unwrap();
+        const GOLDEN: &str = "7ff0efa7b59fa3f26e49c9e31a242c5ea66dd74f3cbb6f0b317e2c306f95ff23";
+        assert_eq!(
+            sale_payload_hash_with_links(&linked.sale.command, &linked.sale.date, None, None)
+                .unwrap(),
+            GOLDEN
+        );
+        let held = HeldCartLink {
+            held_cart_id: "held-1".into(),
+            held_cart_version: 1,
+        };
+        let hash = sale_payload_hash_with_links(
+            &linked.sale.command,
+            &linked.sale.date,
+            None,
+            Some(&held),
+        )
+        .unwrap();
+        assert_ne!(hash, GOLDEN);
+        let next = HeldCartLink {
+            held_cart_version: 2,
+            ..held.clone()
+        };
+        assert_ne!(
+            sale_payload_hash_with_links(
+                &linked.sale.command,
+                &linked.sale.date,
+                None,
+                Some(&next)
+            )
+            .unwrap(),
+            hash
+        );
+        let other = HeldCartLink {
+            held_cart_id: "held-2".into(),
+            ..held
+        };
+        assert_ne!(
+            sale_payload_hash_with_links(
+                &linked.sale.command,
+                &linked.sale.date,
+                None,
+                Some(&other)
+            )
+            .unwrap(),
+            hash
         );
     }
 }

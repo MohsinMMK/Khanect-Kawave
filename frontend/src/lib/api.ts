@@ -1,5 +1,8 @@
 import { apiBlob, apiRequest, apiText, ApiRequestError } from "@/lib/http"
 import type {
+  PosHeldCartContent,
+  PosHeldCartView,
+  PosHeldCartPage,
   Account,
   ActivityEvent,
   InvoiceShareLink,
@@ -2040,4 +2043,41 @@ export function patchWarrantyClaim(
   return apiRequest<WarrantyClaim>("PATCH", `/api/warranty-claims/${id}`, {
     body,
   })
+}
+
+export function createPosHeldCart(body: {
+  idempotency_key: string
+  content: PosHeldCartContent
+}) {
+  return apiRequest<PosHeldCartView>("POST", "/api/pos-held-carts", { body })
+}
+export function fetchPosHeldCart(id: string) {
+  return apiRequest<PosHeldCartView>(
+    "GET",
+    `/api/pos-held-carts/${encodeURIComponent(id)}`
+  )
+}
+export function fetchPosHeldCartPage(cursor?: string | null) {
+  const query = new URLSearchParams({ limit: "50" })
+  if (cursor) query.set("cursor", cursor)
+  return apiRequest<PosHeldCartPage>("GET", `/api/pos-held-carts/page?${query}`)
+}
+export function updatePosHeldCart(
+  id: string,
+  body: {
+    expected_version: number
+    content: PosHeldCartContent
+  }
+) {
+  return apiRequest<PosHeldCartView>(
+    "PUT",
+    `/api/pos-held-carts/${encodeURIComponent(id)}`,
+    { body }
+  )
+}
+export function discardPosHeldCart(id: string, version: number) {
+  return apiRequest<void>(
+    "DELETE",
+    `/api/pos-held-carts/${encodeURIComponent(id)}?expected_version=${version}`
+  )
 }
