@@ -15,6 +15,7 @@ Built-in browser pane, desktop viewport, dark theme, LTR unless stated.
 | 10 Oct 2026 | `9b08270` | **New managed owner** on a second isolated stack (DB 55211, API 18101 with `KHANECT_REGISTRATION_ENABLED=true`, `KHANECT_EMAIL_MODE=local` spool, web 15201): signup → setup email captured in the local spool → setup link (token removed from the address bar) → password → "Business account ready" → login with "Email or username" → wizard step 1 shop name prefilled "Doha Phones Sandbox" (DB: `shop_settings.shop_name` seeded, `updated_by_user_id` null) → What you sell → Contact details Skip for now → Documents look (reload on `?step=4` keeps the step) → Done → Go to Home → "Get ready to sell" with three To do rows; revisiting `/onboarding?step=5` redirects Home | desktop dark | Pass | `11-wizard-step1-prefilled.jpg`, `12-wizard-step3-skip.jpg`, `13-wizard-done.jpg`, `14-new-owner-home-checklist.jpg` |
 | 10 Oct 2026 | `507e787` | Accountant: new invoice shows customer, items and totals with More details collapsed; Preview tab shows "No preview yet — Add a customer and an item to see the invoice." | desktop dark | Pass | `15-invoice-editor-more-details-collapsed.jpg`, `16-invoice-preview-placeholder.jpg` |
 | 10 Oct 2026 | `507e787` | RTL + light theme (Settings › Appearance): palette mirrored, rows and groups right-aligned, sidebar on the right | desktop light RTL | Pass with V8 | `17-palette-rtl-light.jpg` |
+| 10 Oct 2026 | `d3f6c0f` | Till close: Count cash (210) → Review differences (server expected 215.00, counted 210.00, Short QAR 5.00, card totals labelled shop-wide) → period chosen manually (OD1) → Close and print → summary with Print and Back to Money; focus on the "Till closed" heading. DB: session closed, variance −5.00 with its variance document | desktop dark | Pass | `18-till-close-review-differences.jpg`, `19-till-closed-summary.jpg` |
 | 10 Oct 2026 | `9b08270` | Phone 390 px: Home (checklist hidden once catalog, period and stock are all done), sidebar drawer → Search or command → palette opens and the list scrolls inside the dialog | phone dark | Pass with V6–V7 | `09-home-phone-checklist-complete.jpg`, `10-palette-phone.jpg` |
 
 ## Issues found in the browser
@@ -32,4 +33,4 @@ Built-in browser pane, desktop viewport, dark theme, LTR unless stated.
 
 ## Not yet checked in the browser
 
-Phone 390 px beyond Home and palette, keyboard-only sale, accountant flows (invoice More details, quote → convert, purchase steps, stock adjustment), till close review, cashier role.
+Phone 390 px beyond Home and palette, keyboard-only sale, quote → convert, purchase steps and stock adjustment in the browser (covered by automated tests and cross-reviews), cashier-role login (role scoping covered by tests).
