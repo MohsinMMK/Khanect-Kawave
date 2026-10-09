@@ -41,6 +41,8 @@ frontend/.tanstack/
 /frontend/.playwright-cli/
 /frontend/output/
 progress.md
+# The UX simplification program log is tracked on purpose.
+!/docs/ux-simplification/progress.md
 
 # Generated code graphs and design exploration artifacts
 /graphify-out/
