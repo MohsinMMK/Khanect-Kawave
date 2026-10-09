@@ -952,6 +952,70 @@ describe("QuoteEditorPage price entry", () => {
     expect(requested.some((url) => url.includes("/api/devices?"))).toBe(false)
   })
 
+  it("names the base unit choice by the base unit while a pack is selected", async () => {
+    const item: SalesWorkItem = {
+      ...draftQuote(),
+      lines: [
+        {
+          ...draftQuote().lines[0],
+          pack_version_id: "pack-box",
+          pack_name: "Box",
+          pack_symbol: "box",
+          transaction_quantity: "2",
+          quantity: "20.0000",
+          current_unit_price: null,
+        },
+      ],
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+        if (url.endsWith("/api/catalog/unit-profiles"))
+          return json([
+            {
+              variant_id: "variant-1",
+              tracking_mode: "quantity",
+              base_unit_id: "unit-each",
+              base_unit_name: "Each",
+              base_unit_symbol: "pc",
+              stock_precision_class: "whole",
+              configuration_version: 1,
+              status: "configured",
+              packs: [
+                {
+                  id: "pack-box",
+                  pack_key: "box",
+                  version: 1,
+                  variant_id: "variant-1",
+                  name: "Box",
+                  symbol: "box",
+                  stock_numerator: "10",
+                  stock_denominator: "1",
+                  is_active: true,
+                  superseded_by_id: null,
+                },
+              ],
+            },
+          ])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    const unit = await screen.findByRole("combobox", { name: "Unit" })
+    await user.click(unit)
+    expect(
+      await screen.findByRole("option", { name: "pc" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("option", { name: "Box (box)" })
+    ).toBeInTheDocument()
+  })
+
   it("lets a cashier enter a first price only where no price is configured", async () => {
     authMock.user = { id: "cashier-1", username: "cashier", role: "cashier" }
     const item: SalesWorkItem = {

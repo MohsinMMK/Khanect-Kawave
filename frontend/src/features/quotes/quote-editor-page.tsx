@@ -354,18 +354,25 @@ export function QuoteEditorPage({
   const displayLines = withDeviceIdentifiers(draft.lines, deviceById)
 
   const rows: LineItemRow[] = displayLines.map((line) => {
+    const profile =
+      line.kind === "accessory"
+        ? (catalog.unitProfiles.data ?? []).find(
+            (entry) => entry.variant_id === line.variant_id
+          )
+        : undefined
     const packs =
-      books && line.kind === "accessory"
-        ? ((catalog.unitProfiles.data ?? [])
-            .find((profile) => profile.variant_id === line.variant_id)
-            ?.packs.filter((pack) => pack.is_active)
+      books && profile
+        ? profile.packs
+            .filter((pack) => pack.is_active)
             .map((pack) => ({
               value: pack.id,
               label: `${pack.name} (${pack.symbol})`,
-            })) ?? [])
+            }))
         : []
     const baseSymbol = line.variant_id
-      ? (catalog.variantById.get(line.variant_id)?.base_unit_symbol ?? null)
+      ? (catalog.variantById.get(line.variant_id)?.base_unit_symbol ??
+        profile?.base_unit_symbol ??
+        null)
       : null
     return {
       key: line.local_id,
@@ -381,6 +388,11 @@ export function QuoteEditorPage({
       unitLabel: line.pack_version_id
         ? line.unit_symbol
         : (baseSymbol ?? line.unit_symbol),
+      // The pack select's base choice names the base unit, not the pack.
+      baseUnitLabel:
+        line.kind === "accessory"
+          ? (baseSymbol ?? (line.pack_version_id ? null : line.unit_symbol))
+          : null,
       packOptions: packs,
       packValue: line.pack_version_id ?? "",
       unitPrice: line.unit_price,
