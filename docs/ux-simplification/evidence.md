@@ -22,14 +22,14 @@ Built-in browser pane, desktop viewport, dark theme, LTR unless stated.
 
 | ID | Issue | Severity | Status |
 | --- | --- | --- | --- |
-| V1 | Resuming a held cart whose tender intent saved no till shows "The saved till is closed or unavailable" although a till is open, and does not default the single open till (DESIGN.md Money/Sell: default only when exactly one open till exists) | medium | open → fix lane |
-| V2 | Held list time renders in browser locale with seconds ("10/10/2026, 1:51:43 AM") instead of the app's Qatar date/time format | low | open → fix lane |
-| V3 | A resumed line reads "1 metre" while the same line added by search read "DEMO-007 1 metre" (re-read title omits the product/SKU part) | low | open → fix lane |
-| V4 | Till options in Sell payment show the UTC date of opening ("2026-10-09" for a till opened 10 Oct 01:50 Qatar) | low | open → fix lane |
-| V6 | Phone: the palette opens about 2 s after tapping the drawer trigger (waits for the drawer to close) | low | open → fix lane |
-| V7 | Phone: palette shows keyboard hints (Alt N, ↑↓ / ↵ / esc footer) although DESIGN.md gives phones no shortcut UI; search placeholder is clipped | low | open → fix lane |
-| V8 | RTL: the palette search input lacks automatic text direction, so the English placeholder shows as "…Search commands" (DESIGN.md: grouped inputs use automatic text direction) | low | open → fix lane |
-| V5 | Sell review shows "Today in Qatar at posting (server default)" — technical wording; and no Period row (also C3 second-pass finding, lane X4) | low | open → X4 / fix lane |
+| V1 | Resuming a held cart whose tender intent saved no till shows "The saved till is closed or unavailable" although a till is open, and does not default the single open till (DESIGN.md Money/Sell: default only when exactly one open till exists) | medium | fixed in lane X5 (`p6-x5-codex`; V8 by the orchestrator), merged after `5662b06`; automated tests added |
+| V2 | Held list time renders in browser locale with seconds ("10/10/2026, 1:51:43 AM") instead of the app's Qatar date/time format | low | fixed in lane X5 (`p6-x5-codex`; V8 by the orchestrator), merged after `5662b06`; automated tests added |
+| V3 | A resumed line reads "1 metre" while the same line added by search read "DEMO-007 1 metre" (re-read title omits the product/SKU part) | low | fixed in lane X5 (`p6-x5-codex`; V8 by the orchestrator), merged after `5662b06`; automated tests added |
+| V4 | Till options in Sell payment show the UTC date of opening ("2026-10-09" for a till opened 10 Oct 01:50 Qatar) | low | fixed in lane X5 (`p6-x5-codex`; V8 by the orchestrator), merged after `5662b06`; automated tests added |
+| V6 | Phone: the palette opens about 2 s after tapping the drawer trigger (waits for the drawer to close) | low | fixed in lane X5 (`p6-x5-codex`; V8 by the orchestrator), merged after `5662b06`; automated tests added |
+| V7 | Phone: palette shows keyboard hints (Alt N, ↑↓ / ↵ / esc footer) although DESIGN.md gives phones no shortcut UI; search placeholder is clipped | low | fixed in lane X5 (`p6-x5-codex`; V8 by the orchestrator), merged after `5662b06`; automated tests added |
+| V8 | RTL: the palette search input lacks automatic text direction, so the English placeholder shows as "…Search commands" (DESIGN.md: grouped inputs use automatic text direction) | low | fixed in lane X5 (`p6-x5-codex`; V8 by the orchestrator), merged after `5662b06`; automated tests added |
+| V5 | Sell review shows "Today in Qatar at posting (server default)" — technical wording; and no Period row (also C3 second-pass finding, lane X4) | low | fixed in lane X5 (`p6-x5-codex`; V8 by the orchestrator), merged after `5662b06`; automated tests added |
 
 ## Not yet checked in the browser
 
