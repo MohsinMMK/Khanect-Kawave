@@ -169,6 +169,30 @@ async fn live_tests_invoice_drafts_scope_cas_discard_and_linked_posting() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(error["error"]["code"], "validation_failed");
+    // An amount beyond the stored NUMERIC(20,2) estimate (or Decimal itself)
+    // is a clean 400, never a panic or a database range error.
+    for (key, quantity, price) in [
+        (
+            "huge-product",
+            "100000000000000000000",
+            "100000000000000000000",
+        ),
+        ("over-column", "1", "1000000000000000000.00"),
+    ] {
+        let (status, error) = call(
+            &router,
+            Method::POST,
+            "/api/invoice-drafts",
+            json!({"idempotency_key": key, "content": {"lines": [{
+                "kind": "service", "service_id": "any-service",
+                "quantity": quantity, "unit_price": price
+            }]}}),
+            &till,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{key} {error}");
+        assert_eq!(error["error"]["code"], "invoice_draft_amount_too_large");
+    }
     // Incomplete lines are accepted while editing; no estimate is invented.
     let (status, incomplete) = call(
         &router,

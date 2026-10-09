@@ -282,6 +282,25 @@ fn validate_line_discount(line: &InvoiceDraftLine) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Largest value of the stored `estimated_gross NUMERIC(20, 2)` column (0075).
+fn max_estimated_gross() -> Decimal {
+    Decimal::from_i128_with_scale(99_999_999_999_999_999_999, 2)
+}
+
+/// A line amount or running estimate must be computable without Decimal
+/// overflow and fit the stored column; otherwise the draft is refused.
+fn bounded_amount(amount: Option<Decimal>) -> Result<Decimal, AppError> {
+    amount
+        .filter(|value| *value <= max_estimated_gross())
+        .ok_or_else(|| {
+            AppError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "invoice_draft_amount_too_large",
+                "a draft line amount or total is too large",
+            )
+        })
+}
+
 /// Facts derived from validated content and stored for register rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftDerivedFacts {
@@ -375,10 +394,14 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
                 ));
             }
         };
-        gross = match (gross, identified, quantity, unit_price) {
-            (Some(total), true, Some(quantity), Some(price)) => {
-                Some(total + round_money(quantity * price))
-            }
+        let line_amount = match (quantity, unit_price) {
+            (Some(quantity), Some(price)) => Some(bounded_amount(
+                quantity.checked_mul(price).map(round_money),
+            )?),
+            _ => None,
+        };
+        gross = match (gross, identified, line_amount) {
+            (Some(total), true, Some(amount)) => Some(bounded_amount(total.checked_add(amount))?),
             _ => None,
         };
     }
@@ -1184,6 +1207,70 @@ mod tests {
         let mut unknown = sale_body();
         unknown["draft"] = json!({"id": "draft-1", "version": 1});
         assert!(DraftLinkedSale::from_value(unknown).is_err());
+    }
+
+    #[test]
+    fn draft_estimated_gross_rejects_extreme_amounts_without_panicking() {
+        fn line(quantity: &str, price: &str) -> InvoiceDraftLine {
+            InvoiceDraftLine {
+                quantity: Some(quantity.into()),
+                ..service_line(Some(price))
+            }
+        }
+        fn content(lines: Vec<InvoiceDraftLine>) -> InvoiceDraftContent {
+            InvoiceDraftContent {
+                lines,
+                ..Default::default()
+            }
+        }
+        const MAX: &str = "999999999999999999.99";
+        const HUGE: &str = "100000000000000000000";
+        const DECIMAL_MAX: &str = "79228162514264337593543950335";
+        // At the NUMERIC(20,2) column limit the estimate is still stored.
+        assert_eq!(
+            validate_content(&content(vec![line("1", MAX)]))
+                .unwrap()
+                .estimated_gross,
+            Some(MAX.parse().unwrap())
+        );
+        for (case, lines) in [
+            // Decimal multiplication overflow (1e20 x 1e20).
+            ("mul overflow", vec![line(HUGE, HUGE)]),
+            ("decimal max", vec![line("2", DECIMAL_MAX)]),
+            // Representable, but beyond the stored column precision.
+            (
+                "line over column",
+                vec![line("1", "1000000000000000000.00")],
+            ),
+            ("sum over column", vec![line("1", MAX), line("1", "0.01")]),
+            // Each line is bounded first, so the checked sum cannot overflow.
+            (
+                "decimal max lines",
+                vec![line("1", DECIMAL_MAX), line("1", DECIMAL_MAX)],
+            ),
+            // An incomplete line still may not carry an unrepresentable amount.
+            (
+                "incomplete",
+                vec![
+                    InvoiceDraftLine {
+                        service_id: None,
+                        ..line(HUGE, HUGE)
+                    },
+                    line("1", "1.00"),
+                ],
+            ),
+        ] {
+            let error = validate_content(&content(lines)).unwrap_err();
+            assert_eq!(error.status, axum::http::StatusCode::BAD_REQUEST, "{case}");
+            assert_eq!(error.code, "invoice_draft_amount_too_large", "{case}");
+        }
+        // A zero quantity never overflows, whatever the price.
+        assert_eq!(
+            validate_content(&content(vec![line("0", DECIMAL_MAX)]))
+                .unwrap()
+                .estimated_gross,
+            Some(Decimal::ZERO)
+        );
     }
 
     #[test]
