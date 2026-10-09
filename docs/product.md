@@ -25,6 +25,16 @@ In the staff app, the Sales section holds **Invoices** (`/invoices`: posted sale
 
 Other countries are future expansion, not current compliance scope.
 
+## Simplified staff flows (October 2026, branch `ux/simplify`, awaiting browser acceptance)
+
+First run: a new managed owner signs in to a short setup wizard — shop name (prefilled from signup), what the shop sells, contact details (skippable), documents look (preselected), Done — then Home. Until setup is complete the shell routes the owner back to the wizard. Owners then see one "Get ready to sell" card on Home (add items, open a period, record opening stock or a purchase), driven only by server readiness; it disappears when done and staff never see it.
+
+Settings opens as a dialog over the current page with You (Appearance, Printer and scanner) and Shop (Business, Locations, Invoices & quotes, Warranty, Team, Capabilities, System, Readiness) sections. Single values edit inline with a per-card Save; switching sections with unsaved edits asks first.
+
+Sell stays the fast counter flow over the current page: attaching a customer shows their open receivable balance, payments build as a removable list prefilled to the balance due with QAR quick-cash buttons, and Hold (Alt+H) parks the cart on the server for later resume — reload-safe, unlike closing the panel, which keeps only the in-memory draft. The till opens with one opening-float field and closes as Count cash → Review differences → Close and print.
+
+Ctrl/⌘K opens a command palette everywhere with role-filtered create actions first, then invoice, quote, party, product and device search; `g` plus a letter jumps to a workspace and `/` focuses page search. See [status](status.md) for what is verified and what is not.
+
 ## Business accounts and release boundaries
 
 User-confirmed direction: separate businesses each have their own owner/admin and restricted staff. Current source implements managed identities, memberships, purpose-bound setup/invitation/reset capabilities, schema-pinned business sessions and saved onboarding, alongside legacy username compatibility. `/signup` consults server lifecycle readiness and fails closed when registration or verified email delivery is unavailable; acceptance does not imply completed account creation or inbox delivery. Business switching retires the previous session generation, queries and mounted drafts. Client-selected business IDs never grant authority.

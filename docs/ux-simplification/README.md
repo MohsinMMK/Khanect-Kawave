@@ -16,6 +16,17 @@ Make Khanect Kawave calm and step-by-step: one decision per screen, an obvious n
 
 Created during the run: `progress.md`, `backlog.md`, `evidence.md`, `handoff.md`, `review-findings.md`.
 
+## Run records
+
+| Record | State |
+| --- | --- |
+| [progress.md](progress.md) | Running lane log with commits, checks and gate verdicts |
+| [backlog.md](backlog.md) | Every discovery item with lane, risk and acceptance |
+| [b1-held-carts-design.md](b1-held-carts-design.md) | Accepted B1 storage design (migration 0082) |
+| `evidence.md` | Placeholder: Phase 6 browser journeys not yet run, no file yet |
+| `handoff.md` | Placeholder: written in Phase 6 after the journeys, no file yet |
+| `review-findings.md` | Placeholder: written by the Phase 7 review session, no file yet |
+
 ## Tooling
 
 - `scripts/agents/run-worker.sh <codex|muse|grok> <read|write> <medium|high> <workdir> <prompt-file> <run-name>` runs one worker with verified flags and guard rails. Always call the main checkout's copy, even when `workdir` is a lane worktree, so all run logs land in `tmp/agent-runs/` of the main checkout.
