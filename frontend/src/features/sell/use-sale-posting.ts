@@ -4,7 +4,7 @@ import { toast } from "sonner"
 import { postSale } from "@/lib/api"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
-import { sessionRuntime } from "@/lib/session-runtime"
+import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import type { DocumentView } from "@/lib/types"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
 import type { SaleCommand } from "./sale-lines"
@@ -20,12 +20,14 @@ const SALE_REJECTION_CODES: DefiniteRejectionCodes = {
 
 /**
  * Registers, stock, till, balances and Home totals refreshed after a posted
- * sale. Read at call time so each key belongs to the current business.
+ * sale. Read at call time so each key belongs to the current business; every
+ * prefix is business-scoped so it matches the cached queries (including the
+ * invoice summary cards and follow-up under `documents`).
  */
 export function salePostedQueryKeys(): QueryKey[] {
   return [
-    ["documents"],
-    ["devices"],
+    businessQueryKey(["documents"]),
+    businessQueryKey(["devices"]),
     keys.variants,
     keys.sellVariants,
     keys.cash,
@@ -34,8 +36,8 @@ export function salePostedQueryKeys(): QueryKey[] {
     keys.sellCustomers,
     keys.homeSummary,
     keys.operationalAlerts,
-    ["reports"],
-    ["due-queue"],
+    businessQueryKey(["reports"]),
+    businessQueryKey(["due-queue"]),
     keys.deviceWarranties,
   ]
 }

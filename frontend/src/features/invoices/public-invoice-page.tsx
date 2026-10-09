@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -168,6 +168,10 @@ export function PublicInvoicePage({
   const [attempt, setAttempt] = useState(0)
   const [pdfPending, setPdfPending] = useState(false)
   const [pdfError, setPdfError] = useState<unknown>(null)
+  const currentToken = useRef(token)
+  useEffect(() => {
+    currentToken.current = token
+  })
 
   function retireLink() {
     clearInvoiceToken()
@@ -177,12 +181,19 @@ export function PublicInvoicePage({
   }
 
   // Opening another link for the same invoice in this tab only changes the
-  // fragment, which does not remount the page: adopt its token.
+  // fragment, which does not remount the page: adopt its token. The same
+  // link opened again keeps the page and reloads it in place (a token that
+  // does not change would not rerun the load).
   useEffect(() => {
     function adoptFragmentToken() {
       if (!window.location.hash) return
       const next = captureInvoiceToken()
       if (!next) return
+      if (next === currentToken.current) {
+        setAttempt((value) => value + 1)
+        return
+      }
+      currentToken.current = next
       setToken(next)
       setInvoice(null)
       setError(null)
