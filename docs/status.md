@@ -1,9 +1,18 @@
 # Current project status
 
+## 9 October production release
+
+Application `f205f6bc94a5d3d11ecf220ee3c7924bc333643a` (invoice/quote redesign,
+review fixes and cashier pricing follow-up) is live from `main`. Business
+migrations 0075–0081 were applied (70 rows through 81) with every existing table
+count unchanged; no environment-variable names were added. Hashes, readiness,
+closed signup and before/after encrypted restores (116 and 123 tables) passed.
+See [release status](release.md).
+
 ## 8 October production release
 
 Application `7ec3c3ecc4b04db4d94b0a6410b0cdc1a81b6609` (phases 6–15 and Gate B/C
-fixes) is live from `main`. No migrations or environment variables were added;
+fixes) was released from `main` (superseded on 9 October by `f205f6b`). No migrations or environment variables were added;
 hashes, readiness, closed signup and before/after encrypted restores of all 116
 tables passed. Production remains empty. See [release status](release.md).
 

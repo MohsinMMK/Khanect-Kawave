@@ -20,9 +20,45 @@ retain exact-SHA release artifacts; version tags must reference main history.
 PR feedback uses conservative routing; PR and merge-group events exclude optimized packaging. Release
 artifacts require the separate release job to succeed; verification is not deployment.
 
-## 8 October POS refinement release
+## 9 October invoice and quote redesign release
 
 The current deployed application source is
+`f205f6bc94a5d3d11ecf220ee3c7924bc333643a`, built by successful [GitHub run
+37954615884](https://github.com/MohsinMMK/khanect-kawave/actions/runs/37954615884)
+(attempt 2; attempt 1 failed only on the intermittent purchases-reader identifiers
+test and the reorder policy race test, both passing on rerun). Production selects
+`/opt/khanect-kawave/releases/20261009-main-f205f6b`; the previous
+`20261008-main-7ec3c3e` release remains installed. The release delivers the
+invoice/quote redesign rounds 1–2, the independent review fixes and the cashier
+pricing follow-up ([plan](refinement/invoice-quote-redesign-plan.md)).
+
+The downloaded artifact SHA-256 was
+`a691c2466a7db02b90d8b251b0f7ff5866d9630ecb9e3bc07098849379c7976a`; all 226
+packaged file hashes passed with no extra files before installation. The running
+unprivileged `kawave` API executable matches manifest SHA-256
+`438e127a5db3303522dda8c2e1674209fd40448afc0b87493e3a8e8c21c4e170`. API startup
+applied business migrations 0075–0081 (ledger 63 rows through 74 → 70 rows
+through 81; control ledger unchanged at six rows) and added seven empty tables
+(`business_logo_assets`, `document_issue_presentations`,
+`document_payment_terms_overrides`, `invoice_drafts`, `invoice_payment_reminders`,
+`invoice_share_links`, `quote_decline_receipts`); every existing table count was
+unchanged. No environment-variable names were added: `KHANECT_PUBLIC_APP_URL` was
+already present and left unchanged, and email remains disabled. Readiness, trusted
+HTTPS, HTTP→HTTPS redirect (308), 401 for unauthenticated business routes and the
+login page passed. All 13 other containers kept their IDs; Caddy and the backup
+timer stayed active. Browser review of production was not performed in this pass.
+
+Pre-release backup `20261009T163142Z` restored all 116 tables and post-release
+backup `20261009T163159Z` restored all 123 tables into owned temporary databases
+with matching counts and row digests; both temporary databases were removed.
+Rollback requires restoring the pre-release backup together with the previous
+release, because the migrations are forward-only. Local normal and full
+verification passed (`./scripts/verify-local.sh`, and
+`./scripts/verify-local.sh full` with the Chrome renderer configured).
+
+## 8 October POS refinement release
+
+The 8 October application source was
 `7ec3c3ecc4b04db4d94b0a6410b0cdc1a81b6609`, built by successful [GitHub run
 37726525865](https://github.com/MohsinMMK/khanect-kawave/actions/runs/37726525865)
 (full gate, four integration shards, audits and release packaging). Production
