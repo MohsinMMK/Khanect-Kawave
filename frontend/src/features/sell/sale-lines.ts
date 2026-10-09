@@ -72,6 +72,8 @@ export type SaleCommand = TransactionDateInput & {
   /** Invoice draft consumed by this posting; sent with `draft_version`. */
   draft_id?: string
   draft_version?: number
+  held_cart_id?: string
+  held_cart_version?: number
 }
 
 /** Invoice draft linked to a posting; the server consumes it atomically. */
@@ -328,6 +330,7 @@ export function buildSaleCommand({
   customerNotes = "",
   paymentTerms = null,
   draftLink = null,
+  heldCartLink = null,
 }: {
   transactionDate: TransactionDateInput
   idempotencyKey: string
@@ -347,6 +350,7 @@ export function buildSaleCommand({
   /** Invoice editor terms override; omitted when null (POS never sets it). */
   paymentTerms?: SalePaymentTermsOverride | null
   draftLink?: SaleDraftLink | null
+  heldCartLink?: SaleDraftLink | null
 }): Readonly<SaleCommand> {
   const command: SaleCommand = {
     ...transactionDate,
@@ -373,6 +377,12 @@ export function buildSaleCommand({
       : paymentTerms?.due_on
         ? { due_on: paymentTerms.due_on }
         : {}),
+    ...(heldCartLink
+      ? {
+          held_cart_id: heldCartLink.id,
+          held_cart_version: heldCartLink.version,
+        }
+      : {}),
     lines: toSaleLineInputs(lines),
     settlements,
     ...(draftLink
@@ -516,6 +526,6 @@ export function saleCanPost({
         moneyEqual(draftNet, tenderTotal)) &&
     (!hasOnAccount || partyId) &&
     pendingPartyId === null &&
-    lines.every((line) => !line.price_needs_confirmation)
+    lines.every((line) => !line.price_needs_confirmation && !line.attention)
   )
 }

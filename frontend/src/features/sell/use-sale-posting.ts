@@ -16,6 +16,7 @@ type DefiniteRejectionCodes = Parameters<typeof isDefiniteRejection>[1]
 /** Counter-sale rejection codes beyond the shared definite set. */
 const SALE_REJECTION_CODES: DefiniteRejectionCodes = {
   400: ["unbalanced_journal"],
+  409: ["pos_held_cart_changed", "pos_held_cart_closed"],
 }
 
 /**
@@ -32,6 +33,7 @@ export function salePostedQueryKeys(): QueryKey[] {
     keys.sellVariants,
     keys.cash,
     keys.sellCash,
+    keys.posHeldCarts,
     keys.parties,
     keys.sellCustomers,
     keys.homeSummary,
@@ -105,8 +107,18 @@ export function useSalePosting({
         authoritativeSuccess.current
       )
         return
+      // The server replays an earlier committed attempt before it locks the
+      // held cart, so a held-cart conflict proves this key never committed:
+      // it ends the attempt even after an uncertain outcome, and Reload can
+      // load the cart's current version.
+      const heldCartEnded =
+        error instanceof ApiRequestError &&
+        error.status === 409 &&
+        (error.code === "pos_held_cart_changed" ||
+          error.code === "pos_held_cart_closed")
       const keepCommand =
-        outcomeUnknown.current || !isDefiniteRejection(error, rejectionCodes)
+        !heldCartEnded &&
+        (outcomeUnknown.current || !isDefiniteRejection(error, rejectionCodes))
       outcomeUnknown.current = keepCommand
       setUncertain(keepCommand)
       if (keepCommand) return

@@ -170,6 +170,12 @@ import {
   type SaleAppliedPayment,
 } from "./sale-payments"
 import { useSaleShortcuts } from "./use-sale-shortcuts"
+import { fetchPosHeldCart } from "@/lib/api"
+import { sessionRuntime } from "@/lib/session-runtime"
+import { heldCartContent, resumeHeldCart } from "./held-cart-content"
+import { useHeldCart, heldCartConflict } from "./use-held-cart"
+import { HeldCartsList } from "./held-carts-list"
+import { useHeldCartPages } from "./use-held-cart-pages"
 
 export function SellWorkspace({
   open,
@@ -194,7 +200,7 @@ export function SellWorkspace({
   const queryClient = useQueryClient()
   const [discardOpen, setDiscardOpen] = useState(false)
   const [postedSale, setPostedSale] = useState<DocumentView | null>(null)
-  const itemEntryRef = useRef<HTMLElement | null>(null)
+  const itemEntryRef = useRef<HTMLFieldSetElement | null>(null)
   const cartRef = useRef<HTMLHeadingElement | null>(null)
   const saleRegionRef = useRef<HTMLDivElement>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -607,9 +613,32 @@ export function SellWorkspace({
     { lines, partyId, discount }
   )
 
+  const heldGuard = useRef(false)
+  const postingGuard = useRef(false)
+  const held = useHeldCart((guarded) => {
+    heldGuard.current = guarded
+    onGuardChange?.(guarded || postingGuard.current)
+  })
+  const [heldListOpen, setHeldListOpen] = useState(false)
+  const [resumeRequest, setResumeRequest] = useState<string | null>(null)
+  const [resumePending, setResumePending] = useState(false)
+  const [resumedTillNeedsSelection, setResumedTillNeedsSelection] =
+    useState(false)
+  const resumeInFlight = useRef(false)
+  const [resumeError, setResumeError] = useState<unknown>(null)
+  const [heldPostingConflict, setHeldPostingConflict] = useState(false)
+  const heldPages = useHeldCartPages(open)
+  const heldCount = heldPages.data?.pages.reduce(
+    (count, page) => count + (page.items?.length ?? 0),
+    0
+  )
   const salePosting = useSalePosting({
-    onGuardChange,
+    onGuardChange: (guarded) => {
+      postingGuard.current = guarded
+      onGuardChange?.(guarded || heldGuard.current)
+    },
     onRejected: (error) => {
+      if (heldCartConflict(error)) setHeldPostingConflict(true)
       void transactionDate.refresh()
       if (isStalePromotionPreview(error)) {
         setPromotionReviewRequired(true)
@@ -848,6 +877,9 @@ export function SellWorkspace({
         creditOverrideReason,
         lines,
         settlements,
+        heldCartLink: held.active
+          ? { id: held.active.id, version: held.active.version }
+          : null,
       })
       const review = saleReviewItems(command, {
         reviewDate: transactionDate.reviewDate,
@@ -979,6 +1011,9 @@ export function SellWorkspace({
   )
 
   const checkoutPending =
+    held.pending ||
+    held.uncertain ||
+    resumePending ||
     salePosting.isPending ||
     uncertain ||
     pendingPartyId !== null ||
@@ -986,13 +1021,14 @@ export function SellWorkspace({
     accessoryAddPending ||
     serviceAddPending ||
     cartEditPending
-  const { markTouched: markPeriodTouched } = useDefaultPeriod({
-    periods: periods.data,
-    effectiveDate: transactionDate.state.effectiveDate,
-    value: periodId,
-    onChange: setPeriodId,
-    locked: checkoutPending || !open,
-  })
+  const { markTouched: markPeriodTouched, reset: resetPeriodChoice } =
+    useDefaultPeriod({
+      periods: periods.data,
+      effectiveDate: transactionDate.state.effectiveDate,
+      value: periodId,
+      onChange: setPeriodId,
+      locked: checkoutPending || !open,
+    })
   const loading =
     periods.isPending ||
     parties.isPending ||
@@ -1031,6 +1067,14 @@ export function SellWorkspace({
   const zeroNet = draftNet === "0.00"
   const hasOnAccount = Boolean(postingSettlement.on_account.trim())
   const canPost =
+    !heldPostingConflict &&
+    !held.reloadRequired &&
+    (!resumedTillNeedsSelection ||
+      !postingSettlement.cash.trim() ||
+      (cash.data ?? []).some(
+        (session) =>
+          session.id === settlement.cash_session_id && session.status === "open"
+      )) &&
     (checkoutStep !== 1 || paymentForReview !== null) &&
     saleCanPost({
       transactionDateCanPost: transactionDate.canPost,
@@ -1077,8 +1121,12 @@ export function SellWorkspace({
     setCashReceived("")
   }
 
-  function continueToReview() {
+  async function continueToReview() {
     if (!canPost || checkoutPending || !paymentForReview) return
+    if (held.active) {
+      const saved = await held.save(currentHeldContent(paymentForReview))
+      if (!saved) return
+    }
     applyNextPayment()
     setSettlement(paymentForReview)
     setNextPaymentAmount(null)
@@ -1108,11 +1156,21 @@ export function SellWorkspace({
     },
     onCustomer: () => focusPaymentField("sell-customer"),
     onDiscount: () => focusPaymentField("discount"),
+    onHold: () => {
+      if (!heldListOpen && checkoutStep < 2 && lines.length) void holdSale()
+    },
     onHelp: () => setShortcutsOpen(true),
   })
 
   function changeOpen(next: boolean) {
-    if (!next && (checkoutPending || salePosting.isRetained())) return
+    if (
+      !next &&
+      (checkoutPending ||
+        salePosting.isRetained() ||
+        held.isRetained() ||
+        resumeInFlight.current)
+    )
+      return
     if (!next) setCheckoutStep(0)
     onOpenChange(next)
   }
@@ -1283,6 +1341,130 @@ export function SellWorkspace({
     </Popover>
   )
 
+  function currentHeldContent(
+    tender: SettlementDraft = settlement,
+    includeNext = false
+  ) {
+    return heldCartContent({
+      lines,
+      partyId,
+      memo,
+      discount,
+      manualDiscountReason,
+      warrantyId,
+      settlement: tender,
+      ...(includeNext && checkoutStep === 1
+        ? { plannedMethod: paymentMethod, plannedAmount: nextAmount }
+        : {}),
+    })
+  }
+  function heldActionsLocked() {
+    return (
+      salePosting.isRetained() ||
+      held.isRetained() ||
+      resumeInFlight.current ||
+      checkoutPending
+    )
+  }
+  async function holdSale() {
+    if (
+      salePosting.isRetained() ||
+      resumeInFlight.current ||
+      held.pending ||
+      (!held.uncertain && checkoutPending) ||
+      !lines.length ||
+      held.reloadRequired
+    )
+      return
+    const saved = await held.save(currentHeldContent(settlement, true))
+    if (!saved) return
+    toast.success("Sale held", {
+      action: {
+        label: "New sale",
+        onClick: () => document.getElementById("imei-lookup")?.focus(),
+      },
+    })
+    onStartAnother()
+  }
+  async function loadHeldSale(id: string) {
+    if (heldActionsLocked()) return
+    const epoch = sessionRuntime.getSnapshot().epoch
+    resumeInFlight.current = true
+    heldGuard.current = true
+    onGuardChange?.(true)
+    setResumePending(true)
+    setResumeError(null)
+    try {
+      const cart = await fetchPosHeldCart(id)
+      if (cart.status !== "open")
+        throw new Error(
+          cart.status === "consumed"
+            ? `This held sale was already completed${cart.consumed_document_number ? ` as ${cart.consumed_document_number}` : ""}. Reload held sales.`
+            : "This held sale was discarded. Reload held sales."
+        )
+      const restored = await resumeHeldCart(cart, queryClient)
+      if (sessionRuntime.getSnapshot().epoch !== epoch) return
+      customerChangeSequence.current += 1
+      invalidateUnaddedItemDrafts()
+      setLines(restored.lines)
+      setSettlement(restored.settlement)
+      setPaymentMethod(restored.nextMethod)
+      setResumedTillNeedsSelection(restored.tillNeedsSelection)
+      setAppliedPayments(restored.payments)
+      appliedPaymentSequence.current = restored.payments.length
+      setPartyId(cart.content.party_id ?? "")
+      setDiscount(cart.content.discount_amount ?? "0.00")
+      setManualDiscountReason(cart.content.manual_discount_reason ?? "")
+      setWarrantyId(cart.content.warranty_policy_id ?? "")
+      setMemo(cart.content.memo ?? "")
+      setCreditOverrideReason("")
+      setCashReceived("")
+      setNextPaymentAmount(null)
+      setPeriodId("")
+      resetPeriodChoice()
+      transactionDate.reset()
+      setPromotionReviewRequired(false)
+      setHeldPostingConflict(false)
+      held.adopt(cart)
+      setHeldListOpen(false)
+      setCheckoutStep(0)
+      toast.success("Held sale resumed", {
+        description: "Review items and payment before completing the sale.",
+      })
+    } catch (error) {
+      if (sessionRuntime.getSnapshot().epoch === epoch) setResumeError(error)
+    } finally {
+      resumeInFlight.current = false
+      if (sessionRuntime.getSnapshot().epoch === epoch) {
+        setResumePending(false)
+        heldGuard.current = held.isRetained()
+        onGuardChange?.(postingGuard.current || heldGuard.current)
+      }
+    }
+  }
+  function requestResume(id: string) {
+    if (heldActionsLocked()) return
+    if (lines.length) setResumeRequest(id)
+    else void loadHeldSale(id)
+  }
+  const holdAction =
+    lines.length && checkoutStep < 2 ? (
+      <Button
+        type="button"
+        variant="outline"
+        disabled={
+          held.pending ||
+          resumePending ||
+          salePosting.isRetained() ||
+          (!held.uncertain && checkoutPending) ||
+          held.reloadRequired
+        }
+        onClick={() => void holdSale()}
+      >
+        {held.pending ? <Spinner data-icon="inline-start" /> : null}
+        {held.uncertain ? "Retry hold" : "Hold"}
+      </Button>
+    ) : null
   const checkoutFooter =
     checkoutStep === 0 ? (
       <div className="flex w-full flex-col gap-2">
@@ -1302,7 +1484,8 @@ export function SellWorkspace({
             {draftGross ? <MoneyText value={draftGross} /> : "—"}
           </strong>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {holdAction}
           <Button
             type="button"
             className="min-w-0 flex-1"
@@ -1336,7 +1519,8 @@ export function SellWorkspace({
         </div>
       </div>
     ) : checkoutStep === 1 ? (
-      <div className="flex w-full items-center justify-between gap-3">
+      <div className="flex w-full flex-wrap items-center justify-between gap-3">
+        {holdAction}
         <Button
           type="button"
           variant="outline"
@@ -1348,7 +1532,7 @@ export function SellWorkspace({
         <Button
           type="button"
           disabled={!canPost || checkoutPending}
-          onClick={continueToReview}
+          onClick={() => void continueToReview()}
         >
           Continue to review
         </Button>
@@ -1466,8 +1650,96 @@ export function SellWorkspace({
     </Button>
   )
 
+  const resumeConfirmation = (
+    <AlertDialog
+      open={resumeRequest !== null}
+      onOpenChange={(next) => {
+        if (!next) setResumeRequest(null)
+      }}
+    >
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Replace the current sale?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The current local items and payment details will be replaced by the
+            saved held sale. Nothing will be posted.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep current sale</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={checkoutPending}
+            onClick={() => {
+              const id = resumeRequest
+              setResumeRequest(null)
+              if (id) void loadHeldSale(id)
+            }}
+          >
+            Replace and resume
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+  if (heldListOpen)
+    return (
+      <>
+        <FormSheet
+          open={open}
+          onOpenChange={changeOpen}
+          title="Held sales"
+          presentation="sale"
+          size="xl"
+          pending={checkoutPending}
+          returnFocusRef={returnFocusRef}
+          footer={
+            <Button
+              variant="outline"
+              disabled={checkoutPending}
+              onClick={() => setHeldListOpen(false)}
+            >
+              Back to sale
+            </Button>
+          }
+        >
+          {resumeError ? (
+            <>
+              <ErrorAlert error={resumeError} />
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setResumeError(null)
+                  void heldPages.refetch()
+                }}
+              >
+                Reload held sales
+              </Button>
+            </>
+          ) : null}
+          {resumePending ? (
+            <p role="status" className="flex items-center gap-2">
+              <Spinner />
+              Opening held sale…
+            </p>
+          ) : null}
+          <HeldCartsList
+            booksRole={canOverridePrice}
+            locked={checkoutPending}
+            isLocked={heldActionsLocked}
+            onResume={requestResume}
+            activeId={held.active?.id}
+            activeVersion={held.active?.version}
+            onDiscarded={(id) => {
+              if (id === held.active?.id) onStartAnother()
+            }}
+          />
+        </FormSheet>
+        {resumeConfirmation}
+      </>
+    )
   return (
     <>
+      {resumeConfirmation}
       <FormSheet
         open={open}
         onOpenChange={changeOpen}
@@ -1519,8 +1791,45 @@ export function SellWorkspace({
               </AlertDescription>
             </Alert>
           ) : null}
+          {held.error || heldPostingConflict || resumeError ? (
+            <Alert variant="warning" layout="stacked" className="col-span-full">
+              <AlertTitle>
+                {heldPostingConflict || heldCartConflict(held.error)
+                  ? "This held sale changed or is no longer open."
+                  : held.uncertain
+                    ? "Hold outcome unknown"
+                    : "Held sale needs attention"}
+              </AlertTitle>
+              <AlertDescription>
+                {held.uncertain
+                  ? "Your cart stays here. Retry hold to confirm the same saved sale."
+                  : held.reloadRequired
+                    ? "Your local changes are still here. Reload the saved sale before reviewing payment."
+                    : resumeError instanceof Error
+                      ? resumeError.message
+                      : held.error instanceof Error
+                        ? held.error.message
+                        : "Reload the saved sale before continuing."}
+              </AlertDescription>
+              {held.active && (held.reloadRequired || heldPostingConflict) ? (
+                <Button
+                  variant="outline"
+                  disabled={checkoutPending}
+                  onClick={() => requestResume(held.active!.id)}
+                >
+                  Reload
+                </Button>
+              ) : null}
+            </Alert>
+          ) : null}
+          {held.active && checkoutStep === 1 ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Resumed sale — review payment and till before continuing.
+            </p>
+          ) : null}
           {checkoutStep === 0 ? (
-            <section
+            <fieldset
+              disabled={held.pending || held.uncertain || resumePending}
               ref={itemEntryRef}
               aria-label="Add sale items"
               className="flex min-w-0 flex-col gap-4"
@@ -1531,7 +1840,7 @@ export function SellWorkspace({
                 variant="plain"
                 className="w-full min-w-0"
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <h2
                       id="sell-add-heading"
@@ -1541,7 +1850,18 @@ export function SellWorkspace({
                     </h2>
                     {policyHelp}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={checkoutPending}
+                      onClick={() => setHeldListOpen(true)}
+                    >
+                      Held
+                      {heldCount !== undefined
+                        ? ` (${heldCount}${heldPages.hasNextPage ? "+" : ""})`
+                        : ""}
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"
@@ -2100,7 +2420,7 @@ export function SellWorkspace({
                   </TabsContent>
                 </Tabs>
               </RecordPanel>
-            </section>
+            </fieldset>
           ) : null}
           {identifierScannerOpen ? (
             <IdentifierCameraScanner
@@ -2318,7 +2638,24 @@ export function SellWorkspace({
                     />
                   </Field>
                 </FieldGroup>
-                {openSession ? (
+                {resumedTillNeedsSelection &&
+                postingSettlement.cash.trim() &&
+                !settlement.cash_session_id ? (
+                  <Alert variant="warning">
+                    <AlertTitle>Choose an open till</AlertTitle>
+                    <AlertDescription>
+                      The saved till is closed or unavailable. Select Cash and
+                      choose an open till, or replace the cash payment.
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+                {resumedTillNeedsSelection && postingSettlement.cash.trim() ? (
+                  <p className="text-sm text-foreground/80">
+                    {openSession
+                      ? "Cash will be recorded in the open till you select."
+                      : "No open till. Replace the cash payment to continue."}
+                  </p>
+                ) : openSession ? (
                   <p className="text-sm text-foreground/80">
                     Cash will be recorded in the selected till, or the first
                     open till if none is chosen.
@@ -2353,6 +2690,10 @@ export function SellWorkspace({
                     received={cashReceived}
                     onReceivedChange={setCashReceived}
                     sessions={cash.data ?? []}
+                    requireTillSelection={
+                      resumedTillNeedsSelection &&
+                      Boolean(postingSettlement.cash.trim())
+                    }
                   />
                 ) : null}
               </section>
@@ -2469,7 +2810,10 @@ export function SellWorkspace({
                     ) : undefined
                   }
                 />
-                {!uncertain && !promotionReviewRequired && salePosting.error ? (
+                {!uncertain &&
+                !promotionReviewRequired &&
+                !heldPostingConflict &&
+                salePosting.error ? (
                   <ErrorAlert error={salePosting.error} />
                 ) : null}
                 <p className="text-xs text-muted-foreground">
@@ -2495,6 +2839,7 @@ export function SellWorkspace({
               ["Enter", "Complete a reviewed sale"],
               ["C", "Focus customer"],
               ["D", "Focus discount"],
+              ["H", "Hold sale"],
               ["N", "New sale (outside this panel)"],
             ].map(([key, label]) => (
               <li
@@ -2530,7 +2875,12 @@ export function SellWorkspace({
               disabled={checkoutPending}
               onClick={() => {
                 setDiscardOpen(false)
-                if (salePosting.isRetained()) return
+                if (
+                  salePosting.isRetained() ||
+                  held.isRetained() ||
+                  resumeInFlight.current
+                )
+                  return
                 onStartAnother()
               }}
             >

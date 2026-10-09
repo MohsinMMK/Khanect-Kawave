@@ -206,6 +206,26 @@ describe("useSalePosting", () => {
     expect(callbacks.onRejected).not.toHaveBeenCalled()
   })
 
+  it.each(["pos_held_cart_changed", "pos_held_cart_closed"])(
+    "ends an uncertain attempt on a later %s conflict so the cart can reload",
+    async (code) => {
+      const conflict = new ApiRequestError("Held cart", 409, code)
+      vi.mocked(postSale)
+        .mockRejectedValueOnce(new TypeError("network"))
+        .mockRejectedValueOnce(conflict)
+      const { callbacks, hook } = renderPosting()
+      act(() => hook.result.current.submit(() => ({ command, review: [] })))
+      await waitFor(() => expect(hook.result.current.uncertain).toBe(true))
+      act(() => hook.result.current.submit(() => null))
+      await waitFor(() =>
+        expect(callbacks.onRejected).toHaveBeenCalledWith(conflict)
+      )
+      expect(vi.mocked(postSale).mock.calls[1][0]).toBe(command)
+      expect(hook.result.current.uncertain).toBe(false)
+      expect(hook.result.current.isRetained()).toBe(false)
+    }
+  )
+
   it("does not dispatch when preparation is cancelled", () => {
     const { hook } = renderPosting()
     act(() => hook.result.current.submit(() => null))

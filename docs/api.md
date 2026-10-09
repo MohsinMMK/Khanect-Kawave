@@ -418,6 +418,41 @@ Validation is syntax only: ids are non-empty, money/quantity strings parse, memo
 
 `InvoiceDraftView`: `id, status (open|consumed|discarded), version, party_id, party_name (current), content, line_count, estimated_gross (sum of complete lines before discount, null while any line is incomplete), created_by_user_id, created_by_name, updated_by_user_id, created_at, updated_at, consumed_document_id, consumed_document_number, consumed_at, discarded_at`. `InvoiceDraftSummary`: `id, status, version, party_id, party_name, customer_reference, line_count, estimated_gross, created_by_user_id, created_by_name, created_at, updated_at`. Continue a page with the returned cursor and unchanged filters.
 
+### POS held carts
+
+Server-saved Sell working state in `pos_held_carts` (0082), separate from invoice drafts and legacy `sales_work.held_cart`. Authenticated staff use their tenant pool; reads require `SalesDocumentRead`, writes require `SalesDocumentWrite`. Cashiers access their own carts; owner/accountant access all. Missing and out-of-scope IDs return `404`. Holding, editing, fetching/resuming and discarding have no stock, ledger, receivable, settlement or reservation effect. Only create/discard/consume are audited, with metadata and no tender contents.
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| POST | `/api/pos-held-carts` | `{idempotency_key, content}` → `201 PosHeldCartView`; same creator/key/canonical creation content returns the current View even after edits/closure; changed creation content → `409 idempotency_mismatch` |
+| GET | `/api/pos-held-carts/page?mine=&search=&cursor=&limit=` | `{items: PosHeldCartSummary[], next_cursor}`; open only; default 50, range 1–100; `mine=true` narrows owner/accountant scope; literal customer/creator search applies before paging |
+| GET | `/api/pos-held-carts/{id}` | `200 PosHeldCartView`, including closed states |
+| PUT | `/api/pos-held-carts/{id}` | `{expected_version, content}` → `200 PosHeldCartView`, version +1; stale CAS → `409 pos_held_cart_changed`; closed → `409 pos_held_cart_closed` |
+| DELETE | `/api/pos-held-carts/{id}?expected_version=` | Soft discard → `204`; repeating discard → `204` without another version/audit; consumed → `409 pos_held_cart_closed` |
+
+Strict versioned content (unknown fields rejected at every level):
+
+```json
+{
+  "schema_version": 1, "party_id": "…", "memo": "internal",
+  "discount_amount": "5.00", "manual_discount_reason": null,
+  "warranty_policy_id": null,
+  "lines": [{"client_line_id": "l1", "kind": "accessory", "variant_id": "…",
+             "quantity": "2", "unit_price": "100.00", "pack_version_id": "…",
+             "discount_percent": "10"}],
+  "tender_intent": [{"method": "cash", "amount": "50.00", "cash_session_id": "…"},
+                    {"method": "card_terminal", "amount": null, "terminal_reference": "REF-1"}]
+}
+```
+
+Require schema version 1 and 1–200 lines. Each line requires a unique nonempty `client_line_id` (≤64 bytes), kind (`device|accessory|service`) and saved decimal-string `unit_price`. Optional IDs are nonempty and ≤128 bytes; device lines retain device/variant IDs, accessory lines variant/pack IDs, service lines service IDs. Missing item IDs remain editable; unavailable IDs are preserved for client rehydration/correction. Money is nonnegative with ≤2 decimals; optional quantity is nonnegative with ≤4 decimals; line discount amount/percent are mutually exclusive and percent is ≤100. Memo and manual-discount reason are ≤500 characters (memo allows newlines). Content is ≤256 KiB. Estimated gross uses complete lines before discounts, null while an item/quantity is missing; overflow or estimates beyond `NUMERIC(20,2)` return `400 pos_held_cart_amount_too_large`. Validation is syntax only, without stock/price/catalog locks; a supplied party must exist.
+
+Tender intent is optional and may be incomplete or unbalanced: at most one entry each for `cash`, `card_terminal`, `bank_transfer`, `on_account`; planned amounts may be absent/null or nonnegative money strings. `terminal_reference` is card-only, ≤80 bytes without control characters; `cash_session_id` is cash-only. Intent proves no payment. Never persist PAN, payment credentials, cash received/change, credit authorization, promotion tokens, accounting period, transaction date/backdate reason or location. On resume the client must refresh item labels/serials, pack conversion and price-confirmation flags and review payment; retain a saved till only after checking that it is currently open and permitted, otherwise require selection. Hold does not validate a till or reserve any resource.
+
+`PosHeldCartView` uses the same fields as `InvoiceDraftView`, with the content above. `PosHeldCartSummary`: `id,status,version,party_id,party_name,line_count,estimated_gross,created_by_user_id,created_by_name,created_at,updated_at`. Paging uses descending `(updated_at,id)` cursors and `limit+1`; continue with unchanged filters and reset the cursor when filters change. Invalid JSON/content/query input returns `400`; expected versions must be positive.
+
+**Completion through `POST /api/sales`:** top-level `held_cart_id` and `held_cart_version` are both present or both absent (nonempty bounded ID and positive integer), and mutually exclusive with `draft_id`/`draft_version`; invalid linkage is `400 pos_held_cart_link_invalid`. Link fields join the idempotency hash only when present, preserving existing unlinked hashes. In one transaction: idempotency lock/replay, visible open cart `FOR UPDATE` and version check, all existing date/period/price/promotion/credit/stock/tender validation, exactly one consume CAS with document/actor/time and audit, then commit. Any failure rolls back everything and leaves the cart open. Exact replay returns the original document before cart-state checks and does not consume again; another command receives `409 pos_held_cart_closed`. Submitted sale content remains authoritative. Resume alone does not consume; GET after an uncertain post exposes the consumed invoice. Legacy sales-work carts retain their existing rows, authorization, APIs and lifecycle without conversion or consumption changes.
+
 ### Returns
 
 `POST /api/sales/returns` — original sale id, devices/accessories/services from that invoice only. Quantity and invoice remaining gross are capped. Accessory precision comes from original immutable identity; legacy missing/null precision does not acquire later whole-stock restrictions. Duplicate `device_id` / `variant_id` / `service_id` in one request is `validation_failed`. Returned net is cumulative rounded entitlement minus prior entitlement so partial discounted returns cannot exceed original net. On-account settlement cannot exceed remaining open AR on the original sale (`conflict`); remainder must be cash/card refund tender. Device status becomes `return_hold` (not available). Inventory/COGS reverse at **original line cost**. Hold is not a write-off.

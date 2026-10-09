@@ -58,6 +58,8 @@ mod live_tests_party_lifecycle;
 #[cfg(test)]
 mod live_tests_phase4_posting_transfers;
 #[cfg(test)]
+mod live_tests_pos_held_carts;
+#[cfg(test)]
 mod live_tests_pricing;
 #[cfg(test)]
 mod live_tests_readiness;

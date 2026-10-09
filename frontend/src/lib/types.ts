@@ -1814,3 +1814,58 @@ export type PublicInvoice = {
   link_expires_at: string
   pdf: { template: "simple" | "detailed"; paper: "a4" | "a5" | "thermal" }
 }
+
+/** Non-posting Sell working state. No received cash or posting authority. */
+export type PosHeldCartLine = {
+  client_line_id: string
+  kind: "device" | "accessory" | "service"
+  device_id?: string | null
+  variant_id?: string | null
+  service_id?: string | null
+  quantity?: string | null
+  unit_price: string
+  pack_version_id?: string | null
+  discount_amount?: string | null
+  discount_percent?: string | null
+}
+export type PosHeldTenderIntent = {
+  method: "cash" | "card_terminal" | "bank_transfer" | "on_account"
+  amount?: string | null
+  terminal_reference?: string | null
+  cash_session_id?: string | null
+}
+export type PosHeldCartContent = {
+  schema_version: 1
+  party_id: string | null
+  memo: string | null
+  discount_amount: string | null
+  manual_discount_reason: string | null
+  warranty_policy_id: string | null
+  lines: PosHeldCartLine[]
+  tender_intent?: PosHeldTenderIntent[] | null
+}
+export type PosHeldCartSummary = {
+  id: string
+  status: "open" | "consumed" | "discarded"
+  version: number
+  party_id: string | null
+  party_name: string | null
+  line_count: number
+  estimated_gross: string | null
+  created_by_user_id: string
+  created_by_name: string
+  created_at: string
+  updated_at: string
+}
+export type PosHeldCartView = PosHeldCartSummary & {
+  content: PosHeldCartContent
+  updated_by_user_id: string
+  consumed_document_id: string | null
+  consumed_document_number: string | null
+  consumed_at: string | null
+  discarded_at: string | null
+}
+export type PosHeldCartPage = {
+  items: PosHeldCartSummary[]
+  next_cursor: string | null
+}

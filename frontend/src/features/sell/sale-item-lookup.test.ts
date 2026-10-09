@@ -420,6 +420,43 @@ describe("line edits", () => {
     ).resolves.toEqual({ ok: false, message: "Pack retired" })
   })
 
+  it("clears only held conversion attention after a successful pack quantity correction", async () => {
+    vi.mocked(validateCatalogConversion).mockResolvedValue({
+      pack_version_id: "pack-1",
+      transaction_quantity: "2",
+      stock_quantity: "24",
+      stock_precision_class: "whole",
+    })
+    const result = await editAccessoryLine({
+      line: {
+        ...accessoryLine,
+        pack_version_id: "pack-1",
+        attention: "Invalid held quantity",
+        held_conversion_attention: true,
+      },
+      quantity: "2",
+      unitPrice: "10",
+      customerId: "",
+      canOverridePrice: false,
+    })
+    expect(result).toMatchObject({
+      ok: true,
+      patch: { attention: null, held_conversion_attention: false },
+    })
+    const unavailable = await editAccessoryLine({
+      line: {
+        ...accessoryLine,
+        pack_version_id: "pack-1",
+        attention: "Item inactive",
+      },
+      quantity: "2",
+      unitPrice: "10",
+      customerId: "",
+      canOverridePrice: false,
+    })
+    expect(unavailable.ok && unavailable.patch).not.toHaveProperty("attention")
+  })
+
   it("returns a price patch for device and service edits", async () => {
     vi.mocked(resolvePrice).mockResolvedValue(saved("20.00"))
     await expect(

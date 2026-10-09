@@ -33,8 +33,10 @@ export type CartLineDiscount = {
   discount_percent?: string
 }
 
-export type CartLine = CartLineDiscount &
-  (
+export type CartLine = CartLineDiscount & {
+  attention?: string | null
+  held_conversion_attention?: boolean
+} & (
     | {
         key: string
         kind: "device"
@@ -298,6 +300,11 @@ export const SellCart = memo(function SellCart({
               <p className="text-sm font-semibold break-words sm:text-base">
                 {line.label}
               </p>
+              {line.attention ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {line.attention}
+                </p>
+              ) : null}
               {line.kind === "device" ? (
                 <p
                   className="mt-1 text-xs break-all text-foreground/70"
