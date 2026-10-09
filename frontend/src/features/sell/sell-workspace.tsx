@@ -74,7 +74,6 @@ import {
 } from "@/components/ui/popover"
 import { PostingReview } from "@/components/posting-review"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
-import { SettlementFields } from "@/components/settlement-fields"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -104,7 +103,13 @@ import {
   readKeyboardWedgeConfig,
   shouldSubmitKeyboardWedge,
 } from "@/lib/keyboard-wedge"
-import { moneyEqual } from "@/lib/money"
+import {
+  moneyAtLeast,
+  moneyEqual,
+  moneyPositive,
+  parseStaffMoney,
+  subMoney,
+} from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -154,7 +159,17 @@ import {
 } from "./sale-lines"
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
 import { DeviceSalePreview } from "./device-sale-preview"
-import { QuickPartySheet } from "@/features/parties/quick-party-sheet"
+import { CustomerCombobox } from "@/features/parties/customer-combobox"
+import { Kbd, KbdGroup } from "@/components/ui/kbd"
+import { SaleCustomerBalance } from "./sale-customer-balance"
+import { SalePaymentFields } from "./sale-payment-fields"
+import {
+  applySalePayment,
+  remainingSaleBalance,
+  type SalePaymentMethod,
+  type SaleAppliedPayment,
+} from "./sale-payments"
+import { useSaleShortcuts } from "./use-sale-shortcuts"
 
 export function SellWorkspace({
   open,
@@ -181,7 +196,18 @@ export function SellWorkspace({
   const [postedSale, setPostedSale] = useState<DocumentView | null>(null)
   const itemEntryRef = useRef<HTMLElement | null>(null)
   const cartRef = useRef<HTMLHeadingElement | null>(null)
-  const [quickCustomerOpen, setQuickCustomerOpen] = useState(false)
+  const saleRegionRef = useRef<HTMLDivElement>(null)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [shortcutFocus, setShortcutFocus] = useState<string | null>(null)
+  const [paymentMethod, setPaymentMethod] = useState<SalePaymentMethod>("cash")
+  const [nextPaymentAmount, setNextPaymentAmount] = useState<string | null>(
+    null
+  )
+  const [cashReceived, setCashReceived] = useState("")
+  const [appliedPayments, setAppliedPayments] = useState<SaleAppliedPayment[]>(
+    []
+  )
+  const appliedPaymentSequence = useRef(0)
   const [cartEditPending, setCartEditPending] = useState(false)
   const handleCartEditPending = useCallback(
     (pending: boolean) => setCartEditPending(pending),
@@ -789,7 +815,7 @@ export function SellWorkspace({
     salePosting.submit(() => {
       if (!canPost) {
         toast.error(
-          "Complete required period, cart, tender match, and customer for on-account sale"
+          "Choose a period, add items, match the payment to the total, and choose a customer for an on-account sale"
         )
         return null
       }
@@ -975,6 +1001,116 @@ export function SellWorkspace({
     cash.isPending ||
     settings.isPending
 
+  const remainingBalance = remainingSaleBalance(draftNet, settlement)
+  const nextAmount =
+    nextPaymentAmount ??
+    (remainingBalance && moneyPositive(remainingBalance)
+      ? remainingBalance
+      : "0.00")
+  const nextSettlement = applySalePayment(settlement, paymentMethod, nextAmount)
+  const canApplyPayment = Boolean(
+    nextSettlement &&
+    remainingBalance &&
+    moneyAtLeast(remainingBalance, nextAmount) &&
+    (paymentMethod !== "card" || settlement.terminal_reference.trim()) &&
+    (paymentMethod !== "cash" ||
+      !cashReceived.trim() ||
+      moneyAtLeast(cashReceived, nextAmount))
+  )
+  const paymentForReview =
+    draftNet === "0.00"
+      ? settlement
+      : canApplyPayment
+        ? nextSettlement!
+        : !nextAmount.trim() || moneyEqual(nextAmount, "0.00")
+          ? settlement
+          : null
+  const postingSettlement =
+    checkoutStep === 1 && paymentForReview ? paymentForReview : settlement
+  const tenderTotal = settlementsDraftTotal(postingSettlement, true)
+  const zeroNet = draftNet === "0.00"
+  const hasOnAccount = Boolean(postingSettlement.on_account.trim())
+  const canPost =
+    (checkoutStep !== 1 || paymentForReview !== null) &&
+    saleCanPost({
+      transactionDateCanPost: transactionDate.canPost,
+      periodId,
+      lines,
+      draftNet,
+      cartSettled,
+      promotionToken: promotionPreview.data?.token,
+      promotionPending: promotionPreview.isPending,
+      promotionError: promotionPreview.isError,
+      promotionReviewRequired,
+      settlement: postingSettlement,
+      tenderTotal,
+      partyId,
+      pendingPartyId,
+    })
+
+  function applyNextPayment() {
+    if (!canApplyPayment || !nextSettlement) return
+    const payment: SaleAppliedPayment = {
+      id: ++appliedPaymentSequence.current,
+      method: paymentMethod,
+      amount: parseStaffMoney(nextAmount)!,
+    }
+    setAppliedPayments((current) => [...current, payment])
+    setSettlement(nextSettlement)
+    setNextPaymentAmount(null)
+    setCashReceived("")
+  }
+
+  function removePayment(payment: SaleAppliedPayment) {
+    const amount = subMoney(
+      settlement[payment.method] || "0.00",
+      payment.amount
+    )
+    setSettlement({
+      ...settlement,
+      [payment.method]: amount === "0.00" ? "" : amount,
+    })
+    setAppliedPayments((current) =>
+      current.filter((entry) => entry.id !== payment.id)
+    )
+    setNextPaymentAmount(null)
+    setCashReceived("")
+  }
+
+  function continueToReview() {
+    if (!canPost || checkoutPending || !paymentForReview) return
+    applyNextPayment()
+    setSettlement(paymentForReview)
+    setNextPaymentAmount(null)
+    setCashReceived("")
+    setCheckoutStep(2)
+  }
+  function focusPaymentField(id: string) {
+    setCheckoutStep(1)
+    setShortcutFocus(id)
+  }
+  useEffect(() => {
+    if (!shortcutFocus || checkoutStep !== 1 || !open) return
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(shortcutFocus)?.focus({ preventScroll: true })
+      setShortcutFocus(null)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [shortcutFocus, checkoutStep, open])
+  useSaleShortcuts({
+    region: saleRegionRef,
+    enabled: open && !loading && !postedSale && !checkoutPending,
+    onPay: () => {
+      if (lines.length > 0 && draftGross) setCheckoutStep(1)
+    },
+    onComplete: () => {
+      if (checkoutStep === 2 && canPost) submitSale()
+    },
+    onCustomer: () => focusPaymentField("sell-customer"),
+    onDiscount: () => focusPaymentField("discount"),
+    onHelp: () => setShortcutsOpen(true),
+  })
+
   function changeOpen(next: boolean) {
     if (!next && (checkoutPending || salePosting.isRetained())) return
     if (!next) setCheckoutStep(0)
@@ -1085,7 +1221,7 @@ export function SellWorkspace({
       <ErrorAlert
         error={loadError}
         title="Sell status unavailable"
-        recovery="Required sell status unavailable. Retry; draft is preserved."
+        recovery="Sale details could not load. Try again; your draft is kept."
         onRetry={() =>
           void Promise.all([
             periods.refetch(),
@@ -1108,25 +1244,6 @@ export function SellWorkspace({
     )
   }
 
-  const tenderTotal = settlementsDraftTotal(settlement, true)
-  const zeroNet = draftNet === "0.00"
-  const hasOnAccount = Boolean(settlement.on_account.trim())
-  const canPost = saleCanPost({
-    transactionDateCanPost: transactionDate.canPost,
-    periodId,
-    lines,
-    draftNet,
-    cartSettled,
-    promotionToken: promotionPreview.data?.token,
-    promotionPending: promotionPreview.isPending,
-    promotionError: promotionPreview.isError,
-    promotionReviewRequired,
-    settlement,
-    tenderTotal,
-    partyId,
-    pendingPartyId,
-  })
-  const taxStatus = settings.data?.tax_status ?? "not_configured"
   const cartReady = Boolean(lines.length > 0 && draftGross)
   const checkoutTitles = ["New sale", "Payment details", "Review sale"]
   const checkoutTitle = checkoutTitles[checkoutStep] ?? "New sale"
@@ -1154,16 +1271,13 @@ export function SellWorkspace({
       <PopoverContent align="start">
         <PopoverHeader>
           <PopoverTitle>Sale policies</PopoverTitle>
-          <PopoverDescription>
-            Tax {taxStatus.replaceAll("_", " ")}
-          </PopoverDescription>
+          <PopoverDescription>Tax information</PopoverDescription>
         </PopoverHeader>
         <p>
           {settings.data?.tax_applied
             ? "Tax follows the shop configuration."
             : "No tax is currently applied."}{" "}
-          Warranty terms are saved with the device on sale. Accessory moving
-          average is provisional.
+          Warranty terms are saved with the device when the sale is completed.
         </p>
       </PopoverContent>
     </Popover>
@@ -1234,7 +1348,7 @@ export function SellWorkspace({
         <Button
           type="button"
           disabled={!canPost || checkoutPending}
-          onClick={() => setCheckoutStep(2)}
+          onClick={continueToReview}
         >
           Continue to review
         </Button>
@@ -1263,7 +1377,7 @@ export function SellWorkspace({
               Posting…
             </>
           ) : uncertain ? (
-            "Retry same sale"
+            "Retry this sale"
           ) : (
             "Post sale"
           )}
@@ -1369,25 +1483,18 @@ export function SellWorkspace({
         returnFocusRef={returnFocusRef}
       >
         <div
+          ref={saleRegionRef}
           className={cn(
             "grid min-w-0 gap-6",
             checkoutStep === 0 && lines.length > 0 && "lg:grid-cols-2"
           )}
         >
-          <QuickPartySheet
-            open={quickCustomerOpen}
-            onOpenChange={setQuickCustomerOpen}
-            origin="sale"
-            kind="customer"
-            existingParties={parties.data ?? []}
-            onSelected={(createdPartyId) => changeCustomer(createdPartyId)}
-          />
           {promotionReviewRequired ? (
             <Alert className="lg:col-span-full">
               <AlertTitle>Promotion review changed</AlertTitle>
               <AlertDescription>
-                Server promotion changed. Review renewed amount and tender
-                before retrying.
+                The promotion changed. Check the updated total and payment
+                before completing the sale.
               </AlertDescription>
               <Button
                 type="button"
@@ -1407,10 +1514,8 @@ export function SellWorkspace({
             <Alert className="lg:col-span-full">
               <AlertTitle>Separate replacement sale</AlertTitle>
               <AlertDescription>
-                This sale was opened from document {initialReplacementFor}. Post
-                any return separately; this cart will create its own stock,
-                payment, and accounting record and does not net or reverse the
-                original.
+                This is a new replacement sale. Record any return separately;
+                completing this sale does not cancel the original.
               </AlertDescription>
             </Alert>
           ) : null}
@@ -1856,7 +1961,7 @@ export function SellWorkspace({
                                 )
                               }
                             >
-                              Retry saved price
+                              Reload saved price
                             </Button>
                           ) : null}
                         </div>
@@ -1986,7 +2091,7 @@ export function SellWorkspace({
                                 )
                               }
                             >
-                              Retry saved price
+                              Reload saved price
                             </Button>
                           ) : null}
                         </div>
@@ -2039,10 +2144,12 @@ export function SellWorkspace({
             {checkoutStep === 1 ? (
               <section className="flex flex-col gap-5">
                 <header className="flex flex-col gap-1">
-                  <h2 className="font-heading text-lg font-semibold">Tender</h2>
+                  <h2 className="font-heading text-lg font-semibold">
+                    Payment
+                  </h2>
                   <p className="text-sm text-muted-foreground">
-                    Settlements must equal gross minus discount. Card stores
-                    terminal reference only, never PAN.
+                    Payments must match the total after discounts. Card payments
+                    record a terminal reference; never enter a card number.
                   </p>
                 </header>
                 <div className="flex items-center justify-between gap-4 border-b pb-3 text-base font-medium">
@@ -2073,32 +2180,26 @@ export function SellWorkspace({
                       options={openPeriodOptions}
                     />
                   </Field>
-                  <Field>
-                    <FieldLabel htmlFor="sell-customer">Customer</FieldLabel>
-                    <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 flex-col gap-2">
+                    <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
                       <div className="min-w-0 flex-1">
-                        <AppSelect
+                        <CustomerCombobox
                           id="sell-customer"
-                          value={pendingPartyId ?? partyId}
-                          onChange={(value) => void changeCustomer(value)}
+                          value={(pendingPartyId ?? partyId) || null}
+                          onChange={(value) => void changeCustomer(value ?? "")}
                           placeholder="Optional unless on account"
-                          clearLabel="No customer"
-                          options={customerOptions}
-                          disabled={pendingPartyId !== null}
+                          parties={parties.data ?? []}
+                          disabled={pendingPartyId !== null || checkoutPending}
                         />
                       </div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setQuickCustomerOpen(true)}
-                      >
-                        Add customer
-                      </Button>
+                      <SaleCustomerBalance
+                        partyId={pendingPartyId ?? partyId}
+                      />
                     </div>
                     <FieldDescription>
                       {pendingPartyId !== null
                         ? "Refreshing customer pricing…"
-                        : "Changing the customer refreshes non-overridden cart prices. Manual fallbacks must be confirmed."}
+                        : "Changing the customer refreshes saved prices. Prices you changed stay and may need confirmation."}
                     </FieldDescription>
                     {lines.some((line) => line.price_needs_confirmation) ? (
                       <Alert
@@ -2108,8 +2209,9 @@ export function SellWorkspace({
                       >
                         <AlertTitle>Price needs confirmation</AlertTitle>
                         <AlertDescription>
-                          The cart holds a changed or customer-fallback amount.
-                          Confirm the retained amount before posting.
+                          Check prices you changed or entered when no saved
+                          price was available. Confirm each amount before
+                          completing the sale.
                         </AlertDescription>
                         {lines
                           .filter((line) => line.price_needs_confirmation)
@@ -2138,18 +2240,7 @@ export function SellWorkspace({
                           ))}
                       </Alert>
                     ) : null}
-                  </Field>
-                  {partyId &&
-                  (parties.data ?? []).find((party) => party.id === partyId)
-                    ?.has_overdue_receivables ? (
-                    <Alert variant="warning">
-                      <AlertTitle>Customer has overdue receivables</AlertTitle>
-                      <AlertDescription>
-                        Warning only. Credit-limit decision is confirmed by
-                        server when posting.
-                      </AlertDescription>
-                    </Alert>
-                  ) : null}
+                  </div>
                   <Field>
                     <FieldLabel htmlFor="sell-warranty">
                       Warranty policy
@@ -2164,7 +2255,7 @@ export function SellWorkspace({
                         label: policy.name,
                       }))}
                     />
-                    <FieldDescription>Snapshot on sale.</FieldDescription>
+                    <FieldDescription>Saved with the sale.</FieldDescription>
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="discount">Manual discount</FieldLabel>
@@ -2175,8 +2266,7 @@ export function SellWorkspace({
                       autoComplete="off"
                     />
                     <FieldDescription>
-                      Automatic promotions are selected by server. Manual
-                      discounts cannot stack.
+                      A manual discount replaces automatic promotions.
                     </FieldDescription>
                   </Field>
                   {canOverridePrice && discount !== "0.00" ? (
@@ -2201,7 +2291,7 @@ export function SellWorkspace({
                   {hasOnAccount && user?.role === "owner" ? (
                     <Field>
                       <FieldLabel htmlFor="sale-credit-override">
-                        Credit override reason
+                        Reason for approving extra credit
                       </FieldLabel>
                       <Input
                         id="sale-credit-override"
@@ -2230,27 +2320,41 @@ export function SellWorkspace({
                 </FieldGroup>
                 {openSession ? (
                   <p className="text-sm text-foreground/80">
-                    Open till {openSession.id}. Cash lines attach unless you
-                    override.
+                    Cash will be recorded in the selected till, or the first
+                    open till if none is chosen.
                   </p>
                 ) : (
                   <p className="text-sm text-foreground/80">
-                    No open cash session. Cash still posts to cash account.
+                    No open till. Cash can still be recorded.
                   </p>
                 )}
                 {zeroNet ? (
                   <p className="text-sm text-foreground/80">
-                    Promotion covers full sale. No payment method or tender is
-                    needed.
+                    Discount covers the full sale. No payment is needed.
                   </p>
-                ) : (
-                  <SettlementFields
+                ) : null}
+                {!zeroNet || appliedPayments.length > 0 ? (
+                  <SalePaymentFields
                     value={settlement}
                     onChange={setSettlement}
-                    allowOnAccount
-                    showCashSession
+                    method={paymentMethod}
+                    onMethodChange={(method) => {
+                      setPaymentMethod(method)
+                      setNextPaymentAmount(null)
+                      setCashReceived("")
+                    }}
+                    amount={nextAmount}
+                    onAmountChange={setNextPaymentAmount}
+                    remaining={remainingBalance}
+                    canApply={canApplyPayment}
+                    onApply={applyNextPayment}
+                    appliedPayments={appliedPayments}
+                    onRemove={removePayment}
+                    received={cashReceived}
+                    onReceivedChange={setCashReceived}
+                    sessions={cash.data ?? []}
                   />
-                )}
+                ) : null}
               </section>
             ) : null}
             {checkoutStep === 2 ? (
@@ -2262,10 +2366,10 @@ export function SellWorkspace({
                   <Alert variant="warning">
                     <AlertTitle>Sale outcome unknown</AlertTitle>
                     <AlertDescription>
-                      The sale may already be posted. Keep this review open and
-                      retry the same sale to recover its receipt. Items, payment
-                      and the retry key stay locked until the server confirms
-                      the saved document.
+                      The sale may already be saved. Keep this review open and
+                      retry this sale to get its receipt; it is never saved
+                      twice. Items and payment stay locked until the result is
+                      confirmed.
                     </AlertDescription>
                   </Alert>
                 ) : null}
@@ -2278,7 +2382,7 @@ export function SellWorkspace({
                       },
                       {
                         label: "Recorded time",
-                        value: "Actual server time when posted",
+                        value: "Time when the sale is saved",
                       },
                       {
                         label: "Customer",
@@ -2307,7 +2411,7 @@ export function SellWorkspace({
                           value: `${line.conversion!.transaction_quantity} ${line.transaction_unit_symbol} → ${line.conversion!.stock_quantity} ${line.base_unit_symbol ?? "stock"}`,
                         })),
                       {
-                        label: "Draft gross",
+                        label: "Subtotal",
                         value: draftGross ? (
                           <MoneyText value={draftGross} />
                         ) : (
@@ -2315,19 +2419,19 @@ export function SellWorkspace({
                         ),
                       },
                       {
-                        label: "Draft net",
+                        label: "Total after discounts",
                         value: draftNet ? <MoneyText value={draftNet} /> : "—",
                       },
                       {
-                        label: "Tender",
+                        label: "Payment total",
                         value: tenderTotal ? (
                           <MoneyText value={tenderTotal} />
                         ) : (
-                          "invalid"
+                          "Check the payment amounts"
                         ),
                       },
                       {
-                        label: "Tender match",
+                        label: "Payment match",
                         value:
                           draftNet &&
                           tenderTotal &&
@@ -2338,9 +2442,9 @@ export function SellWorkspace({
                           ),
                       },
                       {
-                        label: "Server truth",
+                        label: "Saved sale",
                         value:
-                          "Posted document total governs stock and ledger.",
+                          "Completing the sale saves items and payments together.",
                       },
                     ]
                   }
@@ -2348,15 +2452,15 @@ export function SellWorkspace({
                     !attemptedReview && !canPost ? (
                       <p className="text-sm text-muted-foreground">
                         {!periodId
-                          ? "Open period required before post. "
+                          ? "Open period required before completing the sale. "
                           : null}
                         {lines.length === 0
-                          ? "Add at least one line before post. "
+                          ? "Add at least one line before completing the sale. "
                           : null}
                         {draftNet &&
                         tenderTotal &&
                         !moneyEqual(draftNet, tenderTotal)
-                          ? "Tender must match draft net. "
+                          ? "Payment must match the total. "
                           : null}
                         {hasOnAccount && !partyId
                           ? "Customer required for on-account sale."
@@ -2369,14 +2473,48 @@ export function SellWorkspace({
                   <ErrorAlert error={salePosting.error} />
                 ) : null}
                 <p className="text-xs text-muted-foreground">
-                  Idempotency {idempotencyKey}. Retry keeps this key until
-                  success.
+                  If the connection is interrupted, keep this sale open and
+                  retry it; it is never saved twice.
                 </p>
               </section>
             ) : null}
           </fieldset>
         </div>
       </FormSheet>
+      <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Sale keyboard shortcuts</DialogTitle>
+            <DialogDescription>
+              Shortcuts pause while editing a field or using another dialog.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="flex flex-col gap-3">
+            {[
+              ["P", "Go to payment"],
+              ["Enter", "Complete a reviewed sale"],
+              ["C", "Focus customer"],
+              ["D", "Focus discount"],
+              ["N", "New sale (outside this panel)"],
+            ].map(([key, label]) => (
+              <li
+                key={key}
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <span>{label}</span>
+                <KbdGroup>
+                  <Kbd>Alt</Kbd>
+                  <Kbd>{key}</Kbd>
+                </KbdGroup>
+              </li>
+            ))}
+            <li className="flex items-center justify-between gap-2">
+              <span>Show shortcuts</span>
+              <Kbd>?</Kbd>
+            </li>
+          </ul>
+        </DialogContent>
+      </Dialog>
       <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
         <AlertDialogContent size="sm">
           <AlertDialogHeader>

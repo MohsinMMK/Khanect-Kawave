@@ -34,7 +34,7 @@ export type ServiceCartLine = Extract<CartLine, { kind: "service" }>
 export const transactionUnitPriceSource: ResolvedPrice = {
   price: null,
   source_type: "transaction_unit_manual",
-  source_label: "Authorized transaction-unit override",
+  source_label: "Entered pack price",
   price_group_id: null,
 }
 
@@ -426,7 +426,7 @@ export function saleReviewItems(
       label: "Transaction date",
       value: command.transaction_date ?? context.reviewDate,
     },
-    { label: "Recorded time", value: "Actual server time when posted" },
+    { label: "Recorded time", value: "Time when the sale is saved" },
     {
       label: "Period",
       value: context.periodLabel ?? "Selected accounting period",
@@ -439,18 +439,18 @@ export function saleReviewItems(
       label: `Line ${index + 1} · ${line.label}`,
       value: `${line.kind === "device" ? `${line.identifier} · ` : ""}${line.kind === "accessory" ? line.quantity : "1"} × QAR ${line.unit_price}${line.kind === "accessory" && line.conversion ? ` · ${line.conversion.stock_quantity} ${line.base_unit_symbol ?? "stock"}` : ""}${lineDiscountReview(line)}`,
     })),
-    { label: "Draft gross", value: context.draftGross, money: true },
-    { label: "Draft net", value: context.draftNet, money: true },
-    { label: "Tender", value: context.tenderTotal, money: true },
+    { label: "Subtotal", value: context.draftGross, money: true },
+    { label: "Total after discounts", value: context.draftNet, money: true },
+    { label: "Payment total", value: context.tenderTotal, money: true },
     {
-      label: "Tender details",
+      label: "Payment details",
       value:
         command.settlements
           .map(
             (entry) =>
-              `${entry.method.replaceAll("_", " ")} QAR ${entry.amount}${entry.terminal_reference ? ` · ${entry.terminal_reference}` : ""}`
+              `${{ cash: "Cash", card_terminal: "Card terminal", bank_transfer: "Bank transfer", on_account: "On account" }[entry.method]} QAR ${entry.amount}${entry.terminal_reference ? ` · ${entry.terminal_reference}` : ""}`
           )
-          .join("; ") || "No tender required",
+          .join("; ") || "No payment required",
     },
     { label: "Manual discount", value: command.discount_amount, money: true },
     ...(command.memo ? [{ label: "Memo", value: command.memo }] : []),
@@ -458,8 +458,8 @@ export function saleReviewItems(
       ? [{ label: "Historical reason", value: command.backdate_reason }]
       : []),
     {
-      label: "Server truth",
-      value: "Posted document total governs stock and ledger.",
+      label: "Saved sale",
+      value: "Completing the sale saves items and payments together.",
     },
   ]
 }

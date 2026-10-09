@@ -117,7 +117,7 @@ describe("resolveLinePrice", () => {
         customerId: "party-1",
         canOverridePrice: false,
       })
-    ).rejects.toThrow("Only an owner or accountant can override a saved price")
+    ).rejects.toThrow("Only an owner or accountant can change a saved price")
     expect(resolvePrice).toHaveBeenCalledWith("service", "s", "party-1")
     vi.mocked(resolvePrice).mockResolvedValue(saved(null))
     await expect(

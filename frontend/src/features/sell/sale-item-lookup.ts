@@ -37,7 +37,7 @@ export type PricedItem = {
 export const NO_SAVED_PRICE_MESSAGE =
   "No saved price. Enter a QAR price with at most 2 decimals"
 export const PRICE_OVERRIDE_DENIED_MESSAGE =
-  "Only an owner or accountant can override a saved price"
+  "Only an owner or accountant can change a saved price"
 export const PACK_PRICE_DENIED_MESSAGE =
   "Only an owner or accountant can set a transaction-unit pack price"
 export const LINE_PRICE_FORMAT_MESSAGE =
