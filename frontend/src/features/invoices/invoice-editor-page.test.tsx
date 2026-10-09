@@ -1226,14 +1226,23 @@ describe("InvoiceEditorPage payment terms (0081)", () => {
     expect(lastDraftContent(calls)).not.toHaveProperty("due_on")
 
     await user.click(screen.getByRole("button", { name: "Specific date" }))
-    await user.click(screen.getByRole("button", { name: "Due date" }))
+    // Switching modes clears the days override and autosaves. Let that render
+    // settle before holding calendar nodes that the save would otherwise replace.
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    const dueDate = await screen.findByRole("button", { name: "Due date" })
+    await user.click(dueDate)
     // The calendar opens on the invoice date's month; earlier days are disabled.
     const calendar = await screen.findByRole("grid", {}, { timeout: 5000 })
     expect(
       within(calendar).getByRole("button", { name: /October 7(th)?, 2026/ })
     ).toBeDisabled()
-    await user.click(
-      within(calendar).getByRole("button", { name: /October 20(th)?, 2026/ })
+    const october20 = await within(calendar).findByRole("button", {
+      name: /October 20(th)?, 2026/,
+    })
+    expect(october20).toBeEnabled()
+    await user.click(october20)
+    await waitFor(() =>
+      expect(dueDate).toHaveAttribute("aria-expanded", "false")
     )
     expect(
       await screen.findByText(
