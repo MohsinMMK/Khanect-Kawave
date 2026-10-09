@@ -30,6 +30,17 @@ export type MoneyCompletion = {
   title: string
   description: string
   document?: DocumentView
+  /**
+   * Cash-shift outcome. Opened and closed are explicit; do not infer either
+   * from whether close figures happen to be present.
+   */
+  shift?: "opened" | "closed"
+  /** Saved close figures. Present only when `shift` is closed. */
+  tillClose?: {
+    expected: string
+    counted: string
+    difference: string
+  }
 }
 
 export type MoneyAction = {
