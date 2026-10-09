@@ -1,5 +1,27 @@
 # Current project status
 
+## 10 October UX simplification program (branch `ux/simplify`, unmerged)
+
+Code and automated-test evidence only. No browser journey, full-gate, hardware or production acceptance is claimed here; those remain open (see "Not yet verified" below). Every claim cites a commit on `ux/simplify` or a row in [the program progress log](ux-simplification/progress.md).
+
+**Implemented, by lane (code):**
+
+- Foundation (`72b1295`, progress.md Phase 2): `StepFlow` progress bar, skippable steps and `?step=` sync; `useDefaultPeriod` preselect on Sell, Purchases receive, invoice review and Money; named `Empty` variants (nothing-yet, no-results, read-only); sidebar Settings entry and palette mount; shop-name seeding from the signup business name with readiness href fixes.
+- Settings A2 (`1b4cb96`, merged `e4c13a4`): You/Shop rail, inline cards with per-card Save, dirty-switch guard, offline-capable Appearance, document groups collapsed by default.
+- Sell A3 (`8474d9d`): customer picker with receivable balance, running split-payment list with QAR quick-cash buttons, Alt shortcut map with `?` overlay, technical copy removed.
+- Documents A4 (`356f5a0`, merged `0792f0f`): "More details" disclosure in invoice/quote editors, preview placeholder, settings as a route link, quote record summary, posted-result success states.
+- Onboarding + Home A1 (`e14711a`, merged `ba5b4e7`): five-step setup wizard (`?step=`) enforced on shell load for incomplete managed owners, owner-only server-backed "Get ready to sell" Home checklist, account-entry copy and link-recovery fixes.
+- Purchases/parties/stock B4 (`1ea5861`): receiving as Source → Items → Payment → Review, identity-first party form with More details, adjustment and draft-transfer StepFlows.
+- Till B2 (`b59f259`): opening float only; close as Count cash → Review differences → Close and print; same close command and key, no new posting path.
+- Palette B3 (`aea55e7`): Ctrl/⌘K palette with role-filtered shortcuts and grouped search over existing endpoints, `g`+letter navigation, `/` page search, Help listing.
+- Held carts B1 (`3cf2bd2`, merged `55321b7`; design [b1-held-carts-design](ux-simplification/b1-held-carts-design.md)): migration 0082 `pos_held_carts`, scoped CAS API, discard-never-delete, atomic exactly-once consumption from `POST /api/sales`; Sell Hold (Alt+H), Held list, resume with revalidation, linked completion. API contract in [api.md](api.md); policy section "POS held carts" (D4) in [policies.md](policies.md).
+
+**Automated checks passed (progress.md Gates 3–4 rows):** per-lane lint (zero warnings), typecheck and design:lint; StepFlow 9/9 and period-hook 17/17; Settings 91/91; Sell 172/172; invoices/quotes/documents 352/352; A1 worktree whole frontend suite 1470/1473 under parallel load (3 timeouts that pass alone); B4 183/183; Money 109/109; palette/shell/guide 370; B1 Sell 196/196 and Sell+invoices 347/347, `cargo test pos_held_carts` 6 pass, Docker live held-cart 4/4 plus invoice-draft/posting/terms shards green. Post-merge normal gate (`./scripts/verify-local.sh` on `ux/simplify`): frontend 166 files / 1520 tests plus Sell 70, backend and python lanes green (Gate 3 row). After the B merges: backend and python green, frontend 1613/1614 with the known FU-05 calendar test failing only under the gate's parallel load (Gate 4 row; stabilisation lane `ux/fu05` in progress, gate reruns after it merges).
+
+**Not yet verified:** Phase 6 browser journeys (new owner, cashier hold/resume and till, accountant flows, palette across page families, keyboard-only sale) at desktop/phone, light/dark and RTL; `./scripts/verify-local.sh full` (deferred: renderer executable unset); the FU-05 rerun and Gate 4 sign-off; physical hardware; production deployment; owner/accountant approval.
+
+**Wording-gap annotation (10 October, before the C1 copy sweep merges):** the "provisional" gap noted below is narrowed but not closed. Sell, Documents and Home carry no "Server truth"/"provisional"/"pilot" copy (asserted by `sell-workspace.test.tsx:3690`, `document-page-copy.test.tsx:101-108`, `setup-checklist.test.tsx:214` and `home-page.test.tsx:246`). Still user-visible: "Server truth" review labels in Money (`frontend/src/features/money/money-workspace.tsx:2267,2451`, `frontend/src/features/money/money-form.tsx:956`); "Moving average remains provisional." in Accounting reports (`frontend/src/features/accounting/accounting-reports.tsx:380`); "Accessory moving average remains provisional." in Settings › System (`frontend/src/features/settings/settings-system.tsx:78-79`). DESIGN.md Accounting ("Existing provisional/readiness UI copy is not a new policy") and Settings ("legacy provisional copy is a documented wording gap") still describe this correctly.
+
 ## 9 October production release
 
 Application `f205f6bc94a5d3d11ecf220ee3c7924bc333643a` (invoice/quote redesign,
