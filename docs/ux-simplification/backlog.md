@@ -79,3 +79,5 @@ Verified facts: invoice draft content (`B/domain/invoice_drafts.rs:36–88`, mig
 | FU-04 | Sell first-open-till fallback (`sell-workspace.tsx:355/797`) differs from `SettlementFields` singleton-only default (`C/settlement-fields.tsx:58`) | Behaviour change on posting attribution; raise with owner later |
 | FU-05 | `invoice-editor-page.test.tsx` "shows the customer's terms and saves a change to days or a specific date" times out at the calendar step under heavy parallel CPU load (also seen on the pre-program base) | Test robustness; not a product regression |
 | FU-06 | Warranties › Policies needs a deep link target (`/warranties` opens Claims) and a link back to Settings › Warranty (R1-11) | Outside A2's files; C1 |
+| FU-07 | C1 leftovers: more registers on `Empty` kinds, extra success next actions, a rendered-copy guard test; bare "Retry" labels in brand manager, Home figures and the onboarding wizard | Low severity; C1 timed out once |
+| FU-08 | `useRetainedPostingGuard` callers pass inline predicates, so the guard re-registers every render (correct, slightly wasteful) | Optimisation only |
