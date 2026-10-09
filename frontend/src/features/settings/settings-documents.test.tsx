@@ -209,6 +209,7 @@ describe("DocumentSettingsSection", () => {
     expect(
       screen.getByLabelText("Default invoice notes (shown to customer)")
     ).toHaveValue("Thank you for your business.")
+    await user.click(screen.getByRole("button", { name: "Numbering" }))
     expect(screen.getByLabelText("Quote prefix")).toHaveValue("QUO")
     expect(screen.getByText("QUO-000042")).toBeInTheDocument()
     expect(screen.getByText("KW-SI-00000042")).toBeInTheDocument()
@@ -220,10 +221,12 @@ describe("DocumentSettingsSection", () => {
     await user.type(screen.getByLabelText("Invoice prefix"), "inv")
     expect(screen.getByLabelText("Invoice prefix")).toHaveValue("INV")
     expect(screen.getByText("INV-00000042")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Payment details" }))
     await user.type(
       screen.getByLabelText("Payment details printed on invoices"),
       "{Enter}IBAN QA00"
     )
+    await user.click(screen.getByRole("button", { name: "Receipt" }))
     await user.click(
       screen.getByRole("switch", {
         name: "Show PO number and notes on simple receipts",
@@ -259,6 +262,7 @@ describe("DocumentSettingsSection", () => {
     expect(
       screen.getByText("Quote validity must be between 1 and 365 days.")
     ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Numbering" }))
     await user.type(screen.getByLabelText("Quote prefix"), "--")
     expect(
       screen.getByText(/Use letters A–Z, digits and single hyphens/)
@@ -322,12 +326,14 @@ describe("DocumentSettingsSection", () => {
     })
   })
 
-  it("shows saved values read-only for other roles", () => {
+  it("shows saved values read-only for other roles", async () => {
     const fetch = vi.fn()
     vi.stubGlobal("fetch", fetch)
     setup(false, { ...settings, logo })
+    const user = userEvent.setup()
     expect(screen.getByText("View only")).toBeInTheDocument()
     expect(screen.getByLabelText("Quote validity (days)")).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Numbering" }))
     expect(screen.getByLabelText("Invoice prefix")).toBeDisabled()
     expect(
       screen.queryByRole("button", { name: "Save invoice & quote settings" })
@@ -411,6 +417,34 @@ describe("DocumentSettingsSection", () => {
     })
     expect(
       await screen.findByText(/No logo. Documents show the business name only/)
+    ).toBeInTheDocument()
+  })
+
+  it("collapses Payment, Receipt and Numbering until they hold a change or an error", async () => {
+    stubFetch(() => json(settings))
+    const { user } = setup()
+    expect(
+      screen.queryByLabelText("Payment details printed on invoices")
+    ).toBeNull()
+    expect(screen.queryByLabelText("Footer message")).toBeNull()
+    expect(screen.queryByLabelText("Invoice prefix")).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Payment details" }))
+    const payment = screen.getByLabelText("Payment details printed on invoices")
+    await user.type(payment, "Extra line")
+    // An unsaved change keeps its group expanded: collapsing is refused.
+    await user.click(screen.getByRole("button", { name: "Payment details" }))
+    expect(
+      screen.getByLabelText("Payment details printed on invoices")
+    ).toBeVisible()
+
+    await user.click(screen.getByRole("button", { name: "Numbering" }))
+    await user.type(screen.getByLabelText("Quote prefix"), "--")
+    // A validation error keeps its group expanded as well.
+    await user.click(screen.getByRole("button", { name: "Numbering" }))
+    expect(screen.getByLabelText("Quote prefix")).toBeVisible()
+    expect(
+      screen.getByText(/Use letters A–Z, digits and single hyphens/)
     ).toBeInTheDocument()
   })
 })

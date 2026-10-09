@@ -1,12 +1,10 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { Edit02Icon, InformationCircleIcon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { Link } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
-import { FormSheet } from "@/components/form-sheet"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import {
@@ -23,18 +21,16 @@ import { patchSettings } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { ShopSettings } from "@/lib/types"
 
-import {
-  ComparisonRows,
-  SectionHeader,
-  SettingsPermissionNotice,
-  SuccessMessage,
-} from "./settings-chrome"
-import {
-  errorMessage,
-  warrantyDaysError,
-  type EditorStage,
-} from "./settings-model"
+import { useReportSettingsDirty } from "./settings-dirty"
+import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
+import { errorMessage, warrantyDaysError } from "./settings-model"
 
+/**
+ * Settings › Warranty: the shop default duration and terms edit inline in
+ * their own card with a scoped Save that sends only the changed fields. No
+ * sheet opens for these values. Per-device warranty policies live under
+ * Warranties › Policies and link back here.
+ */
 export function WarrantySection({
   settings,
   canEdit,
@@ -44,39 +40,73 @@ export function WarrantySection({
 }) {
   const businessAction = useBusinessAction()
 
-  const savedDays = settings.warranty_duration_days?.toString() ?? ""
-  const [editorOpen, setEditorOpen] = useState(false)
-  const [stage, setStage] = useState<EditorStage>("edit")
+  // Local baselines: only our own save results replace them, so a normalized
+  // server value (numeric duration) leaves the card clean right away.
+  const [savedDays, setSavedDays] = useState(
+    settings.warranty_duration_days?.toString() ?? ""
+  )
+  const [savedTerms, setSavedTerms] = useState(settings.warranty_terms_text)
   const [days, setDays] = useState(savedDays)
-  const [terms, setTerms] = useState(settings.warranty_terms_text)
+  const [terms, setTerms] = useState(savedTerms)
   const [pending, setPending] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const receiptRef = useRef<HTMLParagraphElement>(null)
   const queryClient = useQueryClient()
-  const daysInputRef = useRef<HTMLInputElement>(null)
-  const reviewHeadingRef = useRef<HTMLHeadingElement>(null)
   const durationError = warrantyDaysError(days)
   const termsError =
     terms.length > 4000
       ? "Warranty terms must be 4,000 characters or fewer."
       : undefined
-  const dirty = days !== savedDays || terms !== settings.warranty_terms_text
+  const daysDirty = days !== savedDays
+  const termsDirty = terms !== savedTerms
+  const dirty = daysDirty || termsDirty
+  useReportSettingsDirty("warranty", canEdit && dirty)
 
-  function resetDraft() {
+  // After an inline save, keep focus on the focusable success receipt.
+  useEffect(() => {
+    if (saved) receiptRef.current?.focus()
+  }, [saved])
+
+  function discard() {
     setDays(savedDays)
-    setTerms(settings.warranty_terms_text)
-    setStage("edit")
+    setTerms(savedTerms)
     setRequestError(null)
+    setSaved(false)
   }
 
-  function openEditor() {
-    resetDraft()
-    setEditorOpen(true)
+  async function save() {
+    if (!canEdit || pending || !dirty || durationError || termsError) return
+    setPending(true)
+    setRequestError(null)
+    setSaved(false)
+    try {
+      const result = await businessAction(() =>
+        patchSettings({
+          ...(daysDirty
+            ? {
+                warranty_duration_days: days.trim()
+                  ? Number(days.trim())
+                  : null,
+              }
+            : null),
+          ...(termsDirty ? { warranty_terms_text: terms } : null),
+        })
+      )
+      const canonicalDays = result.warranty_duration_days?.toString() ?? ""
+      setSavedDays(canonicalDays)
+      setDays(canonicalDays)
+      setSavedTerms(result.warranty_terms_text)
+      setTerms(result.warranty_terms_text)
+      await queryClient.invalidateQueries({ queryKey: keys.settings })
+      setSaved(true)
+      toast.success("Warranty policy saved")
+    } catch (error) {
+      setRequestError(errorMessage(error))
+    } finally {
+      setPending(false)
+    }
   }
-
-  const savedDuration = savedDays ? savedDays + " days" : "No fixed duration"
-  const proposedDuration = days.trim()
-    ? Number(days.trim()).toLocaleString() + " days"
-    : "No fixed duration"
 
   return (
     <section
@@ -86,48 +116,107 @@ export function WarrantySection({
       <SectionHeader
         id="warranty-heading"
         title="Warranty policy"
-        description="Set the default policy for new warranty snapshots."
-        action={
-          canEdit ? (
-            <Button type="button" onClick={openEditor}>
-              <HugeiconsIcon
-                icon={Edit02Icon}
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-              Edit policy
-            </Button>
-          ) : undefined
-        }
+        description="This section holds the shop default terms for new warranty snapshots. Existing warranty snapshots retain the terms saved when they were created."
       />
-      <RecordPanel>
-        <div className="border-b px-4 py-3">
-          <h3 className="font-medium">Current policy</h3>
-        </div>
-        <dl className="divide-y">
-          <div className="grid gap-1 px-4 py-3 @lg/settings:grid-cols-[11rem_minmax(0,1fr)]">
-            <dt className="text-sm text-muted-foreground">Default duration</dt>
-            <dd className="font-medium tabular-nums">{savedDuration}</dd>
-          </div>
-          <div className="grid gap-1 px-4 py-3 @lg/settings:grid-cols-[11rem_minmax(0,1fr)]">
-            <dt className="text-sm text-muted-foreground">Warranty terms</dt>
-            <dd className="break-words whitespace-pre-wrap" dir="auto">
-              {settings.warranty_terms_text || "No terms saved"}
-            </dd>
-          </div>
-        </dl>
-      </RecordPanel>
-      <p
-        dir="ltr"
-        className="flex items-start gap-2 text-sm text-muted-foreground"
+      <RecordPanel
+        padding="default"
+        spacing="default"
+        className="flex flex-col"
       >
-        <HugeiconsIcon
-          icon={InformationCircleIcon}
-          className="mt-0.5 size-4 shrink-0"
-          aria-hidden="true"
-        />
-        Existing warranty snapshots retain the terms saved when they were
-        created. Policy text is not legal guidance.
+        <FieldGroup density="comfortable">
+          <Field>
+            <FieldLabel htmlFor="warranty-days">
+              Default duration in days
+            </FieldLabel>
+            <Input
+              id="warranty-days"
+              inputMode="numeric"
+              value={days}
+              disabled={!canEdit || pending}
+              onChange={(event) => {
+                setDays(event.target.value)
+                setRequestError(null)
+                setSaved(false)
+              }}
+              aria-invalid={Boolean(durationError)}
+              autoComplete="off"
+            />
+            <FieldDescription>
+              Leave blank for no fixed duration. Use a whole number from 0 to
+              2,147,483,647.
+            </FieldDescription>
+            <FieldError>{durationError}</FieldError>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="warranty-terms">Warranty terms</FieldLabel>
+            <Textarea
+              id="warranty-terms"
+              value={terms}
+              disabled={!canEdit || pending}
+              onChange={(event) => {
+                setTerms(event.target.value)
+                setRequestError(null)
+                setSaved(false)
+              }}
+              aria-invalid={Boolean(termsError)}
+              className="min-h-36"
+            />
+            <FieldDescription>
+              {terms.length.toLocaleString()} of 4,000 characters. Not legal
+              guidance.
+            </FieldDescription>
+            <FieldError>{termsError}</FieldError>
+          </Field>
+        </FieldGroup>
+        {requestError ? (
+          <ErrorAlert
+            error={new Error(requestError)}
+            title="Warranty policy was not saved"
+          />
+        ) : null}
+        {saved && !dirty ? (
+          <p ref={receiptRef} role="status" tabIndex={-1} className="text-sm">
+            Warranty policy saved. New warranty snapshots will use this default
+            policy.
+          </p>
+        ) : null}
+        {canEdit ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              disabled={
+                pending || !dirty || Boolean(durationError || termsError)
+              }
+              onClick={() => void save()}
+            >
+              {pending ? (
+                <>
+                  <Spinner data-icon="inline-start" /> Saving…
+                </>
+              ) : (
+                "Save policy"
+              )}
+            </Button>
+            {dirty && !pending ? (
+              <Button type="button" variant="ghost" onClick={discard}>
+                Discard changes
+              </Button>
+            ) : null}
+            <span className="text-sm text-muted-foreground" aria-live="polite">
+              {dirty ? "Unsaved changes." : "No unsaved changes."}
+            </span>
+          </div>
+        ) : null}
+      </RecordPanel>
+      <p dir="ltr" className="text-sm text-muted-foreground">
+        Per-device warranty policies live under{" "}
+        <Link
+          to="/warranties"
+          className="font-medium text-primary underline-offset-4 hover:underline focus-visible:underline"
+        >
+          Manage warranty policies
+        </Link>
+        . This page keeps the shop default terms used for new snapshots.
       </p>
       {!canEdit ? (
         <SettingsPermissionNotice>
@@ -135,190 +224,6 @@ export function WarrantySection({
           the saved values.
         </SettingsPermissionNotice>
       ) : null}
-      <FormSheet
-        open={editorOpen}
-        onOpenChange={setEditorOpen}
-        title={
-          stage === "edit"
-            ? "Edit warranty policy"
-            : stage === "review"
-              ? "Review warranty changes"
-              : "Warranty policy saved"
-        }
-        description={
-          stage === "success"
-            ? "The default policy for new snapshots has been refreshed."
-            : "Step " + (stage === "edit" ? 1 : 2) + " of 2"
-        }
-        dirty={stage !== "success" && dirty}
-        pending={pending}
-        onDiscard={resetDraft}
-        initialFocusRef={stage === "review" ? reviewHeadingRef : daysInputRef}
-        footer={
-          stage === "edit" ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={pending}
-                onClick={() => setEditorOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                disabled={Boolean(durationError || termsError) || !dirty}
-                onClick={() => {
-                  setStage("review")
-                  requestAnimationFrame(() => reviewHeadingRef.current?.focus())
-                }}
-              >
-                Review changes
-              </Button>
-            </>
-          ) : stage === "review" ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={pending}
-                onClick={() => {
-                  setStage("edit")
-                  requestAnimationFrame(() => daysInputRef.current?.focus())
-                }}
-              >
-                Back
-              </Button>
-              <Button
-                type="button"
-                disabled={pending}
-                onClick={async () => {
-                  setPending(true)
-                  setRequestError(null)
-                  try {
-                    await businessAction(() =>
-                      patchSettings({
-                        warranty_duration_days: days.trim()
-                          ? Number(days.trim())
-                          : null,
-                        warranty_terms_text: terms,
-                      })
-                    )
-                    void queryClient.invalidateQueries({
-                      queryKey: keys.settings,
-                    })
-                    setStage("success")
-                    toast.success("Warranty policy saved")
-                  } catch (error) {
-                    setRequestError(errorMessage(error))
-                  } finally {
-                    setPending(false)
-                  }
-                }}
-              >
-                {pending ? (
-                  <>
-                    <Spinner data-icon="inline-start" /> Saving…
-                  </>
-                ) : (
-                  "Save policy"
-                )}
-              </Button>
-            </>
-          ) : (
-            <Button type="button" onClick={() => setEditorOpen(false)}>
-              Done
-            </Button>
-          )
-        }
-      >
-        {stage === "edit" ? (
-          <FieldGroup density="comfortable">
-            <Field>
-              <FieldLabel htmlFor="warranty-days">
-                Default duration in days
-              </FieldLabel>
-              <Input
-                ref={daysInputRef}
-                id="warranty-days"
-                inputMode="numeric"
-                value={days}
-                onChange={(event) => {
-                  setDays(event.target.value)
-                  setRequestError(null)
-                }}
-                aria-invalid={Boolean(durationError)}
-                autoComplete="off"
-              />
-              <FieldDescription>
-                Leave blank for no fixed duration. Use a whole number from 0 to
-                2,147,483,647.
-              </FieldDescription>
-              <FieldError>{durationError}</FieldError>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="warranty-terms">Warranty terms</FieldLabel>
-              <Textarea
-                id="warranty-terms"
-                value={terms}
-                onChange={(event) => {
-                  setTerms(event.target.value)
-                  setRequestError(null)
-                }}
-                maxLength={4001}
-                aria-invalid={Boolean(termsError)}
-                className="min-h-36"
-              />
-              <FieldDescription>
-                {terms.length.toLocaleString()} of 4,000 characters. Not legal
-                guidance.
-              </FieldDescription>
-              <FieldError>{termsError}</FieldError>
-            </Field>
-          </FieldGroup>
-        ) : stage === "review" ? (
-          <div className="flex flex-col gap-4">
-            <h3
-              ref={reviewHeadingRef}
-              tabIndex={-1}
-              className="font-heading text-lg font-semibold outline-none"
-            >
-              Confirm the new default policy
-            </h3>
-            <ComparisonRows
-              rows={[
-                {
-                  label: "Duration",
-                  saved: savedDuration,
-                  proposed: proposedDuration,
-                },
-                {
-                  label: "Terms",
-                  saved: settings.warranty_terms_text || "No terms saved",
-                  proposed:
-                    terms === settings.warranty_terms_text
-                      ? "Unchanged"
-                      : terms || "No terms saved",
-                },
-              ]}
-            />
-            <p className="text-sm text-muted-foreground">
-              Existing warranty snapshots retain their saved duration and terms.
-            </p>
-            {requestError ? (
-              <ErrorAlert
-                error={new Error(requestError)}
-                title="Warranty policy was not saved"
-              />
-            ) : null}
-          </div>
-        ) : (
-          <SuccessMessage
-            title="Warranty policy saved"
-            description="New warranty snapshots will use this default policy."
-          />
-        )}
-      </FormSheet>
     </section>
   )
 }

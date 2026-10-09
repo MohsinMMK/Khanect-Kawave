@@ -1,12 +1,9 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { Edit02Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
-import { FormSheet } from "@/components/form-sheet"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import {
@@ -21,14 +18,14 @@ import { patchSettings } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { ShopSettings } from "@/lib/types"
 
-import {
-  ComparisonRows,
-  SectionHeader,
-  SettingsPermissionNotice,
-  SuccessMessage,
-} from "./settings-chrome"
-import { errorMessage, shopNameError, type EditorStage } from "./settings-model"
+import { useReportSettingsDirty } from "./settings-dirty"
+import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
+import { errorMessage, shopNameError } from "./settings-model"
 
+/**
+ * Legacy Settings › Shop: the shop name edits inline in its own card with a
+ * scoped Save. No sheet opens for this single value.
+ */
 export function ShopSection({
   settings,
   canEdit,
@@ -38,26 +35,49 @@ export function ShopSection({
 }) {
   const businessAction = useBusinessAction()
 
-  const [editorOpen, setEditorOpen] = useState(false)
-  const [stage, setStage] = useState<EditorStage>("edit")
+  // Local baseline: only our own save results replace it, so a normalized
+  // server value (trimmed name) leaves the card clean right away.
+  const [savedName, setSavedName] = useState(settings.shop_name)
   const [name, setName] = useState(settings.shop_name)
   const [pending, setPending] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const receiptRef = useRef<HTMLParagraphElement>(null)
   const queryClient = useQueryClient()
-  const nameInputRef = useRef<HTMLInputElement>(null)
-  const reviewHeadingRef = useRef<HTMLHeadingElement>(null)
   const validationError = shopNameError(name)
-  const dirty = name !== settings.shop_name
+  const dirty = name !== savedName
+  useReportSettingsDirty("shop-name", canEdit && dirty)
 
-  function resetDraft() {
-    setName(settings.shop_name)
-    setStage("edit")
+  // After an inline save, keep focus on the focusable success receipt.
+  useEffect(() => {
+    if (saved) receiptRef.current?.focus()
+  }, [saved])
+
+  function discard() {
+    setName(savedName)
     setRequestError(null)
+    setSaved(false)
   }
 
-  function openEditor() {
-    resetDraft()
-    setEditorOpen(true)
+  async function save() {
+    if (!canEdit || pending || !dirty || validationError) return
+    setPending(true)
+    setRequestError(null)
+    setSaved(false)
+    try {
+      const result = await businessAction(() =>
+        patchSettings({ shop_name: name.trim() })
+      )
+      setSavedName(result.shop_name)
+      setName(result.shop_name)
+      await queryClient.invalidateQueries({ queryKey: keys.settings })
+      setSaved(true)
+      toast.success("Shop name saved")
+    } catch (error) {
+      setRequestError(errorMessage(error))
+    } finally {
+      setPending(false)
+    }
   }
 
   return (
@@ -69,31 +89,68 @@ export function ShopSection({
         id="shop-heading"
         title="Shop"
         description="Manage the name staff see for this shop."
-        action={
-          canEdit ? (
-            <Button type="button" onClick={openEditor}>
-              <HugeiconsIcon
-                icon={Edit02Icon}
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-              Edit shop name
-            </Button>
-          ) : undefined
-        }
       />
-      <RecordPanel>
-        <div className="grid gap-2 px-4 py-3 @lg/settings:grid-cols-[minmax(0,1fr)_minmax(12rem,1fr)] @lg/settings:items-center">
-          <div>
-            <h3 className="font-medium">Shop name</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Used across the staff workspace and posted documents.
-            </p>
-          </div>
-          <p className="min-w-0 font-medium break-words" dir="auto">
-            {settings.shop_name}
+      <RecordPanel
+        padding="default"
+        spacing="default"
+        className="flex flex-col"
+      >
+        <Field>
+          <FieldLabel htmlFor="shop-name">Shop name</FieldLabel>
+          <Input
+            id="shop-name"
+            value={name}
+            disabled={!canEdit || pending}
+            onChange={(event) => {
+              setName(event.target.value)
+              setRequestError(null)
+              setSaved(false)
+            }}
+            autoComplete="off"
+            aria-invalid={Boolean(validationError)}
+          />
+          <FieldDescription>
+            Choose the name staff see for this shop. Trimmed, 1 to 120 UTF-8
+            bytes.
+          </FieldDescription>
+          <FieldError>{validationError}</FieldError>
+        </Field>
+        {requestError ? (
+          <ErrorAlert
+            error={new Error(requestError)}
+            title="Shop name was not saved"
+          />
+        ) : null}
+        {saved && !dirty ? (
+          <p ref={receiptRef} role="status" tabIndex={-1} className="text-sm">
+            Shop name saved. Staff will now see the refreshed shop name.
           </p>
-        </div>
+        ) : null}
+        {canEdit ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              disabled={pending || !dirty || Boolean(validationError)}
+              onClick={() => void save()}
+            >
+              {pending ? (
+                <>
+                  <Spinner data-icon="inline-start" /> Saving…
+                </>
+              ) : (
+                "Save shop name"
+              )}
+            </Button>
+            {dirty && !pending ? (
+              <Button type="button" variant="ghost" onClick={discard}>
+                Discard changes
+              </Button>
+            ) : null}
+            <span className="text-sm text-muted-foreground" aria-live="polite">
+              {dirty ? "Unsaved changes." : "No unsaved changes."}
+            </span>
+          </div>
+        ) : null}
       </RecordPanel>
       {!canEdit ? (
         <SettingsPermissionNotice>
@@ -101,150 +158,6 @@ export function ShopSection({
           saved value.
         </SettingsPermissionNotice>
       ) : null}
-      <FormSheet
-        open={editorOpen}
-        onOpenChange={setEditorOpen}
-        title={
-          stage === "edit"
-            ? "Edit shop name"
-            : stage === "review"
-              ? "Review shop name"
-              : "Shop name saved"
-        }
-        description={
-          stage === "success"
-            ? "The saved shop policy has been refreshed."
-            : "Step " + (stage === "edit" ? 1 : 2) + " of 2"
-        }
-        dirty={stage !== "success" && dirty}
-        pending={pending}
-        onDiscard={resetDraft}
-        initialFocusRef={stage === "review" ? reviewHeadingRef : nameInputRef}
-        footer={
-          stage === "edit" ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={pending}
-                onClick={() => setEditorOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                disabled={Boolean(validationError) || !dirty}
-                onClick={() => {
-                  setStage("review")
-                  requestAnimationFrame(() => reviewHeadingRef.current?.focus())
-                }}
-              >
-                Review changes
-              </Button>
-            </>
-          ) : stage === "review" ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={pending}
-                onClick={() => {
-                  setStage("edit")
-                  requestAnimationFrame(() => nameInputRef.current?.focus())
-                }}
-              >
-                Back
-              </Button>
-              <Button
-                type="button"
-                disabled={pending}
-                onClick={async () => {
-                  setPending(true)
-                  setRequestError(null)
-                  try {
-                    await businessAction(() =>
-                      patchSettings({ shop_name: name.trim() })
-                    )
-                    void queryClient.invalidateQueries({
-                      queryKey: keys.settings,
-                    })
-                    setStage("success")
-                    toast.success("Shop name saved")
-                  } catch (error) {
-                    setRequestError(errorMessage(error))
-                  } finally {
-                    setPending(false)
-                  }
-                }}
-              >
-                {pending ? (
-                  <>
-                    <Spinner data-icon="inline-start" /> Saving…
-                  </>
-                ) : (
-                  "Save shop name"
-                )}
-              </Button>
-            </>
-          ) : (
-            <Button type="button" onClick={() => setEditorOpen(false)}>
-              Done
-            </Button>
-          )
-        }
-      >
-        {stage === "edit" ? (
-          <Field>
-            <FieldLabel htmlFor="shop-name">Shop name</FieldLabel>
-            <Input
-              ref={nameInputRef}
-              id="shop-name"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value)
-                setRequestError(null)
-              }}
-              maxLength={121}
-              autoComplete="off"
-              aria-invalid={Boolean(validationError)}
-            />
-            <FieldDescription>
-              Choose the name staff see for this shop. Maximum 120 characters.
-            </FieldDescription>
-            <FieldError>{validationError}</FieldError>
-          </Field>
-        ) : stage === "review" ? (
-          <div className="flex flex-col gap-4">
-            <h3
-              ref={reviewHeadingRef}
-              tabIndex={-1}
-              className="font-heading text-lg font-semibold outline-none"
-            >
-              Confirm the saved name
-            </h3>
-            <ComparisonRows
-              rows={[
-                {
-                  label: "Shop name",
-                  saved: settings.shop_name,
-                  proposed: name.trim(),
-                },
-              ]}
-            />
-            {requestError ? (
-              <ErrorAlert
-                error={new Error(requestError)}
-                title="Shop name was not saved"
-              />
-            ) : null}
-          </div>
-        ) : (
-          <SuccessMessage
-            title="Shop name saved"
-            description="Staff will now see the refreshed shop name."
-          />
-        )}
-      </FormSheet>
     </section>
   )
 }

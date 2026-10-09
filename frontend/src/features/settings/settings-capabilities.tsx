@@ -1,12 +1,11 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { Edit02Icon, InformationCircleIcon } from "@hugeicons/core-free-icons"
+import { InformationCircleIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
-import { FormSheet } from "@/components/form-sheet"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -25,17 +24,9 @@ import { patchSettings } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { RetailCapabilities, ShopSettings } from "@/lib/types"
 
-import {
-  ComparisonRows,
-  SectionHeader,
-  SettingsPermissionNotice,
-  SuccessMessage,
-} from "./settings-chrome"
-import {
-  capabilitiesError,
-  errorMessage,
-  type EditorStage,
-} from "./settings-model"
+import { useReportSettingsDirty } from "./settings-dirty"
+import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
+import { capabilitiesError, errorMessage } from "./settings-model"
 
 type Profile = ShopSettings["business_profile"]
 
@@ -80,13 +71,12 @@ const capabilityRows: Array<{
   },
 ]
 
-function capabilitySummary(capabilities: RetailCapabilities): string {
-  const enabled = capabilityRows
-    .filter((capability) => capabilities[capability.key])
-    .map((capability) => capability.label)
-  return enabled.length ? enabled.join(", ") : "No optional workflows"
-}
-
+/**
+ * Settings › Capabilities: the profile radio and workflow switches edit
+ * inline in one card behind a scoped Save. The Save stays because choosing a
+ * profile rewrites the switches, and turning off device identity clears
+ * trade-ins and warranties, so individual switches cannot apply instantly.
+ */
 export function CapabilitiesSection({
   settings,
   canEdit,
@@ -96,17 +86,15 @@ export function CapabilitiesSection({
 }) {
   const businessAction = useBusinessAction()
 
-  const [editorOpen, setEditorOpen] = useState(false)
-  const [stage, setStage] = useState<EditorStage>("edit")
   const [profile, setProfile] = useState<Profile>(settings.business_profile)
   const [capabilities, setCapabilities] = useState<RetailCapabilities>(
     settings.capabilities
   )
   const [pending, setPending] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const receiptRef = useRef<HTMLParagraphElement>(null)
   const queryClient = useQueryClient()
-  const reviewHeadingRef = useRef<HTMLHeadingElement>(null)
-  const profileInputRef = useRef<HTMLButtonElement>(null)
   const validationError = capabilitiesError(profile, capabilities)
   const dirty =
     profile !== settings.business_profile ||
@@ -114,18 +102,12 @@ export function CapabilitiesSection({
       (capability) =>
         capabilities[capability.key] !== settings.capabilities[capability.key]
     )
+  useReportSettingsDirty("capabilities", canEdit && dirty)
 
-  function resetDraft() {
-    setProfile(settings.business_profile)
-    setCapabilities(settings.capabilities)
-    setStage("edit")
-    setRequestError(null)
-  }
-
-  function openEditor() {
-    resetDraft()
-    setEditorOpen(true)
-  }
+  // After an inline save, keep focus on the focusable success receipt.
+  useEffect(() => {
+    if (saved) receiptRef.current?.focus()
+  }, [saved])
 
   function chooseProfile(nextProfile: Profile) {
     setProfile(nextProfile)
@@ -147,7 +129,40 @@ export function CapabilitiesSection({
           }
     )
     setRequestError(null)
+    setSaved(false)
   }
+
+  function discard() {
+    setProfile(settings.business_profile)
+    setCapabilities(settings.capabilities)
+    setRequestError(null)
+    setSaved(false)
+  }
+
+  // Orchestrator decision: one Save stays for the whole card — the profile radio rewrites the switches, so switches never save instantly.
+  async function save() {
+    if (!canEdit || pending || !dirty || validationError) return
+    setPending(true)
+    setRequestError(null)
+    setSaved(false)
+    try {
+      await businessAction(() =>
+        patchSettings({
+          business_profile: profile,
+          capabilities,
+        })
+      )
+      await queryClient.invalidateQueries({ queryKey: keys.settings })
+      setSaved(true)
+      toast.success("Business capabilities saved")
+    } catch (error) {
+      setRequestError(errorMessage(error))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const frozen = !canEdit || pending
 
   return (
     <section
@@ -158,41 +173,136 @@ export function CapabilitiesSection({
         id="capabilities-heading"
         title="Business capabilities"
         description="Choose the workflows this shop uses. Saved choices guide the next retail phases."
-        action={
-          canEdit ? (
-            <Button type="button" onClick={openEditor}>
-              <HugeiconsIcon
-                icon={Edit02Icon}
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-              Edit capabilities
-            </Button>
-          ) : undefined
-        }
       />
-      <RecordPanel>
-        <div className="border-b px-4 py-3">
-          <h3 className="font-medium">Current configuration</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Server-backed configuration shared by staff. Appearance remains
-            local to this device.
+      <RecordPanel
+        padding="default"
+        spacing="default"
+        className="flex flex-col"
+      >
+        <FieldGroup density="comfortable">
+          <FieldSet>
+            <FieldLegend variant="label">Business profile</FieldLegend>
+            <RadioGroup
+              value={profile}
+              disabled={frozen}
+              onValueChange={(value) => {
+                if (value === "electronics" || value === "general_retail") {
+                  chooseProfile(value)
+                }
+              }}
+            >
+              <Field orientation="horizontal">
+                <RadioGroupItem
+                  id="profile-electronics"
+                  value="electronics"
+                  disabled={frozen}
+                />
+                <FieldLabel htmlFor="profile-electronics">
+                  Electronics — preserve device identity, trade-ins, warranties,
+                  and services.
+                </FieldLabel>
+              </Field>
+              <Field orientation="horizontal">
+                <RadioGroupItem
+                  id="profile-general-retail"
+                  value="general_retail"
+                  disabled={frozen}
+                />
+                <FieldLabel htmlFor="profile-general-retail">
+                  General retail — start with quantity goods and immediate
+                  services.
+                </FieldLabel>
+              </Field>
+            </RadioGroup>
+            <FieldDescription>
+              Selecting a profile proposes its compatible defaults. You can then
+              refine the enabled workflows before saving. Currently saved:{" "}
+              {profileLabel[settings.business_profile]}.
+            </FieldDescription>
+          </FieldSet>
+          <FieldSet>
+            <FieldLegend variant="label">Enabled workflows</FieldLegend>
+            {capabilityRows.map((capability) => {
+              const disabled =
+                frozen ||
+                (profile === "electronics" &&
+                  capability.key === "device_identity")
+              const checked = capabilities[capability.key]
+              return (
+                <Field key={capability.key} orientation="horizontal">
+                  <Checkbox
+                    id={`capability-${capability.key}`}
+                    checked={checked}
+                    disabled={disabled}
+                    onCheckedChange={(next) => {
+                      const nextValue = next === true
+                      setCapabilities((current) => {
+                        const updated = {
+                          ...current,
+                          [capability.key]: nextValue,
+                        }
+                        if (
+                          capability.key === "device_identity" &&
+                          !nextValue
+                        ) {
+                          updated.trade_ins = false
+                          updated.warranties = false
+                        }
+                        return updated
+                      })
+                      setRequestError(null)
+                      setSaved(false)
+                    }}
+                  />
+                  <FieldLabel htmlFor={`capability-${capability.key}`}>
+                    <span>{capability.label}</span>
+                    <span className="font-normal text-muted-foreground">
+                      {capability.description}
+                    </span>
+                  </FieldLabel>
+                </Field>
+              )
+            })}
+            <FieldError>{validationError}</FieldError>
+          </FieldSet>
+        </FieldGroup>
+        {requestError ? (
+          <ErrorAlert
+            error={new Error(requestError)}
+            title="Business capabilities were not saved"
+          />
+        ) : null}
+        {saved && !dirty ? (
+          <p ref={receiptRef} role="status" tabIndex={-1} className="text-sm">
+            Business capabilities saved. The new profile and enabled workflows
+            are now stored for this shop.
           </p>
-        </div>
-        <dl className="divide-y">
-          <div className="grid gap-1 px-4 py-3 @lg/settings:grid-cols-[11rem_minmax(0,1fr)]">
-            <dt className="text-sm text-muted-foreground">Business profile</dt>
-            <dd className="font-medium">
-              {profileLabel[settings.business_profile]}
-            </dd>
+        ) : null}
+        {canEdit ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              disabled={pending || !dirty || Boolean(validationError)}
+              onClick={() => void save()}
+            >
+              {pending ? (
+                <>
+                  <Spinner data-icon="inline-start" /> Saving…
+                </>
+              ) : (
+                "Save capabilities"
+              )}
+            </Button>
+            {dirty && !pending ? (
+              <Button type="button" variant="ghost" onClick={discard}>
+                Discard changes
+              </Button>
+            ) : null}
+            <span className="text-sm text-muted-foreground" aria-live="polite">
+              {dirty ? "Unsaved changes." : "No unsaved changes."}
+            </span>
           </div>
-          <div className="grid gap-1 px-4 py-3 @lg/settings:grid-cols-[11rem_minmax(0,1fr)]">
-            <dt className="text-sm text-muted-foreground">Enabled workflows</dt>
-            <dd className="break-words">
-              {capabilitySummary(settings.capabilities)}
-            </dd>
-          </div>
-        </dl>
+        ) : null}
       </RecordPanel>
       <p className="flex items-start gap-2 text-sm text-muted-foreground">
         <HugeiconsIcon
@@ -209,227 +319,6 @@ export function CapabilitiesSection({
           view the saved configuration.
         </SettingsPermissionNotice>
       ) : null}
-      <FormSheet
-        open={editorOpen}
-        onOpenChange={setEditorOpen}
-        title={
-          stage === "edit"
-            ? "Edit business capabilities"
-            : stage === "review"
-              ? "Review business capabilities"
-              : "Business capabilities saved"
-        }
-        description={
-          stage === "success"
-            ? "The saved configuration will be available to staff after refresh."
-            : "Step " + (stage === "edit" ? 1 : 2) + " of 2"
-        }
-        dirty={stage !== "success" && dirty}
-        pending={pending}
-        onDiscard={resetDraft}
-        initialFocusRef={
-          stage === "review" ? reviewHeadingRef : profileInputRef
-        }
-        footer={
-          stage === "edit" ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={pending}
-                onClick={() => setEditorOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                disabled={Boolean(validationError) || !dirty}
-                onClick={() => {
-                  setStage("review")
-                  requestAnimationFrame(() => reviewHeadingRef.current?.focus())
-                }}
-              >
-                Review changes
-              </Button>
-            </>
-          ) : stage === "review" ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={pending}
-                onClick={() => {
-                  setStage("edit")
-                  requestAnimationFrame(() => profileInputRef.current?.focus())
-                }}
-              >
-                Back
-              </Button>
-              <Button
-                type="button"
-                disabled={pending}
-                onClick={async () => {
-                  setPending(true)
-                  setRequestError(null)
-                  try {
-                    await businessAction(() =>
-                      patchSettings({
-                        business_profile: profile,
-                        capabilities,
-                      })
-                    )
-                    void queryClient.invalidateQueries({
-                      queryKey: keys.settings,
-                    })
-                    setStage("success")
-                    toast.success("Business capabilities saved")
-                  } catch (error) {
-                    setRequestError(errorMessage(error))
-                  } finally {
-                    setPending(false)
-                  }
-                }}
-              >
-                {pending ? (
-                  <>
-                    <Spinner data-icon="inline-start" /> Saving…
-                  </>
-                ) : (
-                  "Save capabilities"
-                )}
-              </Button>
-            </>
-          ) : (
-            <Button type="button" onClick={() => setEditorOpen(false)}>
-              Done
-            </Button>
-          )
-        }
-      >
-        {stage === "edit" ? (
-          <FieldGroup density="comfortable">
-            <FieldSet>
-              <FieldLegend variant="label">Business profile</FieldLegend>
-              <RadioGroup
-                value={profile}
-                onValueChange={(value) => {
-                  if (value === "electronics" || value === "general_retail") {
-                    chooseProfile(value)
-                  }
-                }}
-              >
-                <Field orientation="horizontal">
-                  <RadioGroupItem
-                    ref={profileInputRef}
-                    id="profile-electronics"
-                    value="electronics"
-                  />
-                  <FieldLabel htmlFor="profile-electronics">
-                    Electronics — preserve device identity, trade-ins,
-                    warranties, and services.
-                  </FieldLabel>
-                </Field>
-                <Field orientation="horizontal">
-                  <RadioGroupItem
-                    id="profile-general-retail"
-                    value="general_retail"
-                  />
-                  <FieldLabel htmlFor="profile-general-retail">
-                    General retail — start with quantity goods and immediate
-                    services.
-                  </FieldLabel>
-                </Field>
-              </RadioGroup>
-              <FieldDescription>
-                Selecting a profile proposes its compatible defaults. You can
-                then refine the enabled workflows.
-              </FieldDescription>
-            </FieldSet>
-            <FieldSet>
-              <FieldLegend variant="label">Enabled workflows</FieldLegend>
-              {capabilityRows.map((capability) => {
-                const disabled =
-                  profile === "electronics" &&
-                  capability.key === "device_identity"
-                const checked = capabilities[capability.key]
-                return (
-                  <Field key={capability.key} orientation="horizontal">
-                    <Checkbox
-                      id={`capability-${capability.key}`}
-                      checked={checked}
-                      disabled={disabled}
-                      onCheckedChange={(next) => {
-                        const nextValue = next === true
-                        setCapabilities((current) => {
-                          const updated = {
-                            ...current,
-                            [capability.key]: nextValue,
-                          }
-                          if (
-                            capability.key === "device_identity" &&
-                            !nextValue
-                          ) {
-                            updated.trade_ins = false
-                            updated.warranties = false
-                          }
-                          return updated
-                        })
-                        setRequestError(null)
-                      }}
-                    />
-                    <FieldLabel htmlFor={`capability-${capability.key}`}>
-                      <span>{capability.label}</span>
-                      <span className="font-normal text-muted-foreground">
-                        {capability.description}
-                      </span>
-                    </FieldLabel>
-                  </Field>
-                )
-              })}
-              <FieldError>{validationError}</FieldError>
-            </FieldSet>
-          </FieldGroup>
-        ) : stage === "review" ? (
-          <div className="flex flex-col gap-4">
-            <h3
-              ref={reviewHeadingRef}
-              tabIndex={-1}
-              className="font-heading text-lg font-semibold outline-none"
-            >
-              Confirm the configuration
-            </h3>
-            <ComparisonRows
-              rows={[
-                {
-                  label: "Business profile",
-                  saved: profileLabel[settings.business_profile],
-                  proposed: profileLabel[profile],
-                },
-                {
-                  label: "Enabled workflows",
-                  saved: capabilitySummary(settings.capabilities),
-                  proposed: capabilitySummary(capabilities),
-                },
-              ]}
-            />
-            <p className="text-sm text-muted-foreground">
-              Existing device records and posted documents are retained. This
-              setting does not post a financial transaction.
-            </p>
-            {requestError ? (
-              <ErrorAlert
-                error={new Error(requestError)}
-                title="Business capabilities were not saved"
-              />
-            ) : null}
-          </div>
-        ) : (
-          <SuccessMessage
-            title="Business capabilities saved"
-            description="The new profile and enabled workflows are now stored for this shop."
-          />
-        )}
-      </FormSheet>
     </section>
   )
 }
