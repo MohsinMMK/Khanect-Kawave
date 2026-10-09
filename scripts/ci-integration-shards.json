@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 240.114,
+      "estimated_seconds": 260.114,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -258,12 +258,28 @@
         {
           "name": "live_tests::migrate_auth_settings_catalog_and_posting_core",
           "estimated_seconds": 3.515
+        },
+        {
+          "name": "document_delivery::presentation_tests::chrome_renders_issuer_presentation_pdf",
+          "estimated_seconds": 8.0
+        },
+        {
+          "name": "live_tests_document_settings::live_tests_document_settings_round_trip_roles_numbering_and_logo",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_invoice_followup::invoice_followup_summary_filter_paging_and_activity",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_invoice_followup::quote_activity_tracks_issue_acceptance_and_conversion",
+          "estimated_seconds": 4.0
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 241.75,
+      "estimated_seconds": 261.75,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -516,12 +532,32 @@
         {
           "name": "local_business_upgrade::tests::invalid_applied_version_or_checksum_rejects_without_database_mutation",
           "estimated_seconds": 3.221
+        },
+        {
+          "name": "domain::ledger::document_snapshot::tests::sale_presentation_is_frozen_into_the_issued_invoice",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_document_paging::document_register_reports_live_payment_state",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_invoice_drafts::live_tests_invoice_drafts_concurrent_posting_and_sql_guard",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_invoice_followup::invoice_public_link_expiring_during_lock_wait_is_unavailable",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_invoice_terms_discounts::live_tests_invoice_terms_override_is_frozen_audited_and_scoped",
+          "estimated_seconds": 4.0
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 242.931,
+      "estimated_seconds": 262.931,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -782,12 +818,32 @@
         {
           "name": "live_tests_warranty_snapshot_paging::snapshot_pages_search_before_load_and_keep_cost_free_context",
           "estimated_seconds": 2.837
+        },
+        {
+          "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_customer_decline_revise_and_guards",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_document_settings::live_tests_document_settings_freeze_into_issued_invoices_and_render",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_invoice_drafts::live_tests_invoice_drafts_scope_cas_discard_and_linked_posting",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_invoice_followup::invoice_public_logo_serves_frozen_bytes_without_counting",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_invoice_terms_discounts::live_tests_line_discounts_replace_promotions_post_net_and_refund_net",
+          "estimated_seconds": 4.0
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 240.107,
+      "estimated_seconds": 260.107,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1044,6 +1100,22 @@
         {
           "name": "local_business_upgrade::tests::known_71_74_gap_retries_pending_72_73_without_rewriting_history",
           "estimated_seconds": 3.735
+        },
+        {
+          "name": "document_delivery::line_discount_tests::chrome_renders_line_discount_pdf",
+          "estimated_seconds": 8.0
+        },
+        {
+          "name": "live_tests_document_settings::live_tests_document_settings_quote_revision_freezes_presentation_and_public_logo",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_invoice_followup::invoice_followup_reminders_and_public_links",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_invoice_followup::invoice_public_pdf_renders_frozen_logo_on_cache_miss",
+          "estimated_seconds": 4.0
         }
       ]
     }
