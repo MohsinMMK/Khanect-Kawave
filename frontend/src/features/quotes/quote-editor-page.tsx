@@ -58,13 +58,8 @@ import { useAuth } from "@/lib/auth"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
-import { businessQueryKey } from "@/lib/session-runtime"
-import type {
-  DeviceView,
-  ResolvedPrice,
-  SalesWorkItem,
-  SalesWorkKind,
-} from "@/lib/types"
+import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
+import type { DeviceView, SalesWorkItem, SalesWorkKind } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { QuoteCommandDialog } from "./quote-command-dialog"
 import {
@@ -81,11 +76,13 @@ import {
   editorLineError,
   editorPaperRows,
   emptyEditorDraft,
+  lineUnitPriceEditable,
   linesFollowingCustomerPrice,
   newDocumentTitle,
   quoteDraftPayload,
   withDeviceIdentifiers,
   withEnteredPrice,
+  type CustomerPriceResult,
   type QuoteDraftPayload,
   type QuoteEditorDraft,
 } from "./quote-editor-model"
@@ -143,7 +140,7 @@ export function QuoteEditorPage({
   const caps = quoteCapabilities(user, books)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const catalog = useQuoteCatalog({ editingDraft: true })
+  const catalog = useQuoteCatalog()
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   const settingsActions = useDocumentSettingsActionGroup()
   const [mountedWork] = useState(work)
@@ -249,32 +246,67 @@ export function QuoteEditorPage({
     ),
   })
 
+  // Customer repricing is fenced: only the latest choice applies, and nothing
+  // applies after unmount or a business/session switch.
+  const customerSequence = useRef(0)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
   async function changeCustomer(partyId: string | null) {
-    const following = linesFollowingCustomerPrice(draft.lines)
-    let lines = draft.lines
-    if (following.length) {
+    const sequence = customerSequence.current + 1
+    customerSequence.current = sequence
+    const scope = sessionRuntime.capture()
+    const isCurrent = () => {
+      if (!mounted.current || customerSequence.current !== sequence)
+        return false
       try {
-        const prices = new Map<string, ResolvedPrice>()
-        await Promise.all(
-          following.map(async (line) => {
-            if (!line.price_ref) return
-            prices.set(
-              line.local_id,
-              await resolvePrice(
-                line.price_ref.kind,
-                line.price_ref.id,
-                partyId ?? undefined
-              )
-            )
-          })
-        )
-        lines = applyCustomerPrices(latestDraft.current.lines, prices)
-      } catch (error) {
-        setActionError(error)
-        lines = latestDraft.current.lines
+        scope.assertCurrent()
+        return true
+      } catch {
+        return false
       }
     }
-    commit({ ...latestDraft.current, party_id: partyId, lines }, true)
+    const requested = linesFollowingCustomerPrice(
+      latestDraft.current.lines
+    ).flatMap((line) =>
+      line.price_ref ? [[line, line.price_ref] as const] : []
+    )
+    let results = new Map<string, CustomerPriceResult>()
+    if (requested.length) {
+      try {
+        const resolved = await Promise.all(
+          requested.map(async ([line, ref]) => ({
+            basis: line,
+            resolved: await resolvePrice(
+              ref.kind,
+              ref.id,
+              partyId ?? undefined
+            ),
+          }))
+        )
+        results = new Map(
+          resolved.map((result) => [result.basis.local_id, result])
+        )
+      } catch (error) {
+        if (!isCurrent()) return
+        setActionError(error)
+      }
+    }
+    if (!isCurrent()) return
+    const current = latestDraft.current
+    commit(
+      {
+        ...current,
+        party_id: partyId,
+        lines: applyCustomerPrices(current.lines, results),
+      },
+      true
+    )
   }
 
   function addItem(item: ResolvedItem) {
@@ -352,6 +384,7 @@ export function QuoteEditorPage({
       packOptions: packs,
       packValue: line.pack_version_id ?? "",
       unitPrice: line.unit_price,
+      priceEditable: lineUnitPriceEditable(line, books),
       amount: editorLineAmount(line),
       error: editorLineError(line, catalog.stockCatalog),
       needsConfirmation: false,
@@ -703,11 +736,12 @@ export function QuoteEditorPage({
         onQuantityChange={(key, quantity) =>
           patchLine(key, (line) => ({ ...line, quantity }))
         }
-        onUnitPriceChange={
-          books
-            ? (key, price) =>
-                patchLine(key, (line) => withEnteredPrice(line, price))
-            : undefined
+        onUnitPriceChange={(key, price) =>
+          patchLine(key, (line) =>
+            lineUnitPriceEditable(line, books)
+              ? withEnteredPrice(line, price)
+              : line
+          )
         }
         onPackChange={
           books

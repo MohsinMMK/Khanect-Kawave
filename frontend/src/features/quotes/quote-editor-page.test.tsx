@@ -732,3 +732,269 @@ describe("QuoteEditorPage", () => {
     expect(within(preview).getByText("30 days")).toBeInTheDocument()
   })
 })
+
+const twoCustomers = [
+  ...customers,
+  {
+    id: "customer-2",
+    display_name: "Noor Trading",
+    is_customer: true,
+    is_supplier: false,
+    is_active: true,
+    effective_customer_payment_terms_days: 0,
+  },
+]
+
+/** A saved held cart without a customer whose cable follows the base price. */
+function unassignedDraft(): SalesWorkItem {
+  return {
+    ...draftQuote(),
+    kind: "held_cart",
+    party_id: null,
+    party_name: null,
+    lines: draftQuote().lines.map((line) => ({
+      ...line,
+      unit_price: "15.00",
+      current_unit_price: "15.00",
+      line_amount: "30.00",
+    })),
+  }
+}
+
+/**
+ * Serves `item` with price resolutions held until the test releases them,
+ * keyed by the requested customer.
+ */
+function stubDeferredPricing(item: SalesWorkItem) {
+  const pending = new Map<string, ReturnType<typeof deferredResponse>>()
+  const puts: Record<string, unknown>[] = []
+  const resolves: string[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input)
+      if (url.endsWith("/api/sales-work/work-1") && init?.method === "PUT") {
+        puts.push(bodyOf(init) as Record<string, unknown>)
+        return json({ ...item, version: item.version + puts.length })
+      }
+      if (url.endsWith("/api/sales-work/work-1")) return json(item)
+      if (url.endsWith("/api/parties")) return json(twoCustomers)
+      if (url.endsWith("/api/variants")) return json([cableVariant()])
+      if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+      if (url.includes("/api/pricing/resolve")) {
+        resolves.push(url)
+        const party = new URL(url, "http://local").searchParams.get("party_id")
+        const response = deferredResponse()
+        pending.set(party ?? "", response)
+        return response.promise
+      }
+      return json([])
+    })
+  )
+  return {
+    puts,
+    resolves,
+    release(party: string, price: string) {
+      pending.get(party)?.resolve(json({ ...basePrice, price }))
+    },
+  }
+}
+
+async function chooseCustomer(
+  user: ReturnType<typeof userEvent.setup>,
+  name: RegExp
+) {
+  await user.click(screen.getByRole("combobox", { name: "Customer" }))
+  await user.click(await screen.findByRole("option", { name }))
+}
+
+function settle(ms = 700) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+describe("QuoteEditorPage customer repricing", () => {
+  it("ignores a slower reprice for an earlier customer choice", async () => {
+    const pricing = stubDeferredPricing(unassignedDraft())
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    const price = await screen.findByLabelText("Unit price (QAR)")
+    await chooseCustomer(user, /Maya Stores/)
+    await waitFor(() => expect(pricing.resolves).toHaveLength(1))
+    await chooseCustomer(user, /Noor Trading/)
+    await waitFor(() => expect(pricing.resolves).toHaveLength(2))
+
+    pricing.release("customer-2", "11.00")
+    await waitFor(() => expect(price).toHaveValue("11.00"))
+    pricing.release("customer-1", "12.50")
+    await waitFor(() => expect(pricing.puts.length).toBeGreaterThan(0))
+    await settle()
+    expect(price).toHaveValue("11.00")
+    expect(screen.getByRole("combobox", { name: "Customer" })).toHaveValue(
+      "Noor Trading"
+    )
+    expect(pricing.puts.at(-1)).toMatchObject({
+      party_id: "customer-2",
+      lines: [{ id: "line-1", unit_price: "11.00" }],
+    })
+    expect(pricing.puts.some((body) => body.party_id === "customer-1")).toBe(
+      false
+    )
+  })
+
+  it("keeps a price entered while the customer's prices were loading", async () => {
+    const pricing = stubDeferredPricing(unassignedDraft())
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    const price = await screen.findByLabelText("Unit price (QAR)")
+    await chooseCustomer(user, /Maya Stores/)
+    await waitFor(() => expect(pricing.resolves).toHaveLength(1))
+    await user.clear(price)
+    await user.type(price, "9.75")
+
+    pricing.release("customer-1", "12.50")
+    await waitFor(() =>
+      expect(pricing.puts.at(-1)).toMatchObject({ party_id: "customer-1" })
+    )
+    expect(price).toHaveValue("9.75")
+    expect(pricing.puts.at(-1)).toMatchObject({
+      party_id: "customer-1",
+      lines: [{ id: "line-1", unit_price: "9.75" }],
+    })
+  })
+
+  it("reprices a reopened device line for the new customer", async () => {
+    const item: SalesWorkItem = {
+      ...unassignedDraft(),
+      lines: [
+        {
+          ...draftQuote().lines[0],
+          id: "line-device",
+          kind: "device",
+          device_id: "device-7",
+          variant_id: "variant-phone",
+          product_name: "iPhone 15",
+          item_name: "256 GB Black",
+          sku: "IP15-256-BLK",
+          base_unit_symbol: null,
+          quantity: "1.0000",
+          unit_price: "3000.00",
+          line_amount: "3000.00",
+          current_unit_price: "3000.00",
+        },
+      ],
+    }
+    const pricing = stubDeferredPricing(item)
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    await screen.findByRole("table", { name: "Line items" })
+    await chooseCustomer(user, /Maya Stores/)
+    await waitFor(() => expect(pricing.resolves).toHaveLength(1))
+    expect(pricing.resolves[0]).toContain("item_kind=variant")
+    expect(pricing.resolves[0]).toContain("item_id=variant-phone")
+    pricing.release("customer-1", "2850.00")
+    await waitFor(() =>
+      expect(pricing.puts.at(-1)).toMatchObject({
+        party_id: "customer-1",
+        lines: [
+          { id: "line-device", device_id: "device-7", unit_price: "2850.00" },
+        ],
+      })
+    )
+  })
+})
+
+describe("QuoteEditorPage price entry", () => {
+  function stubSaved(item: SalesWorkItem) {
+    const puts: Record<string, unknown>[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1") && init?.method === "PUT") {
+          puts.push(bodyOf(init) as Record<string, unknown>)
+          return json({ ...item, version: item.version + puts.length })
+        }
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.endsWith("/api/parties")) return json(customers)
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+        return json([])
+      })
+    )
+    return puts
+  }
+
+  it("saves nothing for a price the server would reject, then saves the corrected price", async () => {
+    const puts = stubSaved(draftQuote())
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    const price = await screen.findByLabelText("Unit price (QAR)")
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    await user.clear(price)
+    await user.paste("12.345")
+    expect(
+      await screen.findByText(/unit price above zero with up to 2 decimals/)
+    ).toBeInTheDocument()
+    await waitFor(() => expect(autosaveStatus()).toBe("incomplete"))
+    await settle()
+    expect(puts).toHaveLength(0)
+    await user.type(price, "{Backspace}")
+    await waitFor(() => expect(puts).toHaveLength(1))
+    expect(puts[0]).toMatchObject({
+      lines: [{ id: "line-1", unit_price: "12.34" }],
+    })
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    // Units are found through the shared item search; the editor does not
+    // list every available device up front.
+    const requested = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.map(([input]) => urlOf(input))
+    expect(requested.some((url) => url.includes("/api/devices?"))).toBe(false)
+  })
+
+  it("lets a cashier enter a first price only where no price is configured", async () => {
+    authMock.user = { id: "cashier-1", username: "cashier", role: "cashier" }
+    const item: SalesWorkItem = {
+      ...draftQuote(),
+      lines: [
+        { ...draftQuote().lines[0], current_unit_price: "10.00" },
+        {
+          ...draftQuote().lines[0],
+          id: "line-2",
+          line_no: 2,
+          kind: "service",
+          variant_id: null,
+          service_id: "service-1",
+          product_name: null,
+          item_name: "Screen fitting",
+          sku: null,
+          base_unit_symbol: null,
+          quantity: "1.0000",
+          unit_price: "25.00",
+          line_amount: "25.00",
+          current_unit_price: null,
+        },
+      ],
+    }
+    const puts = stubSaved(item)
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    const table = await screen.findByRole("table", { name: "Line items" })
+    const priceInputs = () =>
+      within(table).queryAllByRole("textbox", { name: "Unit price (QAR)" })
+    // The configured cable price stays read-only; the unpriced service is
+    // the one price a cashier may enter.
+    await waitFor(() => expect(priceInputs()).toHaveLength(1))
+    const [price] = priceInputs()
+    expect(price).toHaveValue("25.00")
+    await user.clear(price)
+    await user.type(price, "30")
+    await waitFor(() => expect(puts).toHaveLength(1))
+    expect(puts[0]).toMatchObject({
+      lines: [
+        { id: "line-1", unit_price: "10.00" },
+        { id: "line-2", service_id: "service-1", unit_price: "30" },
+      ],
+    })
+  })
+})

@@ -15,6 +15,7 @@ import {
   moneyEqual,
   multiplyMoneyByQuantity,
   parseStaffMoney,
+  quantityPositive,
 } from "@/lib/money"
 import type {
   DeviceView,
@@ -24,6 +25,7 @@ import type {
   SalesWorkLineWrite,
 } from "@/lib/types"
 import {
+  draftLineEntryError,
   stockItemPrerequisite,
   type DraftLine,
   type StockItemCatalog,
@@ -39,8 +41,12 @@ export type EditorLine = DraftLine & {
   unit_symbol: string | null
   /** Item whose customer price this line follows, when known. */
   price_ref: PriceRef | null
-  /** Price resolved for the current customer, when known. */
-  price_source: ResolvedPrice | null
+  /**
+   * Saved (catalog or customer group) price for the current customer, or
+   * null when none is configured, so any staff role may enter the first
+   * price. Not meaningful for pack lines, which only owners/accountants price.
+   */
+  configured_price: string | null
   /** True when staff entered a price other than the customer price. */
   price_overridden: boolean
 }
@@ -99,13 +105,14 @@ export function editorDraftFromWork(work: SalesWorkItem): QuoteEditorDraft {
       identifiers:
         line.kind !== "device" && line.sku ? [`SKU ${line.sku}`] : [],
       unit_symbol: line.pack_symbol ?? line.base_unit_symbol,
+      // A device follows its model's (variant's) price, like a scanned unit.
       price_ref:
         line.kind === "service" && line.service_id
           ? { kind: "service", id: line.service_id }
-          : line.kind === "accessory" && line.variant_id
+          : line.variant_id
             ? { kind: "variant", id: line.variant_id }
             : null,
-      price_source: null,
+      configured_price: line.current_unit_price,
       price_overridden: !(
         line.current_unit_price &&
         moneyEqual(line.unit_price, line.current_unit_price)
@@ -140,7 +147,7 @@ export function editorLineFromResolved(item: ResolvedItem): EditorLine {
     unit_price: item.resolvedPrice.price ?? "",
     title: item.title,
     identifiers: item.identifiers,
-    price_source: item.resolvedPrice,
+    configured_price: item.resolvedPrice.price,
     price_overridden: false,
     pack_version_id: null,
   }
@@ -239,8 +246,7 @@ export function withDeviceIdentifiers(
 export function editorLineAmount(line: EditorLine): string | null {
   const quantity = (line.quantity ?? "").trim()
   const price = parseStaffMoney(line.unit_price)
-  if (!isQuantityString(quantity) || Number(quantity) <= 0 || !price)
-    return null
+  if (!quantityPositive(quantity) || !price) return null
   return multiplyMoneyByQuantity(price, quantity)
 }
 
@@ -260,16 +266,7 @@ export function editorLineError(
   line: EditorLine,
   catalog: StockItemCatalog
 ): string | null {
-  const prerequisite = stockItemPrerequisite(line, catalog)
-  if (prerequisite) return prerequisite
-  const quantity = (line.quantity ?? "").trim()
-  if (!isQuantityString(quantity) || Number(quantity) <= 0)
-    return "Enter a quantity above zero."
-  if (!line.unit_price.trim()) return "Enter a unit price."
-  const price = parseStaffMoney(line.unit_price)
-  if (!price || Number(price) <= 0)
-    return "Enter a unit price above zero with up to 2 decimals."
-  return null
+  return stockItemPrerequisite(line, catalog) ?? draftLineEntryError(line)
 }
 
 /** Draft paper rows for the live preview. */
@@ -296,18 +293,36 @@ export function linesFollowingCustomerPrice(
   )
 }
 
-/** Applies customer prices resolved for `linesFollowingCustomerPrice`. */
+/** A customer price resolved for one line, with the line as it was requested. */
+export type CustomerPriceResult = { basis: EditorLine; resolved: ResolvedPrice }
+
+/** True while a line's price and its provenance are as they were requested. */
+function samePricing(line: EditorLine, basis: EditorLine): boolean {
+  return (
+    line.unit_price === basis.unit_price &&
+    line.pack_version_id === basis.pack_version_id &&
+    line.price_overridden === basis.price_overridden &&
+    line.price_ref?.kind === basis.price_ref?.kind &&
+    line.price_ref?.id === basis.price_ref?.id
+  )
+}
+
+/**
+ * Applies customer prices resolved for `linesFollowingCustomerPrice`. A line
+ * whose price, pack or override changed while the prices were loading keeps
+ * the staff edit; a missing customer price keeps the current amount.
+ */
 export function applyCustomerPrices(
   lines: readonly EditorLine[],
-  prices: ReadonlyMap<string, ResolvedPrice>
+  results: ReadonlyMap<string, CustomerPriceResult>
 ): EditorLine[] {
   return lines.map((line) => {
-    const resolved = prices.get(line.local_id)
-    if (!resolved) return line
+    const result = results.get(line.local_id)
+    if (!result || !samePricing(line, result.basis)) return line
     return {
       ...line,
-      unit_price: resolved.price ?? line.unit_price,
-      price_source: resolved,
+      unit_price: result.resolved.price ?? line.unit_price,
+      configured_price: result.resolved.price,
       price_overridden: false,
     }
   })
@@ -315,20 +330,26 @@ export function applyCustomerPrices(
 
 /** Records a staff-entered price and whether it overrides the customer price. */
 export function withEnteredPrice(line: EditorLine, price: string): EditorLine {
-  const known = line.price_source?.price
+  const known = line.configured_price
   return {
     ...line,
     unit_price: price,
-    price_overridden: known
-      ? !(price.trim() && moneyEqualSafe(price, known))
-      : true,
+    price_overridden: known ? !moneyEqual(price, known) : true,
   }
 }
 
-function moneyEqualSafe(left: string, right: string): boolean {
-  try {
-    return moneyEqual(left, right)
-  } catch {
-    return false
-  }
+/**
+ * Owners and accountants may override any unit price. Any other staff role
+ * may enter the first price of a line with no configured price (the server
+ * records it as a manual price, not an override) but never change a
+ * configured one or price a pack.
+ */
+export function lineUnitPriceEditable(
+  line: EditorLine,
+  canOverridePrice: boolean
+): boolean {
+  return (
+    canOverridePrice ||
+    (!line.pack_version_id && line.configured_price === null)
+  )
 }
