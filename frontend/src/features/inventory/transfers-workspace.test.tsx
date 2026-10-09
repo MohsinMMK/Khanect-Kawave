@@ -1,11 +1,18 @@
+import { keys } from "@/lib/query-keys"
+import {
+  blockRetainedPosting,
+  hasRetainedPosting,
+} from "@/components/command-palette/retained-posting-guard"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
+  useBlocker,
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   RouterProvider,
+  Outlet,
 } from "@tanstack/react-router"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -68,11 +75,20 @@ function draftTransfer(): InventoryTransfer {
   }
 }
 
+function TestPostingBoundary() {
+  useBlocker({
+    shouldBlockFn: blockRetainedPosting,
+    enableBeforeUnload: hasRetainedPosting,
+    withResolver: false,
+  })
+  return <Outlet />
+}
+
 function renderWorkspace() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  const rootRoute = createRootRoute()
+  const rootRoute = createRootRoute({ component: TestPostingBoundary })
   const pageRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/transfers",
@@ -84,11 +100,19 @@ function renderWorkspace() {
       </QueryClientProvider>
     ),
   })
+  const awayRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/reports",
+    component: () => <p>Away</p>,
+  })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([pageRoute]),
+    routeTree: rootRoute.addChildren([pageRoute, awayRoute]),
     history: createMemoryHistory({ initialEntries: ["/transfers"] }),
   })
-  return render(<RouterProvider router={router} />)
+  return Object.assign(render(<RouterProvider router={router} />), {
+    router,
+    queryClient,
+  })
 }
 
 const VARIANTS = [
@@ -226,51 +250,203 @@ describe("TransfersWorkspace", () => {
     expect(await screen.findAllByText("dispatched")).toHaveLength(2)
   })
 
-  it("retry after a lost response reuses the idempotency key", async () => {
-    const attempts: string[] = []
-    let current = { ...draftTransfer(), status: "dispatched" }
-    let failNext = true
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (input.endsWith("/api/variants")) return json(VARIANTS)
-        if (input.endsWith("/api/devices")) return json([])
-        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
-        if (input.endsWith("/api/inventory/transfers")) return json([current])
-        if (input.endsWith("/api/inventory/transfers/tr-1"))
-          return json(current)
-        if (input.endsWith("/api/inventory/transfers/tr-1/receive")) {
-          attempts.push((init?.body as string) ?? "")
-          // The first attempt commits server-side but its response never
-          // arrives; the retry must replay under the same key, not post
-          // a second movement.
-          if (failNext) {
-            failNext = false
-            throw new Error("response lost")
+  it.each(["receive", "return", "loss"] as const)(
+    "retains the exact %s movement through unknown and later rejected outcomes",
+    async (action) => {
+      authMock.user = { id: "u1", username: "owner", role: "owner" }
+      const attempts: string[] = []
+      let current = { ...draftTransfer(), status: "dispatched" }
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string, init?: RequestInit) => {
+          if (input.endsWith("/api/variants")) return json(VARIANTS)
+          if (input.endsWith("/api/devices")) return json([])
+          if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+          if (input.endsWith("/api/inventory/transfers")) return json([current])
+          if (input.endsWith("/api/inventory/transfers/tr-1"))
+            return json(current)
+          if (input.endsWith("/api/periods/open"))
+            return json([
+              {
+                id: "per1",
+                name: "September",
+                starts_on: "2026-09-01",
+                ends_on: "2026-09-30",
+              },
+            ])
+          if (input.endsWith(`/api/inventory/transfers/tr-1/${action}`)) {
+            attempts.push((init?.body as string) ?? "")
+            // The first attempt commits server-side but its response never
+            // arrives; the retry must replay under the same key, not post
+            // a second movement.
+            if (attempts.length === 1) throw new Error("response lost")
+            if (attempts.length === 2)
+              return json(
+                {
+                  error: {
+                    code: "validation_failed",
+                    message: "Retry rejected",
+                  },
+                },
+                400
+              )
+            return json(current)
           }
-          return json(current)
-        }
-        return json({ error: { code: "not_found", message: input } }, 404)
+          return json({ error: { code: "not_found", message: input } }, 404)
+        })
+      )
+      const user = userEvent.setup()
+      const { router, queryClient } = renderWorkspace()
+      await user.click(await screen.findByRole("button", { name: "Open" }))
+      await user.type(
+        await screen.findByLabelText("Move quantity for variant-q"),
+        "1"
+      )
+      if (action === "loss") {
+        await user.click(screen.getByRole("combobox", { name: "Period" }))
+        await user.click(
+          await screen.findByRole("option", { name: /September/ })
+        )
+        await user.type(screen.getByLabelText("Note"), "damaged in transit")
+      }
+      const actionLabel =
+        action === "receive"
+          ? "Receive"
+          : action === "return"
+            ? "Return remainder to source"
+            : "Post transit loss"
+      await user.click(screen.getByRole("button", { name: actionLabel }))
+      expect(
+        await screen.findByText("Transfer action failed")
+      ).toBeInTheDocument()
+      expect(
+        screen.getByLabelText("Move quantity for variant-q")
+      ).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Selected" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Receive" })).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Return remainder to source" })
+      ).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Post transit loss" })
+      ).toBeDisabled()
+      expect(screen.getByRole("combobox", { name: "Period" })).toBeDisabled()
+      expect(hasRetainedPosting()).toBe(true)
+      void router.navigate({ to: "/reports" })
+      expect(router.state.location.pathname).toBe("/transfers")
+      queryClient.setQueryData(keys.transfer("tr-1"), {
+        ...current,
+        status: "closed",
       })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    await user.type(
-      await screen.findByLabelText("Move quantity for variant-q"),
-      "1"
-    )
-    await user.click(screen.getByRole("button", { name: "Receive" }))
-    expect(
+      await user.click(
+        await screen.findByRole("button", { name: `Retry ${action}` })
+      )
+      await screen.findByText(/Retry rejected/)
+      expect(hasRetainedPosting()).toBe(true)
+      await user.click(screen.getByRole("button", { name: `Retry ${action}` }))
+      await waitFor(() => expect(hasRetainedPosting()).toBe(false))
+      expect(attempts).toHaveLength(3)
+      expect(attempts[1]).toBe(attempts[0])
+      expect(attempts[2]).toBe(attempts[0])
+      expect(JSON.parse(attempts[0]).lines).toEqual([
+        { variant_id: "variant-q", device_id: null, quantity: "1" },
+      ])
+      if (action === "loss")
+        expect(JSON.parse(attempts[0])).toMatchObject({
+          period_id: "per1",
+          reason_code: "loss",
+          note: "damaged in transit",
+        })
+    }
+  )
+
+  it.each(["unknown", "rejected"] as const)(
+    "draft command retry preserves body and key (%s)",
+    async (outcome) => {
+      const attempts: string[] = []
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string, init?: RequestInit) => {
+          if (input.endsWith("/api/variants")) return json(VARIANTS)
+          if (input.endsWith("/api/devices")) return json([])
+          if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+          if (
+            input.endsWith("/api/inventory/transfers") &&
+            init?.method === "POST"
+          ) {
+            if (typeof init.body !== "string")
+              throw new Error("Missing transfer body")
+            attempts.push(init.body)
+            if (outcome === "unknown" && attempts.length === 1)
+              throw new TypeError("Draft response lost")
+            if (
+              (outcome === "unknown" && attempts.length === 2) ||
+              (outcome === "rejected" && attempts.length === 1)
+            )
+              return json(
+                {
+                  error: {
+                    code: "validation_failed",
+                    message: "Draft rejected",
+                  },
+                },
+                400
+              )
+            return json(draftTransfer(), 201)
+          }
+          if (input.endsWith("/api/inventory/transfers/tr-1"))
+            return json(draftTransfer())
+          return json([])
+        })
+      )
+      const user = userEvent.setup()
+      const { router } = renderWorkspace()
+      await user.click(await screen.findByRole("combobox", { name: "Source" }))
+      await user.click(await screen.findByRole("option", { name: /MAIN/ }))
+      await user.click(screen.getByRole("combobox", { name: "Destination" }))
+      await user.click(await screen.findByRole("option", { name: /DOHA-2/ }))
+      await user.type(screen.getByLabelText("Note (optional)"), "restock")
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.click(screen.getByRole("combobox", { name: "Item 1" }))
+      await user.click(
+        await screen.findByRole("option", { name: "Cable · CABLE" })
+      )
+      await user.type(screen.getByLabelText("Quantity row 1"), "2")
+      await user.click(
+        screen.getByRole("button", { name: "Continue to review" })
+      )
+      await user.click(screen.getByRole("button", { name: "Create draft" }))
       await screen.findByText("Transfer action failed")
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Receive" }))
-    await waitFor(() => expect(attempts).toHaveLength(2))
-    const first = JSON.parse(attempts[0])
-    const second = JSON.parse(attempts[1])
-    expect(first.lines).toEqual(second.lines)
-    expect(second.idempotency_key).toBe(first.idempotency_key)
-  })
+      if (outcome === "unknown") {
+        expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+        expect(hasRetainedPosting()).toBe(true)
+        void router.navigate({ to: "/reports" })
+        expect(router.state.location.pathname).toBe("/transfers")
+        await user.click(screen.getByRole("button", { name: "Retry draft" }))
+        await screen.findByText(/Draft rejected/)
+        expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+        await user.click(screen.getByRole("button", { name: "Retry draft" }))
+        await waitFor(() => expect(hasRetainedPosting()).toBe(false))
+        expect(attempts).toHaveLength(3)
+        expect(attempts[1]).toBe(attempts[0])
+        expect(attempts[2]).toBe(attempts[0])
+      } else {
+        expect(hasRetainedPosting()).toBe(false)
+        await user.click(screen.getByRole("button", { name: "Back" }))
+        await user.clear(screen.getByLabelText("Quantity row 1"))
+        await user.type(screen.getByLabelText("Quantity row 1"), "3")
+        await user.click(
+          screen.getByRole("button", { name: "Continue to review" })
+        )
+        await user.click(screen.getByRole("button", { name: "Create draft" }))
+        await waitFor(() => expect(attempts).toHaveLength(2))
+        expect(JSON.parse(attempts[1]).idempotency_key).not.toBe(
+          JSON.parse(attempts[0]).idempotency_key
+        )
+        expect(JSON.parse(attempts[1]).lines[0].quantity).toBe("3")
+      }
+    }
+  )
 
   it("a new operation after success gets a fresh key", async () => {
     const attempts: string[] = []

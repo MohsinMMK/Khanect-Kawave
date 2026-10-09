@@ -1,6 +1,7 @@
+import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
@@ -35,7 +36,7 @@ import {
   receiveTransfer,
   returnTransfer,
 } from "@/lib/api"
-import { ApiRequestError } from "@/lib/http"
+import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
 import type { InventoryTransfer } from "@/lib/types"
@@ -66,6 +67,17 @@ function remaining(line: {
   return value.toFixed(4)
 }
 
+type MovementCommand = {
+  transferId: string
+  uncertain: boolean
+} & (
+  | {
+      action: "receive" | "return"
+      payload: Parameters<typeof receiveTransfer>[1]
+    }
+  | { action: "loss"; payload: Parameters<typeof lossTransfer>[1] }
+)
+
 export function TransfersWorkspace() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -76,6 +88,17 @@ export function TransfersWorkspace() {
   const [draftLines, setDraftLines] = useState([
     { variant_id: "", device_id: "", quantity: "" },
   ])
+  const draftCommand = useRef<Parameters<typeof createTransfer>[0] | null>(null)
+  const draftOutcomeUnknown = useRef(false)
+  const movementCommand = useRef<MovementCommand | null>(null)
+  const [draftUncertain, setDraftUncertain] = useState(false)
+  const [movementUncertain, setMovementUncertain] = useState(false)
+  const [retainedAction, setRetainedAction] = useState<
+    MovementCommand["action"] | null
+  >(null)
+  useRetainedPostingGuard(
+    () => draftCommand.current !== null || movementCommand.current !== null
+  )
   const [legQty, setLegQty] = useState<Record<string, string>>({})
   // Idempotency keys persist per transfer + action until that action
   // succeeds. If a movement commits but its response is lost, retrying
@@ -140,51 +163,77 @@ export function TransfersWorkspace() {
   const fail = (error: unknown, fallback: string) =>
     setFormError(requestErrorMessage(error, fallback))
 
+  const buildDraftCommand = (): Parameters<typeof createTransfer>[0] => {
+    if (!sourceId || !destId) throw new Error("Choose source and destination.")
+    const lines: {
+      variant_id: string
+      device_id?: string
+      quantity: string
+    }[] = []
+    draftLines.forEach((line, index) => {
+      const touched =
+        line.variant_id.trim() !== "" ||
+        line.device_id.trim() !== "" ||
+        line.quantity.trim() !== ""
+      if (!touched) return
+      if (!line.variant_id.trim() || !line.quantity.trim()) {
+        throw new Error(
+          `Row ${index + 1} is incomplete: enter both variant and quantity.`
+        )
+      }
+      lines.push({
+        variant_id: line.variant_id.trim(),
+        device_id: line.device_id.trim() || undefined,
+        quantity: line.quantity.trim(),
+      })
+    })
+    if (lines.length === 0) throw new Error("Enter at least one transfer line.")
+    return {
+      source_location_id: sourceId,
+      dest_location_id: destId,
+      note: note.trim() || undefined,
+      idempotency_key: newIdempotencyKey("tr"),
+      lines,
+    }
+  }
+
   const create = useMutation({
-    mutationFn: () => {
-      if (!sourceId || !destId)
-        throw new Error("Choose source and destination.")
-      const lines: {
-        variant_id: string
-        device_id?: string
-        quantity: string
-      }[] = []
-      draftLines.forEach((line, index) => {
-        const touched =
-          line.variant_id.trim() !== "" ||
-          line.device_id.trim() !== "" ||
-          line.quantity.trim() !== ""
-        if (!touched) return
-        if (!line.variant_id.trim() || !line.quantity.trim()) {
-          throw new Error(
-            `Row ${index + 1} is incomplete: enter both variant and quantity.`
-          )
-        }
-        lines.push({
-          variant_id: line.variant_id.trim(),
-          device_id: line.device_id.trim() || undefined,
-          quantity: line.quantity.trim(),
-        })
-      })
-      if (lines.length === 0)
-        throw new Error("Enter at least one transfer line.")
-      return createTransfer({
-        source_location_id: sourceId,
-        dest_location_id: destId,
-        note: note.trim() || undefined,
-        idempotency_key: newIdempotencyKey("tr"),
-        lines,
-      })
+    mutationFn: async (command: Parameters<typeof createTransfer>[0]) => {
+      const transfer = await createTransfer(command)
+      if (!transfer?.id)
+        throw new Error("Transfer result is unavailable. Retry the same draft.")
+      return transfer
     },
     onSuccess: async (transfer) => {
+      draftCommand.current = null
+      draftOutcomeUnknown.current = false
+      setDraftUncertain(false)
       setFormError(null)
       setNote("")
       setDraftLines([{ variant_id: "", device_id: "", quantity: "" }])
       setSelectedId(transfer.id)
       await invalidate(transfer.id)
     },
-    onError: (error) => fail(error, "Could not create transfer."),
+    onError: (error) => {
+      const keepCommand =
+        draftOutcomeUnknown.current || !isDefiniteRejection(error)
+      draftOutcomeUnknown.current = keepCommand
+      setDraftUncertain(keepCommand)
+      if (!keepCommand) draftCommand.current = null
+      fail(error, "Could not create transfer.")
+    },
   })
+
+  function submitDraft() {
+    if (create.isPending || movementCommand.current) return
+    try {
+      const command = draftCommand.current ?? buildDraftCommand()
+      draftCommand.current = command
+      create.mutate(command)
+    } catch (error) {
+      fail(error, "Check transfer details.")
+    }
+  }
 
   const legLines = (transfer: InventoryTransfer) =>
     transfer.lines.flatMap((line) => {
@@ -211,42 +260,96 @@ export function TransfersWorkspace() {
     },
     onError: (error) => fail(error, "Could not dispatch transfer."),
   })
-  const receive = useMutation({
-    mutationFn: (transfer: InventoryTransfer) => {
-      const lines = legLines(transfer)
-      if (lines.length === 0)
-        throw new Error("Enter a receipt quantity per line.")
-      return receiveTransfer(transfer.id, {
-        idempotency_key: opKey(transfer.id, "receive", "tr-r"),
-        lines,
-      })
+  const movement = useMutation({
+    mutationFn: async (command: MovementCommand) => {
+      const transfer =
+        command.action === "loss"
+          ? await lossTransfer(command.transferId, command.payload)
+          : command.action === "receive"
+            ? await receiveTransfer(command.transferId, command.payload)
+            : await returnTransfer(command.transferId, command.payload)
+      if (!transfer?.id)
+        throw new Error(
+          "Transfer result is unavailable. Retry the same movement."
+        )
+      return transfer
     },
     onSuccess: async (transfer) => {
+      movementCommand.current = null
+      setMovementUncertain(false)
+      setRetainedAction(null)
       setFormError(null)
       setLegQty({})
-      clearOpKey(transfer.id, "receive")
       await invalidate(transfer.id)
     },
-    onError: (error) => fail(error, "Could not receive transfer."),
-  })
-  const returnLeg = useMutation({
-    mutationFn: (transfer: InventoryTransfer) => {
-      const lines = legLines(transfer)
-      if (lines.length === 0)
-        throw new Error("Enter a return quantity per line.")
-      return returnTransfer(transfer.id, {
-        idempotency_key: opKey(transfer.id, "return", "tr-t"),
-        lines,
-      })
+    onError: (error) => {
+      const command = movementCommand.current
+      const keepCommand =
+        Boolean(command?.uncertain) || !isDefiniteRejection(error)
+      if (command) command.uncertain = keepCommand
+      if (!keepCommand) {
+        movementCommand.current = null
+        setRetainedAction(null)
+      }
+      setMovementUncertain(keepCommand)
+      fail(error, "Could not complete transfer movement.")
     },
-    onSuccess: async (transfer) => {
-      setFormError(null)
-      setLegQty({})
-      clearOpKey(transfer.id, "return")
-      await invalidate(transfer.id)
-    },
-    onError: (error) => fail(error, "Could not return transfer remainder."),
   })
+
+  function submitMovement(
+    action: MovementCommand["action"],
+    transfer: InventoryTransfer
+  ) {
+    if (movement.isPending || draftCommand.current || movementCommand.current)
+      return
+    const lines = legLines(transfer)
+    if (lines.length === 0) {
+      fail(
+        new Error("Enter a movement quantity per line."),
+        "Check movement quantities."
+      )
+      return
+    }
+    if (
+      action === "loss" &&
+      (!lossPeriod || (lossReason === "other" && !lossNote.trim()))
+    ) {
+      fail(
+        new Error("Choose an open period and include a note for Other."),
+        "Check loss details."
+      )
+      return
+    }
+    const command: MovementCommand =
+      action === "loss"
+        ? {
+            action,
+            transferId: transfer.id,
+            uncertain: false,
+            payload: {
+              idempotency_key: newIdempotencyKey("tr-l"),
+              period_id: lossPeriod,
+              reason_code: lossReason,
+              note: lossNote.trim() || undefined,
+              lines,
+            },
+          }
+        : {
+            action,
+            transferId: transfer.id,
+            uncertain: false,
+            payload: {
+              idempotency_key: newIdempotencyKey(
+                action === "receive" ? "tr-r" : "tr-t"
+              ),
+              lines,
+            },
+          }
+    movementCommand.current = command
+    setRetainedAction(action)
+    movement.mutate(command)
+  }
+
   const cancel = useMutation({
     mutationFn: (transfer: InventoryTransfer) => cancelTransfer(transfer.id),
     onSuccess: async (transfer) => {
@@ -255,27 +358,11 @@ export function TransfersWorkspace() {
     },
     onError: (error) => fail(error, "Could not cancel transfer."),
   })
-  const loss = useMutation({
-    mutationFn: (transfer: InventoryTransfer) => {
-      if (!lossPeriod) throw new Error("Choose an open period for the loss.")
-      const lines = legLines(transfer)
-      if (lines.length === 0) throw new Error("Enter a loss quantity per line.")
-      return lossTransfer(transfer.id, {
-        idempotency_key: opKey(transfer.id, "loss", "tr-l"),
-        period_id: lossPeriod,
-        reason_code: lossReason,
-        note: lossNote.trim() || undefined,
-        lines,
-      })
-    },
-    onSuccess: async (transfer) => {
-      setFormError(null)
-      setLegQty({})
-      clearOpKey(transfer.id, "loss")
-      await invalidate(transfer.id)
-    },
-    onError: (error) => fail(error, "Could not post transit loss."),
-  })
+  const postingLocked =
+    create.isPending ||
+    draftUncertain ||
+    movement.isPending ||
+    movementUncertain
 
   if (!canUse) {
     return (
@@ -329,6 +416,27 @@ export function TransfersWorkspace() {
         </Alert>
       ) : null}
 
+      {draftUncertain || movementUncertain ? (
+        <Alert variant="warning">
+          <AlertTitle>Transfer outcome unconfirmed</AlertTitle>
+          <AlertDescription>
+            Retry the same attempt before leaving.
+            {retainedAction ? (
+              <Button
+                type="button"
+                disabled={movement.isPending}
+                onClick={() => {
+                  if (movementCommand.current && !movement.isPending)
+                    movement.mutate(movementCommand.current)
+                }}
+              >
+                Retry {retainedAction}
+              </Button>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       <RecordPanel
         aria-label="New draft transfer"
         render={<section />}
@@ -343,7 +451,7 @@ export function TransfersWorkspace() {
           New draft transfer
         </h2>
         <StepFlow
-          pending={create.isPending}
+          pending={postingLocked}
           steps={[
             {
               title: "Source and destination",
@@ -367,10 +475,16 @@ export function TransfersWorkspace() {
           finalAction={
             <Button
               type="button"
-              onClick={() => create.mutate()}
-              disabled={create.isPending}
+              onClick={submitDraft}
+              disabled={
+                create.isPending || movement.isPending || movementUncertain
+              }
             >
-              {create.isPending ? "Creating" : "Create draft"}
+              {create.isPending
+                ? "Creating"
+                : draftUncertain
+                  ? "Retry draft"
+                  : "Create draft"}
             </Button>
           }
         >
@@ -653,6 +767,7 @@ export function TransfersWorkspace() {
                     <Button
                       type="button"
                       variant={selectedId === row.id ? "default" : "outline"}
+                      disabled={postingLocked}
                       onClick={() => {
                         setSelectedId(row.id)
                         setLegQty({})
@@ -741,6 +856,7 @@ export function TransfersWorkspace() {
                           <bdi dir="ltr">{row.requested_quantity}</bdi>
                         ) : (
                           <Input
+                            disabled={postingLocked}
                             aria-label={`Move quantity for ${row.variant_id}`}
                             placeholder={remaining(row)}
                             inputMode="decimal"
@@ -771,7 +887,7 @@ export function TransfersWorkspace() {
                         <Button
                           type="button"
                           onClick={() => dispatch.mutate(transfer)}
-                          disabled={dispatch.isPending}
+                          disabled={dispatch.isPending || postingLocked}
                         >
                           {dispatch.isPending
                             ? "Dispatching"
@@ -781,7 +897,7 @@ export function TransfersWorkspace() {
                           type="button"
                           variant="outline"
                           onClick={() => cancel.mutate(transfer)}
-                          disabled={cancel.isPending}
+                          disabled={cancel.isPending || postingLocked}
                         >
                           Cancel draft
                         </Button>
@@ -790,16 +906,16 @@ export function TransfersWorkspace() {
                       <>
                         <Button
                           type="button"
-                          onClick={() => receive.mutate(transfer)}
-                          disabled={receive.isPending}
+                          onClick={() => submitMovement("receive", transfer)}
+                          disabled={postingLocked}
                         >
                           Receive
                         </Button>
                         <Button
                           type="button"
                           variant="outline"
-                          onClick={() => returnLeg.mutate(transfer)}
-                          disabled={returnLeg.isPending}
+                          onClick={() => submitMovement("return", transfer)}
+                          disabled={postingLocked}
                         >
                           Return remainder to source
                         </Button>
@@ -817,7 +933,10 @@ export function TransfersWorkspace() {
                       <h3 className="text-sm font-semibold">
                         Approve transit loss (owner only)
                       </h3>
-                      <div className="grid gap-3 sm:grid-cols-3">
+                      <fieldset
+                        disabled={postingLocked}
+                        className="grid gap-3 sm:grid-cols-3"
+                      >
                         <PeriodField
                           id="transfer-loss-period"
                           value={lossPeriod}
@@ -848,15 +967,15 @@ export function TransfersWorkspace() {
                             maxLength={500}
                           />
                         </Field>
-                      </div>
+                      </fieldset>
                       <div>
                         <Button
                           type="button"
                           variant="destructive"
-                          onClick={() => loss.mutate(transfer)}
-                          disabled={loss.isPending}
+                          onClick={() => submitMovement("loss", transfer)}
+                          disabled={postingLocked}
                         >
-                          {loss.isPending ? "Posting" : "Post transit loss"}
+                          {movement.isPending ? "Posting" : "Post transit loss"}
                         </Button>
                       </div>
                     </RecordPanel>

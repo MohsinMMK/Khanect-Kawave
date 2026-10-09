@@ -103,6 +103,7 @@ import {
   fetchDocuments,
   fetchParties,
   fetchPeriods,
+  fetchOpenPeriods,
   fetchVariantUnitProfiles,
   fetchVariants,
   postPurchase,
@@ -559,6 +560,8 @@ function PurchaseForm() {
     queryFn: fetchVariantUnitProfiles,
   })
   const [periodId, setPeriodId] = useState("")
+  const [reviewPeriodName, setReviewPeriodName] = useState("")
+  const [step, setStep] = useState(0)
   const [partyId, setPartyId] = useState("")
   const [source, setSource] = useState("supplier")
   const [quickPartyOpen, setQuickPartyOpen] = useState(false)
@@ -693,7 +696,7 @@ function PurchaseForm() {
     effectiveDate: transactionDate.state.effectiveDate,
     value: periodId,
     onChange: setPeriodId,
-    locked: postingLocked,
+    locked: postingLocked || step > 0,
   })
 
   const draftTotal = useMemo(() => {
@@ -766,6 +769,8 @@ function PurchaseForm() {
   )
 
   function receiveAnother() {
+    setStep(0)
+    setReviewPeriodName("")
     setPostedPurchase(null)
     setDevices([])
     setAccessories([])
@@ -940,6 +945,17 @@ function PurchaseForm() {
               )}
             </Button>
           }
+          step={step}
+          onStepChange={(next) => {
+            if (step === 0 && next > 0) {
+              markPeriodTouched()
+              setReviewPeriodName(
+                periods.data?.find((period) => period.id === periodId)?.name ??
+                  "Selected period unavailable"
+              )
+            }
+            setStep(next)
+          }}
           pending={postingLocked}
           steps={[
             {
@@ -1593,6 +1609,7 @@ function PurchaseForm() {
                     label: "Recorded time",
                     value: "Recorded when posted",
                   },
+                  { label: "Period", value: reviewPeriodName },
                   { label: "Lines", value: lineSummary },
                   {
                     label: "Draft total",
@@ -1665,6 +1682,23 @@ function PurchaseReturnForm({
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
   const returnKey = useIdempotencyKey("pr")
+  const [step, setStep] = useState(0)
+  const [reviewPeriodName, setReviewPeriodName] = useState("")
+  const periods = useQuery({
+    queryKey: keys.openPeriods,
+    queryFn: fetchOpenPeriods,
+  })
+  const attemptedCommand = useRef<{
+    idempotency_key: string
+    period_id: string
+    original_purchase_id: string
+    devices: { device_id: string }[]
+    accessories: { variant_id: string; quantity: string }[]
+    settlements: ReturnType<typeof buildSettlements>
+  } | null>(null)
+  const outcomeUnknown = useRef(false)
+  const [uncertain, setUncertain] = useState(false)
+  useRetainedPostingGuard(() => attemptedCommand.current !== null)
   const purchases = useQuery({
     queryKey: keys.documents("supplier_purchase"),
     queryFn: () => fetchDocuments("supplier_purchase"),
@@ -1725,8 +1759,27 @@ function PurchaseReturnForm({
   }
 
   const mutation = useMutation({
-    mutationFn: postPurchaseReturn,
+    mutationFn: async (
+      command: NonNullable<typeof attemptedCommand.current>
+    ) => {
+      const document = await postPurchaseReturn(command)
+      if (!document?.id || !document.doc_number)
+        throw new Error("Return result is unavailable. Retry the same return.")
+      return document
+    },
+    onError: (error) => {
+      const keepCommand = outcomeUnknown.current || !isDefiniteRejection(error)
+      outcomeUnknown.current = keepCommand
+      setUncertain(keepCommand)
+      if (!keepCommand) {
+        attemptedCommand.current = null
+        returnKey.rotate()
+      }
+    },
     onSuccess: async (document) => {
+      attemptedCommand.current = null
+      outcomeUnknown.current = false
+      setUncertain(false)
       toast.success(`Posted ${document.doc_number}`)
       returnKey.rotate()
       void queryClient.invalidateQueries({
@@ -1739,7 +1792,14 @@ function PurchaseReturnForm({
     },
   })
 
+  const postingLocked = mutation.isPending || uncertain
+
   function submitReturn() {
+    if (mutation.isPending) return
+    if (attemptedCommand.current) {
+      mutation.mutate(attemptedCommand.current)
+      return
+    }
     if (!canPostReturn) {
       setCapError(
         "Open period, original, returned line, and positive tender required"
@@ -1779,14 +1839,16 @@ function PurchaseReturnForm({
         return
       }
     }
-    mutation.mutate({
+    const command = {
       idempotency_key: returnKey.key,
       period_id: periodId,
       original_purchase_id: originalId,
       devices: selectedDevices.map((device_id) => ({ device_id })),
       accessories,
       settlements: buildSettlements(settlement, true),
-    })
+    }
+    attemptedCommand.current = command
+    mutation.mutate(command)
   }
 
   const tenderTotal = settlementsDraftTotal(settlement, true)
@@ -1844,24 +1906,54 @@ function PurchaseReturnForm({
   return (
     <>
       <StepFlow
-        pending={mutation.isPending}
+        step={step}
+        onStepChange={(next) => {
+          if (step === 0 && next > 0) {
+            setReviewPeriodName(
+              periods.data?.find((period) => period.id === periodId)?.name ??
+                "Selected period unavailable"
+            )
+          }
+          setStep(next)
+        }}
+        finalAction={
+          <Button
+            type="button"
+            disabled={mutation.isPending || (!uncertain && !canPostReturn)}
+            onClick={submitReturn}
+          >
+            {mutation.isPending ? (
+              <>
+                <Spinner data-icon="inline-start" />
+                Posting…
+              </>
+            ) : uncertain ? (
+              "Retry purchase return"
+            ) : (
+              "Post purchase return"
+            )}
+          </Button>
+        }
+        pending={postingLocked}
         steps={[
           {
             title: "Return items",
             description: "Select a purchase and the available items to return.",
-            valid: Boolean(
-              validReturnSelection &&
-              periodId &&
-              originalId &&
-              selectedCount > 0 &&
-              returnTotal
-            ),
+            valid:
+              postingLocked ||
+              Boolean(
+                validReturnSelection &&
+                periodId &&
+                originalId &&
+                selectedCount > 0 &&
+                returnTotal
+              ),
             hint: "Choose a period, a purchase, and valid return items.",
           },
           {
             title: "Refund details",
             description: "Record the refund from the supplier.",
-            valid: Boolean(canPostReturn),
+            valid: postingLocked || Boolean(canPostReturn),
             hint: "Enter valid refunds matching the return amount.",
           },
           {
@@ -2155,6 +2247,7 @@ function PurchaseReturnForm({
           <section className="flex flex-col gap-5">
             <PostingReview
               items={[
+                { label: "Period", value: reviewPeriodName },
                 {
                   label: "Original",
                   value: original.data
@@ -2193,20 +2286,12 @@ function PurchaseReturnForm({
                 </p>
               ) : null}
             </div>
-            <Button
-              type="button"
-              disabled={mutation.isPending || !canPostReturn}
-              onClick={submitReturn}
-            >
-              {mutation.isPending ? (
-                <>
-                  <Spinner data-icon="inline-start" />
-                  Posting…
-                </>
-              ) : (
-                "Post purchase return"
-              )}
-            </Button>
+            {uncertain ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                The outcome is unconfirmed. Retry the same return before
+                leaving.
+              </p>
+            ) : null}
             {mutation.error ? <ErrorAlert error={mutation.error} /> : null}
           </section>
         </StepPanel>

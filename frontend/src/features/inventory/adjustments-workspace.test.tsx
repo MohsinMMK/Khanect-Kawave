@@ -1,10 +1,17 @@
+import { keys } from "@/lib/query-keys"
+import {
+  hasRetainedPosting,
+  blockRetainedPosting,
+} from "@/components/command-palette/retained-posting-guard"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
+  useBlocker,
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   RouterProvider,
+  Outlet,
 } from "@tanstack/react-router"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -31,7 +38,12 @@ vi.mock("@/components/ui/sidebar", () => ({
   SidebarTrigger: () => <button aria-label="Toggle Sidebar" />,
 }))
 
+const originalViewportWidth = window.innerWidth
 afterEach(() => {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: originalViewportWidth,
+  })
   authMock.user = { id: "u1", username: "owner", role: "owner" }
   vi.unstubAllGlobals()
 })
@@ -43,11 +55,20 @@ function json(data: unknown, status = 200) {
   })
 }
 
+function TestPostingBoundary() {
+  useBlocker({
+    shouldBlockFn: blockRetainedPosting,
+    enableBeforeUnload: hasRetainedPosting,
+    withResolver: false,
+  })
+  return <Outlet />
+}
+
 function renderWorkspace() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  const rootRoute = createRootRoute()
+  const rootRoute = createRootRoute({ component: TestPostingBoundary })
   const pageRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/adjustments",
@@ -57,11 +78,19 @@ function renderWorkspace() {
       </QueryClientProvider>
     ),
   })
+  const awayRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/reports",
+    component: () => <p>Away</p>,
+  })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([pageRoute]),
+    routeTree: rootRoute.addChildren([pageRoute, awayRoute]),
     history: createMemoryHistory({ initialEntries: ["/adjustments"] }),
   })
-  return render(<RouterProvider router={router} />)
+  return Object.assign(render(<RouterProvider router={router} />), {
+    router,
+    queryClient,
+  })
 }
 
 describe("AdjustmentsWorkspace", () => {
@@ -481,111 +510,133 @@ describe("AdjustmentsWorkspace", () => {
     expect(screen.queryByText(/sup-1/)).not.toBeInTheDocument()
   })
 
-  it("retry after a lost response reuses the idempotency key", async () => {
-    const attempts: string[] = []
-    let failNext = true
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (
-          input.endsWith("/api/inventory/adjustments") &&
-          (init?.method ?? "GET") === "GET"
-        ) {
-          return json([])
-        }
-        if (input.endsWith("/api/variants"))
-          return json([
-            {
-              id: "variant-q",
-              name: "Cable",
-              sku: "CAB",
-              is_active: true,
-              tracking_mode: "quantity",
-            },
-            {
-              id: "variant-r",
-              name: "Charger",
-              sku: "CHG",
-              is_active: true,
-              tracking_mode: "quantity",
-            },
-          ])
-        if (input.endsWith("/api/periods/open")) {
-          return json([
-            { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
-          ])
-        }
-        if (input.endsWith("/api/inventory/locations")) {
-          return json([{ id: "loc-main", code: "MAIN", name: "Current shop" }])
-        }
-        if (
-          input.endsWith("/api/inventory/adjustments") &&
-          init?.method === "POST"
-        ) {
-          attempts.push((init?.body as string) ?? "")
-          // The first attempt commits server-side but its response never
-          // arrives; the retry must replay under the same key, not post
-          // a second adjustment and GL document.
-          if (failNext) {
-            failNext = false
-            throw new Error("response lost")
-          }
-          return json(
-            {
-              id: "adj-1",
-              location_id: "loc-main",
-              reason_code: "damage",
-              note: "",
-              document_id: "doc-1",
-              journal_id: "j-1",
-              lines: [],
-            },
-            201
-          )
-        }
-        return json({ error: { code: "not_found", message: input } }, 404)
+  it.each([1280, 390])(
+    "retry after a lost response stays retained at %s px",
+    async (width) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: width,
       })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    expect(await screen.findByText("No adjustments yet")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Post adjustment" })).toBeNull()
-    await user.click(screen.getByRole("button", { name: "New adjustment" }))
-    await user.click(screen.getByRole("combobox", { name: "Period" }))
-    await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(
-      (await screen.findAllByRole("combobox", { name: "Item" }))[0]
-    )
-    await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
-    await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
-    await user.click(screen.getByRole("button", { name: "Review adjustment" }))
-    await user.click(screen.getByRole("button", { name: "Post adjustment" }))
-    expect(await screen.findByText("Adjustment failed")).toBeInTheDocument()
-    // The outcome is unconfirmed: the post may have committed, so header
-    // Back, step changes and editing lock while the identical retry stays
-    // available.
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Back to edit" })).toBeDisabled()
-    expect(
-      screen.getByRole("button", { name: "Post adjustment" })
-    ).toBeEnabled()
-    // Closing and reopening while unconfirmed lands back on Review with
-    // navigation still locked.
-    await user.click(screen.getByRole("button", { name: "Close" }))
-    expect(
-      screen.queryByRole("button", { name: "Post adjustment" })
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "New adjustment" }))
-    expect(
-      screen.getByRole("button", { name: "Post adjustment" })
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-    await user.click(screen.getByRole("button", { name: "Post adjustment" }))
-    await waitFor(() => expect(attempts).toHaveLength(2))
-    // Byte-identical body and key: the retry replays, never double-posts.
-    expect(attempts[1]).toBe(attempts[0])
-  })
+      const attempts: string[] = []
+      let failNext = true
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string, init?: RequestInit) => {
+          if (
+            input.endsWith("/api/inventory/adjustments") &&
+            (init?.method ?? "GET") === "GET"
+          ) {
+            return json([])
+          }
+          if (input.endsWith("/api/variants"))
+            return json([
+              {
+                id: "variant-q",
+                name: "Cable",
+                sku: "CAB",
+                is_active: true,
+                tracking_mode: "quantity",
+              },
+              {
+                id: "variant-r",
+                name: "Charger",
+                sku: "CHG",
+                is_active: true,
+                tracking_mode: "quantity",
+              },
+            ])
+          if (input.endsWith("/api/periods/open")) {
+            return json([
+              { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
+            ])
+          }
+          if (input.endsWith("/api/inventory/locations")) {
+            return json([
+              { id: "loc-main", code: "MAIN", name: "Current shop" },
+            ])
+          }
+          if (
+            input.endsWith("/api/inventory/adjustments") &&
+            init?.method === "POST"
+          ) {
+            attempts.push((init?.body as string) ?? "")
+            // The first attempt commits server-side but its response never
+            // arrives; the retry must replay under the same key, not post
+            // a second adjustment and GL document.
+            if (failNext) {
+              failNext = false
+              throw new Error("response lost")
+            }
+            return json(
+              {
+                id: "adj-1",
+                location_id: "loc-main",
+                reason_code: "damage",
+                note: "",
+                document_id: "doc-1",
+                journal_id: "j-1",
+                lines: [],
+              },
+              201
+            )
+          }
+          return json({ error: { code: "not_found", message: input } }, 404)
+        })
+      )
+      const user = userEvent.setup()
+      const { router, queryClient } = renderWorkspace()
+      expect(await screen.findByText("No adjustments yet")).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Post adjustment" })
+      ).toBeNull()
+      await user.click(screen.getByRole("button", { name: "New adjustment" }))
+      await user.click(screen.getByRole("combobox", { name: "Period" }))
+      await user.click(await screen.findByRole("option", { name: /2026-09/ }))
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.click(
+        (await screen.findAllByRole("combobox", { name: "Item" }))[0]
+      )
+      await user.click(
+        await screen.findByRole("option", { name: "Cable · CAB" })
+      )
+      await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
+      await user.click(
+        screen.getByRole("button", { name: "Review adjustment" })
+      )
+      await user.click(screen.getByRole("button", { name: "Post adjustment" }))
+      expect(await screen.findByText("Adjustment failed")).toBeInTheDocument()
+      // The outcome is unconfirmed: the post may have committed, so header
+      // Back, step changes and editing lock while the identical retry stays
+      // available.
+      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Back to edit" })
+      ).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Post adjustment" })
+      ).toBeEnabled()
+      queryClient.setQueryData(keys.variants, [
+        { id: "variant-q", tracking_mode: "serialized" },
+      ])
+      expect(hasRetainedPosting()).toBe(true)
+      void router.navigate({ to: "/reports" })
+      expect(router.state.location.pathname).toBe("/adjustments")
+      expect(blockRetainedPosting()).toBe(true)
+      expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
+      await user.keyboard("{Escape}")
+      expect(
+        screen.getByRole("button", { name: "Post adjustment" })
+      ).toBeVisible()
+      await user.click(screen.getByRole("button", { name: "Post adjustment" }))
+      await waitFor(() => expect(attempts).toHaveLength(2))
+      // Byte-identical body and key: the retry replays, never double-posts.
+      expect(attempts[1]).toBe(attempts[0])
+      await waitFor(() => expect(hasRetainedPosting()).toBe(false))
+      await waitFor(() =>
+        expect(screen.getByText("Adjustment posted")).toHaveFocus()
+      )
+    }
+  )
 
   it("clears the key only through Back to edit after a definite rejection", async () => {
     const attempts: string[] = []
