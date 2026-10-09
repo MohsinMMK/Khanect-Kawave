@@ -20,7 +20,7 @@ const cart: PosHeldCartSummary = {
   estimated_gross: "30.00",
   created_by_user_id: "cashier",
   created_by_name: "Cashier name",
-  created_at: "2026-10-10T09:00:00Z",
+  created_at: "2026-10-09T22:50:43Z",
   updated_at: "2026-10-10T09:00:00Z",
 }
 function setup(booksRole: boolean, locked = false) {
@@ -49,6 +49,12 @@ beforeEach(() => {
   vi.mocked(discardPosHeldCart).mockReset().mockResolvedValue(undefined)
 })
 describe("held list scope, paging and history-safe discard", () => {
+  it("shows the Qatar holding date and time without seconds across midnight", async () => {
+    setup(true)
+    const time = await screen.findByText("10 Oct 2026, 01:50")
+    expect(time.tagName).toBe("TIME")
+    expect(time).toHaveAttribute("datetime", cart.created_at)
+  })
   it.each([true, false])(
     "labels server scope and only shows creator for booksRole=%s",
     async (booksRole) => {

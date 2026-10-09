@@ -3677,6 +3677,8 @@ describe("Sell simplified checkout", () => {
         screen.getByRole("button", { name: "Continue to review" })
       )
       const review = screen.getByRole("region", { name: "Review before post" })
+      expect(within(review).getByText("Today (Qatar)")).toBeInTheDocument()
+      expect(within(review).queryByText(/server default/)).toBeNull()
       expect(within(review).getByText("Period")).toBeInTheDocument()
       expect(within(review).getByText("September")).toBeInTheDocument()
 
@@ -4049,6 +4051,8 @@ describe("persisted held sales", () => {
       holdResponse?: () => Promise<Response>
       saleResponse?: () => Promise<Response>
       casResponse?: () => Promise<Response>
+      cashSessions?: import("@/lib/types").CashSessionView[]
+      tenderIntent?: import("@/lib/types").PosHeldCartContent["tender_intent"]
     } = {}
   ) {
     const holds: Record<string, unknown>[] = []
@@ -4069,6 +4073,8 @@ describe("persisted held sales", () => {
             ends_on: "2026-09-30",
           },
         ])
+      if (input.endsWith("/api/cash-sessions"))
+        return json(options.cashSessions ?? [])
       if (input.endsWith("/api/services"))
         return json([{ id: "service", name: "Setup", is_active: true }])
       if (input.includes("/api/pricing/resolve"))
@@ -4092,7 +4098,12 @@ describe("persisted held sales", () => {
           id: "held",
           status: "open",
           version: 1,
-          content: body.content,
+          content: {
+            ...body.content,
+            ...(options.tenderIntent
+              ? { tender_intent: options.tenderIntent }
+              : {}),
+          },
           party_id: null,
           party_name: null,
           line_count: 1,
@@ -4184,6 +4195,67 @@ describe("persisted held sales", () => {
     )
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
   }
+  it.each([
+    { savedTillId: null, openCount: 1, warning: false },
+    { savedTillId: null, openCount: 2, warning: false },
+    { savedTillId: "closed", openCount: 1, warning: true },
+  ])(
+    "resumes cash without a false warning (saved=$savedTillId, open=$openCount)",
+    async ({ savedTillId, openCount, warning }) => {
+      heldFixture({
+        cashSessions: Array.from({ length: openCount }, (_, index) => ({
+          id: `till-${index}`,
+          status: "open",
+          opened_by_user_id: "owner",
+          opened_at: "2026-09-14T22:50:00Z",
+          closed_at: null,
+          opening_cash: `${100 + index}.00`,
+          counted_cash: null,
+          expected_cash: null,
+          variance_amount: null,
+          notes: "",
+        })),
+        tenderIntent: [
+          { method: "cash", amount: "50.00", cash_session_id: savedTillId },
+        ],
+      })
+      const user = userEvent.setup()
+      renderSellWorkspace("owner")
+      await holdAndResume(user)
+      await user.click(
+        screen.getByRole("button", { name: "Continue to payment" })
+      )
+      expect(
+        Boolean(screen.queryByText(/The saved till is closed or unavailable/))
+      ).toBe(warning)
+      const till = screen.getByRole("combobox", { name: "Till" })
+      if (!savedTillId && openCount === 1) {
+        expect(till).toHaveTextContent(
+          "Open · QAR 100.00 · 15 Sept 2026, 01:50"
+        )
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Continue to review" })
+          ).toBeEnabled()
+        )
+      } else {
+        expect(till).toHaveTextContent("Open till")
+        expect(
+          screen.getByRole("button", { name: "Continue to review" })
+        ).toBeDisabled()
+        await user.click(till)
+        await user.click(
+          await screen.findByRole("option", { name: /Open · QAR 100.00/ })
+        )
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Continue to review" })
+          ).toBeEnabled()
+        )
+      }
+    }
+  )
+
   it("holds, survives a browser-style remount, resumes and completes once with the acknowledged CAS link", async () => {
     const fixture = heldFixture()
     const user = userEvent.setup()

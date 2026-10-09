@@ -228,12 +228,12 @@ async function renderPalette({
   return { ...rendered, router, openSale, openSettings }
 }
 
-function stubMatchMedia() {
+function stubMatchMedia(phone = false) {
   vi.stubGlobal(
     "matchMedia",
     vi.fn(() => ({
-      matches: false,
-      media: "(prefers-color-scheme: dark)",
+      matches: phone,
+      media: "(max-width: 767px), (pointer: coarse)",
       onchange: null,
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
@@ -324,6 +324,42 @@ async function openPalette() {
 }
 
 describe("opening", () => {
+  it.each([390, 767, 1024])(
+    "hides keyboard UI for phones or coarse pointers at %i px",
+    async (width) => {
+      vi.stubGlobal("innerWidth", width)
+      stubMatchMedia(width === 1024)
+      const { container } = await renderPalette()
+      requestPaletteOpen()
+      expect(await screen.findByPlaceholderText("Search…")).toHaveFocus()
+      expect(document.querySelector("kbd")).toBeNull()
+      expect(screen.queryByText("to move")).toBeNull()
+      expect(screen.queryByText("to open")).toBeNull()
+      expect(screen.queryByText("to close")).toBeNull()
+      expect(container).toBeInTheDocument()
+    }
+  )
+
+  it("retains the desktop hints and long search placeholder at 768 px", async () => {
+    vi.stubGlobal("innerWidth", 768)
+    await renderPalette()
+    requestPaletteOpen()
+    await screen.findByPlaceholderText(/Search commands/)
+    expect(screen.getByText("Alt N")).toBeInTheDocument()
+    expect(screen.getByText("to move")).toBeInTheDocument()
+    expect(screen.getByText("to open")).toBeInTheDocument()
+    expect(screen.getByText("to close")).toBeInTheDocument()
+  })
+
+  it("restores focus to an explicit visible trigger after a drawer handoff", async () => {
+    await renderPalette()
+    const trigger = screen.getByTestId("palette-trigger")
+    act(() => requestPaletteOpen(trigger))
+    await screen.findByPlaceholderText(/Search commands/)
+    await userEvent.setup().keyboard("{Escape}")
+    await waitFor(() => expect(trigger).toHaveFocus())
+  })
+
   it("opens on Ctrl+K and on Meta+K, and from the trigger bus", async () => {
     await renderPalette()
     expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()

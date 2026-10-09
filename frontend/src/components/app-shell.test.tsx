@@ -405,6 +405,7 @@ function renderShell({
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   authMock.user = cashier
   authMock.logout.mockClear()
   capabilitiesMock.value = {
@@ -420,6 +421,40 @@ afterEach(() => {
 })
 
 describe("AppShell role nav", () => {
+  it("hands the phone drawer to the palette immediately and restores page toggle focus", async () => {
+    setViewport(390)
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    if (typeof Element.prototype.scrollIntoView !== "function") {
+      Element.prototype.scrollIntoView = () => undefined
+    }
+    const user = userEvent.setup()
+    renderShell()
+    const pageToggle = await screen.findByRole("button", {
+      name: "Toggle Sidebar",
+    })
+    await user.click(pageToggle)
+    const sidebar = await screen.findByRole("dialog", { name: "Sidebar" })
+    await user.click(
+      within(sidebar).getByRole("button", { name: /Search or command/ })
+    )
+    // No animation-complete timer: the same click closes the sheet and opens the palette.
+    expect(sidebar).not.toHaveAttribute("data-open")
+    const input = screen.getByPlaceholderText("Search…")
+    expect(
+      screen.getByRole("dialog", { name: "Command palette" })
+    ).toHaveAttribute("data-open")
+    await waitFor(() => expect(input).toHaveFocus())
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(pageToggle).toHaveFocus())
+  })
+
   it("hides disabled device-only workflows for general retail", async () => {
     capabilitiesMock.value = {
       device_identity: false,
