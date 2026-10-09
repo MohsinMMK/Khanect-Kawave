@@ -68,6 +68,7 @@ function RegistrationForm() {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState<unknown>(null)
   const [accepted, setAccepted] = useState(false)
+  const [resent, setResent] = useState(false)
   const [pending, setPending] = useState(false)
   const lock = useRef(false)
   const form = useRef<HTMLFormElement>(null)
@@ -127,6 +128,12 @@ function RegistrationForm() {
           after setup.
         </p>
         {error ? <ErrorAlert error={error} /> : null}
+        {resent ? (
+          <p role="status">
+            If this address is eligible, setup instructions will arrive. This
+            request does not sign you in.
+          </p>
+        ) : null}
         <Button
           variant="outline"
           disabled={pending}
@@ -136,7 +143,10 @@ function RegistrationForm() {
             setPending(true)
             setError(null)
             try {
-              await resendSetup(draft.email.trim())
+              const response = await resendSetup(draft.email.trim())
+              if (!response.accepted)
+                throw new Error("Setup email could not be requested again.")
+              setResent(true)
             } catch (failure) {
               setError(failure)
             } finally {

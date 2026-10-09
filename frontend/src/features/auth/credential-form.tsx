@@ -21,8 +21,24 @@ import {
   type CapabilityInspection,
   type CredentialPurpose,
 } from "@/lib/account-lifecycle"
-import { ApiRequestError } from "@/lib/http"
+import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { notifySessionChanged } from "@/lib/session-notice"
+
+/** Invalid, expired and already-used links share one definite rejection. */
+function isUnavailableLink(failure: unknown) {
+  return (
+    failure instanceof ApiRequestError &&
+    isDefiniteRejection(failure) &&
+    (failure.code === "unauthenticated" ||
+      failure.code === "not_found" ||
+      failure.code === "forbidden")
+  )
+}
+
+async function linkStillValid(purpose: CredentialPurpose, token: string) {
+  const result = await inspectCredential(purpose, token)
+  return result.purpose === purpose && result.status === "valid"
+}
 
 export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
   const [token, setToken] = useState(() => captureFragmentToken(purpose))
@@ -127,7 +143,19 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
       notifySessionChanged()
       requestAnimationFrame(() => heading.current?.focus())
     } catch (failure) {
-      setError(failure)
+      // The server answers a wrong current password (existing-member
+      // invitation) and a dead link with the same 401, so re-inspect the
+      // link before discarding it: a still-valid link means a password error.
+      const linkGone =
+        isUnavailableLink(failure) &&
+        !(await linkStillValid(purpose, token).catch(() => false))
+      if (linkGone) {
+        clearFragmentToken(purpose)
+        setToken(null)
+        setInspection(null)
+        setError(null)
+        setUnavailable(true)
+      } else setError(failure)
     } finally {
       setPassword("")
       setVisible(false)
@@ -159,9 +187,19 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
     return (
       <Alert>
         <AlertTitle>Link unavailable</AlertTitle>
-        <AlertDescription>
-          This link is invalid, expired or already used. Ask for a new email
-          link.
+        <AlertDescription layout="inline-action">
+          <span>This link is invalid, expired or already used.</span>
+          {purpose === "reset" ? (
+            <Button variant="outline" render={<Link to="/forgot-password" />}>
+              Request a new reset link
+            </Button>
+          ) : purpose === "setup" ? (
+            <Button variant="outline" render={<Link to="/signup" />}>
+              Request a new setup email
+            </Button>
+          ) : (
+            <span>Ask your shop owner for a new invitation</span>
+          )}
         </AlertDescription>
       </Alert>
     )

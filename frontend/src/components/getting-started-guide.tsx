@@ -17,6 +17,12 @@ const stages = [
     text: "Confirm your shop details, locations and accounting period before recording transactions.",
     links: [
       {
+        to: "/",
+        title: "Get ready to sell",
+        ownerOnly: true,
+        text: "On Home, add a sellable item, open a period, and record opening stock or a purchase. The card disappears when those are recorded.",
+      },
+      {
         to: "/settings",
         title: "Settings",
         text: "Owner: review shop details, staff access, locations, receipt settings and readiness. Appearance is available to all staff.",
@@ -222,7 +228,7 @@ export function GettingStartedGuide({
               <p className="mb-4 text-sm text-muted-foreground">{stage.text}</p>
               <div className="flex flex-col gap-4">
                 {stage.links.map((link) => (
-                  <div key={link.to}>
+                  <div key={`${link.title}-${link.to}`}>
                     <Link
                       to={link.to}
                       onClick={() => onOpenChange(false)}

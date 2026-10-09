@@ -22,8 +22,29 @@ export function ForgotPasswordForm() {
   const [invalid, setInvalid] = useState(false)
   const [pending, setPending] = useState(false)
   const [accepted, setAccepted] = useState(false)
+  const [resent, setResent] = useState(false)
   const lock = useRef(false)
+  const acceptedRef = useRef(false)
   const input = useRef<HTMLInputElement>(null)
+  async function requestReset() {
+    if (lock.current) return
+    lock.current = true
+    setPending(true)
+    setError(null)
+    try {
+      const result = await forgotPassword(email.trim())
+      if (!result.accepted)
+        throw new Error("Recovery request could not be confirmed.")
+      if (acceptedRef.current) setResent(true)
+      acceptedRef.current = true
+      setAccepted(true)
+    } catch (failure) {
+      setError(failure)
+    } finally {
+      lock.current = false
+      setPending(false)
+    }
+  }
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (lock.current) return
@@ -32,20 +53,7 @@ export function ForgotPasswordForm() {
       input.current?.focus()
       return
     }
-    lock.current = true
-    setPending(true)
-    setError(null)
-    try {
-      const result = await forgotPassword(email.trim())
-      if (!result.accepted)
-        throw new Error("Recovery request could not be confirmed.")
-      setAccepted(true)
-    } catch (failure) {
-      setError(failure)
-    } finally {
-      lock.current = false
-      setPending(false)
-    }
+    await requestReset()
   }
   if (status.isPending) return <LoadingBlock label="Checking email recovery" />
   if (status.isError)
@@ -63,14 +71,31 @@ export function ForgotPasswordForm() {
     )
   if (accepted)
     return (
-      <Alert>
-        <AlertTitle>Check your email</AlertTitle>
-        <AlertDescription>
-          If this address belongs to an eligible verified account,
-          password-reset instructions will arrive. This request does not sign
-          you in.
-        </AlertDescription>
-      </Alert>
+      <div className="flex flex-col gap-4">
+        <Alert>
+          <AlertTitle>Check your email</AlertTitle>
+          <AlertDescription>
+            If this address belongs to an eligible verified account,
+            password-reset instructions will arrive. This request does not sign
+            you in.
+          </AlertDescription>
+        </Alert>
+        {error ? <ErrorAlert error={error} /> : null}
+        {resent ? (
+          <p role="status">
+            If this address is eligible, password-reset instructions will
+            arrive. This request does not sign you in.
+          </p>
+        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={pending}
+          onClick={() => void requestReset()}
+        >
+          {pending ? "Requesting…" : "Send the reset email again"}
+        </Button>
+      </div>
     )
   return (
     <form noValidate onSubmit={(event) => void submit(event)}>

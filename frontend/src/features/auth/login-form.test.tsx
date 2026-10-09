@@ -96,7 +96,10 @@ describe("LoginForm", () => {
       )
       const user = userEvent.setup()
       renderLogin()
-      await user.type(await screen.findByLabelText("Username"), "tester")
+      await user.type(
+        await screen.findByLabelText("Email or username"),
+        "tester"
+      )
       await user.type(
         screen.getByLabelText("Password"),
         "Sample-password-2026!"
@@ -134,7 +137,7 @@ describe("LoginForm", () => {
       const user = userEvent.setup()
       renderLogin()
       await user.type(
-        await screen.findByLabelText("Username"),
+        await screen.findByLabelText("Email or username"),
         "verified@example.test"
       )
       await user.type(
@@ -157,7 +160,9 @@ describe("LoginForm", () => {
     renderLogin()
 
     await user.click(await screen.findByRole("button", { name: "Sign in" }))
-    expect(await screen.findByText("Username is required")).toBeInTheDocument()
+    expect(
+      await screen.findByText("Email or username is required")
+    ).toBeInTheDocument()
     expect(screen.getByText("Password is required")).toBeInTheDocument()
   })
 
@@ -191,7 +196,10 @@ describe("LoginForm", () => {
     const user = userEvent.setup()
     renderLogin()
 
-    await user.type(await screen.findByLabelText("Username"), "cashier")
+    await user.type(
+      await screen.findByLabelText("Email or username"),
+      "cashier"
+    )
     await user.type(screen.getByLabelText("Password"), "wrong-password")
     await user.click(screen.getByRole("button", { name: "Sign in" }))
 
@@ -213,7 +221,10 @@ describe("LoginForm", () => {
       )
       const user = userEvent.setup()
       renderLogin()
-      await user.type(await screen.findByLabelText("Username"), "cashier")
+      await user.type(
+        await screen.findByLabelText("Email or username"),
+        "cashier"
+      )
       await user.type(screen.getByLabelText("Password"), "password")
       await user.click(screen.getByRole("button", { name: "Sign in" }))
 
@@ -236,11 +247,29 @@ describe("LoginForm", () => {
     )
     const user = userEvent.setup()
     renderLogin()
-    await user.type(await screen.findByLabelText("Username"), "cashier")
+    await user.type(
+      await screen.findByLabelText("Email or username"),
+      "cashier"
+    )
     await user.type(screen.getByLabelText("Password"), "password")
     await user.click(screen.getByRole("button", { name: "Sign in" }))
 
     expect(await screen.findByText("Service unavailable")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled()
+  })
+
+  it("labels the account field email or username and keeps its help", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 401 }))
+    )
+    renderLogin()
+    expect(
+      await screen.findByLabelText("Email or username")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "About email or username" })
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument()
   })
 })

@@ -1,15 +1,28 @@
-import { BusinessProfileSection } from "@/features/settings/business-profile"
 import { useAuth } from "@/lib/auth"
 import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 
 import { AuthLayout } from "@/components/auth-layout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import {
+  onboardingGate,
+  onboardingJustCompleted,
+  showsSetupWizard,
+} from "@/features/onboarding/onboarding-access"
+import { OnboardingWizard } from "@/features/onboarding/onboarding-wizard"
 import { readCurrentSession } from "@/lib/session-api"
 import { keys } from "@/lib/query-keys"
 
+export function onboardingSearch(search: Record<string, unknown>): {
+  step?: number
+} {
+  const step = Number(search.step)
+  return Number.isInteger(step) && step >= 1 && step <= 5 ? { step } : {}
+}
+
 export const Route = createFileRoute("/onboarding")({
-  beforeLoad: async ({ context }) => {
+  validateSearch: onboardingSearch,
+  beforeLoad: async ({ context, search }) => {
     const user = await (
       context.authQueryClient ?? context.queryClient
     ).fetchQuery({
@@ -17,15 +30,26 @@ export const Route = createFileRoute("/onboarding")({
       queryFn: readCurrentSession,
       staleTime: 0,
     })
-    if (!user) throw redirect({ to: "/login" })
-    if (user.role !== "owner") throw redirect({ to: "/" })
+    const destination = onboardingGate(user, search)
+    if (destination) throw redirect({ to: destination })
   },
   component: OnboardingPage,
 })
 
 function OnboardingPage() {
   const { user } = useAuth()
-  const managed = user?.identity?.kind === "managed"
+  // Keep this tab's wizard mounted after the session flips to complete,
+  // until Done has rendered. Fresh visits never set the in-memory flag.
+  if (showsSetupWizard(user) || onboardingJustCompleted()) {
+    return (
+      <AuthLayout
+        title="Set up your shop"
+        description="One decision at a time. You can change these later."
+      >
+        <OnboardingWizard />
+      </AuthLayout>
+    )
+  }
   return (
     <AuthLayout
       title="Make Kawave yours"
@@ -36,22 +60,13 @@ function OnboardingPage() {
         </Button>
       }
     >
-      {managed ? (
-        <BusinessProfileSection
-          canConfigure={Boolean(
-            user?.capabilities?.includes("business_configure")
-          )}
-          onboarding
-        />
-      ) : (
-        <Alert>
-          <AlertTitle>Existing installation</AlertTitle>
-          <AlertDescription>
-            This account uses the existing shop setup. Open Settings to manage
-            its saved shop details.
-          </AlertDescription>
-        </Alert>
-      )}
+      <Alert>
+        <AlertTitle>Existing installation</AlertTitle>
+        <AlertDescription>
+          This account uses the existing shop setup. Open Settings to manage its
+          saved shop details.
+        </AlertDescription>
+      </Alert>
     </AuthLayout>
   )
 }

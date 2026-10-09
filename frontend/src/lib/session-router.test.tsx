@@ -159,7 +159,7 @@ it("re-reads retired Me through real logout, auth query and login guard without 
     expect(
       await screen.findByRole("heading", { name: "Welcome back" })
     ).toBeVisible()
-    expect(await screen.findByLabelText("Username")).toBeVisible()
+    expect(await screen.findByLabelText("Email or username")).toBeVisible()
     expect(screen.queryByText("Something went wrong!")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Private sidebar")).not.toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/login")

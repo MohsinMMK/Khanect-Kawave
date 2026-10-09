@@ -14,6 +14,11 @@ export type BusinessConfiguration = {
   business_id: string
   settings: BusinessConfigurationSettings
 }
+/**
+ * The profile form always edits the full set. `business_profile` is optional
+ * so a step can omit it. Omitted command keys are preserved: each onboarding
+ * step sends only its own fields.
+ */
 export type BusinessProfilePatch = Pick<
   BusinessConfigurationSettings,
   | "shop_name"
@@ -22,11 +27,13 @@ export type BusinessProfilePatch = Pick<
   | "business_email"
   | "document_template_default"
   | "document_paper_default"
->
+> & {
+  business_profile?: BusinessConfigurationSettings["business_profile"]
+}
 export type ConfigurationCommand = {
   expected_version: number
   idempotency_key: string
-  settings: BusinessProfilePatch
+  settings: Partial<BusinessProfilePatch>
 }
 export const fetchBusinessConfiguration = (signal?: AbortSignal) =>
   apiRequest<BusinessConfiguration>("GET", "/api/business/onboarding", {

@@ -2,13 +2,16 @@ import { StrictMode } from "react"
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import {
+  captureFragmentToken,
   clearFragmentToken,
   type CredentialPurpose,
 } from "@/lib/account-lifecycle"
@@ -17,10 +20,40 @@ const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status })
 function setup(purpose: CredentialPurpose) {
   window.history.replaceState(null, "", `/${purpose}#t=fixture-${purpose}`)
+  const rootRoute = createRootRoute({ component: () => <Outlet /> })
   const router = createRouter({
-    routeTree: createRootRoute({
-      component: () => <CredentialForm purpose={purpose} />,
-    }),
+    routeTree: rootRoute.addChildren([
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/setup",
+        component: () => <CredentialForm purpose="setup" />,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/invite",
+        component: () => <CredentialForm purpose="invite" />,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/reset",
+        component: () => <CredentialForm purpose="reset" />,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/forgot-password",
+        component: () => <p>Forgot password</p>,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/signup",
+        component: () => <p>Signup</p>,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/login",
+        component: () => <p>Login</p>,
+      }),
+    ]),
     history: createMemoryHistory({ initialEntries: [`/${purpose}`] }),
   })
   render(
@@ -28,6 +61,7 @@ function setup(purpose: CredentialPurpose) {
       <RouterProvider router={router} />
     </StrictMode>
   )
+  return router
 }
 afterEach(() => {
   for (const purpose of ["setup", "invite", "reset"] as const) {
@@ -276,11 +310,135 @@ describe("email credential redemption", () => {
         )
       )
     )
-    setup("reset")
+    const router = setup("reset")
     await screen.findByText("Link unavailable")
     expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
     expect(window.location.hash).toBe("")
+    await userEvent
+      .setup()
+      .click(screen.getByRole("link", { name: "Request a new reset link" }))
+    expect(await screen.findByText("Forgot password")).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/forgot-password")
   })
+  it("tells an invited person to ask the owner when the invitation cannot be used", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json(
+          { error: { code: "unauthenticated", message: "Unavailable" } },
+          401
+        )
+      )
+    )
+    setup("invite")
+    await screen.findByText("Link unavailable")
+    expect(
+      screen.getByText("Ask your shop owner for a new invitation")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: "Request a new reset link" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
+    expect(window.location.hash).toBe("")
+  })
+  it("offers a new setup email when the setup link cannot be used", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json(
+          { error: { code: "unauthenticated", message: "Unavailable" } },
+          410
+        )
+      )
+    )
+    const router = setup("setup")
+    await screen.findByText("Link unavailable")
+    await userEvent
+      .setup()
+      .click(screen.getByRole("link", { name: "Request a new setup email" }))
+    expect(await screen.findByText("Signup")).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/signup")
+    expect(window.location.hash).toBe("")
+  })
+  it("routes a definite invalid redemption to the unavailable link and forgets the token", async () => {
+    let inspections = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) =>
+        String(path).endsWith("inspect")
+          ? ++inspections === 1
+            ? json({
+                purpose: "setup",
+                status: "valid",
+                email_masked: "a***@example.test",
+                business_name: "Example",
+                expires_at: "2026-10-05T00:00:00Z",
+              })
+            : json({ purpose: "setup", status: "expired" })
+          : json(
+              { error: { code: "unauthenticated", message: "Expired" } },
+              401
+            )
+      )
+    )
+    setup("setup")
+    const user = userEvent.setup()
+    await user.type(
+      await screen.findByLabelText("New password"),
+      "New-password-long-2026!"
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Confirm business setup" })
+    )
+    expect(await screen.findByText("Link unavailable")).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Request a new setup email" })
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
+    expect(captureFragmentToken("setup")).toBeNull()
+  })
+
+  it("keeps a still-valid invitation when the current password is wrong", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) =>
+        String(path).endsWith("inspect")
+          ? json({
+              purpose: "invite",
+              status: "valid",
+              email_masked: "a***@example.test",
+              role: "accountant",
+              business_name: "Example",
+              expires_at: "2026-10-05T00:00:00Z",
+              password_ready: true,
+            })
+          : json(
+              {
+                error: {
+                  code: "unauthenticated",
+                  message: "Current password is incorrect",
+                },
+              },
+              401
+            )
+      )
+    )
+    setup("invite")
+    const user = userEvent.setup()
+    await user.type(
+      await screen.findByLabelText("Current password"),
+      "Wrong-password-2026!"
+    )
+    await user.click(screen.getByRole("button", { name: "Accept invitation" }))
+    // The error shows beside the form; the link is kept for another try.
+    await waitFor(() =>
+      expect(screen.getAllByRole("alert").length).toBeGreaterThan(1)
+    )
+    expect(screen.queryByText("Link unavailable")).not.toBeInTheDocument()
+    expect(captureFragmentToken("invite")).not.toBeNull()
+    expect(screen.getByLabelText("Current password")).toBeInTheDocument()
+  })
+
   it("latches repeated confirmation clicks while the server response is pending", async () => {
     let resolve!: (value: Response) => void
     const fetch = vi.fn((path: string) =>
