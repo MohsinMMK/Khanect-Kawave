@@ -29,7 +29,10 @@ Operating rules:
 - Keep docs/ux-simplification/progress.md updated after every lane. Commit per lane with Conventional Commits. Do not push or open a PR unless I ask.
 - Stop and ask me only for decisions that change a financial/stock invariant, a migration contract, or a DESIGN.md rule not covered by D1–D4. Give a recommended default when you ask.
 
-Start with Phase 0 now. After each gate, post a short status: phase, lanes done, checks run with results, anything blocked.
+Already done before this session (do not redo): CLIs updated and verified on 9 Oct 2026; branch ux/simplify exists with the program docs and wrapper committed (941089a); Muse defaults to muse-spark-1.3-contributor by my explicit choice (decision D5, settled, not a blocker).
+If the permission system denies an action, do not retry it or work around it: tell me the exact command and which allow rule or permission mode would let it run, then continue with work that does not depend on it.
+
+Start with Phase 0 now (switch to ux/simplify, preflight, smoke test, progress.md). After each gate, post a short status: phase, lanes done, checks run with results, anything blocked.
 ```
 
 ## Review session prompt
