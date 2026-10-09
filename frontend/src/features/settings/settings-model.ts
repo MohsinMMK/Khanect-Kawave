@@ -125,7 +125,7 @@ export function shopNameError(value: string): string | undefined {
   const trimmed = value.trim()
   if (!trimmed) return "Shop name is required."
   if (shopNameByteLength(trimmed) > 120)
-    return "Shop name must be 120 bytes or fewer."
+    return "This shop name is too long. Please shorten it."
   return undefined
 }
 

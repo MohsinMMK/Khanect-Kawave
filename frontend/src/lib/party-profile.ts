@@ -66,7 +66,7 @@ export function partyProfileErrors(profile: PartyCommercialProfile) {
           /\p{White_Space}/u.test(value))
       )
         errors.contact_email =
-          "Enter a contact email with a local name and dotted domain, at most 254 UTF-8 bytes and without whitespace."
+          "Enter a contact email with a local name and dotted domain, with no spaces, and not too long."
       continue
     }
     if (Array.from(value).length > field.limit)

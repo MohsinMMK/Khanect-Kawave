@@ -147,7 +147,7 @@ function validateProfileCard(
     const trimmed = draft.shop_name.trim()
     if (!trimmed) next.shop_name = "Enter your business name."
     else if (shopNameByteLength(trimmed) > 120)
-      next.shop_name = "Business name must be 120 bytes or fewer."
+      next.shop_name = "This business name is too long. Please shorten it."
   } else if (
     draft.business_email.trim() &&
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.business_email.trim())
@@ -561,7 +561,7 @@ function SingleProfileForm({
     const trimmedName = draft.shop_name.trim()
     if (!trimmedName) next.shop_name = "Enter your business name."
     else if (shopNameByteLength(trimmedName) > 120)
-      next.shop_name = "Business name must be 120 bytes or fewer."
+      next.shop_name = "This business name is too long. Please shorten it."
     if (
       draft.business_email?.trim() &&
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.business_email.trim())

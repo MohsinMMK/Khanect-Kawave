@@ -15,7 +15,7 @@ import type { DocumentView } from "@/lib/types"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 
 export const PDF_DOWNLOAD_NOTICE =
-  "Verified PDF download requested. Artifact bytes preserve this issued snapshot."
+  "PDF download requested. It matches the issued document exactly."
 
 /**
  * Verified PDF download of a document's immutable issued snapshot.

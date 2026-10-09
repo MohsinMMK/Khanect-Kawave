@@ -305,7 +305,7 @@ describe("settings business profile cards", () => {
     await user.type(name, "ﻡ".repeat(41))
     await user.click(screen.getByRole("button", { name: "Save business name" }))
     expect(
-      screen.getByText("Business name must be 120 bytes or fewer.")
+      screen.getByText("This business name is too long. Please shorten it.")
     ).toBeInTheDocument()
     expect(bodies).toHaveLength(0)
   })

@@ -734,7 +734,7 @@ describe("SettingsWorkspace", () => {
     await user.clear(name)
     await user.type(name, "ﻡ".repeat(41))
     expect(
-      screen.getByText("Shop name must be 120 bytes or fewer.")
+      screen.getByText("This shop name is too long. Please shorten it.")
     ).toBeInTheDocument()
     expect(save).toBeDisabled()
 
@@ -742,7 +742,7 @@ describe("SettingsWorkspace", () => {
     await user.clear(name)
     await user.type(name, "ﻡ".repeat(40))
     expect(
-      screen.queryByText("Shop name must be 120 bytes or fewer.")
+      screen.queryByText("This shop name is too long. Please shorten it.")
     ).toBeNull()
     expect(save).toBeEnabled()
   })

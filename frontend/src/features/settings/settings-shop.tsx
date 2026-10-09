@@ -110,8 +110,7 @@ export function ShopSection({
             aria-invalid={Boolean(validationError)}
           />
           <FieldDescription>
-            Choose the name staff see for this shop. Trimmed, 1 to 120 UTF-8
-            bytes.
+            Choose the name staff see for this shop.
           </FieldDescription>
           <FieldError>{validationError}</FieldError>
         </Field>
