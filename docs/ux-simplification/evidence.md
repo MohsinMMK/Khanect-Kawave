@@ -13,6 +13,8 @@ Built-in browser pane, desktop viewport, dark theme, LTR unless stated.
 | 10 Oct 2026 | `9b08270` | Till open: one field (opening float), success offers Start a sale | desktop dark | Pass | — |
 | 10 Oct 2026 | `9b08270` | Sell: add accessory, Payment step shows the preselected period and customer combobox, Hold → cart cleared after acknowledgement, Held (1); full browser reload; Alt+N; Held list ("Everyone's held sales", held by, time) → Resume → payment → review → Post sale → KW-SI-00000006. Database: the held cart is `consumed`, version 3, linked to exactly one document | desktop dark | Pass with issues V1–V5 below | `05-held-sales-after-reload-desktop-dark.jpg`, `06-sell-payment-period-preselected.jpg`, `07-resumed-sale-posted.jpg`, `08-resume-till-warning.jpg` |
 | 10 Oct 2026 | `9b08270` | **New managed owner** on a second isolated stack (DB 55211, API 18101 with `KHANECT_REGISTRATION_ENABLED=true`, `KHANECT_EMAIL_MODE=local` spool, web 15201): signup → setup email captured in the local spool → setup link (token removed from the address bar) → password → "Business account ready" → login with "Email or username" → wizard step 1 shop name prefilled "Doha Phones Sandbox" (DB: `shop_settings.shop_name` seeded, `updated_by_user_id` null) → What you sell → Contact details Skip for now → Documents look (reload on `?step=4` keeps the step) → Done → Go to Home → "Get ready to sell" with three To do rows; revisiting `/onboarding?step=5` redirects Home | desktop dark | Pass | `11-wizard-step1-prefilled.jpg`, `12-wizard-step3-skip.jpg`, `13-wizard-done.jpg`, `14-new-owner-home-checklist.jpg` |
+| 10 Oct 2026 | `507e787` | Accountant: new invoice shows customer, items and totals with More details collapsed; Preview tab shows "No preview yet — Add a customer and an item to see the invoice." | desktop dark | Pass | `15-invoice-editor-more-details-collapsed.jpg`, `16-invoice-preview-placeholder.jpg` |
+| 10 Oct 2026 | `507e787` | RTL + light theme (Settings › Appearance): palette mirrored, rows and groups right-aligned, sidebar on the right | desktop light RTL | Pass with V8 | `17-palette-rtl-light.jpg` |
 | 10 Oct 2026 | `9b08270` | Phone 390 px: Home (checklist hidden once catalog, period and stock are all done), sidebar drawer → Search or command → palette opens and the list scrolls inside the dialog | phone dark | Pass with V6–V7 | `09-home-phone-checklist-complete.jpg`, `10-palette-phone.jpg` |
 
 ## Issues found in the browser
@@ -25,8 +27,9 @@ Built-in browser pane, desktop viewport, dark theme, LTR unless stated.
 | V4 | Till options in Sell payment show the UTC date of opening ("2026-10-09" for a till opened 10 Oct 01:50 Qatar) | low | open → fix lane |
 | V6 | Phone: the palette opens about 2 s after tapping the drawer trigger (waits for the drawer to close) | low | open → fix lane |
 | V7 | Phone: palette shows keyboard hints (Alt N, ↑↓ / ↵ / esc footer) although DESIGN.md gives phones no shortcut UI; search placeholder is clipped | low | open → fix lane |
+| V8 | RTL: the palette search input lacks automatic text direction, so the English placeholder shows as "…Search commands" (DESIGN.md: grouped inputs use automatic text direction) | low | open → fix lane |
 | V5 | Sell review shows "Today in Qatar at posting (server default)" — technical wording; and no Period row (also C3 second-pass finding, lane X4) | low | open → X4 / fix lane |
 
 ## Not yet checked in the browser
 
-Phone 390 px beyond Home and palette, light theme, RTL, keyboard-only sale, accountant flows (invoice More details, quote → convert, purchase steps, stock adjustment), till close review, cashier role.
+Phone 390 px beyond Home and palette, keyboard-only sale, accountant flows (invoice More details, quote → convert, purchase steps, stock adjustment), till close review, cashier role.
