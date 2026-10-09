@@ -85,6 +85,67 @@ describe("serialized draft saves", () => {
     expect(attempts[2]?.value.memo).toBe("later edit")
     editor.dispose()
   })
+  it.each([
+    ["validation", new ApiRequestError("Bad price", 400, "validation_failed")],
+    ["forbidden", new ApiRequestError("Not allowed", 403, "forbidden")],
+  ])(
+    "releases a definitely rejected (%s) attempt so corrected content saves",
+    async (_label, rejection) => {
+      const attempts: DraftSaveRequest<Draft>[] = []
+      const save = vi.fn(async (request: DraftSaveRequest<Draft>) => {
+        attempts.push(request)
+        if (attempts.length === 1) throw rejection
+        return { version: 2 }
+      })
+      const editor = new DraftSaveCoordinator({
+        initialValue: { memo: "old" },
+        initialVersion: 1,
+        save,
+      })
+      editor.update({ memo: "rejected" })
+      await expect(editor.flush()).rejects.toBe(rejection)
+      expect(editor.getSnapshot()).toEqual({
+        status: "failed",
+        error: rejection,
+      })
+      vi.useFakeTimers()
+      editor.update({ memo: "corrected" })
+      expect(editor.getSnapshot().status).toBe("unsaved")
+      await vi.advanceTimersByTimeAsync(600)
+      expect(attempts).toHaveLength(2)
+      expect(attempts[1]).toMatchObject({
+        value: { memo: "corrected" },
+        expectedVersion: 1,
+      })
+      expect(attempts[1]?.idempotencyKey).not.toBe(attempts[0]?.idempotencyKey)
+      expect(editor.getSnapshot().status).toBe("saved")
+      editor.dispose()
+    }
+  )
+  it("keeps an uncertain attempt for identical retry even after a later definite rejection", async () => {
+    const attempts: DraftSaveRequest<Draft>[] = []
+    const save = vi.fn(async (request: DraftSaveRequest<Draft>) => {
+      attempts.push(request)
+      if (attempts.length === 1) throw new ApiRequestError("Timeout", 504)
+      if (attempts.length === 2)
+        throw new ApiRequestError("Bad price", 400, "validation_failed")
+      return { version: 2 }
+    })
+    const editor = new DraftSaveCoordinator({
+      initialValue: { memo: "old" },
+      initialVersion: 1,
+      save,
+    })
+    editor.update({ memo: "maybe committed" })
+    await expect(editor.flush()).rejects.toThrow("Timeout")
+    await expect(editor.flush()).rejects.toThrow("Bad price")
+    editor.update({ memo: "corrected" })
+    await editor.flush()
+    expect(attempts[1]).toBe(attempts[0])
+    expect(attempts[2]).toBe(attempts[0])
+    expect(attempts[3]?.value.memo).toBe("corrected")
+    editor.dispose()
+  })
   it("blocks issue on conflict and retains local edits for explicit rebase", async () => {
     const save = vi
       .fn(async (_request: DraftSaveRequest<Draft>) => ({ version: 6 }))

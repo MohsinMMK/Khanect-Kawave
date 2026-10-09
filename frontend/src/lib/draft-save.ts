@@ -1,5 +1,5 @@
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { ApiRequestError } from "@/lib/http"
+import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 
 export type DraftSaveStatus =
   | "saved"
@@ -26,9 +26,20 @@ type SaveOptions<T> = {
   assertCurrent?: () => void
 }
 
-type Attempt<T> = { request: DraftSaveRequest<T>; serialized: string }
+type Attempt<T> = {
+  request: DraftSaveRequest<T>
+  serialized: string
+  /** An earlier send had an unknown outcome, so it may have committed. */
+  uncertain: boolean
+}
 
-/** Serializes draft writes; ambiguous retries keep the original key and immutable payload. */
+/**
+ * Serializes draft writes; ambiguous retries keep the original key and
+ * immutable payload. A definite rejection (validation, permission or other
+ * non-conflict refusal) of an attempt that was never uncertain releases it,
+ * so the next save sends the corrected content under a new key. A conflict
+ * keeps the attempt until an explicit rebase.
+ */
 export class DraftSaveCoordinator<T> {
   private latest: string
   private saved: string
@@ -90,6 +101,7 @@ export class DraftSaveCoordinator<T> {
       const serialized = this.latest
       this.attempt = {
         serialized,
+        uncertain: false,
         request: {
           value: JSON.parse(serialized) as T,
           expectedVersion: this.version,
@@ -116,12 +128,14 @@ export class DraftSaveCoordinator<T> {
         this.attempt = null
         this.publish(this.latest === this.saved ? "saved" : "unsaved")
       } catch (error) {
-        this.publish(
+        const conflict =
           error instanceof ApiRequestError && error.status === 409
-            ? "conflict"
-            : "failed",
-          error
-        )
+        if (!conflict) {
+          if (isDefiniteRejection(error) && !attempt.uncertain) {
+            if (this.attempt === attempt) this.attempt = null
+          } else attempt.uncertain = true
+        }
+        this.publish(conflict ? "conflict" : "failed", error)
         throw error
       } finally {
         this.pending = null

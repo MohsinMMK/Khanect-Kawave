@@ -5,7 +5,10 @@
 import {
   addMoney,
   allocateRemainingReceiptValue,
+  moneyPositive,
   multiplyMoneyByQuantity,
+  quantityGreater,
+  quantityPositive,
 } from "@/lib/money"
 import {
   hasValidSettlements,
@@ -112,14 +115,35 @@ export function draftLineItemId(line: DraftLine): string | null | undefined {
       : line.variant_id
 }
 
+/**
+ * Quantity and price guidance under the server's rules for a saved line
+ * (positive quantity with at most 4 decimals, exactly 1 for a device; positive
+ * QAR price with at most 2 decimals), or null when both can be saved.
+ */
+export function draftLineEntryError(
+  line: Pick<DraftLine, "kind" | "quantity" | "unit_price">
+): string | null {
+  const quantity = (line.quantity ?? "").trim()
+  if (!quantityPositive(quantity))
+    return "Enter a quantity above zero with up to 4 decimals."
+  if (
+    line.kind === "device" &&
+    (quantityGreater(quantity, "1") || quantityGreater("1", quantity))
+  )
+    return "A device line is always one unit."
+  if (!line.unit_price.trim()) return "Enter a unit price."
+  if (!moneyPositive(line.unit_price))
+    return "Enter a unit price above zero with up to 2 decimals."
+  return null
+}
+
 export function draftLineValid(
   line: DraftLine,
   catalog: StockItemCatalog
 ): boolean {
   return Boolean(
     draftLineItemId(line) &&
-    Number(line.quantity) > 0 &&
-    Number(line.unit_price) > 0 &&
+    !draftLineEntryError(line) &&
     !stockItemPrerequisite(line, catalog) &&
     (line.kind !== "accessory" || catalog.baseUnits.isSuccess)
   )

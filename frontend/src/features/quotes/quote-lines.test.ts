@@ -163,6 +163,38 @@ describe("draft lines", () => {
       false
     )
     expect(draftValid([{ ...stockLine, quantity: "" }], catalog())).toBe(false)
+    expect(draftValid([{ ...stockLine, unit_price: "10.50" }], catalog())).toBe(
+      true
+    )
+    expect(draftValid([{ ...stockLine, quantity: "1.2500" }], catalog())).toBe(
+      true
+    )
+    expect(
+      draftValid([{ ...stockLine, unit_price: "10.001" }], catalog())
+    ).toBe(false)
+    expect(draftValid([{ ...stockLine, unit_price: "1e2" }], catalog())).toBe(
+      false
+    )
+    expect(draftValid([{ ...stockLine, quantity: "1.00001" }], catalog())).toBe(
+      false
+    )
+    expect(draftValid([{ ...stockLine, quantity: "1e1" }], catalog())).toBe(
+      false
+    )
+    expect(
+      draftValid(
+        [
+          {
+            ...stockLine,
+            kind: "device",
+            device_id: "device-1",
+            variant_id: null,
+            quantity: "2",
+          },
+        ],
+        catalog()
+      )
+    ).toBe(false)
     expect(
       draftValid([stockLine], catalog({ isSuccess: false, data: undefined }))
     ).toBe(false)
