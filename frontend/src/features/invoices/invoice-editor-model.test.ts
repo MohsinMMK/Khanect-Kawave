@@ -19,6 +19,7 @@ import {
   invoiceLineError,
   invoiceLineFromResolved,
   invoicePaperRows,
+  withBaseUnitPrice,
   withEnteredInvoicePrice,
   withInvoicePack,
   type InvoiceEditorLine,
@@ -408,6 +409,92 @@ describe("hydrateInvoiceDraftLines", () => {
       "variant-cable",
       "customer-1"
     )
+  })
+
+  it("clears a reloaded unit's attention once staff choose another unit", async () => {
+    const profile = {
+      variant_id: "variant-cable",
+      base_unit_symbol: "pc",
+      stock_precision_class: "whole",
+      packs: [
+        { id: "pack-old", name: "Old box", symbol: "box", is_active: false },
+        { id: "pack-new", name: "Carton", symbol: "ctn", is_active: true },
+      ],
+    }
+    const [inactiveUnit, inactiveItem] = await hydrateInvoiceDraftLines(
+      [
+        {
+          client_line_id: "u",
+          kind: "accessory",
+          variant_id: "variant-cable",
+          quantity: "2",
+          unit_price: "90.00",
+          pack_version_id: "pack-old",
+        },
+        {
+          client_line_id: "i",
+          kind: "accessory",
+          variant_id: "variant-gone",
+          quantity: "1",
+          unit_price: "90.00",
+          pack_version_id: "pack-old",
+        },
+      ],
+      null,
+      {
+        variants: [
+          cable.variant,
+          { ...cable.variant, id: "variant-gone", is_active: false },
+        ] as never,
+        services: [],
+        profiles: [
+          profile,
+          { ...profile, variant_id: "variant-gone" },
+        ] as never,
+      },
+      {
+        fetchDevice: vi.fn(),
+        resolvePrice: vi.fn(async () => saved("15.00")),
+      }
+    )
+    expect(inactiveUnit.attention).toMatch(/transaction unit is no longer/)
+    expect(invoiceLineError(inactiveUnit)).toMatch(/transaction unit/)
+
+    // An active pack replaces it: only the new pack price is still needed.
+    const repacked = withInvoicePack(inactiveUnit, {
+      id: "pack-new",
+      symbol: "ctn",
+    })
+    expect(repacked.attention).toBeNull()
+    expect(invoiceLineError(withEnteredInvoicePrice(repacked, "80"))).toBeNull()
+
+    // The base unit replaces it: the base-unit saved price is resolved.
+    const base = withInvoicePack(inactiveUnit, null)
+    expect(base.attention).toBeNull()
+    expect(base.price_source).toBeNull()
+    const priced = withBaseUnitPrice(base, saved("15.00"))
+    expect(priced).toMatchObject({
+      unit_price: "15.00",
+      price_basis: "15.00",
+      price_source: saved("15.00"),
+      price_overridden: false,
+      price_needs_confirmation: false,
+    })
+    expect(invoiceLineError(priced)).toBeNull()
+    // A price typed meanwhile, or a pack chosen again, is never replaced.
+    expect(
+      withBaseUnitPrice({ ...base, unit_price: "14" }, saved("15.00")).unit_price
+    ).toBe("14")
+    expect(withBaseUnitPrice(repacked, saved("15.00"))).toBe(repacked)
+
+    // Attention about the item itself stays after a unit change.
+    expect(inactiveItem.attention).toMatch(/item is inactive/)
+    expect(withInvoicePack(inactiveItem, null).attention).toMatch(
+      /item is inactive/
+    )
+    expect(
+      withInvoicePack(inactiveItem, { id: "pack-new", symbol: "ctn" }).attention
+    ).toMatch(/item is inactive/)
   })
 
   it("titles reloaded lines with their product when catalog titles are known", async () => {

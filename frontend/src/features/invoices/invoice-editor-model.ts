@@ -428,14 +428,25 @@ export function confirmInvoiceLinePrice(
   }
 }
 
-/** Chooses (or clears) a transaction-unit pack; its price must be entered. */
+/** Reloaded line whose saved transaction unit can no longer be sold. */
+export const INACTIVE_PACK_ATTENTION =
+  "This transaction unit is no longer active. Choose another unit."
+
+/**
+ * Chooses (or clears) a transaction-unit pack; its price must be entered.
+ * Choosing another unit resolves the inactive-unit attention; attention
+ * about the item itself stays.
+ */
 export function withInvoicePack(
   line: InvoiceEditorLine,
   pack: { id: string; symbol: string } | null
 ): InvoiceEditorLine {
+  const attention =
+    line.attention === INACTIVE_PACK_ATTENTION ? null : line.attention
   if (!pack)
     return {
       ...line,
+      attention,
       pack_version_id: null,
       pack_symbol: null,
       unit_price: line.price_source?.price ?? "",
@@ -449,10 +460,33 @@ export function withInvoicePack(
     }
   return {
     ...line,
+    attention,
     pack_version_id: pack.id,
     pack_symbol: pack.symbol,
     unit_price: "",
     price_basis: "",
+    price_overridden: false,
+    price_needs_confirmation: false,
+  }
+}
+
+/**
+ * Base-unit saved price read after a pack was cleared from a line that had
+ * no base price (a reloaded pack line). Applied only while the line is still
+ * in its base unit without a price; anything staff entered meanwhile stays.
+ */
+export function withBaseUnitPrice(
+  line: InvoiceEditorLine,
+  resolved: ResolvedPrice
+): InvoiceEditorLine {
+  if (line.pack_version_id || line.unit_price.trim() || line.price_source)
+    return line
+  const price = resolved.price ?? ""
+  return {
+    ...line,
+    unit_price: price,
+    price_basis: price,
+    price_source: resolved,
     price_overridden: false,
     price_needs_confirmation: false,
   }

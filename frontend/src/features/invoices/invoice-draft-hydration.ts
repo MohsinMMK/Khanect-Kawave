@@ -18,6 +18,7 @@ import type {
 } from "@/lib/types"
 import { transactionUnitPriceSource } from "@/features/sell/sale-lines"
 import {
+  INACTIVE_PACK_ATTENTION,
   invoiceLineDiscountFields,
   type InvoiceEditorLine,
 } from "./invoice-editor-model"
@@ -187,7 +188,7 @@ async function hydrateLine(
     attention: !variant.is_active
       ? "This item is inactive. Remove the line."
       : line.pack_version_id && (!pack || !pack.is_active)
-        ? "This transaction unit is no longer active. Choose another unit."
+        ? INACTIVE_PACK_ATTENTION
         : null,
   }
 }

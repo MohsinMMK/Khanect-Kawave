@@ -686,6 +686,204 @@ describe("InvoiceEditorPage", () => {
     })
   })
 
+  it("reviews a draft saved elsewhere during posting and posts on the newer version", async () => {
+    const store = draftStore(cableDraft(4))
+    let sales = 0
+    const calls = stubApi((call) => {
+      if (call.url.endsWith("/api/sales") && call.method === "POST") {
+        sales += 1
+        if (sales === 1) {
+          // Another user saves version 6 while this review is open on 5.
+          const current = store.current as InvoiceDraftView
+          store.handle({
+            method: "PUT",
+            url: "/api/invoice-drafts/draft-1",
+            body: {
+              expected_version: current.version,
+              content: { ...current.content, customer_notes: "Gate 3" },
+            },
+          })
+          return apiError("invoice_draft_changed", 409, "invoice draft changed")
+        }
+        return json(
+          { id: "sale-79", doc_number: "SI-79", party_id: "customer-1" },
+          201
+        )
+      }
+      return store.handle(call)
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    await user.type(await screen.findByLabelText("Internal memo"), " mine")
+    await waitFor(() => expect(store.current?.version).toBe(5))
+    await reviewAndPost(user)
+
+    // The review closes into the conflict review; local edits are kept.
+    const dialog = await screen.findByRole("dialog", {
+      name: "This draft changed elsewhere",
+    })
+    expect(
+      screen.queryByRole("dialog", { name: "Review invoice" })
+    ).not.toBeInTheDocument()
+    expect(autosaveStatus()).toBe("conflict")
+    expect(
+      screen.getAllByRole("button", { name: "Review invoice", hidden: true })[0]
+    ).toBeDisabled()
+    expect(screen.getByLabelText("Internal memo")).toHaveValue("Theirs mine")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Reload and keep my edits" })
+    )
+    await waitFor(() => expect(store.current?.version).toBe(7))
+    expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
+      expected_version: 6,
+      content: { memo: "Theirs mine", customer_notes: "Gate 2" },
+    })
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+
+    // Posting again links the newer version.
+    const review = screen.getAllByRole("button", { name: "Review invoice" })[0]
+    await waitFor(() => expect(review).toBeEnabled())
+    await user.click(review)
+    const sheet = await screen.findByRole("dialog", { name: "Review invoice" })
+    const post = within(sheet).queryByRole("button", { name: "Post invoice" })
+    if (!post)
+      await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    await user.click(
+      within(sheet).getByRole("button", { name: "Post invoice" })
+    )
+    expect(await screen.findByText("Invoice SI-79 posted")).toBeInTheDocument()
+    const posts = calls.filter(
+      (call) => call.url.endsWith("/api/sales") && call.method === "POST"
+    )
+    expect(posts.map((call) => call.body)).toMatchObject([
+      { draft_id: "draft-1", draft_version: 5 },
+      { draft_id: "draft-1", draft_version: 7, memo: "Theirs mine" },
+    ])
+  })
+
+  it("unblocks a reloaded inactive unit once another unit is chosen", async () => {
+    const pack = (id: string, name: string, symbol: string, active: boolean) => ({
+      id,
+      pack_key: id,
+      version: 1,
+      variant_id: "variant-cable",
+      name,
+      symbol,
+      stock_numerator: "10",
+      stock_denominator: "1",
+      is_active: active,
+      superseded_by_id: null,
+    })
+    const store = draftStore(
+      draftView({
+        version: 2,
+        party_id: "customer-1",
+        content: {
+          party_id: "customer-1",
+          lines: [
+            {
+              client_line_id: "line-1",
+              kind: "accessory",
+              variant_id: "variant-cable",
+              quantity: "2",
+              unit_price: "90.00",
+              pack_version_id: "pack-old",
+            },
+          ],
+        },
+      })
+    )
+    stubApi((call) => {
+      if (call.url.endsWith("/api/catalog/unit-profiles"))
+        return json([
+          {
+            variant_id: "variant-cable",
+            tracking_mode: "quantity",
+            base_unit_id: "unit-each",
+            base_unit_name: "Piece",
+            base_unit_symbol: "pc",
+            stock_precision_class: "whole",
+            configuration_version: 1,
+            status: "configured",
+            packs: [
+              pack("pack-old", "Old box", "box", false),
+              pack("pack-new", "Carton", "ctn", true),
+            ],
+          },
+        ])
+      return store.handle(call)
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    expect(
+      await screen.findByText(
+        "This transaction unit is no longer active. Choose another unit."
+      )
+    ).toBeInTheDocument()
+
+    // The base unit: its saved customer price is read and the line is ready.
+    await user.click(await screen.findByRole("combobox", { name: "Unit" }))
+    await user.click(await screen.findByRole("option", { name: "pc" }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "Unit price (QAR)" })
+      ).toHaveValue("12.00")
+    )
+    expect(
+      screen.queryByText(/transaction unit is no longer active/)
+    ).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(store.current?.content.lines?.[0]).toMatchObject({
+        pack_version_id: null,
+        unit_price: "12.00",
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: "Review invoice" })[0]
+      ).toBeEnabled()
+    )
+
+    // An active pack: only its price is still needed.
+    await user.click(screen.getByRole("combobox", { name: "Unit" }))
+    await user.click(await screen.findByRole("option", { name: "Carton (ctn)" }))
+    expect(
+      await screen.findByText("Enter the price for this transaction unit.")
+    ).toBeInTheDocument()
+  })
+
+  it("shows a service at a fixed quantity of one", async () => {
+    const store = draftStore(
+      draftView({
+        version: 2,
+        content: {
+          lines: [
+            {
+              client_line_id: "s1",
+              kind: "service",
+              service_id: "service-repair",
+              unit_price: "50.00",
+            },
+            {
+              client_line_id: "c1",
+              kind: "accessory",
+              variant_id: "variant-cable",
+              quantity: "2",
+              unit_price: "15.00",
+            },
+          ],
+        },
+      })
+    )
+    stubApi((call) => store.handle(call))
+    renderInvoices("/invoices/drafts/draft-1")
+    expect(await screen.findByText("Screen repair")).toBeInTheDocument()
+    const [service, cable] = screen.getAllByLabelText("Quantity")
+    expect(service.tagName).toBe("OUTPUT")
+    expect(service).toHaveTextContent("1")
+    expect(cable).toHaveValue("2")
+  })
+
   it("keeps a sold device on a reloaded draft as a line needing attention", async () => {
     stubApi((call) => {
       if (call.url.includes("/api/invoice-drafts/draft-1"))

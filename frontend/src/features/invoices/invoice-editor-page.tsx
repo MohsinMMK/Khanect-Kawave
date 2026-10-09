@@ -67,6 +67,7 @@ import {
   fetchSettings,
   fetchVariantUnitProfiles,
   fetchWarrantyPolicies,
+  resolvePrice,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
@@ -75,6 +76,7 @@ import {
   createInvoiceDraft,
   discardInvoiceDraft,
   fetchInvoiceDraft,
+  isInvoiceDraftChanged,
   isInvoiceDraftClosed,
   updateInvoiceDraft,
   type InvoiceDraftContent,
@@ -115,6 +117,7 @@ import {
   invoiceRepriceShape,
   MEMO_MAX_LENGTH,
   singleLine,
+  withBaseUnitPrice,
   withEnteredInvoicePrice,
   withInvoicePack,
   type InvoiceEditorLine,
@@ -222,6 +225,9 @@ export function InvoiceEditorPage({
     view: InvoiceDraftView | null
   } | null>(null)
   const [leaving, setLeaving] = useState(false)
+  // Posting found a newer saved version than the one reviewed: the autosave
+  // version is stale until the conflict is reviewed.
+  const [postedVersionStale, setPostedVersionStale] = useState(false)
   const versionRef = useRef(draft?.version ?? 0)
 
   const hasDevice = state.lines.some((line) => line.kind === "device")
@@ -256,6 +262,10 @@ export function InvoiceEditorPage({
       return { version: updated.version }
     },
   })
+
+  const saveStatus: AutosaveStatus = postedVersionStale
+    ? "conflict"
+    : autosave.status
 
   // A posted or discarded draft can no longer be saved: show it as closed.
   const closedError = isInvoiceDraftClosed(autosave.error)
@@ -351,7 +361,7 @@ export function InvoiceEditorPage({
       posted || closed || closedError || leaving
         ? false
         : draft
-          ? reviewOpen || autosaveNeedsLeaveGuard(autosave.status)
+          ? reviewOpen || autosaveNeedsLeaveGuard(saveStatus)
           : hasContent && !create.isSuccess,
     allows: useCallback(
       (pathname: string) => pathname === createdPath.current,
@@ -421,6 +431,33 @@ export function InvoiceEditorPage({
     commit({ ...latest.current, lines: result.lines }, true)
   }
 
+  /**
+   * Chooses an active pack or the base unit. A line reloaded with a pack has
+   * no base-unit price yet, so clearing its pack reads the saved price.
+   */
+  function changePack(key: string, packVersionId: string) {
+    const current = latest.current.lines.find((line) => line.key === key)
+    if (!current) return
+    const pack = (unitProfiles.data ?? [])
+      .find((profile) => profile.variant_id === current.variant_id)
+      ?.packs.find((item) => item.id === packVersionId && item.is_active)
+    const next = withInvoicePack(
+      current,
+      pack ? { id: pack.id, symbol: pack.symbol } : null
+    )
+    patchLine(key, () => next, true)
+    if (next.pack_version_id || next.price_source || !next.variant_id) return
+    const partyId = latest.current.party_id
+    resolvePrice("variant", next.variant_id, partyId ?? undefined)
+      .then((resolved) => {
+        if (latest.current.party_id !== partyId) return
+        patchLine(key, (line) => withBaseUnitPrice(line, resolved))
+      })
+      .catch(() => {
+        /* The price stays editable; staff enter it. */
+      })
+  }
+
   // Live totals through the shared sale totals (gross, discounts, net).
   // Line discounts and the manual discount are sent to the preview, which
   // reports that they replace automatic promotions (never stacked).
@@ -477,7 +514,7 @@ export function InvoiceEditorPage({
   const block = reviewBlock({
     saved: Boolean(draft),
     lines: state.lines,
-    autosaveStatus: autosave.status,
+    autosaveStatus: saveStatus,
     customerPending,
     termsError,
   })
@@ -509,6 +546,7 @@ export function InvoiceEditorPage({
         setClosed({ view: fresh })
         return
       }
+      setPostedVersionStale(false)
       versionRef.current = fresh.version
       if (keepMine) {
         autosave.rebase(fresh.content, fresh.version)
@@ -594,7 +632,7 @@ export function InvoiceEditorPage({
   const indicatorStatus: AutosaveStatus = reviewOpen
     ? "saved"
     : draft
-      ? autosave.status
+      ? saveStatus
       : create.isPending
         ? "saving"
         : create.isError
@@ -630,9 +668,15 @@ export function InvoiceEditorPage({
       title: line.title,
       identifiers: line.identifiers,
       quantity: line.kind === "accessory" ? line.quantity : "1",
+      // An invoice sells a device or service once: only accessories vary.
+      quantityEditable: line.kind === "accessory",
       unitLabel:
         line.kind === "accessory"
           ? (line.pack_symbol ?? line.base_unit_symbol)
+          : null,
+      baseUnitLabel:
+        line.kind === "accessory"
+          ? (line.base_unit_symbol ?? profile?.base_unit_symbol ?? null)
           : null,
       packOptions: packs,
       packValue: line.pack_version_id ?? "",
@@ -764,7 +808,7 @@ export function InvoiceEditorPage({
           onRetry={() => createIfReady(latest.current)}
         />
       ) : null}
-      {draft && autosave.status === "failed" && autosave.error ? (
+      {draft && saveStatus === "failed" && autosave.error ? (
         <ErrorAlert
           error={autosave.error}
           title="Latest changes not saved"
@@ -827,24 +871,7 @@ export function InvoiceEditorPage({
             discount_value: discount.value,
           }))
         }
-        onPackChange={
-          books
-            ? (key, packVersionId) =>
-                patchLine(
-                  key,
-                  (line) => {
-                    const pack = (unitProfiles.data ?? [])
-                      .find((profile) => profile.variant_id === line.variant_id)
-                      ?.packs.find((item) => item.id === packVersionId)
-                    return withInvoicePack(
-                      line,
-                      pack ? { id: pack.id, symbol: pack.symbol } : null
-                    )
-                  },
-                  true
-                )
-            : undefined
-        }
+        onPackChange={books ? changePack : undefined}
         onRemove={(key) =>
           commit(
             {
@@ -1094,6 +1121,14 @@ export function InvoiceEditorPage({
             ])
           }}
           onRejected={(error) => {
+            // Another save made the reviewed version stale: review the
+            // conflict (keep or discard local edits) before posting again.
+            if (isInvoiceDraftChanged(error)) {
+              setReviewOpen(false)
+              setPostedVersionStale(true)
+              setDialog("conflict")
+              return
+            }
             if (isInvoiceDraftClosed(error))
               void fetchInvoiceDraft(draft.id)
                 .then((view) => {
