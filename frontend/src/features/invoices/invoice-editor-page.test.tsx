@@ -9,6 +9,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -24,6 +25,7 @@ import type {
 } from "@/lib/invoice-drafts"
 import type { AuthUser } from "@/lib/types"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
+import { keys } from "@/lib/query-keys"
 import { InvoiceDraftPage } from "./invoice-draft-page"
 import { NewInvoicePage } from "./new-invoice-page"
 import {
@@ -318,7 +320,7 @@ function renderInvoices(path: string) {
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   })
-  return { ...render(<RouterProvider router={router} />), router }
+  return { ...render(<RouterProvider router={router} />), router, queryClient }
 }
 
 function autosaveStatus() {
@@ -586,6 +588,111 @@ describe("InvoiceEditorPage", () => {
     )
     return sheet
   }
+
+  it("keeps the automatic invoice period through review refetches and Back", async () => {
+    let openPeriods = [october]
+    const calls = stubApi((call) => {
+      if (call.url.endsWith("/api/periods/open")) return json(openPeriods)
+      if (call.url.includes("/api/invoice-drafts/draft-1"))
+        return json(cableDraft(4))
+      if (call.url.endsWith("/api/sales") && call.method === "POST")
+        return json(
+          { id: "sale-77", doc_number: "SI-77", party_id: "customer-1" },
+          201
+        )
+      return undefined
+    })
+    const user = userEvent.setup()
+    const { queryClient } = renderInvoices("/invoices/drafts/draft-1")
+    await screen.findByLabelText("Internal memo")
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    const openReview = screen.getAllByRole("button", {
+      name: "Review invoice",
+    })[0]
+    await waitFor(() => expect(openReview).toBeEnabled())
+    await user.click(openReview)
+    const sheet = await screen.findByRole("dialog", { name: "Review invoice" })
+    await waitFor(() =>
+      expect(
+        within(sheet).getByRole("combobox", { name: "Period" })
+      ).toHaveTextContent("October")
+    )
+    await user.type(within(sheet).getByLabelText("On account QAR"), "24.00")
+    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    let review = within(sheet).getByRole("region", {
+      name: "Review before post",
+    })
+    expect(within(review).getByText("Period")).toBeInTheDocument()
+    expect(within(review).getByText("October")).toBeInTheDocument()
+    openPeriods = [
+      { ...october, id: "replacement", name: "Replacement October" },
+    ]
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+    })
+    await within(sheet).findByRole("combobox", { name: "Period" })
+    expect(
+      within(sheet).getByText(/Selected period: October\./)
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).getByRole("combobox", { name: "Period" })
+    ).toHaveTextContent("Open period")
+    expect(
+      within(sheet).getByRole("button", { name: "Continue" })
+    ).toBeDisabled()
+    expect(salePosts(calls)).toHaveLength(0)
+    openPeriods = [october]
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+    })
+    await waitFor(() =>
+      expect(
+        within(sheet).getByRole("button", { name: "Continue" })
+      ).toBeEnabled()
+    )
+    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    review = within(sheet).getByRole("region", { name: "Review before post" })
+    expect(within(review).getByText("October")).toBeInTheDocument()
+    await user.click(within(sheet).getByRole("button", { name: "Back" }))
+    openPeriods = [
+      october,
+      { ...october, id: "replacement", name: "Replacement October" },
+    ]
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+    })
+    expect(
+      within(sheet).getByRole("combobox", { name: "Period" })
+    ).toHaveTextContent("October")
+    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    await user.click(
+      within(sheet).getByRole("button", { name: "Post invoice" })
+    )
+    await screen.findByText("Invoice SI-77 posted")
+    expect(salePosts(calls)).toHaveLength(1)
+    expect(salePosts(calls)[0].body).toEqual({
+      idempotency_key: expect.any(String),
+      period_id: "period-1",
+      party_id: "customer-1",
+      memo: "Theirs",
+      discount_amount: "0.00",
+      warranty_policy_id: null,
+      promotion_preview_token: "promo-token",
+      customer_reference: "PO-77",
+      customer_notes: "Gate 2",
+      draft_id: "draft-1",
+      draft_version: 4,
+      lines: [
+        {
+          kind: "accessory",
+          variant_id: "variant-cable",
+          quantity: "2",
+          unit_price: "12.00",
+        },
+      ],
+      settlements: [{ method: "on_account", amount: "24.00" }],
+    })
+  })
 
   it("posts the reviewed invoice with the draft link, reference and notes", async () => {
     const calls = stubApi((call) => {

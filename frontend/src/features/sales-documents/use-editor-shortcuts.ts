@@ -3,7 +3,7 @@ import { useEffect, useRef, type RefObject } from "react"
 /**
  * Keyboard shortcuts shared by the invoice and quote editors:
  * - `/` focuses the item search when focus is not in a text field;
- * - Ctrl/Cmd+K focuses the item search from anywhere in the editor;
+ * - Ctrl/Cmd+K opens the shell command palette, including in editors;
  * - Ctrl/Cmd+Enter runs the primary action when it is enabled;
  * - Ctrl/Cmd+S saves now instead of opening the browser's save dialog.
  * Escape in the item search clears it (installed Combobox behaviour).

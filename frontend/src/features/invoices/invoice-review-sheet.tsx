@@ -121,6 +121,7 @@ export function InvoiceReviewSheet({
   const [idempotencyKey] = useState(() => newIdempotencyKey("si"))
   const [step, setStep] = useState(0)
   const [periodId, setPeriodId] = useState("")
+  const [reviewPeriodLabel, setReviewPeriodLabel] = useState<string>()
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
   const [creditOverrideReason, setCreditOverrideReason] = useState("")
@@ -215,9 +216,16 @@ export function InvoiceReviewSheet({
     effectiveDate: transactionDate.state.effectiveDate,
     value: periodId,
     onChange: setPeriodId,
-    locked: locked || !open,
+    locked: locked || !open || step > 0,
   })
-  const periodLabel = periods.data?.find((item) => item.id === periodId)?.name
+  const periodLabel =
+    reviewPeriodLabel ??
+    periods.data?.find((item) => item.id === periodId)?.name
+  const reviewedPeriodUnavailable = Boolean(
+    reviewPeriodLabel &&
+    periods.isSuccess &&
+    !periods.data.some((period) => period.id === periodId)
+  )
 
   function commandFor(transaction: TransactionDateInput) {
     return buildSaleCommand({
@@ -396,7 +404,13 @@ export function InvoiceReviewSheet({
             pending={locked}
             fill
             step={step}
-            onStepChange={setStep}
+            onStepChange={(next) => {
+              if (step === 0 && next > 0) {
+                markPeriodTouched()
+                setReviewPeriodLabel(periodLabel)
+              }
+              setStep(next)
+            }}
             onClose={() => changeOpen(false)}
             finalAction={
               <Button
@@ -442,14 +456,23 @@ export function InvoiceReviewSheet({
                     "Complete the invoice lines first"
                   )}
                 </div>
-                <PeriodField
-                  id="invoice-period"
-                  value={periodId}
-                  onChange={(value) => {
-                    markPeriodTouched()
-                    setPeriodId(value)
-                  }}
-                />
+                <FieldGroup density="compact">
+                  <PeriodField
+                    id="invoice-period"
+                    value={reviewedPeriodUnavailable ? "" : periodId}
+                    onChange={(value) => {
+                      markPeriodTouched()
+                      setReviewPeriodLabel(undefined)
+                      setPeriodId(value)
+                    }}
+                  />
+                  {reviewedPeriodUnavailable ? (
+                    <p className="text-sm text-muted-foreground">
+                      Selected period: {periodLabel}. It is unavailable; choose
+                      another period to continue.
+                    </p>
+                  ) : null}
+                </FieldGroup>
                 <PostingDateFields
                   date={transactionDate}
                   idPrefix="invoice"
