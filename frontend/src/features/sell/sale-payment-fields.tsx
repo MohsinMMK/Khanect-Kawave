@@ -1,3 +1,4 @@
+import { formatQatarPostedOn } from "@/lib/posted-on"
 import { AppSelect } from "@/components/app-select"
 import { MoneyText } from "@/components/money-text"
 import { Button } from "@/components/ui/button"
@@ -227,7 +228,7 @@ export function SalePaymentFields({
               placeholder="Open till"
               options={openSessions.map((session) => ({
                 value: session.id,
-                label: `Open · QAR ${session.opening_cash}${session.opened_at ? ` · ${session.opened_at.slice(0, 10)}` : ""}`,
+                label: `Open · QAR ${session.opening_cash}${session.opened_at ? ` · ${formatQatarPostedOn(session.opened_at)}` : ""}`,
               }))}
             />
             <FieldDescription>

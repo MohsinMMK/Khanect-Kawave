@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom"
 import { isPublicEntry } from "@/lib/public-routes"
 import { BusinessSwitcher } from "@/components/business-switcher"
 import { CommandPaletteMount } from "@/components/command-palette/command-palette-mount"
@@ -732,8 +733,16 @@ function AppSidebar({
           className="w-full justify-start group-data-[collapsible=icon]:justify-center"
           aria-label={`Search or command (${usesCommandKey() ? "⌘K" : "Ctrl K"})`}
           onClick={() => {
-            requestPaletteOpen()
-            setOpenMobile(false)
+            // Commit dismissal before opening another focus-trapping overlay.
+            const returnFocus = isMobile
+              ? document.querySelector<HTMLElement>(
+                  'main [data-sidebar="trigger"]'
+                )
+              : document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null
+            flushSync(() => setOpenMobile(false))
+            requestPaletteOpen(returnFocus)
           }}
         >
           <HugeiconsIcon icon={SearchIcon} data-icon="inline-start" />

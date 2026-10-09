@@ -9,7 +9,7 @@ const openTill: CashSessionView = {
   id: "open-till",
   status: "open",
   opened_by_user_id: "owner",
-  opened_at: "2026-10-10T00:00:00Z",
+  opened_at: "2026-10-09T22:50:43Z",
   closed_at: null,
   opening_cash: "100.00",
   counted_cash: null,
@@ -51,8 +51,11 @@ describe("SalePaymentFields", () => {
       const user = userEvent.setup()
       await user.click(screen.getByRole("combobox", { name: "Till" }))
       await user.click(
-        await screen.findByRole("option", { name: /Open · QAR 100.00/ })
+        await screen.findByRole("option", {
+          name: "Open · QAR 100.00 · 10 Oct 2026, 01:50",
+        })
       )
+      expect(screen.getByRole("combobox", { name: "Till" })).toBeInTheDocument()
       expect(onChange).toHaveBeenCalledWith({
         ...value,
         cash_session_id: "open-till",

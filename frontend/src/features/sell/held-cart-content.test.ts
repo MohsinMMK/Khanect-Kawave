@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vite-plus/test"
 import { heldCartContent, resumeHeldCart } from "./held-cart-content"
 import { EMPTY_SETTLEMENT } from "@/lib/settlement"
 import type { CartLine } from "./sell-cart"
-import type { PosHeldCartView } from "@/lib/types"
+import { prepareAccessoryLine } from "./sale-item-lookup"
+import type { CashSessionView, PosHeldCartView, Variant } from "@/lib/types"
 import {
   fetchCashSessions,
   fetchServices,
@@ -11,6 +12,7 @@ import {
   fetchVariantUnitProfiles,
   resolvePrice,
   fetchDevice,
+  validateCatalogConversion,
 } from "@/lib/api"
 vi.mock("@/lib/api", () => ({
   fetchCashSessions: vi.fn(),
@@ -53,6 +55,132 @@ const fields = {
   },
 }
 describe("held content boundaries and fresh resume", () => {
+  it.each([
+    {
+      savedId: null,
+      openIds: [],
+      selected: "",
+      needsSelection: false,
+      warning: false,
+    },
+    {
+      savedId: null,
+      openIds: ["one"],
+      selected: "one",
+      needsSelection: false,
+      warning: false,
+    },
+    {
+      savedId: null,
+      openIds: ["one", "two"],
+      selected: "",
+      needsSelection: true,
+      warning: false,
+    },
+    {
+      savedId: "two",
+      openIds: ["one", "two"],
+      selected: "two",
+      needsSelection: false,
+      warning: false,
+    },
+    {
+      savedId: "closed",
+      openIds: ["one"],
+      selected: "",
+      needsSelection: true,
+      warning: true,
+    },
+    {
+      savedId: "missing",
+      openIds: [],
+      selected: "",
+      needsSelection: true,
+      warning: true,
+    },
+  ])(
+    "handles till intent $savedId with open tills $openIds",
+    async ({ savedId, openIds, selected, needsSelection, warning }) => {
+      vi.mocked(fetchVariants).mockResolvedValue([])
+      vi.mocked(fetchServices).mockResolvedValue([])
+      vi.mocked(fetchVariantUnitProfiles).mockResolvedValue([])
+      const till: CashSessionView = {
+        id: "closed",
+        status: "closed",
+        opened_by_user_id: "owner",
+        opened_at: "2026-10-09T22:50:00Z",
+        closed_at: null,
+        opening_cash: "100.00",
+        counted_cash: null,
+        expected_cash: null,
+        variance_amount: null,
+        notes: "",
+      }
+      vi.mocked(fetchCashSessions).mockResolvedValue([
+        till,
+        ...openIds.map((id) => ({ ...till, id, status: "open" })),
+      ])
+      const content = heldCartContent({ ...fields, lines: [] })
+      content.tender_intent = [
+        { method: "cash", amount: "20.00", cash_session_id: savedId },
+      ]
+      const result = await resumeHeldCart(
+        { content } as PosHeldCartView,
+        new QueryClient()
+      )
+      expect(result.settlement.cash_session_id).toBe(selected)
+      expect(result.tillNeedsSelection).toBe(needsSelection)
+      expect(result.savedTillUnavailable).toBe(warning)
+    }
+  )
+
+  it.each([false, true])(
+    "restores the search label for a quantity line (pack=%s)",
+    async (pack) => {
+      const variant: Variant = {
+        id: "cable",
+        product_id: "product",
+        sku: "DEMO-007",
+        name: "1 metre",
+        tracking_mode: "quantity",
+        is_active: true,
+        base_selling_price: "50.00",
+        base_unit_symbol: "m",
+        barcode: null,
+        trim_id: null,
+        trim_name: null,
+        condition_default: "new",
+        required_identifier_kind: null,
+      }
+      vi.mocked(fetchVariants).mockResolvedValue([variant])
+      vi.mocked(fetchServices).mockResolvedValue([])
+      vi.mocked(fetchVariantUnitProfiles).mockResolvedValue([])
+      vi.mocked(fetchCashSessions).mockResolvedValue([])
+      vi.mocked(resolvePrice).mockResolvedValue(line.price_source)
+      const added = await prepareAccessoryLine({
+        variantId: variant.id,
+        packVersionId: undefined,
+        quantity: "1",
+        enteredPrice: "50.00",
+        customerId: "",
+        canOverridePrice: true,
+        variant,
+        stockPrecisionClass: "measured",
+        packSymbol: undefined,
+        key: "cable",
+      })
+      const content = heldCartContent({ ...fields, lines: [added.line] })
+      if (pack) content.lines[0]!.pack_version_id = "unavailable-pack"
+      const result = await resumeHeldCart(
+        { content } as PosHeldCartView,
+        new QueryClient()
+      )
+      expect(result.lines[0]?.label).toBe(added.line.label)
+      expect(result.lines[0]?.label).toBe("DEMO-007 1 metre")
+      if (pack) expect(validateCatalogConversion).not.toHaveBeenCalled()
+    }
+  )
+
   it("persists only allowed working state and incomplete planned intent", () => {
     const content = heldCartContent({
       ...fields,

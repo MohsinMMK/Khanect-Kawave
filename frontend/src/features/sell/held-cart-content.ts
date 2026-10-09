@@ -124,14 +124,28 @@ export async function resumeHeldCart(
   const hydrated = await hydrateInvoiceDraftLines(
     cart.content.lines,
     cart.content.party_id,
-    { variants, services, profiles }
+    {
+      variants,
+      services,
+      profiles,
+      variantTitles: new Map(
+        variants.map((variant) => [
+          variant.id,
+          `${variant.sku} ${variant.name}`,
+        ])
+      ),
+    }
   )
   const lines = await Promise.all(
     hydrated.map(async (line, index): Promise<CartLine> => {
       const saved = cart.content.lines[index]!
       const common = {
         key: line.key,
-        label: line.title,
+        label:
+          line.kind === "device"
+            ? (variants.find((variant) => variant.id === line.variant_id)
+                ?.name ?? line.title)
+            : line.title,
         unit_price: line.unit_price,
         price_source: line.price_source ?? UNKNOWN_PRICE,
         price_overridden: line.price_overridden,
@@ -206,7 +220,9 @@ export async function resumeHeldCart(
   )
   const settlement = { ...EMPTY_SETTLEMENT }
   const payments: SaleAppliedPayment[] = []
+  const openSessions = sessions.filter((session) => session.status === "open")
   let tillNeedsSelection = false
+  let savedTillUnavailable = false
   let nextMethod: SalePaymentMethod = "cash"
   for (const intent of cart.content.tender_intent ?? []) {
     const method = (Object.keys(METHODS) as SalePaymentMethod[]).find(
@@ -217,22 +233,19 @@ export async function resumeHeldCart(
       intent.amount && moneyPositive(intent.amount) ? intent.amount : ""
     if (method === "card")
       settlement.terminal_reference = intent.terminal_reference ?? ""
-    if (
-      method === "cash" &&
-      !sessions.some(
-        (session) =>
-          session.id === intent.cash_session_id && session.status === "open"
+    if (method === "cash") {
+      const savedTill = openSessions.find(
+        (session) => session.id === intent.cash_session_id
       )
-    )
-      tillNeedsSelection = true
-    if (
-      method === "cash" &&
-      sessions.some(
-        (session) =>
-          session.id === intent.cash_session_id && session.status === "open"
-      )
-    )
-      settlement.cash_session_id = intent.cash_session_id!
+      savedTillUnavailable = Boolean(intent.cash_session_id && !savedTill)
+      tillNeedsSelection =
+        savedTillUnavailable || (!savedTill && openSessions.length > 1)
+      settlement.cash_session_id = savedTill
+        ? savedTill.id
+        : !intent.cash_session_id && openSessions.length === 1
+          ? openSessions[0]!.id
+          : ""
+    }
     if (intent.amount && Number(intent.amount) > 0)
       payments.push({ id: payments.length + 1, method, amount: intent.amount })
   }
@@ -241,5 +254,12 @@ export async function resumeHeldCart(
   queryClient.setQueryData(keys.sellVariants, variants)
   queryClient.setQueryData(keys.sellServices, services)
   queryClient.setQueryData(keys.catalogUnitProfiles, profiles)
-  return { lines, settlement, payments, tillNeedsSelection, nextMethod }
+  return {
+    lines,
+    settlement,
+    payments,
+    tillNeedsSelection,
+    savedTillUnavailable,
+    nextMethod,
+  }
 }

@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useBlocker, useNavigate, useRouterState } from "@tanstack/react-router"
 
@@ -65,6 +72,16 @@ import {
 } from "./sequence-guard"
 
 const SEARCH_DEBOUNCE_MS = 250
+const PHONE_QUERY = "(max-width: 767px), (pointer: coarse)"
+function subscribePhone(onChange: () => void): () => void {
+  const query = window.matchMedia(PHONE_QUERY)
+  query.addEventListener("change", onChange)
+  return () => query.removeEventListener("change", onChange)
+}
+function phoneSnapshot(): boolean {
+  return window.innerWidth < 768 || window.matchMedia(PHONE_QUERY).matches
+}
+const desktopSnapshot = () => false
 
 const EDITABLE_TARGET =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]'
@@ -138,6 +155,11 @@ export function CommandPalette({
   role: Role
   capabilities?: RetailCapabilities
 }) {
+  const phone = useSyncExternalStore(
+    subscribePhone,
+    phoneSnapshot,
+    desktopSnapshot
+  )
   const navigate = useNavigate()
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -159,12 +181,12 @@ export function CommandPalette({
     withResolver: false,
   })
 
-  const openPalette = useCallback(() => {
+  const openPalette = useCallback((returnFocus?: HTMLElement | null) => {
     if (
       typeof document !== "undefined" &&
       document.activeElement instanceof HTMLElement
     ) {
-      lastFocused.current = document.activeElement
+      lastFocused.current = returnFocus ?? document.activeElement
     }
     endKeySequence()
     setRemote(IDLE_REMOTE)
@@ -544,7 +566,11 @@ export function CommandPalette({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent variant="command" showCloseButton={false}>
+      <DialogContent
+        variant="command"
+        showCloseButton={false}
+        finalFocus={lastFocused}
+      >
         <DialogHeader className="sr-only">
           <DialogTitle>Command palette</DialogTitle>
           <DialogDescription>
@@ -553,9 +579,15 @@ export function CommandPalette({
         </DialogHeader>
         <Command label="Command palette" shouldFilter={false} loop>
           <CommandInput
+            // Automatic direction keeps English placeholders readable in RTL.
+            dir="auto"
             value={query}
             onValueChange={setQuery}
-            placeholder="Search commands, invoices, quotes, customers…"
+            placeholder={
+              phone
+                ? "Search…"
+                : "Search commands, invoices, quotes, customers…"
+            }
           />
           <CommandList>
             {matchingShortcuts.length > 0 ? (
@@ -567,7 +599,7 @@ export function CommandPalette({
                     onSelect={() => runShortcut(item)}
                   >
                     {item.label}
-                    {item.hint ? <Hint>{item.hint}</Hint> : null}
+                    {item.hint && !phone ? <Hint>{item.hint}</Hint> : null}
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -766,17 +798,19 @@ export function CommandPalette({
               ? statusRow("no-results", `No results for “${trimmedQuery}”.`)
               : null}
           </CommandList>
-          <div className="flex items-center justify-center gap-3 border-t border-border px-3 py-2 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <Hint>↑↓</Hint> to move
-            </span>
-            <span className="flex items-center gap-1">
-              <Hint>↵</Hint> to open
-            </span>
-            <span className="flex items-center gap-1">
-              <Hint>esc</Hint> to close
-            </span>
-          </div>
+          {!phone ? (
+            <div className="flex items-center justify-center gap-3 border-t border-border px-3 py-2 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1">
+                <Hint>↑↓</Hint> to move
+              </span>
+              <span className="flex items-center gap-1">
+                <Hint>↵</Hint> to open
+              </span>
+              <span className="flex items-center gap-1">
+                <Hint>esc</Hint> to close
+              </span>
+            </div>
+          ) : null}
         </Command>
       </DialogContent>
     </Dialog>

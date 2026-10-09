@@ -2,6 +2,7 @@ import { useHeldCartPages } from "./use-held-cart-pages"
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { discardPosHeldCart } from "@/lib/api"
+import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import type { PosHeldCartSummary } from "@/lib/types"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
@@ -118,9 +119,7 @@ export function HeldCartsList({
               dateTime={cart.created_at}
               className="text-sm text-muted-foreground"
             >
-              {new Date(cart.created_at).toLocaleString("en-QA", {
-                timeZone: "Asia/Qatar",
-              })}
+              {formatQatarPostedOn(cart.created_at)}
             </time>
             <div className="flex flex-wrap gap-2">
               <Button

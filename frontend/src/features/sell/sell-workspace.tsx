@@ -631,6 +631,7 @@ export function SellWorkspace({
   const [resumePending, setResumePending] = useState(false)
   const [resumedTillNeedsSelection, setResumedTillNeedsSelection] =
     useState(false)
+  const [savedTillUnavailable, setSavedTillUnavailable] = useState(false)
   const resumeInFlight = useRef(false)
   const [resumeError, setResumeError] = useState<unknown>(null)
   const [heldPostingConflict, setHeldPostingConflict] = useState(false)
@@ -890,7 +891,7 @@ export function SellWorkspace({
           : null,
       })
       const review = saleReviewItems(command, {
-        reviewDate: transactionDate.reviewDate,
+        reviewDate: transactionDate.draft.date || "Today (Qatar)",
         periodLabel: reviewPeriodLabel,
         customerLabel: customerOptions.find(
           (customer) => customer.value === command.party_id
@@ -1421,6 +1422,7 @@ export function SellWorkspace({
       setSettlement(restored.settlement)
       setPaymentMethod(restored.nextMethod)
       setResumedTillNeedsSelection(restored.tillNeedsSelection)
+      setSavedTillUnavailable(restored.savedTillUnavailable)
       setAppliedPayments(restored.payments)
       appliedPaymentSequence.current = restored.payments.length
       setPartyId(cart.content.party_id ?? "")
@@ -2663,8 +2665,9 @@ export function SellWorkspace({
                   <Alert variant="warning">
                     <AlertTitle>Choose an open till</AlertTitle>
                     <AlertDescription>
-                      The saved till is closed or unavailable. Choose an open
-                      till, or replace the cash payment.
+                      {savedTillUnavailable
+                        ? "The saved till is closed or unavailable. Choose an open till, or replace the cash payment."
+                        : "Choose an open till for this cash payment."}
                     </AlertDescription>
                   </Alert>
                 ) : null}
@@ -2738,7 +2741,7 @@ export function SellWorkspace({
                     attemptedReview ?? [
                       {
                         label: "Transaction date",
-                        value: transactionDate.reviewDate,
+                        value: transactionDate.draft.date || "Today (Qatar)",
                       },
                       {
                         label: "Recorded time",
