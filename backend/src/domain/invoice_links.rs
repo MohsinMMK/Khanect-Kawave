@@ -444,6 +444,19 @@ async fn resolve_public_tx(
     if document.snapshot_version != version || current != digest {
         return Err(link_unavailable());
     }
+    // The link row lock blocks revocation, but the expiry can pass while this
+    // transaction waits on the invoice lock: decide again on the database
+    // clock before anything is returned or counted.
+    let live: bool = sqlx::query_scalar(
+        "SELECT revoked_at IS NULL AND expires_at > clock_timestamp()
+         FROM invoice_share_links WHERE id = $1",
+    )
+    .bind(&link_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !live {
+        return Err(link_unavailable());
+    }
     let update = match access {
         PublicAccess::Verify => return Ok((document, current, expires_at)),
         PublicAccess::View => {

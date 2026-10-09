@@ -7,7 +7,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -84,13 +84,19 @@ function posted(overrides: Partial<DocumentView> = {}): DocumentView {
   }
 }
 
-function show(document: DocumentView, user: AuthUser) {
+function show(
+  document: DocumentView,
+  user: AuthUser,
+  settings: () => Promise<Record<string, unknown>> = async () => ({
+    shop_name: "Kawave",
+  })
+) {
   authMock.user = user
   vi.stubGlobal(
     "fetch",
     vi.fn(
       async () =>
-        new Response(JSON.stringify({ shop_name: "Kawave" }), {
+        new Response(JSON.stringify(await settings()), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         })
@@ -140,9 +146,45 @@ describe("PostedInvoiceActions", () => {
       screen.getByRole("link", { name: "Record payment" })
     ).toHaveAttribute("href", "/money?task=customer-payment&party=customer-1")
     expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Email invoice" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Email invoice" })
+    )
     expect(await screen.findByRole("dialog")).toBeInTheDocument()
     expect(screen.getByDisplayValue("maya@example.test")).toBeInTheDocument()
+  })
+
+  it("starts Print / PDF and Email with the business document defaults, even when settings arrive late", async () => {
+    const user = userEvent.setup()
+    let release: () => void = () => undefined
+    const arrived = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    show(posted(), sender, async () => {
+      await arrived
+      return {
+        shop_name: "Kawave",
+        document_template_default: "simple",
+        document_paper_default: "a5",
+      }
+    })
+    expect(
+      await screen.findByRole("link", { name: "View invoice SI-1" })
+    ).toBeInTheDocument()
+    release()
+    await user.click(await screen.findByRole("button", { name: "Print / PDF" }))
+    const print = await screen.findByRole("dialog", { name: "Print / PDF" })
+    expect(within(print).getByLabelText("Document style")).toHaveValue("simple")
+    expect(within(print).getByLabelText("Paper size")).toHaveValue("a5")
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Email invoice" })
+    )
+    const email = await screen.findByRole("dialog")
+    expect(within(email).getByLabelText("PDF style")).toHaveValue("simple")
+    expect(within(email).getByLabelText("PDF paper")).toHaveValue("a5")
   })
 
   it("hides email without the delivery capability and payment for paid or walk-in sales", async () => {

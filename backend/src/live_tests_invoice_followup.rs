@@ -1395,3 +1395,197 @@ async fn invoice_public_logo_serves_frozen_bytes_without_counting() {
     }
     pool.close().await;
 }
+
+/// Records the HTML handed to the renderer; returns synthetic PDF bytes only.
+#[derive(Default)]
+struct HtmlCapturingRenderer(Mutex<Vec<String>>);
+impl crate::document_delivery::render::PdfRenderer for HtmlCapturingRenderer {
+    fn render(&self, html: &str) -> DeliveryResult<Vec<u8>> {
+        self.0.lock().unwrap().push(html.to_owned());
+        Ok(b"%PDF-1.4\nsynthetic branded fixture only\n%%EOF\n".to_vec())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn invoice_public_pdf_renders_frozen_logo_on_cache_miss() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    let actor = fixture(&pool).await;
+    let mut state = AppState::for_tests(DatabaseState::Configured(pool.clone()));
+    state.lifecycle.email.public_app_url = "http://localhost:5173".into();
+    let renderer = Arc::new(HtmlCapturingRenderer::default());
+    let router = crate::http::router_with_document_dependencies(
+        state.clone(),
+        crate::http::document_delivery::DocumentDeliveryDependencies {
+            snapshot_source: Arc::new(
+                crate::document_delivery::snapshot_adapter::LedgerSnapshotSource,
+            ),
+            renderer: Some(renderer.clone()),
+        },
+    );
+    crate::test_support::wait_until_ready(&router).await;
+    let owner = login(&router, "owner", "correct-horse-battery").await;
+
+    // Issued with a logo, so the snapshot freezes it.
+    let version: i32 =
+        sqlx::query_scalar("SELECT configuration_version FROM shop_settings WHERE id=1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    crate::domain::document_settings::upload_logo(
+        &pool,
+        &actor,
+        crate::domain::document_settings::LogoUpload {
+            expected_version: version,
+            logo_base64: PNG_1X1.into(),
+            logo_mime: "image/png".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let branded = post_sale(&pool, &actor, true, sale("pdf-branded", "on_account"))
+        .await
+        .unwrap();
+    let (_, token) = share_token(&router, &branded.id, "pdf-branded-link", &owner).await;
+    let artifact_count = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM document_artifacts WHERE document_id=$1")
+            .bind(&branded.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    assert_eq!(artifact_count().await, 0, "no cached artifact yet");
+
+    let pdf_path = format!(
+        "/api/public/businesses/legacy-public/invoices/{}/pdf",
+        branded.id
+    );
+    for _ in 0..2 {
+        let response = public_get(&router, &pdf_path, &token).await;
+        let (status, body) = body_text(response).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body.starts_with("%PDF"));
+    }
+    // Rendered once with the frozen logo, then reused from the artifact.
+    let rendered = renderer.0.lock().unwrap().clone();
+    assert_eq!(rendered.len(), 1);
+    let png = STANDARD.decode(PNG_1X1).unwrap();
+    let data_url = format!("data:image/png;base64,{}", STANDARD.encode(&png));
+    assert!(
+        rendered[0].contains(&data_url),
+        "renderer HTML lacks the logo"
+    );
+    assert_eq!(artifact_count().await, 1);
+    assert_eq!(link_counts(&router, &branded.id, &owner).await, (0, 2));
+    pool.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn invoice_public_link_expiring_during_lock_wait_is_unavailable() {
+    use std::time::Duration;
+
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    let actor = fixture(&pool).await;
+    let mut state = AppState::for_tests(DatabaseState::Configured(pool.clone()));
+    state.lifecycle.email.public_app_url = "http://localhost:5173".into();
+    let router = crate::app(state);
+    crate::test_support::wait_until_ready(&router).await;
+    let owner = login(&router, "owner", "correct-horse-battery").await;
+    let invoice = post_sale(&pool, &actor, true, sale("expiry-race", "on_account"))
+        .await
+        .unwrap();
+    let (link_id, token) = share_token(&router, &invoice.id, "expiry-race-link", &owner).await;
+
+    // The link expires a few seconds from now (identity is otherwise immutable).
+    let mut rewind = pool.begin().await.unwrap();
+    sqlx::query("ALTER TABLE invoice_share_links DISABLE TRIGGER invoice_share_links_guard")
+        .execute(&mut *rewind)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE invoice_share_links SET expires_at=clock_timestamp()+interval '3 seconds'
+         WHERE id=$1",
+    )
+    .bind(&link_id)
+    .execute(&mut *rewind)
+    .await
+    .unwrap();
+    sqlx::query("ALTER TABLE invoice_share_links ENABLE TRIGGER invoice_share_links_guard")
+        .execute(&mut *rewind)
+        .await
+        .unwrap();
+    rewind.commit().await.unwrap();
+
+    // Hold the invoice row so the public view passes the link check, then
+    // waits on the document share lock until after the link has expired.
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM documents WHERE id=$1 FOR UPDATE")
+        .bind(&invoice.id)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let path = format!(
+        "/api/public/businesses/legacy-public/invoices/{}",
+        invoice.id
+    );
+    let request = {
+        let router = router.clone();
+        let token = token.clone();
+        tokio::spawn(async move { public_get(&router, &path, &token).await })
+    };
+    let mut waiting = false;
+    for _ in 0..40 {
+        let (blocked, live): (bool, bool) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                     WHERE wait_event_type='Lock' AND query LIKE '%FOR SHARE OF d%'),
+                    (SELECT expires_at > clock_timestamp() FROM invoice_share_links WHERE id=$1)",
+        )
+        .bind(&link_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if blocked {
+            assert!(live, "the view must reach the lock wait before expiry");
+            waiting = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(waiting, "the public view never waited on the invoice lock");
+    loop {
+        let expired: bool = sqlx::query_scalar(
+            "SELECT expires_at <= clock_timestamp() FROM invoice_share_links WHERE id=$1",
+        )
+        .bind(&link_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if expired {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    holder.rollback().await.unwrap();
+
+    let response = request.await.unwrap();
+    assert_private(&response);
+    let (status, text) = body_text(response).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{text}");
+    assert!(text.contains("invoice_link_unavailable"), "{text}");
+    // Nothing was counted after expiry.
+    let counts: (i32, i32) =
+        sqlx::query_as("SELECT view_count, download_count FROM invoice_share_links WHERE id=$1")
+            .bind(&link_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(counts, (0, 0));
+    pool.close().await;
+}

@@ -4,8 +4,10 @@ import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { postSale, previewPromotions } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
-import { sessionRuntime } from "@/lib/session-runtime"
+import { keys } from "@/lib/query-keys"
+import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import type { AuthUser, DocumentView } from "@/lib/types"
+import { salesSummaryQueryKey } from "@/features/invoices/invoice-followup-keys"
 import type { CartLine, SaleCommand } from "./sale-lines"
 import { salePostedQueryKeys, useSalePosting } from "./use-sale-posting"
 import { useSaleTotals } from "./use-sale-totals"
@@ -228,6 +230,31 @@ describe("useSalePosting", () => {
     await waitFor(() =>
       expect(invalidate).toHaveBeenCalledTimes(salePostedQueryKeys().length)
     )
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["documents"] })
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: businessQueryKey(["documents"]),
+    })
+  })
+
+  it("marks the business-scoped invoice totals, registers and reports stale", async () => {
+    vi.mocked(postSale).mockResolvedValueOnce(posted)
+    const { client, callbacks, hook } = renderPosting()
+    const seeded = [
+      salesSummaryQueryKey({}),
+      keys.documentPages("invoices"),
+      keys.devicePages("all"),
+      keys.dueQueue("receivables"),
+      keys.reports.ar,
+    ]
+    for (const queryKey of seeded)
+      client.setQueryData(queryKey, { seeded: true })
+    act(() => hook.result.current.submit(() => ({ command, review: [] })))
+    await waitFor(() => expect(callbacks.onPosted).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(
+        seeded.map(
+          (queryKey) => client.getQueryState(queryKey)?.isInvalidated ?? false
+        )
+      ).toEqual(seeded.map(() => true))
+    )
   })
 })
