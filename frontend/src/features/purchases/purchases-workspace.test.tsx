@@ -1177,8 +1177,9 @@ describe("PurchasesWorkspace", () => {
     ).toBeVisible()
 
     await user.click(screen.getByRole("tab", { name: "Identifiers" }))
+    // The tab panel renders after the click; wait for it under load.
     expect(
-      screen.getByText("Historical snapshot · one unit · dual IMEI")
+      await screen.findByText("Historical snapshot · one unit · dual IMEI")
     ).toBeVisible()
     expect(screen.getByText("111111111111111")).toBeVisible()
     expect(screen.getByText("222222222222222")).toBeVisible()
