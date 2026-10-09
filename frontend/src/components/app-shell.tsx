@@ -1,5 +1,6 @@
 import { isPublicEntry } from "@/lib/public-routes"
 import { BusinessSwitcher } from "@/components/business-switcher"
+import { CommandPaletteMount } from "@/components/command-palette/command-palette-mount"
 import { SessionAccessGate } from "@/components/session-access"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { SaleWorkspaceProvider } from "@/features/sell/sale-workspace-provider"
@@ -50,6 +51,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useTheme } from "@/components/theme-provider"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -314,6 +316,13 @@ const NAV_ENTRIES: NavEntry[] = [
     label: "Reports",
     roles: ALL_ROLES,
     icon: Analytics01Icon,
+  },
+  {
+    kind: "link",
+    to: "/settings",
+    label: "Settings",
+    roles: ALL_ROLES,
+    icon: Settings01Icon,
   },
 ]
 
@@ -740,7 +749,20 @@ function AppSidebar({
                             side: rtl ? "left" : "right",
                           }}
                           aria-current={active ? "page" : undefined}
-                          onClick={() => setOpenMobile(false)}
+                          onClick={(event) => {
+                            setOpenMobile(false)
+                            if (
+                              entry.to === "/settings" &&
+                              event.button === 0 &&
+                              !event.metaKey &&
+                              !event.ctrlKey &&
+                              !event.shiftKey &&
+                              !event.altKey
+                            ) {
+                              event.preventDefault()
+                              onOpenSettings("shop")
+                            }
+                          }}
                         >
                           <HugeiconsIcon icon={entry.icon} strokeWidth={2} />
                           <span>{entry.label}</span>
@@ -1518,6 +1540,19 @@ export function AppShell({ children }: { children: ReactNode }) {
                     printHidden
                     className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
                   />
+                  {user.role === "owner" &&
+                  user.onboarding?.managed &&
+                  !user.onboarding.complete ? (
+                    <Alert layout="stacked" className="mb-6">
+                      <AlertTitle>Finish setting up</AlertTitle>
+                      <AlertDescription layout="inline-action">
+                        <span>Complete your shop setup when you’re ready.</span>
+                        <Button render={<Link to="/onboarding" />}>
+                          Continue setup
+                        </Button>
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
                   {children}
                 </main>
               </SidebarInset>
@@ -1560,6 +1595,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   />
                 </Suspense>
               ) : null}
+              <CommandPaletteMount />
             </SaleWorkspaceProvider>
           </SettingsDialogContext>
         </SidebarProvider>

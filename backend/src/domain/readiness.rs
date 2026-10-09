@@ -3,6 +3,9 @@ use sqlx::{PgPool, Row};
 
 use crate::error::AppError;
 
+const PERIOD_ACTION_HREF: &str = "/accounting?task=new-period";
+const RETURN_ACTION_HREF: &str = "/invoices";
+
 #[derive(Debug, Serialize)]
 pub struct ReadinessStep {
     pub id: &'static str,
@@ -116,7 +119,7 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
         row.try_get::<i64, _>("current_open_periods")? > 0,
         "An open accounting period must include today's date; a historical or future open period does not satisfy this fact.".into(),
         "Open accounting",
-        "/accounting",
+        PERIOD_ACTION_HREF,
     );
     steps.push(stock_activity_step(row.try_get::<i64, _>("stock_events")?));
     for (id, label, ready, description, action_label, action_href) in [
@@ -150,7 +153,7 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
             row.try_get::<i64, _>("returns")? > 0,
             "A real linked return can be inspected when business history contains one. Do not create an artificial production return for readiness.",
             "Open sales",
-            "/sales",
+            RETURN_ACTION_HREF,
         ),
         (
             "till",
@@ -295,7 +298,41 @@ fn push_optional_step(
 
 #[cfg(test)]
 mod tests {
-    use super::stock_activity_step;
+    use super::{
+        PERIOD_ACTION_HREF, RETURN_ACTION_HREF, push_optional_step, push_step, stock_activity_step,
+    };
+
+    #[test]
+    fn period_readiness_links_to_new_period_task() {
+        let mut steps = Vec::new();
+        push_step(
+            &mut steps,
+            "period",
+            "Open an accounting period",
+            false,
+            String::new(),
+            "Open accounting",
+            PERIOD_ACTION_HREF,
+        );
+        assert_eq!(steps[0].action_href, "/accounting?task=new-period");
+        assert_eq!(steps[0].status, "missing");
+    }
+
+    #[test]
+    fn return_readiness_links_to_invoices() {
+        let mut steps = Vec::new();
+        push_optional_step(
+            &mut steps,
+            "return",
+            "Return history is optional",
+            true,
+            String::new(),
+            "Open sales",
+            RETURN_ACTION_HREF,
+        );
+        assert_eq!(steps[0].action_href, "/invoices");
+        assert_eq!(steps[0].status, "optional_observed");
+    }
 
     #[test]
     fn stock_activity_requires_a_recorded_event() {

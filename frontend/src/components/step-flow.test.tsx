@@ -244,3 +244,93 @@ describe("StepFlow controlled step", () => {
     ).not.toBeInTheDocument()
   })
 })
+
+describe("StepFlow opt-in foundations", () => {
+  const steps = [
+    {
+      title: "Contact",
+      description: "Optional contact",
+      optional: true,
+      valid: false,
+    },
+    { title: "Documents", description: "Document defaults" },
+    { title: "Done", description: "Finish" },
+  ]
+
+  it("renders installed progress with the step label and value", async () => {
+    const user = userEvent.setup()
+    render(
+      <StepFlow steps={steps} showProgress>
+        <StepPanel step={0}>Optional fields</StepPanel>
+      </StepFlow>
+    )
+    expect(
+      screen.getByRole("progressbar", { name: "Step 1 of 3" })
+    ).toHaveAttribute("aria-valuenow", "1")
+    expect(
+      screen.getByRole("progressbar", { name: "Step 1 of 3" })
+    ).toHaveAttribute("aria-valuemax", "3")
+    await user.click(screen.getByRole("button", { name: "Skip for now" }))
+    expect(
+      screen.getByRole("progressbar", { name: "Step 2 of 3" })
+    ).toHaveAttribute("aria-valuenow", "2")
+  })
+
+  it("skips optional invalid steps without losing Back or allowing a required invalid step", async () => {
+    const user = userEvent.setup()
+    const onSkip = vi.fn()
+    const onSkipStep = vi.fn()
+    render(
+      <StepFlow
+        steps={[
+          { ...steps[0]!, onSkip: onSkipStep },
+          { ...steps[1]!, valid: false },
+          steps[2]!,
+        ]}
+        onSkip={onSkip}
+      >
+        <StepPanel step={0}>
+          <input aria-label="Retained optional draft" defaultValue="kept" />
+        </StepPanel>
+      </StepFlow>
+    )
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Skip for now" }))
+    expect(onSkip).toHaveBeenCalledExactlyOnceWith(0)
+    expect(onSkipStep).toHaveBeenCalledOnce()
+    expect(screen.getByRole("heading", { name: "Documents" })).toHaveFocus()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(
+      screen.queryByRole("button", { name: "Skip for now" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(screen.getByLabelText("Retained optional draft")).toHaveValue("kept")
+  })
+
+  it("locks skipping while pending", async () => {
+    const onSkip = vi.fn()
+    render(
+      <StepFlow steps={steps} pending onSkip={onSkip}>
+        Fields
+      </StepFlow>
+    )
+    expect(screen.getByRole("button", { name: "Skip for now" })).toBeDisabled()
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Skip for now" }))
+    expect(onSkip).not.toHaveBeenCalled()
+    expect(screen.getByRole("heading", { name: "Contact" })).toBeInTheDocument()
+  })
+
+  it("supports skip beside inline Continue", async () => {
+    render(
+      <StepFlow steps={[{ ...steps[0]!, inlineNavigation: true }, steps[1]!]}>
+        <StepContinue />
+      </StepFlow>
+    )
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Skip for now" }))
+    expect(screen.getByRole("heading", { name: "Documents" })).toHaveFocus()
+  })
+})

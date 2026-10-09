@@ -1,0 +1,118 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { act, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it } from "vite-plus/test"
+import { StepFlow, StepPanel } from "@/components/step-flow"
+import { useStepSearchParam } from "./use-step-search-param"
+
+function Flow() {
+  const { step, setStep } = useStepSearchParam(3)
+  return (
+    <>
+      <button onClick={() => setStep(99)}>Invalid step</button>
+      <StepFlow
+        step={step}
+        onStepChange={setStep}
+        steps={[
+          { title: "Shop", description: "Shop details" },
+          { title: "Contact", description: "Contact details" },
+          { title: "Done", description: "Finish" },
+        ]}
+      >
+        <StepPanel step={0}>Shop panel</StepPanel>
+        <StepPanel step={1}>Contact panel</StepPanel>
+        <StepPanel step={2}>Done panel</StepPanel>
+      </StepFlow>
+    </>
+  )
+}
+
+function renderFlow(url: string) {
+  const root = createRootRoute({ component: Outlet })
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: "/onboarding",
+    validateSearch: (search: Record<string, unknown>) => search,
+    component: Flow,
+  })
+  const history = createMemoryHistory({ initialEntries: [url] })
+  const router = createRouter({ routeTree: root.addChildren([route]), history })
+  const view = render(<RouterProvider router={router} />)
+  return { router, history, ...view }
+}
+
+describe("useStepSearchParam", () => {
+  it.each(["0", "4", "-1", "NaN", "1.5", "", "nope", "true", "null", "[1]"])(
+    "clamps step=%s to the first step and repairs the URL",
+    async (value) => {
+      const { router } = renderFlow(`/onboarding?step=${value}&keep=yes`)
+      expect(
+        await screen.findByRole("heading", { name: "Shop" })
+      ).toBeInTheDocument()
+      await waitFor(() =>
+        expect(router.state.location.search).toMatchObject({
+          step: 1,
+          keep: "yes",
+        })
+      )
+    }
+  )
+
+  it("defaults an absent step to the first step", async () => {
+    renderFlow("/onboarding")
+    expect(
+      await screen.findByRole("heading", { name: "Shop" })
+    ).toBeInTheDocument()
+  })
+
+  it("round-trips controlled steps using replacement and preserves unrelated search", async () => {
+    const user = userEvent.setup()
+    const { router, history, unmount } = renderFlow(
+      "/onboarding?step=2&keep=yes"
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Contact" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({
+        step: 3,
+        keep: "yes",
+      })
+    )
+    expect(history.length).toBe(1)
+    const url = router.state.location.href
+    unmount()
+    const next = renderFlow(url)
+    expect(
+      await screen.findByRole("heading", { name: "Done" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await waitFor(() =>
+      expect(next.router.state.location.search).toMatchObject({
+        step: 2,
+        keep: "yes",
+      })
+    )
+    await user.click(screen.getByRole("button", { name: "Invalid step" }))
+    await waitFor(() =>
+      expect(next.router.state.location.search).toMatchObject({
+        step: 1,
+        keep: "yes",
+      })
+    )
+    await act(() =>
+      next.router.navigate({ to: "/onboarding", search: { step: 2 } })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Contact" })
+    ).toBeInTheDocument()
+  })
+})

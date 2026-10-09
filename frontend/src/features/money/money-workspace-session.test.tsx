@@ -277,7 +277,9 @@ describe("MoneyWorkspace session generation retirement", () => {
     expect(
       screen.queryByLabelText("Reason for earlier date")
     ).not.toBeInTheDocument()
-    expect(screen.getByLabelText("Period")).toHaveTextContent("Open period")
+    await waitFor(() =>
+      expect(screen.getByLabelText("Period")).toHaveTextContent("January")
+    )
     expect(
       screen.getByLabelText(/^(Customer|Supplier)$/)
     ).not.toHaveTextContent("QA Customer")

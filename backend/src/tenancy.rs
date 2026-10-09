@@ -1063,6 +1063,14 @@ pub async fn provision_business_with_options(
         crate::seed_on_connection(&mut conn)
             .await
             .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        if let Some(shop_name) = provisioning_shop_name(display_name) {
+            // Seed data only: preserve user edits and configuration metadata,
+            // including on retries after an interrupted provisioning attempt.
+            sqlx::query(PROVISION_SHOP_NAME_SQL)
+                .bind(shop_name)
+                .execute(&mut conn)
+                .await?;
+        }
         // Belt-and-suspenders with migration 0048's guarded drop: managed
         // schemas must not keep the singleton-owner index.
         sqlx::query("DROP INDEX IF EXISTS users_one_owner")
@@ -1089,6 +1097,19 @@ pub async fn provision_business_with_options(
             Err(AppError::unavailable())
         }
     }
+}
+
+const PROVISION_SHOP_NAME_SQL: &str = "UPDATE shop_settings SET shop_name = $1
+     WHERE id = 1 AND shop_name = 'Khanect shop' AND updated_by_user_id IS NULL";
+
+/// Same limit as `domain::settings` shop_name validation (trimmed, 1..=120
+/// bytes), so a seeded name always survives an unchanged save.
+fn provisioning_shop_name(display_name: &str) -> Option<&str> {
+    let shop_name = display_name.trim();
+    if shop_name.is_empty() || shop_name.len() > 120 {
+        return None;
+    }
+    Some(shop_name)
 }
 
 /// Derive the stable per-schema actor id for an identity: the full canonical
@@ -1436,6 +1457,47 @@ pub fn pool_budget_doc() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provisioning_shop_name_uses_trimmed_signup_name() {
+        assert_eq!(provisioning_shop_name("  My shop \n"), Some("My shop"));
+    }
+
+    #[test]
+    fn provisioning_shop_name_skips_empty_names() {
+        assert_eq!(provisioning_shop_name(""), None);
+        assert_eq!(provisioning_shop_name(" \t\n"), None);
+    }
+
+    #[test]
+    fn provisioning_shop_name_matches_settings_byte_limit() {
+        let at_limit = "a".repeat(120);
+        assert_eq!(provisioning_shop_name(&at_limit), Some(at_limit.as_str()));
+        let padded = format!("  {at_limit}  ");
+        assert_eq!(provisioning_shop_name(&padded), Some(at_limit.as_str()));
+        // 40 three-byte characters are exactly 120 bytes; settings accepts them.
+        let multibyte = "店".repeat(40);
+        assert_eq!(provisioning_shop_name(&multibyte), Some(multibyte.as_str()));
+    }
+
+    #[test]
+    fn provisioning_shop_name_skips_names_over_limit_without_truncation() {
+        assert_eq!(provisioning_shop_name(&"a".repeat(121)), None);
+        // 41 three-byte characters exceed what settings would accept on save.
+        assert_eq!(provisioning_shop_name(&"店".repeat(41)), None);
+    }
+
+    #[test]
+    fn provisioning_shop_name_sql_writes_only_untouched_default() {
+        // The database evaluates these guards atomically; inspect the actual
+        // statement used in provisioning without requiring a live database.
+        let (update, guard) = PROVISION_SHOP_NAME_SQL.split_once("WHERE").unwrap();
+        assert_eq!(update.trim(), "UPDATE shop_settings SET shop_name = $1");
+        assert_eq!(
+            guard.trim(),
+            "id = 1 AND shop_name = 'Khanect shop' AND updated_by_user_id IS NULL"
+        );
+    }
 
     #[test]
     fn schema_names_derive_from_uuid_only() {

@@ -1,3 +1,4 @@
+import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -206,6 +207,13 @@ export function InvoiceReviewSheet({
       pendingPartyId: null,
     })
   const locked = posting.isPending || posting.uncertain
+  const { markTouched: markPeriodTouched } = useDefaultPeriod({
+    periods: periods.data,
+    effectiveDate: transactionDate.state.effectiveDate,
+    value: periodId,
+    onChange: setPeriodId,
+    locked: locked || !open,
+  })
   const periodLabel = periods.data?.find((item) => item.id === periodId)?.name
 
   function commandFor(transaction: TransactionDateInput) {
@@ -434,7 +442,10 @@ export function InvoiceReviewSheet({
                 <PeriodField
                   id="invoice-period"
                   value={periodId}
-                  onChange={setPeriodId}
+                  onChange={(value) => {
+                    markPeriodTouched()
+                    setPeriodId(value)
+                  }}
                 />
                 <PostingDateFields
                   date={transactionDate}

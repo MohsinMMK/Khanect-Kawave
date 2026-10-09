@@ -1,3 +1,5 @@
+import { useDefaultPeriod } from "@/lib/use-default-period"
+import { isDefiniteRejection } from "@/lib/http"
 import {
   PostingDateFields,
   PostingDateNotice,
@@ -642,6 +644,16 @@ function PurchaseForm() {
     },
   })
 
+  const { markTouched: markPeriodTouched } = useDefaultPeriod({
+    periods: periods.data,
+    effectiveDate: transactionDate.state.effectiveDate,
+    value: periodId,
+    onChange: setPeriodId,
+    locked:
+      mutation.isPending ||
+      (mutation.isError && !isDefiniteRejection(mutation.error)),
+  })
+
   const draftTotal = useMemo(() => {
     try {
       const deviceAmounts = devices.map((device) => {
@@ -849,7 +861,10 @@ function PurchaseForm() {
                 <AppSelect
                   id="po-period"
                   value={periodId}
-                  onChange={setPeriodId}
+                  onChange={(value) => {
+                    markPeriodTouched()
+                    setPeriodId(value)
+                  }}
                   placeholder="Open period"
                   options={(periods.data ?? [])
                     .filter((period) => period.status === "open")
