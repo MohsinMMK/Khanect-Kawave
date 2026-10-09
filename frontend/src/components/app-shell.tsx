@@ -34,6 +34,7 @@ import {
   Moon02Icon,
   Package01Icon,
   PackageReceive01Icon,
+  SearchIcon,
   Settings01Icon,
   Settings02Icon,
   Shield01Icon,
@@ -60,6 +61,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Label } from "@/components/ui/label"
+import { Kbd } from "@/components/ui/kbd"
+import { requestPaletteOpen } from "@/components/command-palette/palette-bus"
 import { HelpPopper } from "@/components/ui/help-popper"
 import {
   Popover,
@@ -88,6 +91,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { errorMessage } from "@/components/form-utils"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 import { MONEY_ACTIONS, type MoneyActionId } from "@/features/money/money-model"
+import { usesCommandKey } from "@/features/sales-documents/use-editor-shortcuts"
 import type { SettingsSection } from "@/features/settings/settings-model"
 import { SettingsDialogContext } from "@/features/settings/settings-dialog-context"
 import { useAuth } from "@/lib/auth"
@@ -723,6 +727,26 @@ function AppSidebar({
             New sale
           </span>
         </Button>
+        <Button
+          variant="secondary"
+          className="w-full justify-start group-data-[collapsible=icon]:justify-center"
+          aria-label={`Search or command (${usesCommandKey() ? "⌘K" : "Ctrl K"})`}
+          onClick={() => {
+            requestPaletteOpen()
+            setOpenMobile(false)
+          }}
+        >
+          <HugeiconsIcon icon={SearchIcon} data-icon="inline-start" />
+          <span className="group-data-[collapsible=icon]:sr-only">
+            Search or command
+          </span>
+          <span
+            dir="ltr"
+            className="ms-auto group-data-[collapsible=icon]:sr-only"
+          >
+            <Kbd>{usesCommandKey() ? "⌘K" : "Ctrl K"}</Kbd>
+          </span>
+        </Button>
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label="Main">
@@ -892,6 +916,23 @@ function AppSidebar({
             open={helpOpen}
             onOpenChange={setHelpOpen}
             items={[
+              {
+                icon: (
+                  <HugeiconsIcon
+                    icon={SearchIcon}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                ),
+                label: "Command palette",
+                shortcut: (
+                  <span dir="ltr">{usesCommandKey() ? "⌘K" : "Ctrl K"}</span>
+                ),
+                onSelect: () => {
+                  requestPaletteOpen()
+                  setOpenMobile(false)
+                },
+              },
               {
                 icon: (
                   <HugeiconsIcon icon={ShoppingCart01Icon} aria-hidden="true" />

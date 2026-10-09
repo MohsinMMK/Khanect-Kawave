@@ -330,13 +330,16 @@ export function fetchSalesWork() {
   return apiRequest<SalesWorkSummary[]>("GET", "/api/sales-work")
 }
 
-export function fetchSalesWorkPage(params: {
-  search?: string
-  kind?: string
-  stage?: string
-  cursor?: string | null
-  limit?: number
-}) {
+export function fetchSalesWorkPage(
+  params: {
+    search?: string
+    kind?: string
+    stage?: string
+    cursor?: string | null
+    limit?: number
+  },
+  signal?: AbortSignal
+) {
   const search = new URLSearchParams()
   if (params.search) search.set("search", params.search)
   if (params.kind) search.set("kind", params.kind)
@@ -346,7 +349,8 @@ export function fetchSalesWorkPage(params: {
   const query = search.toString()
   return apiRequest<SalesWorkPage>(
     "GET",
-    `/api/sales-work/page${query ? `?${query}` : ""}`
+    `/api/sales-work/page${query ? `?${query}` : ""}`,
+    { signal }
   )
 }
 
@@ -1377,28 +1381,33 @@ export function fetchDocuments(docType?: string) {
   return apiRequest<DocumentSummary[]>("GET", `/api/documents${query}`)
 }
 
-export function fetchDocumentPage(filters: {
-  scope:
-    | "sale"
-    | "sale_return"
-    | "purchases"
-    | "supplier_purchase"
-    | "customer_purchase"
-    | "purchase_return"
-  search?: string
-  date_from?: string
-  date_to?: string
-  oldest_first?: boolean
-  offset?: number
-  limit?: number
-  /** Sale scope only; applied by the server before paging. */
-  payment_state?: RegisterPaymentFilter
-}) {
+export function fetchDocumentPage(
+  filters: {
+    scope:
+      | "sale"
+      | "sale_return"
+      | "purchases"
+      | "supplier_purchase"
+      | "customer_purchase"
+      | "purchase_return"
+    search?: string
+    date_from?: string
+    date_to?: string
+    oldest_first?: boolean
+    offset?: number
+    limit?: number
+    /** Sale scope only; applied by the server before paging. */
+    payment_state?: RegisterPaymentFilter
+  },
+  signal?: AbortSignal
+) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(filters)) {
     if (value !== undefined && value !== "") params.set(key, String(value))
   }
-  return apiRequest<DocumentPage>("GET", `/api/documents/page?${params}`)
+  return apiRequest<DocumentPage>("GET", `/api/documents/page?${params}`, {
+    signal,
+  })
 }
 
 export function fetchSalesSummary(
@@ -1702,13 +1711,16 @@ export function fetchJournal(id: string) {
   return apiRequest<JournalView>("GET", `/api/journals/${id}`)
 }
 
-export function fetchDevices(params?: {
-  imei?: string
-  serial?: string
-  status?: string
-  /** Exact model filter (0081), e.g. the editors' unit picker. */
-  variant_id?: string
-}) {
+export function fetchDevices(
+  params?: {
+    imei?: string
+    serial?: string
+    status?: string
+    /** Exact model filter (0081), e.g. the editors' unit picker. */
+    variant_id?: string
+  },
+  signal?: AbortSignal
+) {
   const search = new URLSearchParams()
   if (params?.imei) search.set("imei", params.imei)
   if (params?.serial) search.set("serial", params.serial)
@@ -1717,7 +1729,8 @@ export function fetchDevices(params?: {
   const query = search.toString()
   return apiRequest<DeviceView[]>(
     "GET",
-    `/api/devices${query ? `?${query}` : ""}`
+    `/api/devices${query ? `?${query}` : ""}`,
+    { signal }
   )
 }
 

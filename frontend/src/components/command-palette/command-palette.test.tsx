@@ -1,0 +1,942 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { useRef } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
+
+import { ThemeProvider } from "@/components/theme-provider"
+import { NewSaleContext } from "@/features/sell/use-new-sale"
+import { SettingsDialogContext } from "@/features/settings/settings-dialog-context"
+import { useEditorShortcuts } from "@/features/sales-documents/use-editor-shortcuts"
+import { useAppearance } from "@/lib/appearance-context"
+import { AuthProvider } from "@/lib/auth"
+import { sessionRuntime } from "@/lib/session-runtime"
+import type {
+  AuthUser,
+  DeviceView,
+  DocumentSummary,
+  RetailCapabilities,
+  Role,
+  SalesWorkSummary,
+} from "@/lib/types"
+
+import { CommandPalette } from "./command-palette"
+import { CommandPaletteMount } from "./command-palette-mount"
+import { requestPaletteOpen } from "./palette-bus"
+import { endKeySequence } from "./sequence-guard"
+
+const FULL_CAPABILITIES: RetailCapabilities = {
+  device_identity: true,
+  trade_ins: true,
+  warranties: true,
+  immediate_services: true,
+  delivery: false,
+}
+
+const apiMock = vi.hoisted(() => ({
+  fetchDocumentPage: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({
+    rows: [],
+    has_more: false,
+  })),
+  fetchSalesWorkPage: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({
+    items: [],
+    next_cursor: null,
+  })),
+  fetchDevices: vi.fn(async (..._args: unknown[]): Promise<unknown> => []),
+  fetchParties: vi.fn(async (): Promise<unknown> => []),
+  fetchProducts: vi.fn(async (): Promise<unknown> => []),
+  fetchVariants: vi.fn(async (): Promise<unknown> => []),
+  fetchSettings: vi.fn(async (): Promise<unknown> => ({
+    capabilities: FULL_CAPABILITIES,
+  })),
+}))
+
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  fetchDocumentPage: apiMock.fetchDocumentPage,
+  fetchSalesWorkPage: apiMock.fetchSalesWorkPage,
+  fetchDevices: apiMock.fetchDevices,
+  fetchParties: apiMock.fetchParties,
+  fetchProducts: apiMock.fetchProducts,
+  fetchVariants: apiMock.fetchVariants,
+  fetchSettings: apiMock.fetchSettings,
+}))
+
+function invoiceRow(overrides: Record<string, unknown>): DocumentSummary {
+  return {
+    id: "doc-1",
+    doc_type: "sale",
+    status: "posted",
+    doc_number: "INV-42",
+    party_id: null,
+    party_name: "Sara Ahmed",
+    originating_document_id: null,
+    total: "100.00",
+    item_count: 1,
+    posted_at: null,
+    search_text: "",
+    outstanding_amount: "0.00",
+    due_on: null,
+    payment_state: "paid",
+    reversed: false,
+    has_returns: false,
+    ...overrides,
+  } as unknown as DocumentSummary
+}
+
+function quoteRow(overrides: Record<string, unknown>): SalesWorkSummary {
+  return {
+    id: "work-1",
+    work_number: "Q-7",
+    kind: "quotation",
+    status: "draft",
+    version: 1,
+    party_id: null,
+    party_name: null,
+    total: "50.00",
+    line_count: 1,
+    updated_at: "",
+    ...overrides,
+  } as unknown as SalesWorkSummary
+}
+
+function deviceRow(overrides: Record<string, unknown>): DeviceView {
+  return {
+    id: "device-1",
+    variant_id: "variant-1",
+    condition_at_acquisition: "new",
+    status: "available",
+    acquisition_cost: null,
+    current_cost: null,
+    notes: "",
+    identifiers: [],
+    warranties: [],
+    ...overrides,
+  } as unknown as DeviceView
+}
+
+function ThemeProbe() {
+  const { resolvedTheme } = useAppearance()
+  return <p data-testid="theme">{resolvedTheme}</p>
+}
+
+function EditorProbe() {
+  const region = useRef<HTMLDivElement | null>(null)
+  useEditorShortcuts({
+    searchRegion: region,
+    onPrimary: () => undefined,
+    primaryEnabled: false,
+    onSave: () => undefined,
+  })
+  return (
+    <div ref={region}>
+      <input aria-label="Editor item search" />
+    </div>
+  )
+}
+
+const PAGE_PATHS = [
+  "/",
+  "/invoices",
+  "/invoices/new",
+  "/quotes",
+  "/quotes/new",
+  "/quotes/$workId",
+  "/documents/$documentId",
+  "/parties/$partyId",
+  "/devices/$deviceId",
+  "/catalog",
+  "/purchases",
+  "/purchase-orders",
+  "/trade-ins",
+  "/stocktakes",
+  "/adjustments",
+  "/transfers",
+  "/money",
+  "/accounting",
+  "/reports",
+  "/settings",
+] as const
+
+async function renderPalette({
+  role = "owner",
+  capabilities = FULL_CAPABILITIES,
+  path = "/",
+  withEditor = false,
+}: {
+  role?: Role
+  capabilities?: RetailCapabilities
+  path?: string
+  withEditor?: boolean
+} = {}) {
+  const openSale = vi.fn()
+  const openSettings = vi.fn()
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <NewSaleContext.Provider
+            value={{ openSale, warmSale: () => undefined }}
+          >
+            <SettingsDialogContext.Provider value={openSettings}>
+              <ThemeProbe />
+              <Outlet />
+            </SettingsDialogContext.Provider>
+          </NewSaleContext.Provider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    ),
+  })
+  const routes = PAGE_PATHS.map((page) =>
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: page,
+      component: () => (
+        <>
+          <p>{`Body ${page}`}</p>
+          {withEditor ? <EditorProbe /> : null}
+          <button type="button" data-testid="palette-trigger">
+            Open palette
+          </button>
+          <CommandPalette role={role} capabilities={capabilities} />
+        </>
+      ),
+    })
+  )
+  const router = createRouter({
+    routeTree: rootRoute.addChildren(routes),
+    history: createMemoryHistory({ initialEntries: [path] }),
+  })
+  const rendered = render(<RouterProvider router={router} />)
+  // Wait until the shell, the palette listeners and the theme probe are
+  // mounted before dispatching keys or bus events.
+  await screen.findByTestId("theme")
+  if (withEditor) await screen.findByLabelText("Editor item search")
+  return { ...rendered, router, openSale, openSettings }
+}
+
+function stubMatchMedia() {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({
+      matches: false,
+      media: "(prefers-color-scheme: dark)",
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }))
+  )
+}
+
+beforeEach(() => {
+  stubMatchMedia()
+  // jsdom has no ResizeObserver (Base UI overlays observe their popup) and
+  // no scrollIntoView (cmdk scrolls the active item into view).
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+  if (typeof Element.prototype.scrollIntoView !== "function") {
+    Element.prototype.scrollIntoView = () => undefined
+  }
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  window.localStorage.clear()
+  document.documentElement.classList.remove("light", "dark")
+  endKeySequence()
+  for (const mock of Object.values(apiMock)) mock.mockClear()
+})
+
+function paletteInput(): HTMLElement {
+  return screen.getByPlaceholderText(/Search commands/)
+}
+
+/**
+ * jsdom does not carry `code` on synthetic keyboard events, while the
+ * palette (like Sell's Alt+N) binds on `event.code`. Define it explicitly
+ * so the dispatched event looks like a real layout-independent key press.
+ */
+function pressKey(options: {
+  key: string
+  code: string
+  ctrlKey?: boolean
+  metaKey?: boolean
+  altKey?: boolean
+  shiftKey?: boolean
+  repeat?: boolean
+  isComposing?: boolean
+  keyCode?: number
+}) {
+  const event = new KeyboardEvent("keydown", {
+    key: options.key,
+    ctrlKey: Boolean(options.ctrlKey),
+    metaKey: Boolean(options.metaKey),
+    altKey: Boolean(options.altKey),
+    shiftKey: Boolean(options.shiftKey),
+    bubbles: true,
+    cancelable: true,
+  })
+  Object.defineProperty(event, "code", { value: options.code })
+  if (options.repeat !== undefined) {
+    Object.defineProperty(event, "repeat", { value: options.repeat })
+  }
+  if (options.isComposing !== undefined) {
+    Object.defineProperty(event, "isComposing", { value: options.isComposing })
+  }
+  if (options.keyCode !== undefined) {
+    Object.defineProperty(event, "keyCode", { value: options.keyCode })
+  }
+  // Dispatch below window so window-capture listeners (the palette's ⌘K)
+  // run before window-bubble listeners (the editors' item search), exactly
+  // as a real key press does.
+  const target =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : document.body
+  target.dispatchEvent(event)
+}
+
+async function openPalette() {
+  pressKey({ key: "k", code: "KeyK", ctrlKey: true })
+  await screen.findByPlaceholderText(/Search commands/)
+}
+
+describe("opening", () => {
+  it("opens on Ctrl+K and on Meta+K, and from the trigger bus", async () => {
+    await renderPalette()
+    expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    pressKey({ key: "k", code: "KeyK", ctrlKey: true })
+    await screen.findByPlaceholderText(/Search commands/)
+    pressKey({ key: "Escape", code: "Escape" })
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    )
+    pressKey({ key: "k", code: "KeyK", metaKey: true })
+    await screen.findByPlaceholderText(/Search commands/)
+  })
+
+  it("opens from requestPaletteOpen like the sidebar trigger", async () => {
+    await renderPalette()
+    requestPaletteOpen()
+    await screen.findByPlaceholderText(/Search commands/)
+    expect(screen.getByRole("option", { name: /New sale/ })).toBeInTheDocument()
+  })
+
+  it("opens on an invoice editor without focusing item search", async () => {
+    await renderPalette({ path: "/invoices/new", withEditor: true })
+    const editorInput = await screen.findByLabelText("Editor item search")
+    pressKey({ key: "k", code: "KeyK", ctrlKey: true })
+    const input = await screen.findByPlaceholderText(/Search commands/)
+    expect(document.activeElement).not.toBe(editorInput)
+    expect(document.activeElement).toBe(input)
+  })
+
+  it("closes on Escape and restores focus to the trigger", async () => {
+    await renderPalette()
+    const user = userEvent.setup()
+    const trigger = screen.getByTestId("palette-trigger")
+    trigger.focus()
+    expect(trigger).toHaveFocus()
+    requestPaletteOpen()
+    await screen.findByPlaceholderText(/Search commands/)
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    )
+    expect(trigger).toHaveFocus()
+  })
+})
+
+describe("role filtering", () => {
+  it("hides books and owner rows from cashiers", async () => {
+    await renderPalette({ role: "cashier" })
+    await openPalette()
+    expect(screen.getByRole("option", { name: /New sale/ })).toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: /Receive stock/ })).toBeNull()
+    expect(
+      screen.queryByRole("option", { name: /New purchase order/ })
+    ).toBeNull()
+    expect(screen.queryByRole("option", { name: /Start trade-in/ })).toBeNull()
+    expect(
+      screen.queryByRole("option", { name: /Add catalog item/ })
+    ).toBeNull()
+    expect(screen.queryByRole("option", { name: /Start stocktake/ })).toBeNull()
+    expect(screen.queryByRole("option", { name: /New adjustment/ })).toBeNull()
+    expect(screen.queryByRole("option", { name: /Transfers/ })).toBeNull()
+    expect(screen.queryByRole("option", { name: /Pay supplier/ })).toBeNull()
+    expect(screen.queryByRole("option", { name: /Record expense/ })).toBeNull()
+    expect(
+      screen.queryByRole("option", { name: /New accounting period/ })
+    ).toBeNull()
+    expect(screen.queryByRole("option", { name: /Readiness/ })).toBeNull()
+  })
+
+  it("shows owner rows to owners", async () => {
+    await renderPalette({ role: "owner" })
+    await openPalette()
+    expect(
+      screen.getByRole("option", { name: /New adjustment/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("option", { name: /New accounting period/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("option", { name: /Readiness/ })
+    ).toBeInTheDocument()
+  })
+})
+
+describe("key sequences", () => {
+  it("navigates on g + letter and skips roles without access", async () => {
+    const { router } = await renderPalette({ role: "owner", path: "/reports" })
+    pressKey({ key: "g", code: "KeyG" })
+    pressKey({ key: "i", code: "KeyI" })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/invoices")
+    )
+  })
+
+  it("keeps cashiers on the page for g p", async () => {
+    const { router } = await renderPalette({
+      role: "cashier",
+      path: "/reports",
+    })
+    pressKey({ key: "g", code: "KeyG" })
+    pressKey({ key: "p", code: "KeyP" })
+    await waitFor(() => expect(screen.getByTestId("theme")).toBeInTheDocument())
+    expect(router.state.location.pathname).toBe("/reports")
+  })
+
+  it("never toggles the theme on g d, while plain d still does", async () => {
+    await renderPalette()
+    expect(screen.getByTestId("theme")).toHaveTextContent("light")
+    pressKey({ key: "g", code: "KeyG" })
+    pressKey({ key: "d", code: "KeyD" })
+    expect(screen.getByTestId("theme")).toHaveTextContent("light")
+    // The consumed sequence clears after the dispatch (microtask), so let
+    // it settle before the next key — separate presses are separate tasks.
+    await Promise.resolve()
+    pressKey({ key: "d", code: "KeyD" })
+    await waitFor(() =>
+      expect(screen.getByTestId("theme")).toHaveTextContent("dark")
+    )
+  })
+
+  it("ignores a bare destination letter", async () => {
+    const { router } = await renderPalette({ role: "owner", path: "/reports" })
+    pressKey({ key: "i", code: "KeyI" })
+    await waitFor(() => expect(screen.getByTestId("theme")).toBeInTheDocument())
+    expect(router.state.location.pathname).toBe("/reports")
+  })
+
+  it("expires the g sequence", async () => {
+    const { router } = await renderPalette({ role: "owner", path: "/reports" })
+    pressKey({ key: "g", code: "KeyG" })
+    await new Promise((resolve) => setTimeout(resolve, 1600))
+    pressKey({ key: "i", code: "KeyI" })
+    await waitFor(() => expect(screen.getByTestId("theme")).toBeInTheDocument())
+    expect(router.state.location.pathname).toBe("/reports")
+  })
+
+  it("ignores repeats without consuming the sequence", async () => {
+    const { router } = await renderPalette({ role: "owner", path: "/reports" })
+    pressKey({ key: "g", code: "KeyG" })
+    pressKey({ key: "i", code: "KeyI", repeat: true })
+    expect(router.state.location.pathname).toBe("/reports")
+    pressKey({ key: "i", code: "KeyI" })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/invoices")
+    )
+  })
+
+  it("ignores IME composition including the keyCode 229 fallback", async () => {
+    const { router } = await renderPalette({ role: "owner", path: "/reports" })
+    pressKey({ key: "g", code: "KeyG", keyCode: 229 })
+    pressKey({ key: "i", code: "KeyI" })
+    await waitFor(() => expect(screen.getByTestId("theme")).toBeInTheDocument())
+    expect(router.state.location.pathname).toBe("/reports")
+    pressKey({ key: "g", code: "KeyG" })
+    pressKey({ key: "i", code: "KeyI", isComposing: true })
+    expect(router.state.location.pathname).toBe("/reports")
+  })
+
+  it("stays out of editable fields", async () => {
+    const { router } = await renderPalette({ role: "owner", path: "/reports" })
+    const field = document.createElement("input")
+    field.setAttribute("aria-label", "Probe field")
+    document.body.appendChild(field)
+    try {
+      field.focus()
+      pressKey({ key: "g", code: "KeyG" })
+      pressKey({ key: "i", code: "KeyI" })
+      await waitFor(() =>
+        expect(screen.getByTestId("theme")).toBeInTheDocument()
+      )
+      expect(router.state.location.pathname).toBe("/reports")
+    } finally {
+      field.remove()
+    }
+  })
+
+  it("stays out of open dialogs", async () => {
+    const { router } = await renderPalette({ role: "owner", path: "/reports" })
+    const dialog = document.createElement("div")
+    dialog.setAttribute("role", "dialog")
+    dialog.setAttribute("data-open", "true")
+    document.body.appendChild(dialog)
+    try {
+      pressKey({ key: "g", code: "KeyG" })
+      pressKey({ key: "i", code: "KeyI" })
+      await waitFor(() =>
+        expect(screen.getByTestId("theme")).toBeInTheDocument()
+      )
+      expect(router.state.location.pathname).toBe("/reports")
+    } finally {
+      dialog.remove()
+    }
+  })
+
+  it("keeps the theme on D then g d", async () => {
+    await renderPalette()
+    expect(screen.getByTestId("theme")).toHaveTextContent("light")
+    pressKey({ key: "D", code: "KeyD", shiftKey: true })
+    await waitFor(() =>
+      expect(screen.getByTestId("theme")).toHaveTextContent("dark")
+    )
+    pressKey({ key: "g", code: "KeyG" })
+    pressKey({ key: "d", code: "KeyD" })
+    expect(screen.getByTestId("theme")).toHaveTextContent("dark")
+  })
+
+  it("leaves Alt+N, Ctrl+B and Ctrl+S to their owners", async () => {
+    await renderPalette()
+    const prevented: boolean[] = []
+    const spy = (event: KeyboardEvent) => {
+      if (
+        (event.code === "KeyN" && event.altKey) ||
+        (event.code === "KeyB" && event.ctrlKey) ||
+        (event.code === "KeyS" && event.ctrlKey)
+      ) {
+        prevented.push(event.defaultPrevented)
+      }
+    }
+    window.addEventListener("keydown", spy)
+    try {
+      pressKey({ key: "n", code: "KeyN", altKey: true })
+      pressKey({ key: "b", code: "KeyB", ctrlKey: true })
+      pressKey({ key: "s", code: "KeyS", ctrlKey: true })
+      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(prevented).toEqual([false, false, false])
+    } finally {
+      window.removeEventListener("keydown", spy)
+    }
+  })
+
+  it("focuses the page search on /", async () => {
+    await renderPalette({ path: "/invoices" })
+    const page = document.createElement("main")
+    page.innerHTML =
+      '<div data-slot="input-group"><input aria-label="Page search" /></div>'
+    document.body.appendChild(page)
+    try {
+      pressKey({ key: "/", code: "Slash" })
+      expect(screen.getByRole("textbox", { name: "Page search" })).toHaveFocus()
+    } finally {
+      page.remove()
+    }
+  })
+})
+
+describe("search groups", () => {
+  it("queries invoices and quotes with debounce and skips devices for short input", async () => {
+    await renderPalette()
+    await openPalette()
+    fireEvent.change(paletteInput(), { target: { value: "INV-4" } })
+    expect(apiMock.fetchDocumentPage).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(apiMock.fetchDocumentPage).toHaveBeenCalledWith(
+        {
+          scope: "sale",
+          search: "INV-4",
+          limit: 5,
+        },
+        expect.any(AbortSignal)
+      )
+    )
+    expect(apiMock.fetchSalesWorkPage).toHaveBeenCalledWith(
+      {
+        search: "INV-4",
+        limit: 5,
+      },
+      expect.any(AbortSignal)
+    )
+    expect(apiMock.fetchDevices).not.toHaveBeenCalled()
+    expect(
+      await screen.findByRole("option", { name: /No matching invoices/ })
+    ).toBeInTheDocument()
+  })
+
+  it("queries the IMEI index only for a full 15-digit IMEI", async () => {
+    const user = userEvent.setup()
+    apiMock.fetchDevices.mockResolvedValue([
+      deviceRow({
+        id: "device-9",
+        identifiers: [
+          {
+            id: "i1",
+            identifier_type: "imei",
+            value: "355123456789012",
+            manufacturer_scope: null,
+          },
+        ],
+      }),
+    ])
+    const { router } = await renderPalette()
+    await openPalette()
+    fireEvent.change(paletteInput(), { target: { value: "355123456789012" } })
+    await waitFor(() =>
+      expect(apiMock.fetchDevices).toHaveBeenCalledWith(
+        { imei: "355123456789012" },
+        expect.any(AbortSignal)
+      )
+    )
+    expect(apiMock.fetchDevices).toHaveBeenCalledTimes(1)
+    await user.click(
+      await screen.findByRole("option", { name: /355123456789012/ })
+    )
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/devices/device-9")
+    )
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    )
+  })
+
+  it("queries the serial index only for other identifiers", async () => {
+    await renderPalette()
+    await openPalette()
+    fireEvent.change(paletteInput(), { target: { value: "SN123456" } })
+    await waitFor(() =>
+      expect(apiMock.fetchDevices).toHaveBeenCalledWith(
+        { serial: "SN123456" },
+        expect.any(AbortSignal)
+      )
+    )
+    expect(apiMock.fetchDevices).toHaveBeenCalledTimes(1)
+  })
+
+  it("skips device lookup without the device_identity capability", async () => {
+    await renderPalette({
+      capabilities: { ...FULL_CAPABILITIES, device_identity: false },
+    })
+    await openPalette()
+    fireEvent.change(paletteInput(), { target: { value: "355123456789012" } })
+    await screen.findByRole("option", { name: /No matching invoices/ })
+    expect(apiMock.fetchDevices).not.toHaveBeenCalled()
+    expect(screen.queryByText("Devices")).toBeNull()
+  })
+
+  it("aborts the obsolete request when the query changes", async () => {
+    const seen: unknown[] = []
+    apiMock.fetchDocumentPage.mockImplementation(
+      async (...args: unknown[]): Promise<unknown> => {
+        seen.push(args[1])
+        return { rows: [], has_more: false }
+      }
+    )
+    try {
+      await renderPalette()
+      await openPalette()
+      fireEvent.change(paletteInput(), { target: { value: "INV-1" } })
+      await waitFor(() => expect(seen.length).toBeGreaterThan(0))
+      fireEvent.change(paletteInput(), { target: { value: "INV-12" } })
+      await waitFor(() => expect(seen.length).toBeGreaterThan(1))
+      expect((seen[0] as AbortSignal).aborted).toBe(true)
+    } finally {
+      apiMock.fetchDocumentPage.mockImplementation(
+        async (): Promise<unknown> => ({ rows: [], has_more: false })
+      )
+    }
+  })
+
+  it("keeps successful groups when one remote group fails", async () => {
+    apiMock.fetchDocumentPage.mockRejectedValueOnce(new Error("offline"))
+    apiMock.fetchSalesWorkPage.mockResolvedValueOnce({
+      items: [quoteRow({ id: "work-9", work_number: "Q-9" })],
+      next_cursor: null,
+    })
+    await renderPalette()
+    await openPalette()
+    fireEvent.change(paletteInput(), { target: { value: "Q-9" } })
+    expect(
+      await screen.findByRole("option", {
+        name: "Invoice search is unavailable.",
+      })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("option", { name: /Q-9/ })
+    ).toBeInTheDocument()
+  })
+
+  it("retries failed list queries as well as remote searches", async () => {
+    const user = userEvent.setup()
+    apiMock.fetchParties.mockRejectedValueOnce(new Error("offline"))
+    apiMock.fetchDocumentPage.mockRejectedValueOnce(new Error("offline"))
+    await renderPalette()
+    await openPalette()
+    fireEvent.change(paletteInput(), { target: { value: "sara" } })
+    expect(
+      await screen.findByRole("option", {
+        name: "Customers are unavailable. Use Retry search below.",
+      })
+    ).toBeInTheDocument()
+    // Wait out the search debounce so the remote failure has settled too.
+    expect(
+      await screen.findByRole("option", {
+        name: "Invoice search is unavailable.",
+      })
+    ).toBeInTheDocument()
+    const partiesCalls = apiMock.fetchParties.mock.calls.length
+    const remoteCalls = apiMock.fetchDocumentPage.mock.calls.length
+    await user.click(screen.getByRole("button", { name: /Retry search/ }))
+    await waitFor(() =>
+      expect(apiMock.fetchParties.mock.calls.length).toBeGreaterThan(
+        partiesCalls
+      )
+    )
+    await waitFor(() =>
+      expect(apiMock.fetchDocumentPage.mock.calls.length).toBeGreaterThan(
+        remoteCalls
+      )
+    )
+  })
+
+  it("opens the invoice record route on selection", async () => {
+    const user = userEvent.setup()
+    apiMock.fetchDocumentPage.mockResolvedValueOnce({
+      rows: [invoiceRow({ id: "doc-9", doc_number: "INV-9" })],
+      has_more: false,
+    })
+    const { router } = await renderPalette()
+    await openPalette()
+    fireEvent.change(paletteInput(), { target: { value: "INV-9" } })
+    await user.click(await screen.findByRole("option", { name: /INV-9/ }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/documents/doc-9")
+    )
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    )
+  })
+
+  it("opens the quote record route on selection", async () => {
+    const user = userEvent.setup()
+    apiMock.fetchSalesWorkPage.mockResolvedValueOnce({
+      items: [quoteRow({ id: "work-9", work_number: "Q-9" })],
+      next_cursor: null,
+    })
+    const { router } = await renderPalette()
+    await openPalette()
+    fireEvent.change(paletteInput(), { target: { value: "Q-9" } })
+    await user.click(await screen.findByRole("option", { name: /Q-9/ }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/quotes/work-9")
+    )
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    )
+  })
+
+  it("shows error states with a retry action", async () => {
+    const user = userEvent.setup()
+    apiMock.fetchDocumentPage.mockRejectedValueOnce(new Error("offline"))
+    await renderPalette()
+    await openPalette()
+    fireEvent.change(paletteInput(), { target: { value: "INV-1" } })
+    expect(
+      await screen.findByRole("option", {
+        name: "Invoice search is unavailable.",
+      })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: /Retry search/ }))
+    await waitFor(() =>
+      expect(apiMock.fetchDocumentPage).toHaveBeenCalledTimes(2)
+    )
+  })
+})
+
+describe("selection", () => {
+  it("runs New sale only after the palette has closed", async () => {
+    const user = userEvent.setup()
+    const { openSale } = await renderPalette()
+    // The sale workspace captures whatever holds focus as its return
+    // focus: when the action runs, dismissal must have committed and focus
+    // must already sit back on the trigger — never inside the palette.
+    const focusedAtCall: (Element | null)[] = []
+    openSale.mockImplementation(() => {
+      focusedAtCall.push(document.activeElement)
+    })
+    const trigger = screen.getByTestId("palette-trigger")
+    trigger.focus()
+    await openPalette()
+    await user.click(screen.getByRole("option", { name: /New sale/ }))
+    await waitFor(() => expect(openSale).toHaveBeenCalledTimes(1))
+    expect(focusedAtCall[0]).toBe(trigger)
+    expect(trigger).toHaveFocus()
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    )
+    trigger.focus()
+    requestPaletteOpen()
+    await screen.findByPlaceholderText(/Search commands/)
+    await user.click(screen.getByRole("option", { name: /New sale/ }))
+    await waitFor(() => expect(openSale).toHaveBeenCalledTimes(2))
+    expect(focusedAtCall[1]).toBe(trigger)
+    expect(trigger).toHaveFocus()
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    )
+  })
+
+  it("closes the palette before opening Settings", async () => {
+    const user = userEvent.setup()
+    const { openSettings } = await renderPalette()
+    const focusedAtCall: (Element | null)[] = []
+    openSettings.mockImplementation(() => {
+      focusedAtCall.push(document.activeElement)
+    })
+    const trigger = screen.getByTestId("palette-trigger")
+    trigger.focus()
+    await openPalette()
+    await user.click(
+      screen.getByRole("option", { name: /Settings · Appearance/ })
+    )
+    await waitFor(() => expect(openSettings).toHaveBeenCalledWith("appearance"))
+    expect(focusedAtCall[0]).toBe(trigger)
+    expect(trigger).toHaveFocus()
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    )
+  })
+
+  it("navigates to New invoice", async () => {
+    const user = userEvent.setup()
+    const { router } = await renderPalette()
+    await openPalette()
+    await user.click(screen.getByRole("option", { name: /New invoice/ }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/invoices/new")
+    )
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    )
+  })
+})
+
+describe("session epoch", () => {
+  function sessionUser(id: string, businessId: string): AuthUser {
+    return {
+      id,
+      role: "owner",
+      current_business: { business_id: businessId },
+      business_context: { context_key: `ctx-${id}` },
+      capabilities: [],
+    } as unknown as AuthUser
+  }
+
+  async function renderMount() {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const rootRoute = createRootRoute({
+      component: () => (
+        <QueryClientProvider client={queryClient}>
+          <ThemeProvider>
+            <NewSaleContext.Provider
+              value={{ openSale: () => undefined, warmSale: () => undefined }}
+            >
+              <SettingsDialogContext.Provider value={() => undefined}>
+                <AuthProvider>
+                  <ThemeProbe />
+                  <Outlet />
+                </AuthProvider>
+              </SettingsDialogContext.Provider>
+            </NewSaleContext.Provider>
+          </ThemeProvider>
+        </QueryClientProvider>
+      ),
+    })
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/",
+      component: () => (
+        <>
+          <p>Body /</p>
+          <CommandPaletteMount />
+        </>
+      ),
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    })
+    const rendered = render(<RouterProvider router={router} />)
+    await screen.findByTestId("theme")
+    return { ...rendered, router }
+  }
+
+  it("clears the query and results when the epoch changes", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify(sessionUser("user-1", "biz-1")), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+      )
+    )
+    apiMock.fetchDocumentPage.mockResolvedValueOnce({
+      rows: [invoiceRow({ id: "doc-9", doc_number: "INV-9" })],
+      has_more: false,
+    })
+    await renderMount()
+    requestPaletteOpen()
+    await screen.findByPlaceholderText(/Search commands/)
+    fireEvent.change(paletteInput(), { target: { value: "INV-9" } })
+    await screen.findByRole("option", { name: /INV-9/ })
+    // An /auth/me refresh adopting another business/session retires the
+    // generation: the epoch-keyed palette remounts instead of keeping
+    // the previous authority's results.
+    await act(async () => {
+      sessionRuntime.adopt(sessionUser("user-2", "biz-2"))
+    })
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    )
+    requestPaletteOpen()
+    const input = await screen.findByPlaceholderText(/Search commands/)
+    expect(input).toHaveValue("")
+    expect(screen.queryByRole("option", { name: /INV-9/ })).toBeNull()
+  })
+})

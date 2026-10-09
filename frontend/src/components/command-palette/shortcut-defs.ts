@@ -1,0 +1,177 @@
+import { MONEY_ACTIONS } from "@/features/money/money-model"
+import type { SettingsSection } from "@/features/settings/settings-model"
+import { BOOKS_ROLES, canRole } from "@/lib/roles"
+import type { RetailCapabilities, Role } from "@/lib/types"
+
+/**
+ * Role-filtered shortcut rows for the palette, using the same gates the
+ * sidebar uses. Cashiers never see books or owner rows.
+ */
+export type ShortcutKind =
+  | "sale"
+  | "invoice"
+  | "quote"
+  | "receive-stock"
+  | "purchase-order"
+  | "trade-in"
+  | "catalog-create"
+  | "stocktake"
+  | "adjustment"
+  | "transfers"
+  | "money"
+  | "period"
+
+export type ShortcutDef = {
+  id: string
+  label: string
+  /**
+   * Kbd hint text. Only set when a real chord triggers the same action
+   * (Alt+N opens New sale from the Sell workspace).
+   */
+  hint?: string
+  kind: ShortcutKind
+  moneyTask?: string
+}
+
+const PALETTE_MONEY_IDS: ReadonlySet<string> = new Set([
+  "customer-payment",
+  "customer-deposit",
+  "supplier-payment",
+  "expense",
+  "cash-shift",
+])
+
+function isBooksRole(role: Role): boolean {
+  return canRole(role, BOOKS_ROLES)
+}
+
+export function shortcutDefs(
+  role: Role,
+  capabilities?: RetailCapabilities
+): ShortcutDef[] {
+  const books = isBooksRole(role)
+  const defs: ShortcutDef[] = [
+    { id: "new-sale", label: "New sale", hint: "Alt N", kind: "sale" },
+    { id: "new-invoice", label: "New invoice", kind: "invoice" },
+    { id: "new-quote", label: "New quote", kind: "quote" },
+  ]
+  if (books) {
+    defs.push(
+      { id: "receive-stock", label: "Receive stock", kind: "receive-stock" },
+      {
+        id: "new-purchase-order",
+        label: "New purchase order",
+        kind: "purchase-order",
+      }
+    )
+    if (capabilities?.trade_ins !== false) {
+      defs.push({
+        id: "start-trade-in",
+        label: "Start trade-in",
+        kind: "trade-in",
+      })
+    }
+    defs.push(
+      {
+        id: "add-catalog-item",
+        label: "Add catalog item",
+        kind: "catalog-create",
+      },
+      { id: "start-stocktake", label: "Start stocktake", kind: "stocktake" }
+    )
+    if (role === "owner") {
+      defs.push({
+        id: "new-adjustment",
+        label: "New adjustment",
+        kind: "adjustment",
+      })
+    }
+    defs.push({ id: "transfers", label: "Transfers", kind: "transfers" })
+  }
+  for (const action of MONEY_ACTIONS) {
+    if (!PALETTE_MONEY_IDS.has(action.id)) continue
+    if (action.requiresBooks && !books) continue
+    defs.push({
+      id: `money-${action.id}`,
+      label: action.label,
+      kind: "money",
+      moneyTask: action.id,
+    })
+  }
+  if (books) {
+    defs.push({
+      id: "new-accounting-period",
+      label: "New accounting period",
+      kind: "period",
+    })
+  }
+  return defs
+}
+
+export type SettingDef = {
+  id: string
+  label: string
+  section: SettingsSection
+}
+
+/**
+ * Settings sections the role can see, mirroring the Settings rail: every
+ * section except Readiness (owner only) and Warranty (hidden while its
+ * capability is off).
+ */
+export function settingDefs(
+  role: Role,
+  capabilities?: RetailCapabilities
+): SettingDef[] {
+  const sections: { value: SettingsSection; label: string }[] = [
+    { value: "appearance", label: "Appearance" },
+    { value: "devices", label: "Printer and scanner" },
+    { value: "shop", label: "Shop" },
+    { value: "locations", label: "Locations" },
+    { value: "documents", label: "Invoices & quotes" },
+    { value: "warranty", label: "Warranty" },
+    { value: "team", label: "Team" },
+    { value: "capabilities", label: "Capabilities" },
+    { value: "system", label: "System" },
+    { value: "readiness", label: "Readiness" },
+  ]
+  return sections
+    .filter(
+      (section) =>
+        (section.value !== "readiness" || role === "owner") &&
+        (section.value !== "warranty" || capabilities?.warranties !== false)
+    )
+    .map((section) => ({
+      id: `settings-${section.value}`,
+      label: `Settings · ${section.label}`,
+      section: section.value,
+    }))
+}
+
+export type GoTarget = {
+  letter: string
+  to: string
+  label: string
+}
+
+/**
+ * `g` + letter destinations. `g d` is never bound. Callers skip any target
+ * the role cannot open.
+ */
+export const GO_TARGETS: GoTarget[] = [
+  { letter: "h", to: "/", label: "Home" },
+  { letter: "i", to: "/invoices", label: "Invoices" },
+  { letter: "q", to: "/quotes", label: "Quotes" },
+  { letter: "p", to: "/purchases", label: "Purchases" },
+  { letter: "c", to: "/catalog", label: "Catalog" },
+  { letter: "m", to: "/money", label: "Money" },
+  { letter: "r", to: "/reports", label: "Reports" },
+  { letter: "s", to: "/settings", label: "Settings" },
+]
+
+const BOOKS_PATHS: ReadonlySet<string> = new Set(["/purchases"])
+
+export function canGoTo(to: string, role: Role): boolean {
+  if (BOOKS_PATHS.has(to)) return isBooksRole(role)
+  return true
+}
