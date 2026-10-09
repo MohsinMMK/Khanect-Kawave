@@ -16,6 +16,17 @@ import { ErrorAlert } from "@/components/query-state"
 import { TaskActionBar } from "@/components/task-action-bar"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { Kbd } from "@/components/ui/kbd"
 import { cn } from "@/lib/utils"
 import {
@@ -59,6 +70,7 @@ import {
   updateSalesWork,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { ApiRequestError } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
@@ -170,6 +182,10 @@ export function QuoteEditorPage({
     null
   )
   const [notice, setNotice] = useState("")
+  const [moreOpen, setMoreOpen] = useState(false)
+  // Set once a lifecycle command succeeds: autosave and the leave guard stop
+  // so the editor unmounts into the record page without a trailing save.
+  const [leaving, setLeaving] = useState(false)
   const command = useQuoteRevisionCommand(work?.id ?? "new")
   const transition = useQuoteTransition()
 
@@ -186,7 +202,7 @@ export function QuoteEditorPage({
     value: payload,
     savedValue: savedPayload,
     savedVersion: mountedWork?.version ?? 0,
-    enabled: Boolean(work) && valid,
+    enabled: Boolean(work) && valid && !leaving && !transition.pending,
     draftKey: work?.id ?? "new",
     save: async ({ value, expectedVersion }) => {
       if (!work) throw new Error("Save the draft before autosaving.")
@@ -251,9 +267,11 @@ export function QuoteEditorPage({
     Boolean(draft.lines.length || draft.party_id || draft.memo.trim()) &&
     JSON.stringify(payload) !== JSON.stringify(savedPayload)
   const leaveGuard = useLeaveGuard({
-    when: work
-      ? autosaveNeedsLeaveGuard(autosave.status)
-      : hasContent && !create.isSuccess,
+    when:
+      !leaving &&
+      (work
+        ? autosaveNeedsLeaveGuard(autosave.status)
+        : hasContent && !create.isSuccess),
     allows: useCallback(
       (pathname: string) => pathname === createdPath.current,
       []
@@ -418,6 +436,26 @@ export function QuoteEditorPage({
     }
   })
   const total = editorDraftTotal(draft.lines)
+  // The memo lives behind "More details": collapsed until it holds a value
+  // or a server validation error names it.
+  const memoHasValue = draft.memo.trim() !== ""
+  const memoHasError = [actionError, create.error, autosave.error].some(
+    (error) =>
+      error instanceof ApiRequestError && Boolean(error.fieldErrors["memo"])
+  )
+  const memoExpanded = moreOpen || memoHasValue || memoHasError
+  // Latch: once the section opens for a value or error it stays open until
+  // the user closes it, so clearing the memo never collapses it mid-edit.
+  const memoNeedsLatch = memoHasValue || memoHasError
+  /* oxlint-disable react/set-state-in-effect -- latch More details open once a value or error reveals it */
+  useEffect(() => {
+    if (memoNeedsLatch) setMoreOpen(true)
+  }, [memoNeedsLatch])
+  /* oxlint-enable react/set-state-in-effect */
+
+  // The paper stays a calm placeholder until the minimum worth previewing
+  // exists: a customer and at least one line.
+  const previewReady = Boolean(draft.party_id) && draft.lines.length > 0
   const parties = catalog.parties.data ?? []
   const customer = draft.party_id
     ? parties.find((party) => party.id === draft.party_id)
@@ -822,17 +860,26 @@ export function QuoteEditorPage({
         total={total}
         note="Captured line total. Promotions and discounts apply when the quotation is issued or the order is accepted."
       />
-      <Field>
-        <FieldLabel htmlFor="quote-memo">Memo</FieldLabel>
-        <Textarea
-          id="quote-memo"
-          value={draft.memo}
-          maxLength={500}
-          onChange={(event) =>
-            commit({ ...draft, memo: event.target.value }, false)
-          }
-        />
-      </Field>
+      <Collapsible open={memoExpanded} onOpenChange={setMoreOpen}>
+        <CollapsibleTrigger
+          render={<Button type="button" variant="ghost" size="sm" />}
+        >
+          More details
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <Field>
+            <FieldLabel htmlFor="quote-memo">Memo</FieldLabel>
+            <Textarea
+              id="quote-memo"
+              value={draft.memo}
+              maxLength={500}
+              onChange={(event) =>
+                commit({ ...draft, memo: event.target.value }, false)
+              }
+            />
+          </Field>
+        </CollapsibleContent>
+      </Collapsible>
       <p className="text-sm text-muted-foreground">
         Saving does not reserve stock or post accounting. Prices and
         availability are checked again before acceptance and invoicing.
@@ -840,7 +887,7 @@ export function QuoteEditorPage({
     </div>
   )
 
-  const preview = (
+  const preview = previewReady ? (
     <PaperPreview label="Quotation preview">
       <DraftDocumentPaper
         kind="quotation"
@@ -854,6 +901,17 @@ export function QuoteEditorPage({
         presentation={currentPaperPresentation(settings.data)}
       />
     </PaperPreview>
+  ) : (
+    <div role="region" aria-label="Quotation preview">
+      <Empty kind="nothing-yet">
+        <EmptyHeader>
+          <EmptyTitle>No preview yet</EmptyTitle>
+          <EmptyDescription>
+            Add a customer and an item to see the quotation.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </div>
   )
 
   const actionBar = (
@@ -915,9 +973,16 @@ export function QuoteEditorPage({
             confirmLabel="Issue quotation"
             transition={transition}
             onConfirm={() =>
-              transition.run(conflictWork, { action: "issue" }, () =>
+              transition.run(conflictWork, { action: "issue" }, () => {
                 setDialog(null)
-              )
+                setLeaving(true)
+                void navigate({
+                  to: "/quotes/$workId",
+                  params: { workId: conflictWork.id },
+                  search: { done: "issued" },
+                  replace: true,
+                })
+              })
             }
           />
           <QuoteConfirmDialog
@@ -944,6 +1009,15 @@ export function QuoteEditorPage({
             work={conflictWork}
             transition={transition}
             title={`Accept ${conflictWork.work_number}`}
+            onAccepted={() => {
+              setLeaving(true)
+              void navigate({
+                to: "/quotes/$workId",
+                params: { workId: conflictWork.id },
+                search: { done: "accepted" },
+                replace: true,
+              })
+            }}
           />
           <QuoteCommandDialog
             work={conflictWork}
@@ -957,6 +1031,17 @@ export function QuoteEditorPage({
               await queryClient.invalidateQueries({
                 queryKey: SALES_WORK_PAGES(),
               })
+              if (work?.status === "draft" && latest.status !== "draft") {
+                setLeaving(true)
+                void navigate({
+                  to: "/quotes/$workId",
+                  params: { workId: latest.id },
+                  search: {
+                    done: latest.status === "accepted" ? "accepted" : "issued",
+                  },
+                  replace: true,
+                })
+              }
             }}
             refetchRevision={async () => ({ error: null })}
             onNotice={setNotice}

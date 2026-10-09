@@ -14,7 +14,15 @@ import { QuoteRecordPage } from "./quote-record-page"
  * `/quotes/$workId`: loads the full saved record, then shows the editor for
  * a draft and the record page once issued, accepted or closed.
  */
-export function QuoteWorkPage({ workId }: { workId: string }) {
+export function QuoteWorkPage({
+  workId,
+  done,
+  onClearDone,
+}: {
+  workId: string
+  done?: "issued" | "accepted"
+  onClearDone?: () => void
+}) {
   const work = useQuery({
     queryKey: keys.salesWorkItem(workId),
     queryFn: () => fetchSalesWorkItem(workId),
@@ -23,7 +31,12 @@ export function QuoteWorkPage({ workId }: { workId: string }) {
     return work.data.status === "draft" ? (
       <QuoteEditorPage key={work.data.id} work={work.data} />
     ) : (
-      <QuoteRecordPage key={work.data.id} work={work.data} />
+      <QuoteRecordPage
+        key={work.data.id}
+        work={work.data}
+        done={done}
+        onClearDone={onClearDone}
+      />
     )
   return (
     <div className="flex min-w-0 flex-col gap-6">

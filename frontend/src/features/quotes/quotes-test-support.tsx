@@ -14,8 +14,10 @@ import type { SalesWorkItem, SalesWorkSummary, Variant } from "@/lib/types"
 import { QuoteEditorPage } from "./quote-editor-page"
 import {
   validateNewQuoteSearch,
+  validateQuoteWorkSearch,
   validateQuotesSearch,
   type NewQuoteSearch,
+  type QuoteWorkSearch,
   type QuotesSearch,
 } from "./quote-search"
 import { QuoteWorkPage } from "./quote-work-page"
@@ -182,9 +184,25 @@ export function renderQuotes(path = "/quotes") {
   const workRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/quotes/$workId",
+    validateSearch: validateQuoteWorkSearch,
     component: function QuoteFixture() {
       const { workId } = workRoute.useParams()
-      return <QuoteWorkPage key={workId} workId={workId} />
+      const search = workRoute.useSearch() as QuoteWorkSearch
+      return (
+        <QuoteWorkPage
+          key={workId}
+          workId={workId}
+          done={search.done}
+          onClearDone={() =>
+            void router.navigate({
+              to: "/quotes/$workId",
+              params: { workId },
+              search: {},
+              replace: true,
+            })
+          }
+        />
+      )
     },
   })
   const documentRoute = createRoute({

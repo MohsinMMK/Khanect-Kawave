@@ -643,10 +643,9 @@ describe("InvoiceEditorPage", () => {
     expect(
       screen.queryByRole("button", { name: "Email invoice" })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "New invoice" })).toHaveAttribute(
-      "href",
-      "/invoices/new"
-    )
+    expect(
+      screen.getByRole("link", { name: "Create another" })
+    ).toHaveAttribute("href", "/invoices/new")
   })
 
   it("retries an uncertain posting with the identical command and key", async () => {
@@ -974,21 +973,27 @@ describe("InvoiceEditorPage quick wins", () => {
     )
     const user = userEvent.setup()
     const { router } = renderInvoices("/invoices/new")
+    // The prefilled default will print, so it counts as a value: More
+    // details opens on it, while the paper still waits for content.
+    expect(
+      await screen.findByRole("button", { name: "More details" })
+    ).toHaveAttribute("aria-expanded", "true")
     const notes = await screen.findByLabelText("Notes shown to customer")
     expect(notes).toHaveValue("Thank you for shopping with us.")
+    await user.click(screen.getByRole("tab", { name: "Preview" }))
+    expect(
+      await screen.findByText("Add a customer and an item to see the invoice.")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("article", { name: "Draft invoice preview" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Edit" }))
+    expect(
+      screen.getByRole("button", { name: "More details" })
+    ).toHaveAttribute("aria-expanded", "true")
     expect(
       screen.getByText(/Default notes from Invoices & quotes settings/)
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("tab", { name: "Preview" }))
-    const paper = await screen.findByRole("article", {
-      name: "Draft invoice preview",
-    })
-    expect(
-      within(paper).getByText("Thank you for shopping with us.")
-    ).toBeInTheDocument()
-    expect(
-      within(paper).getByRole("region", { name: "Payment details" })
-    ).toHaveTextContent("QNB 1234")
     // The prefill is not an edit: leaving asks nothing and saves nothing.
     await router.navigate({ to: "/invoices" })
     expect(await screen.findByText("Invoices register")).toBeInTheDocument()
@@ -996,15 +1001,29 @@ describe("InvoiceEditorPage quick wins", () => {
     expect(draftWrites(calls, "POST")).toHaveLength(0)
 
     await router.navigate({ to: "/invoices/new" })
-    await user.clear(await screen.findByLabelText("Notes shown to customer"))
+    // Already open on the prefilled default: no need to touch the toggle.
+    const fresh = await screen.findByLabelText("Notes shown to customer")
+    await user.clear(fresh)
     expect(
       screen.getByText("Printed on the invoice exactly as written.")
     ).toBeInTheDocument()
+    await user.type(fresh, "Gate 2 delivery")
+    await user.type(screen.getByRole("combobox", { name: "Customer" }), "Maya")
+    await user.click(await screen.findByRole("option", { name: /Maya Stores/ }))
     await scan(user, "CABLE-BAR")
     await waitFor(() => expect(draftWrites(calls, "POST")).toHaveLength(1))
     expect(draftWrites(calls, "POST")[0].body).toMatchObject({
-      content: { customer_notes: null },
+      content: { party_id: "customer-1", customer_notes: "Gate 2 delivery" },
     })
+    // A customer and a line turn the placeholder into the draft paper.
+    await user.click(screen.getByRole("tab", { name: "Preview" }))
+    const paper = await screen.findByRole("article", {
+      name: "Draft invoice preview",
+    })
+    expect(within(paper).getByText("Gate 2 delivery")).toBeInTheDocument()
+    expect(
+      within(paper).getByRole("region", { name: "Payment details" })
+    ).toHaveTextContent("QNB 1234")
   })
 
   it("focuses search with / and Ctrl+K, clears it with Escape, saves with Ctrl+S and reviews with Ctrl+Enter", async () => {
@@ -1258,7 +1277,10 @@ describe("InvoiceEditorPage payment terms (0081)", () => {
         : undefined
     )
     renderInvoices("/invoices/drafts/draft-1")
-    expect(await screen.findByLabelText("Internal memo")).toBeInTheDocument()
+    // Nothing held behind More details has a value, so it stays collapsed.
+    expect(
+      await screen.findByRole("button", { name: "More details" })
+    ).toHaveAttribute("aria-expanded", "false")
     await waitFor(() => expect(autosaveStatus()).toBe("saved"))
     expect(screen.queryByText(/Payment terms:/)).not.toBeInTheDocument()
     expect(
@@ -1494,5 +1516,201 @@ describe("InvoiceEditorPage line discounts (0081)", () => {
     expect(body).not.toHaveProperty("manual_discount_reason")
     expect(body.lines[1]).not.toHaveProperty("discount_amount")
     expect(body.lines[1]).not.toHaveProperty("discount_percent")
+  })
+})
+
+describe("InvoiceEditorPage more details", () => {
+  it("stays collapsed on an empty draft and keeps a value visible once entered", async () => {
+    stubApi((call) => draftStore().handle(call))
+    const user = userEvent.setup()
+    renderInvoices("/invoices/new")
+    const toggle = await screen.findByRole("button", { name: "More details" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByLabelText("Internal memo")).not.toBeInTheDocument()
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    await user.type(await screen.findByLabelText("Internal memo"), "Call!")
+    // A held value keeps the section open: collapsing would hide it.
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByLabelText("Internal memo")).toHaveValue("Call!")
+  })
+
+  it("opens itself when a saved draft holds a value", async () => {
+    stubApi((call) =>
+      call.url.includes("/api/invoice-drafts/draft-1")
+        ? json(cableDraft(4))
+        : undefined
+    )
+    renderInvoices("/invoices/drafts/draft-1")
+    expect(
+      await screen.findByRole("button", { name: "More details" })
+    ).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByLabelText("Internal memo")).toHaveValue("Theirs")
+    expect(screen.getByLabelText("Customer reference (PO)")).toHaveValue(
+      "PO-77"
+    )
+  })
+
+  it("opens itself when a server error names a held field", async () => {
+    const bare = draftView({
+      version: 2,
+      party_id: "customer-1",
+      party_name: "Maya Stores",
+      content: {
+        party_id: "customer-1",
+        memo: "",
+        discount_amount: "0.00",
+        customer_reference: "",
+        customer_notes: "",
+        lines: [
+          {
+            client_line_id: "line-1",
+            kind: "accessory",
+            variant_id: "variant-cable",
+            quantity: "2",
+            unit_price: "12.00",
+            pack_version_id: null,
+          },
+        ],
+      },
+    })
+    stubApi((call) => {
+      if (call.url.includes("/api/invoice-drafts/draft-1")) {
+        if (call.method === "PUT")
+          return json(
+            {
+              error: {
+                code: "invalid",
+                message: "Reference too long",
+                field_errors: { customer_reference: "Too long" },
+              },
+            },
+            422
+          )
+        return json(bare)
+      }
+      return undefined
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    const toggle = await screen.findByRole("button", { name: "More details" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await scan(user, "CABLE-BAR")
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"))
+    expect(
+      await screen.findByText("Latest changes not saved")
+    ).toBeInTheDocument()
+  })
+
+  it("stays open after clearing its only value", async () => {
+    const memoOnly = draftView({
+      version: 2,
+      party_id: "customer-1",
+      party_name: "Maya Stores",
+      content: {
+        party_id: "customer-1",
+        memo: "Call first",
+        discount_amount: "0.00",
+        customer_reference: "",
+        customer_notes: "",
+        lines: [
+          {
+            client_line_id: "line-1",
+            kind: "accessory",
+            variant_id: "variant-cable",
+            quantity: "2",
+            unit_price: "12.00",
+            pack_version_id: null,
+          },
+        ],
+      },
+    })
+    stubApi((call) => {
+      if (call.url.includes("/api/invoice-drafts/draft-1")) {
+        if (call.method === "PUT") {
+          const body = call.body as {
+            expected_version: number
+            content: InvoiceDraftContent
+          }
+          return json({
+            ...memoOnly,
+            version: body.expected_version + 1,
+            content: body.content,
+          })
+        }
+        return json(memoOnly)
+      }
+      return undefined
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    const toggle = await screen.findByRole("button", { name: "More details" })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    const memo = screen.getByLabelText("Internal memo")
+    await user.clear(memo)
+    // Clearing the last value never collapses the section under the cursor.
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByLabelText("Internal memo")).toHaveValue("")
+  })
+
+  it("opens itself when a posting rejection names a held field", async () => {
+    const bare = draftView({
+      version: 2,
+      party_id: "customer-1",
+      party_name: "Maya Stores",
+      content: {
+        party_id: "customer-1",
+        memo: "",
+        discount_amount: "0.00",
+        customer_reference: "",
+        customer_notes: "",
+        lines: [
+          {
+            client_line_id: "line-1",
+            kind: "accessory",
+            variant_id: "variant-cable",
+            quantity: "2",
+            unit_price: "12.00",
+            pack_version_id: null,
+          },
+        ],
+      },
+    })
+    stubApi((call) => {
+      if (call.url.includes("/api/invoice-drafts/draft-1")) return json(bare)
+      if (call.url.endsWith("/api/sales") && call.method === "POST")
+        return json(
+          {
+            error: {
+              code: "validation_failed",
+              message: "Reference too long",
+              field_errors: { customer_reference: "Too long" },
+            },
+          },
+          400
+        )
+      return undefined
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    const toggle = await screen.findByRole("button", { name: "More details" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    const sheet = await openReviewOnAccount(user, "24.00")
+    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    await user.click(
+      within(sheet).getByRole("button", { name: "Post invoice" })
+    )
+    // The definite rejection closes the sheet and surfaces beside its field.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Review invoice" })
+      ).not.toBeInTheDocument()
+    )
+    expect(
+      await screen.findByText("Could not post invoice")
+    ).toBeInTheDocument()
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByLabelText("Customer reference (PO)")).toBeInTheDocument()
   })
 })
