@@ -1654,7 +1654,7 @@ describe("Party statement document lookup", () => {
     expect(screen.queryByLabelText("Search customer documents")).toBeNull()
 
     statementMode = "ok"
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(await screen.findByText("1 of 3 lines")).toBeInTheDocument()
     expect(screen.getByLabelText("Search customer documents")).toHaveValue(
       "dep"

@@ -212,6 +212,7 @@ export function WarrantySection({
         Per-device warranty policies live under{" "}
         <Link
           to="/warranties"
+          search={{ tab: "policies" }}
           className="font-medium text-primary underline-offset-4 hover:underline focus-visible:underline"
         >
           Manage warranty policies

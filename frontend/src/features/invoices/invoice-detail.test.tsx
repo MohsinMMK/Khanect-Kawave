@@ -719,7 +719,7 @@ describe("InvoiceDetail", () => {
     show()
     expect(await screen.findByText("Activity unavailable")).toBeInTheDocument()
     expect(screen.getByText("Unpaid")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(
       await screen.findByText("No activity recorded yet.")
     ).toBeInTheDocument()

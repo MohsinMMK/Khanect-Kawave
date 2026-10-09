@@ -378,7 +378,7 @@ describe("PublicInvoicePage", () => {
     const user = userEvent.setup()
     renderPublicInvoice()
     expect(await screen.findByText("Invoice unavailable")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(
       await screen.findByRole("heading", { name: "Invoice KW-SI-000042" })
     ).toBeInTheDocument()
@@ -511,7 +511,7 @@ describe("PublicInvoicePage", () => {
         /The PDF cannot be prepared right now\. Try again later or print this page\./
       )
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(
       await screen.findByText("Invoice link unavailable")
     ).toBeInTheDocument()

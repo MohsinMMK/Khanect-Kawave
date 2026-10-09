@@ -466,7 +466,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(ledger.posts).toEqual([])
     ledger.failSessions = false
     ledger.sessions = [tillB, tillA]
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() =>
       expect(screen.getByLabelText("Amount")).toHaveValue("123.45")
     )
@@ -488,7 +488,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(within(failure).getByText("Request failed")).toBeVisible()
     expect(within(failure).getByText(/Service unavailable/)).toBeVisible()
     ledger.failReconciliation = false
-    await user.click(within(failure).getByRole("button", { name: "Retry" }))
+    await user.click(within(failure).getByRole("button", { name: "Try again" }))
     expect(
       await screen.findByRole("heading", { name: "Daily reconciliation" })
     ).toBeVisible()

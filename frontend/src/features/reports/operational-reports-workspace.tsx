@@ -499,7 +499,7 @@ export function OperationalReportsWorkspace() {
         ) : null}
       </div>
       {exportError ? (
-        <ErrorAlert error={exportError} title="Export failed" />
+        <ErrorAlert error={exportError} title="Could not export report" />
       ) : null}
       {report.isPending ? (
         <LoadingBlock label="Loading operational report" />
@@ -560,7 +560,7 @@ export function OperationalReportsWorkspace() {
             </CollapsibleContent>
           </Collapsible>
           {data.rows.length === 0 ? (
-            <Empty>
+            <Empty kind="no-results">
               <EmptyHeader>
                 <EmptyTitle>
                   {data.availability === "unavailable"
@@ -577,6 +577,7 @@ export function OperationalReportsWorkspace() {
           ) : (
             <RecordsTable
               rows={data.rows}
+              emptyKind="no-results"
               columns={columns}
               caption={
                 REPORT_OPTIONS.find((option) => option.value === kind)?.label

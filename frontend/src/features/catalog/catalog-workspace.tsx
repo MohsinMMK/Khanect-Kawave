@@ -840,8 +840,8 @@ export function CatalogWorkspace({
                 void variants.refetch()
               }}
               isRetrying={products.isFetching || variants.isFetching}
-              errorTitle="Catalog unavailable"
-              recovery="We couldn’t load products and variants. Retry to continue."
+              errorTitle="Could not load catalog"
+              recovery="We couldn’t load products and variants. Try again to continue."
             >
               <ProductBrandGroups
                 groups={groupedProducts}
@@ -894,12 +894,13 @@ export function CatalogWorkspace({
                 void products.refetch()
               }}
               isRetrying={variants.isFetching || products.isFetching}
-              errorTitle="Variants unavailable"
-              recovery="We couldn’t load variants and their products. Retry to continue."
+              errorTitle="Could not load variants"
+              recovery="We couldn’t load variants and their products. Try again to continue."
             >
               <RecordsTable
                 rows={variantRows}
                 fixedLayout
+                emptyKind={query ? "no-results" : "nothing-yet"}
                 emptyTitle={query ? "No matching variants" : "No variants"}
                 emptyDescription={
                   query
@@ -929,12 +930,13 @@ export function CatalogWorkspace({
               error={services.error}
               onRetry={() => void services.refetch()}
               isRetrying={services.isFetching}
-              errorTitle="Services unavailable"
-              recovery="We couldn’t load service fees. Retry to continue."
+              errorTitle="Could not load services"
+              recovery="We couldn’t load service fees. Try again to continue."
             >
               <RecordsTable
                 rows={serviceRows}
                 fixedLayout
+                emptyKind={query ? "no-results" : "nothing-yet"}
                 emptyTitle={query ? "No matching services" : "No services"}
                 emptyDescription={
                   query
@@ -1253,7 +1255,7 @@ function ProductBrandGroups({
 
   if (groups.length === 0) {
     return (
-      <Empty className="min-h-64">
+      <Empty className="min-h-64" kind={query ? "no-results" : "nothing-yet"}>
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />

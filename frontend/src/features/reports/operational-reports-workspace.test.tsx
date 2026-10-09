@@ -542,7 +542,7 @@ describe("OperationalReportsWorkspace", () => {
 
     rejectReceivables = false
     const requestsBeforeRetry = fetchMock.mock.calls.length
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(await screen.findByText("Customer balance")).toBeInTheDocument()
     expect(
       within(

@@ -440,10 +440,14 @@ export function DevicesListPage() {
         error={devices.isFetchNextPageError ? null : devices.error}
         onRetry={() => void devices.refetch()}
         isRetrying={devices.isFetching}
-        recovery="Devices could not be loaded. Check the connection and retry."
+        errorTitle="Could not load devices"
+        recovery="Devices could not be loaded. Check the connection and try again."
       >
         {visibleDevices.length === 0 ? (
-          <Empty className="min-h-64">
+          <Empty
+            className="min-h-64"
+            kind={isFiltered ? "no-results" : "nothing-yet"}
+          >
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
@@ -1059,8 +1063,7 @@ function WriteOffDialog({
           </p>
           <PeriodField id="wo-period" value={periodId} onChange={setPeriodId} />
           <FieldDescription>
-            Same write-off key is reused if this request fails. Key rotates only
-            after the server accepts the post.
+            Safe to retry. A retry will not post twice.
           </FieldDescription>
           {writeOff.error ? (
             <p role="alert" className="text-sm text-destructive">

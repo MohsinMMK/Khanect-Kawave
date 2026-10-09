@@ -1448,9 +1448,9 @@ describe("CatalogWorkspace", () => {
     renderCatalog()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "We couldn’t load products and variants. Retry to continue."
+      "We couldn’t load products and variants. Try again to continue."
     )
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(
       await screen.findByRole("table", { name: "Products grouped by brand" })
     ).toBeInTheDocument()

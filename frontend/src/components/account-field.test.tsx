@@ -97,7 +97,7 @@ describe("AccountField prerequisite recovery", () => {
     ).toBeInTheDocument()
     expect(screen.queryByText("Loading accounts.")).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Retry" })
+      screen.queryByRole("button", { name: "Try again" })
     ).not.toBeInTheDocument()
   })
 
@@ -124,7 +124,7 @@ describe("AccountField prerequisite recovery", () => {
       "dir",
       "ltr"
     )
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: "Expense account" })
@@ -158,7 +158,7 @@ describe("AccountField prerequisite recovery", () => {
       "expense-a"
     )
     fetchAccountsMock.mockResolvedValueOnce([account("expense-a")])
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(screen.getByRole("combobox")).toBeEnabled())
     expect(screen.getByTestId("selected-account")).toHaveTextContent(
       "expense-a"

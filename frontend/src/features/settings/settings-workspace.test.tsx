@@ -490,7 +490,7 @@ describe("SettingsWorkspace", () => {
     expect(
       screen.getByText(/Required shop policy fields are missing/i)
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
   })
 
   it("renders only the active section and loads staff only for owner Team", async () => {
@@ -788,7 +788,7 @@ describe("SettingsWorkspace", () => {
     const link = await screen.findByRole("link", {
       name: "Manage warranty policies",
     })
-    expect(link).toHaveAttribute("href", "/warranties")
+    expect(link).toHaveAttribute("href", "/warranties?tab=policies")
     expect(screen.getByText(/holds the shop default terms/)).toBeInTheDocument()
   })
 

@@ -76,7 +76,7 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
             </Badge>
             <p dir="ltr" className="text-sm text-muted-foreground">
               {settings.accessory_cost_policy_status === "provisional"
-                ? "Accessory moving average remains provisional."
+                ? "Accessory average cost applies. Accountant review still required."
                 : "Accessory cost method: " +
                   settings.accessory_cost_method.replaceAll("_", " ") +
                   "."}

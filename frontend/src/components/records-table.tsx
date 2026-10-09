@@ -46,6 +46,7 @@ export function RecordsTable<T extends { id: string }>({
   emptyTitle,
   emptyDescription,
   emptyAction,
+  emptyKind,
   rowLink,
   rowActions,
   fixedLayout,
@@ -57,6 +58,7 @@ export function RecordsTable<T extends { id: string }>({
   emptyTitle: string
   emptyDescription: string
   emptyAction?: ReactNode
+  emptyKind?: "nothing-yet" | "no-results" | "read-only"
   rowLink?: (row: T) => RecordsTableRowLink
   rowActions?: (row: T) => ReactNode
   /** Fixed table layout with stable header widths across filtering. */
@@ -65,7 +67,7 @@ export function RecordsTable<T extends { id: string }>({
 }) {
   if (rows.length === 0)
     return (
-      <Empty className="min-h-64">
+      <Empty className="min-h-64" kind={emptyKind}>
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />

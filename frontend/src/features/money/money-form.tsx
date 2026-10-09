@@ -915,7 +915,7 @@ export function MoneyForm(props: MoneyFormProps) {
                       },
                       {
                         label: "Recorded time",
-                        value: "Actual server time when posted",
+                        value: "Actual time when posted",
                       },
                     ]
                   : []),
@@ -945,7 +945,7 @@ export function MoneyForm(props: MoneyFormProps) {
                   value: reviewTender ? (
                     <MoneyText value={reviewTender} />
                   ) : (
-                    "invalid"
+                    "Check the amount"
                   ),
                 },
                 {
@@ -953,7 +953,7 @@ export function MoneyForm(props: MoneyFormProps) {
                   value: frozenReview?.allocationSummary ?? allocationSummary,
                 },
                 {
-                  label: "Server truth",
+                  label: "Posted record",
                   value: "Posted receipt governs AR/AP and ledger.",
                 },
               ]}
@@ -968,7 +968,7 @@ export function MoneyForm(props: MoneyFormProps) {
             />
             <p className="text-sm text-muted-foreground">
               {frozenReview
-                ? `Original payment details are locked. If the outcome is unknown, use ${submitLabel} to retry this exact command and key, even if current date or period availability changes.`
+                ? `Original payment details are locked. If the outcome is unknown, use ${submitLabel} to retry this exact payment, even if current date or period availability changes.`
                 : "Posting creates the final financial record. Check the details before you confirm."}
             </p>
           </StepPanel>
