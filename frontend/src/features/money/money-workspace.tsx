@@ -12,7 +12,7 @@ import {
 import { FormSheet } from "@/components/form-sheet"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { StepFlow, StepPanel } from "@/components/step-flow"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useContext, useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
@@ -24,17 +24,6 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "sonner"
 
 import { AccountField } from "@/components/account-field"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog"
 import { PeriodField } from "@/components/period-field"
 import { MoneyText } from "@/components/money-text"
 import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
@@ -54,10 +43,26 @@ import { RecordsTable } from "@/components/records-table"
 import { SettlementFields } from "@/components/settlement-fields"
 import { StatusBadge } from "@/components/staff-status"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Input } from "@/components/ui/input"
 import {
@@ -85,7 +90,19 @@ import { isDefiniteRejection } from "@/lib/http"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { keys } from "@/lib/query-keys"
 import type { OpenPeriod } from "@/lib/types"
-import { addMoney, parseStaffMoney } from "@/lib/money"
+import { addMoney, formatQar, parseStaffMoney, subMoney } from "@/lib/money"
+import { formatQatar } from "@/lib/qatar"
+import { NewSaleContext } from "@/features/sell/use-new-sale"
+import {
+  closedTillSummary,
+  nonnegativeMoney,
+  noteTotal,
+  plainAvailability,
+  plainDirection,
+  plainMethod,
+} from "./cash-shift"
+import { CashShiftSuccess, CloseTillFlow } from "./cash-shift-flow"
+
 import { isBooksRole } from "@/lib/roles"
 import {
   buildSettlements,
@@ -126,6 +143,7 @@ export function MoneyWorkspace({
   initialPartyId?: string
 } = {}) {
   const businessAction = useBusinessAction()
+  const newSale = useContext(NewSaleContext)
 
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
@@ -134,6 +152,7 @@ export function MoneyWorkspace({
   const [selectedActionId, setSelectedActionId] =
     useState<MoneyActionId | null>(initialActionFor(initialTab))
   const returnFocusActionId = useRef<MoneyActionId | null>(null)
+  const [confirmFullPageDiscard, setConfirmFullPageDiscard] = useState(false)
   const [moneyFormDirty, setMoneyFormDirty] = useState(false)
   const [moneyFormPending, setMoneyFormPending] = useState(false)
   const [moneyFormGuarded, setMoneyFormGuarded] = useState(false)
@@ -189,9 +208,12 @@ export function MoneyWorkspace({
   const [opening, setOpening] = useState("0.00")
   const [moveKind, setMoveKind] = useState("in")
   const [moveAmount, setMoveAmount] = useState("")
+  const [moveReason, setMoveReason] = useState("")
   const [movePeriod, setMovePeriod] = useState("")
   const [counted, setCounted] = useState("")
+  const [noteCounts, setNoteCounts] = useState<Record<string, string>>({})
   const [closePeriod, setClosePeriod] = useState("")
+  const [closeStep, setCloseStep] = useState(0)
   const [expenseAmount, setExpenseAmount] = useState("")
   const [expensePeriod, setExpensePeriod] = useState("")
   const [expenseSettle, setExpenseSettle] =
@@ -218,7 +240,6 @@ export function MoneyWorkspace({
   const attemptedTillCommand = useRef<TillCommand | null>(null)
   const [lifecycleLocked, setLifecycleLocked] = useState(false)
   const [lifecycleError, setLifecycleError] = useState<string | null>(null)
-  const [closeConfirmationOpen, setCloseConfirmationOpen] = useState(false)
   const closeConfirmationRef = useRef(false)
   const lifecycleGuarded = () =>
     lifecyclePendingRef.current || Boolean(attemptedTillCommand.current)
@@ -244,8 +265,49 @@ export function MoneyWorkspace({
   const closePeriodName = queryClient
     .getQueryData<OpenPeriod[]>(keys.openPeriods)
     ?.find((period) => period.id === closePeriod)?.name
+  const validOpening = nonnegativeMoney(opening)
   const validMoveAmount = parseStaffMoney(moveAmount.trim())
-  const validCountedCash = parseStaffMoney(counted.trim())
+  const trimmedMoveReason = moveReason.trim()
+  const validCountedCash = nonnegativeMoney(counted)
+  const countedValid = Boolean(validCountedCash)
+  const expectedCash = reconciliation.data?.expected_cash
+  let countedDifference: string | null = null
+  if (validCountedCash && expectedCash) {
+    try {
+      countedDifference = subMoney(validCountedCash, expectedCash)
+    } catch {
+      countedDifference = null
+    }
+  }
+  const reviewReady =
+    countedValid &&
+    selectedSessionVerified &&
+    Boolean(closePeriod) &&
+    Boolean(expectedCash) &&
+    Boolean(countedDifference)
+  const reviewHint = !selectedSessionVerified
+    ? "Choose the open till first."
+    : reconciliation.isPending
+      ? "Loading expected cash."
+      : !expectedCash || !countedDifference
+        ? "Expected cash could not be loaded."
+        : !closePeriod
+          ? "Choose an open accounting period."
+          : undefined
+  const showingOpenTill =
+    selectedActionId === "cash-shift" &&
+    !lifecycleLocked &&
+    sessions.isSuccess &&
+    !sessions.isFetching &&
+    openSessions.length === 0
+  // Drop a close-confirmation step that no longer has a till. The ref is
+  // cleared from the leave and open handlers, which run outside render.
+  if (showingOpenTill && closeStep === 2) setCloseStep(0)
+  const confirmingClose =
+    selectedActionId === "cash-shift" &&
+    closeStep === 2 &&
+    !showingOpenTill &&
+    !completion
   const canMove =
     selectedSessionVerified &&
     Boolean(movePeriod) &&
@@ -253,10 +315,7 @@ export function MoneyWorkspace({
     validMoveAmount !== "0.00" &&
     !validMoveAmount?.startsWith("-")
   const canClose =
-    selectedSessionVerified &&
-    Boolean(closePeriod) &&
-    Boolean(validCountedCash) &&
-    !validCountedCash?.startsWith("-")
+    selectedSessionVerified && Boolean(closePeriod) && countedValid
 
   const postTillCommand = async (action: TillCommand["action"]) => {
     if (
@@ -278,6 +337,7 @@ export function MoneyWorkspace({
               period_id: movePeriod,
               kind: moveKind,
               amount: validMoveAmount!,
+              ...(trimmedMoveReason ? { memo: trimmedMoveReason } : {}),
             },
           }
         : {
@@ -308,14 +368,18 @@ export function MoneyWorkspace({
           : closeCashSession(command.sessionId, command.body)
       })
       if (sessionRuntime.getSnapshot().epoch !== dispatchEpoch) return
+      const closedSummary =
+        command.action === "close"
+          ? closedTillSummary(result, command.sessionId)
+          : null
       if (
-        !result?.id ||
-        (command.action === "move"
-          ? !("doc_number" in result && result.doc_number)
-          : result.id !== command.sessionId ||
-            !("status" in result && result.status === "closed"))
+        command.action === "move"
+          ? !result?.id || !("doc_number" in result && result.doc_number)
+          : !closedSummary
       )
-        throw new Error("Posted till response is unavailable.")
+        throw new Error(
+          "The till did not confirm the result. Retry the same action."
+        )
       succeeded = true
       attemptedTillCommand.current = null
       setLifecycleLocked(false)
@@ -324,19 +388,23 @@ export function MoneyWorkspace({
         setCompletion({
           actionId: "cash-movement",
           title: "Cash movement posted",
-          description: "The posted movement now governs expected till cash.",
+          description: `${command.body.kind === "out" ? "Cash out" : "Cash in"} of ${formatQar(command.body.amount)} is recorded.`,
           document: result as Awaited<ReturnType<typeof moveCash>>,
         })
-        toast.success("Movement posted")
-      } else {
+        toast.success("Cash movement recorded")
+      } else if (closedSummary) {
         closeKey.rotate()
         closeConfirmationRef.current = false
-        setCloseConfirmationOpen(false)
+        setCloseStep(0)
+        setCounted("")
+        setClosePeriod("")
+        setNoteCounts({})
         setCompletion({
           actionId: "cash-shift",
           title: "Till closed",
-          description:
-            "The posted close locked the cash session with its recorded variance.",
+          description: "The cash count is saved.",
+          shift: "closed",
+          tillClose: closedSummary,
         })
         toast.success("Till closed")
       }
@@ -350,10 +418,16 @@ export function MoneyWorkspace({
         !succeeded &&
         dispatched &&
         (Boolean(previousCommand) || !isDefiniteRejection(error))
-      if (!keepCommand) attemptedTillCommand.current = null
+      if (!keepCommand) {
+        attemptedTillCommand.current = null
+        if (action === "close") {
+          closeConfirmationRef.current = false
+          setCloseStep(0)
+        }
+      }
       setLifecycleLocked(keepCommand)
       const message = succeeded
-        ? "Till action posted. Some displayed data could not refresh."
+        ? "The till action is saved. Some details could not refresh."
         : error instanceof Error
           ? error.message
           : "Till action failed"
@@ -375,21 +449,32 @@ export function MoneyWorkspace({
   const [cardStep, setCardStep] = useState(0)
 
   const openMut = useMutation({
-    mutationFn: () =>
-      openCashSession({
-        opening_cash: parseStaffMoney(opening) ?? opening,
-      }),
+    mutationFn: () => {
+      const openingCash = nonnegativeMoney(opening)
+      if (!openingCash) {
+        return Promise.reject(
+          new Error("Enter an opening float in QAR, 0 or more.")
+        )
+      }
+      return openCashSession({ opening_cash: openingCash })
+    },
     onSuccess: async (session) => {
       void queryClient.invalidateQueries({ queryKey: keys.cash })
       if (session.id && session.status === "open") {
         setSelectedSessionId(session.id)
         setHasSelectedSession(true)
       }
+      closeConfirmationRef.current = false
       setOpening("0.00")
+      setCounted("")
+      setClosePeriod("")
+      setCloseStep(0)
+      setNoteCounts({})
       setCompletion({
         actionId: "cash-shift",
         title: "Till opened",
-        description: "The open cash session now governs expected till cash.",
+        description: "The till is open.",
+        shift: "opened",
       })
       toast.success("Till opened")
     },
@@ -430,9 +515,18 @@ export function MoneyWorkspace({
   const actionDirty =
     !completion &&
     (moneyFormDirty ||
-      (selectedActionId === "cash-shift" && Boolean(counted || closePeriod)) ||
+      (selectedActionId === "cash-shift" &&
+        Boolean(
+          opening !== "0.00" ||
+          counted ||
+          closePeriod ||
+          closeStep > 0 ||
+          Object.values(noteCounts).some((count) => count.trim())
+        )) ||
       (selectedActionId === "cash-movement" &&
-        Boolean(moveAmount || movePeriod || moveKind !== "in")) ||
+        Boolean(
+          moveAmount || movePeriod || trimmedMoveReason || moveKind !== "in"
+        )) ||
       (selectedActionId === "expense" &&
         Boolean(
           expenseAmount ||
@@ -480,6 +574,7 @@ export function MoneyWorkspace({
   }, [selectedAction])
 
   const returnToActions = () => {
+    if (showingOpenTill) closeConfirmationRef.current = false
     if (
       workspaceBusy ||
       moneyFormGuardRef.current ||
@@ -487,6 +582,7 @@ export function MoneyWorkspace({
       closeConfirmationRef.current
     )
       return
+    setConfirmFullPageDiscard(false)
     if (selectedAction) returnFocusActionId.current = selectedAction.id
     if (selectedSessionRemoved) setSelectedSessionId("")
     setLifecycleError(null)
@@ -510,11 +606,14 @@ export function MoneyWorkspace({
       case "cash-shift":
         setOpening("0.00")
         setCounted("")
+        setNoteCounts({})
         setClosePeriod("")
+        setCloseStep(0)
         break
       case "cash-movement":
         setMoveKind("in")
         setMoveAmount("")
+        setMoveReason("")
         setMovePeriod("")
         break
       case "expense":
@@ -537,6 +636,28 @@ export function MoneyWorkspace({
         break
     }
     setCompletion(null)
+  }
+
+  const requestFullPageLeave = () => {
+    if (showingOpenTill) closeConfirmationRef.current = false
+    if (
+      workspaceBusy ||
+      moneyFormGuardRef.current ||
+      lifecycleGuarded() ||
+      closeConfirmationRef.current
+    )
+      return
+    if (actionDirty) {
+      setConfirmFullPageDiscard(true)
+      return
+    }
+    returnToActions()
+  }
+
+  const discardFullPage = () => {
+    setConfirmFullPageDiscard(false)
+    startAnother()
+    returnToActions()
   }
 
   // Receipt/payment task config for the hosted MoneyForm. Mirrors the
@@ -770,6 +891,9 @@ export function MoneyWorkspace({
           description={selectedAction.description}
           pending={workspaceBusy || moneyFormGuarded}
           dirty={actionDirty}
+          discardOpen={confirmFullPageDiscard}
+          onKeepEditing={() => setConfirmFullPageDiscard(false)}
+          onConfirmDiscard={discardFullPage}
           onClose={returnToActions}
           onDiscard={startAnother}
           onGuardChange={guardMoneyForm}
@@ -793,8 +917,8 @@ export function MoneyWorkspace({
                   size="icon"
                   aria-label="Back to money actions"
                   className="size-12 shrink-0 [&_svg]:size-6"
-                  disabled={workspaceBusy}
-                  onClick={returnToActions}
+                  disabled={workspaceBusy || confirmingClose}
+                  onClick={requestFullPageLeave}
                 >
                   <HugeiconsIcon
                     icon={ArrowLeft01Icon}
@@ -814,12 +938,36 @@ export function MoneyWorkspace({
               </header>
             ) : null}
             {completion?.actionId === selectedAction.id ? (
-              <MoneyActionCompletion
-                title={completion.title}
-                description={completion.description}
-                document={completion.document}
-                onStartAnother={startAnother}
-              />
+              completion.actionId === "cash-shift" ? (
+                <CashShiftSuccess
+                  title={completion.title}
+                  description={completion.description}
+                  outcome={completion.shift === "closed" ? "closed" : "opened"}
+                  tillClose={
+                    completion.shift === "closed"
+                      ? completion.tillClose
+                      : undefined
+                  }
+                  nextLabel={
+                    completion.shift === "opened" && newSale
+                      ? "Start a sale"
+                      : "Back to Money"
+                  }
+                  onNext={() => {
+                    if (completion.shift === "opened" && newSale)
+                      newSale.openSale()
+                    else returnToActions()
+                  }}
+                  onPrint={() => window.print()}
+                />
+              ) : (
+                <MoneyActionCompletion
+                  title={completion.title}
+                  description={completion.description}
+                  document={completion.document}
+                  onStartAnother={startAnother}
+                />
+              )
             ) : (
               <>
                 {selectedAction.tab === "receipt" ? (
@@ -936,7 +1084,7 @@ export function MoneyWorkspace({
                           value={selectedSessionId}
                           disabled={
                             lifecycleLocked ||
-                            closeConfirmationOpen ||
+                            confirmingClose ||
                             !sessions.isSuccess ||
                             sessions.isFetching
                           }
@@ -956,6 +1104,7 @@ export function MoneyWorkspace({
                             ) {
                               setSelectedSessionId(event.target.value)
                               setHasSelectedSession(true)
+                              if (closeStep > 1) setCloseStep(1)
                             }
                           }}
                         >
@@ -964,48 +1113,45 @@ export function MoneyWorkspace({
                           </NativeSelectOption>
                           {selectedSessionId && !openSession ? (
                             <NativeSelectOption value={selectedSessionId}>
-                              Unavailable till · {selectedSessionId}
+                              This till is no longer open
                             </NativeSelectOption>
                           ) : null}
-                          {openSessions.map((session) => (
-                            <NativeSelectOption
-                              key={session.id}
-                              value={session.id}
-                            >
-                              Opened {session.opened_at} · Staff{" "}
-                              {session.opened_by_user_id} · Till {session.id}
-                            </NativeSelectOption>
-                          ))}
+                          {openSessions.map((session, index) => {
+                            const when = formatQatar(session.opened_at)
+                            const shared = openSessions.filter(
+                              (item) => formatQatar(item.opened_at) === when
+                            ).length
+                            return (
+                              <NativeSelectOption
+                                key={session.id}
+                                value={session.id}
+                              >
+                                {shared > 1
+                                  ? `Opened ${when} (${index + 1})`
+                                  : `Opened ${when}`}
+                              </NativeSelectOption>
+                            )
+                          })}
                         </NativeSelect>
                         <p
                           id="lifecycle-session-hint"
                           className="text-sm text-muted-foreground"
                         >
-                          {lifecycleLocked ? (
-                            <>
-                              Original cash action remains locked to till{" "}
-                              <bdi dir="ltr">{selectedSessionId}</bdi>. Only an
-                              identical retry is available after an unknown
-                              outcome.
-                            </>
-                          ) : sessions.isFetching ? (
-                            "Loading open tills. The selected identity is kept; wait before a new cash action."
-                          ) : !sessions.isSuccess ? (
-                            "Till list unavailable. The selected identity is kept; retry before a new cash action."
-                          ) : selectedSessionId && !openSession ? (
-                            "Selected till is no longer open. The selection is kept; choose another till before a new cash action."
-                          ) : !selectedSessionId ? (
-                            "Choose the till to reconcile, move cash or close."
-                          ) : (
-                            <>
-                              Reconciliation and cash actions use till{" "}
-                              <bdi dir="ltr">{selectedSessionId}</bdi>.
-                            </>
-                          )}
+                          {lifecycleLocked
+                            ? "This cash action stays on the till you chose. Retry sends the same amount and period."
+                            : sessions.isFetching
+                              ? "Loading open tills. The selected till is kept; wait before a new cash action."
+                              : !sessions.isSuccess
+                                ? "Till list unavailable. The selected till is kept; retry before a new cash action."
+                                : selectedSessionId && !openSession
+                                  ? "This till is no longer open. Choose another till before a new cash action."
+                                  : !selectedSessionId
+                                    ? "Choose the till to reconcile, move cash or close."
+                                    : "Reconciliation, cash in and out, and closing all use this till."}
                         </p>
                       </Field>
                     ) : null}
-                    {lifecycleError && !closeConfirmationOpen ? (
+                    {lifecycleError && !confirmingClose ? (
                       <Alert variant="destructive">
                         <AlertTitle>
                           {lifecycleLocked
@@ -1015,8 +1161,8 @@ export function MoneyWorkspace({
                         <AlertDescription>
                           {lifecycleError}
                           {lifecycleLocked
-                            ? " Original till, amount, period and key are locked. Retry only the identical cash action, even if the till list changes."
-                            : " Review the retained details before trying again."}
+                            ? " The till, amount and period stay as submitted. Retry sends that same action."
+                            : " Review the details, then try again."}
                         </AlertDescription>
                       </Alert>
                     ) : null}
@@ -1178,12 +1324,12 @@ export function MoneyWorkspace({
                             >
                               <div>
                                 <h4 className="text-sm font-medium">
-                                  Shop card clearing
+                                  Shop-wide card totals
                                 </h4>
                                 <p className="mt-1 text-xs text-muted-foreground">
-                                  All posted shop history; separate from this
-                                  till because terminal settlements do not
-                                  belong to a cash session.
+                                  Shop-wide card totals for the whole shop,
+                                  separate from this till. Card payments are not
+                                  cash in this drawer.
                                 </p>
                               </div>
                               <dl className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -1218,11 +1364,11 @@ export function MoneyWorkspace({
                                         />
                                       ) : (
                                         <Badge variant="outline">
-                                          {
+                                          {plainAvailability(
                                             (
                                               amount as typeof reconciliation.data.card_collected
                                             ).status
-                                          }
+                                          )}
                                         </Badge>
                                       )}
                                     </dd>
@@ -1230,9 +1376,6 @@ export function MoneyWorkspace({
                                 ))}
                               </dl>
                             </section>
-                            <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
-                              {reconciliation.data.correction_policy}
-                            </p>
                             {reconciliation.data.sources.length > 0 ? (
                               <div className="mt-4 border-t pt-4">
                                 <h4 className="mb-2 text-sm font-medium">
@@ -1263,12 +1406,13 @@ export function MoneyWorkspace({
                                     {
                                       id: "method",
                                       header: "Method",
-                                      cell: (row) => row.method,
+                                      cell: (row) => plainMethod(row.method),
                                     },
                                     {
                                       id: "direction",
                                       header: "Direction",
-                                      cell: (row) => row.direction,
+                                      cell: (row) =>
+                                        plainDirection(row.direction),
                                     },
                                     {
                                       id: "amount",
@@ -1284,7 +1428,7 @@ export function MoneyWorkspace({
                             {reconciliation.data.card_sources.length > 0 ? (
                               <div className="mt-4 border-t pt-4">
                                 <h4 className="mb-2 text-sm font-medium">
-                                  Shop card source documents
+                                  Shop-wide card documents
                                 </h4>
                                 <RecordsTable
                                   rows={reconciliation.data.card_sources.map(
@@ -1311,7 +1455,8 @@ export function MoneyWorkspace({
                                     {
                                       id: "direction",
                                       header: "Direction",
-                                      cell: (row) => row.direction,
+                                      cell: (row) =>
+                                        plainDirection(row.direction),
                                     },
                                     {
                                       id: "amount",
@@ -1355,55 +1500,45 @@ export function MoneyWorkspace({
                                 Open till
                               </h2>
                               <p className="text-sm text-muted-foreground">
-                                Enter the cash in the drawer before starting the
-                                shift.
+                                Enter the cash already in the drawer.
                               </p>
                             </header>
-                            <FieldGroup
-                              density="compact"
-                              layout="responsive-two-column"
+                            <Field
+                              data-invalid={
+                                opening.trim() && !validOpening
+                                  ? true
+                                  : undefined
+                              }
                             >
-                              <Field>
-                                <FieldLabel htmlFor="till-open">
-                                  Opening cash
-                                </FieldLabel>
-                                <Input
-                                  id="till-open"
-                                  value={opening}
-                                  onChange={(event) =>
-                                    setOpening(event.target.value)
-                                  }
-                                  inputMode="decimal"
-                                  autoComplete="off"
-                                />
-                              </Field>
-                            </FieldGroup>
-                            <PostingReview
-                              items={[
-                                {
-                                  label: "Opening",
-                                  value: parseStaffMoney(
-                                    opening.trim() || "0.00"
-                                  ) ? (
-                                    <MoneyText
-                                      value={parseStaffMoney(
-                                        opening.trim() || "0.00"
-                                      )!}
-                                    />
-                                  ) : (
-                                    "—"
-                                  ),
-                                },
-                                {
-                                  label: "Shift",
-                                  value: "Starts with this cash balance.",
-                                },
-                              ]}
-                            />
+                              <FieldLabel htmlFor="till-open">
+                                Opening float
+                              </FieldLabel>
+                              <Input
+                                id="till-open"
+                                value={opening}
+                                onChange={(event) =>
+                                  setOpening(event.target.value)
+                                }
+                                inputMode="decimal"
+                                autoComplete="off"
+                                aria-describedby="till-open-hint"
+                              />
+                              <FieldDescription id="till-open-hint">
+                                Amount in QAR. Zero is allowed.
+                              </FieldDescription>
+                              {opening.trim() && !validOpening ? (
+                                <FieldError>
+                                  Enter an opening float in QAR, 0 or more.
+                                </FieldError>
+                              ) : null}
+                            </Field>
                             <Button
                               type="button"
-                              disabled={openMut.isPending}
-                              onClick={() => openMut.mutate()}
+                              disabled={openMut.isPending || !validOpening}
+                              onClick={() => {
+                                if (!validOpening || openMut.isPending) return
+                                openMut.mutate()
+                              }}
                             >
                               {openMut.isPending ? (
                                 <>
@@ -1433,9 +1568,8 @@ export function MoneyWorkspace({
                               Cash movement
                             </h2>
                             <p className="text-sm text-muted-foreground">
-                              Cash in or out of the open till. Expected includes
-                              both posted movements and cash settlements linked
-                              to this session.
+                              Put cash into the till or take cash out. Add a
+                              reason if it should be on the record.
                             </p>
                           </header>
                           <FieldGroup
@@ -1444,7 +1578,7 @@ export function MoneyWorkspace({
                           >
                             <Field>
                               <FieldLabel id="move-kind-label">
-                                Move kind
+                                Cash in or out
                               </FieldLabel>
                               <ToggleGroup
                                 variant="outline"
@@ -1481,6 +1615,24 @@ export function MoneyWorkspace({
                                 autoComplete="off"
                               />
                             </Field>
+                            <Field>
+                              <FieldLabel htmlFor="move-reason">
+                                Reason
+                              </FieldLabel>
+                              <Input
+                                id="move-reason"
+                                value={moveReason}
+                                disabled={lifecycleLocked}
+                                onChange={(event) => {
+                                  if (!lifecycleGuarded())
+                                    setMoveReason(event.target.value)
+                                }}
+                                autoComplete="off"
+                              />
+                              <FieldDescription>
+                                Optional. Saved with this cash movement.
+                              </FieldDescription>
+                            </Field>
                             <fieldset disabled={lifecycleLocked}>
                               <PeriodField
                                 id="move-period"
@@ -1494,31 +1646,26 @@ export function MoneyWorkspace({
                           <PostingReview
                             items={[
                               {
-                                label: "Till",
-                                value: selectedSessionId ? (
-                                  <bdi dir="ltr">{selectedSessionId}</bdi>
-                                ) : (
-                                  "Choose an open till"
-                                ),
-                              },
-                              {
                                 label: "Movement",
-                                value: (
-                                  <span>
-                                    {moveKind === "in" ? "Cash in" : "Cash out"}{" "}
-                                    ·{" "}
-                                    <bdi dir="ltr">
-                                      {parseStaffMoney(
-                                        moveAmount.trim() || "0.00"
-                                      ) ?? "invalid amount"}
-                                    </bdi>
-                                  </span>
-                                ),
+                                value:
+                                  moveKind === "in" ? "Cash in" : "Cash out",
                               },
                               {
-                                label: "Server truth",
-                                value: "Posted movement governs expected cash.",
+                                label: "Amount",
+                                value: validMoveAmount ? (
+                                  <MoneyText value={validMoveAmount} />
+                                ) : (
+                                  "Enter an amount"
+                                ),
                               },
+                              ...(trimmedMoveReason
+                                ? [
+                                    {
+                                      label: "Reason",
+                                      value: trimmedMoveReason,
+                                    },
+                                  ]
+                                : []),
                             ]}
                             warning={
                               !movePeriod ||
@@ -1551,207 +1698,63 @@ export function MoneyWorkspace({
                               "Post movement"
                             )}
                           </Button>
-                          <p className="text-xs text-muted-foreground">
-                            Idempotency {moveKey.key}. Retry keeps this key
-                            until success.
-                          </p>
                         </section>
                       ) : (
-                        <section className="flex max-w-[40rem] flex-1 flex-col gap-5">
-                          <header className="flex flex-col gap-1">
-                            <h2 className="font-heading text-lg font-semibold">
-                              Close till
-                            </h2>
-                            <p className="text-sm text-muted-foreground">
-                              Counted cash computes variance against expected.
-                              Not period close.
-                            </p>
-                          </header>
-                          <FieldGroup
-                            density="compact"
-                            layout="responsive-two-column"
-                          >
-                            <Field>
-                              <FieldLabel htmlFor="counted">
-                                Counted cash
-                              </FieldLabel>
-                              <Input
-                                id="counted"
-                                value={counted}
-                                disabled={
-                                  lifecycleLocked || closeConfirmationOpen
-                                }
-                                onChange={(event) => {
-                                  if (
-                                    !lifecycleGuarded() &&
-                                    !closeConfirmationRef.current
-                                  )
-                                    setCounted(event.target.value)
-                                }}
-                                inputMode="decimal"
-                                autoComplete="off"
-                              />
-                            </Field>
-                            <fieldset
-                              disabled={
-                                lifecycleLocked || closeConfirmationOpen
-                              }
-                            >
-                              <PeriodField
-                                id="close-period"
-                                value={closePeriod}
-                                onChange={(period) => {
-                                  if (
-                                    !lifecycleGuarded() &&
-                                    !closeConfirmationRef.current
-                                  )
-                                    setClosePeriod(period)
-                                }}
-                              />
-                            </fieldset>
-                          </FieldGroup>
-                          <PostingReview
-                            items={[
-                              {
-                                label: "Till",
-                                value: selectedSessionId ? (
-                                  <bdi dir="ltr">{selectedSessionId}</bdi>
-                                ) : (
-                                  "Choose an open till"
-                                ),
-                              },
-                              {
-                                label: "Counted",
-                                value: parseStaffMoney(
-                                  counted.trim() || "0.00"
-                                ) ? (
-                                  <MoneyText
-                                    value={parseStaffMoney(
-                                      counted.trim() || "0.00"
-                                    )!}
-                                  />
-                                ) : (
-                                  "—"
-                                ),
-                              },
-                              {
-                                label: "After closing",
-                                value:
-                                  "The final cash count and difference are saved.",
-                              },
-                            ]}
-                            warning={
-                              !closePeriod ||
-                              !parseStaffMoney(counted.trim() || "") ? (
-                                <p className="text-sm text-muted-foreground">
-                                  {!closePeriod
-                                    ? "Open period required before close. "
-                                    : null}
-                                  {!parseStaffMoney(counted.trim() || "")
-                                    ? "Valid counted cash required."
-                                    : null}
-                                </p>
-                              ) : undefined
-                            }
-                          />
-                          <AlertDialog
-                            open={closeConfirmationOpen}
-                            onOpenChange={(open) => {
-                              if (lifecycleGuarded()) return
-                              closeConfirmationRef.current = open
-                              setCloseConfirmationOpen(open)
-                            }}
-                          >
-                            <AlertDialogTrigger
-                              render={
-                                <Button
-                                  type="button"
-                                  variant="destructive"
-                                  disabled={
-                                    closePending ||
-                                    (!lifecycleLocked && !canClose)
-                                  }
-                                />
-                              }
-                            >
-                              Close till
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>
-                                  Close till{" "}
-                                  <bdi dir="ltr">{selectedSessionId}</bdi>?
-                                </AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  Counted cash locks the session with variance
-                                  against expected. Post a movement instead for
-                                  corrections.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <PostingReview
-                                items={[
-                                  {
-                                    label: "Till",
-                                    value: (
-                                      <bdi dir="ltr">{selectedSessionId}</bdi>
-                                    ),
-                                  },
-                                  {
-                                    label: "Counted",
-                                    value: (
-                                      <MoneyText
-                                        value={validCountedCash ?? "0.00"}
-                                      />
-                                    ),
-                                  },
-                                  {
-                                    label: "Period",
-                                    value: closePeriodName ?? (
-                                      <bdi dir="ltr">{closePeriod}</bdi>
-                                    ),
-                                  },
-                                ]}
-                              />
-                              {lifecycleError ? (
-                                <Alert variant="destructive">
-                                  <AlertTitle>
-                                    {lifecycleLocked
-                                      ? "Till outcome unknown"
-                                      : "Till action rejected"}
-                                  </AlertTitle>
-                                  <AlertDescription>
-                                    {lifecycleError}
-                                    {lifecycleLocked
-                                      ? " Original till, amount, period and key are locked. Retry only the identical cash action, even if the till list changes."
-                                      : " Cancel to review the retained details before trying again."}
-                                  </AlertDescription>
-                                </Alert>
-                              ) : null}
-                              <AlertDialogFooter>
-                                <AlertDialogCancel disabled={lifecycleLocked}>
-                                  Cancel
-                                </AlertDialogCancel>
-                                <AlertDialogAction
-                                  variant="destructive"
-                                  disabled={
-                                    closePending ||
-                                    (!lifecycleLocked && !canClose)
-                                  }
-                                  onClick={() => void postTillCommand("close")}
-                                >
-                                  {closePending ? (
-                                    <>
-                                      <Spinner data-icon="inline-start" />
-                                      Closing…
-                                    </>
-                                  ) : (
-                                    "Close till"
-                                  )}
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
-                        </section>
+                        <CloseTillFlow
+                          counted={counted}
+                          onCountedChange={(value) => {
+                            if (
+                              !lifecycleGuarded() &&
+                              !closeConfirmationRef.current
+                            )
+                              setCounted(value)
+                          }}
+                          noteCounts={noteCounts}
+                          onNoteCountsChange={(next) => {
+                            if (
+                              lifecycleGuarded() ||
+                              closeConfirmationRef.current
+                            )
+                              return
+                            setNoteCounts(next)
+                            const total = noteTotal(next)
+                            if (total) setCounted(total)
+                          }}
+                          closePeriod={closePeriod}
+                          onClosePeriodChange={(period) => {
+                            if (
+                              !lifecycleGuarded() &&
+                              !closeConfirmationRef.current
+                            )
+                              setClosePeriod(period)
+                          }}
+                          closeStep={closeStep}
+                          onCloseStepChange={(step) => {
+                            closeConfirmationRef.current = step === 2
+                            setCloseStep(step)
+                          }}
+                          closePeriodName={closePeriodName}
+                          reconciliation={reconciliation.data}
+                          expectedCash={expectedCash}
+                          countedCash={validCountedCash}
+                          difference={countedDifference}
+                          countedValid={countedValid}
+                          reviewReady={reviewReady}
+                          reviewHint={reviewHint}
+                          canClose={canClose}
+                          closePending={closePending}
+                          lifecycleLocked={lifecycleLocked}
+                          lifecycleError={
+                            confirmingClose ? lifecycleError : null
+                          }
+                          showExpectedRetry={
+                            selectedSessionVerified &&
+                            !reconciliation.isPending &&
+                            !reconciliation.data
+                          }
+                          onClose={() => void postTillCommand("close")}
+                          onRetryExpected={() => void reconciliation.refetch()}
+                        />
                       )
                     ) : null}
                   </div>
@@ -2482,6 +2485,9 @@ function MoneyActionSurface({
   description,
   pending,
   dirty,
+  discardOpen = false,
+  onKeepEditing,
+  onConfirmDiscard,
   onClose,
   onDiscard,
   onGuardChange,
@@ -2494,13 +2500,50 @@ function MoneyActionSurface({
   description: string
   pending: boolean
   dirty: boolean
+  discardOpen?: boolean
+  onKeepEditing?: () => void
+  onConfirmDiscard?: () => void
   onClose: () => void
   onDiscard: () => void
   onGuardChange: (guarded: boolean) => void
   moneyTask?: (MoneyFormProps & { hostKey: string }) | null
   children: import("react").ReactNode
 }) {
-  if (!sheet) return children
+  const discardDialog = (
+    <AlertDialog
+      open={discardOpen}
+      onOpenChange={(next) => {
+        if (!next) onKeepEditing?.()
+      }}
+    >
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Your unsaved changes will be cleared.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel autoFocus>Keep editing</AlertDialogCancel>
+          <AlertDialogAction
+            type="button"
+            variant="outline"
+            onClick={onConfirmDiscard}
+          >
+            Discard
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+  if (!sheet) {
+    return (
+      <>
+        {children}
+        {discardDialog}
+      </>
+    )
+  }
   const sheetNode = (
     <FormSheet
       stepFooter={stepFooter}
