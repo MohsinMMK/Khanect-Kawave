@@ -21,7 +21,18 @@ import {
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField } from "@/components/search-field"
 import { PartyImportSheet } from "./party-import-sheet"
-import { useMemo, useRef, useState, useSyncExternalStore } from "react"
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import {
   ArrowRight01Icon,
   ArrowLeft01Icon,
@@ -107,6 +118,10 @@ import type { CustomerGroup, Party, PartyStatementLine } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 import { CustomerGroupsSheet } from "./customer-groups-sheet"
+import {
+  buildCreatePartyPayload,
+  buildUpdatePartyPayload,
+} from "./party-request"
 import { PartyActivity } from "./party-activity"
 import { PartyArchiveDialog } from "./party-archive-dialog"
 import { matchesPartySearch, tokenizeSearch } from "./party-search"
@@ -1178,7 +1193,12 @@ export function PartiesListPage() {
             ) : null}
           </RecordPanel>
         ) : (
-          <Empty className="min-h-64">
+          <Empty
+            className="min-h-64"
+            kind={
+              (parties.data ?? []).length === 0 ? "nothing-yet" : "no-results"
+            }
+          >
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <HugeiconsIcon icon={UserGroupIcon} aria-hidden="true" />
@@ -1272,6 +1292,10 @@ function PartyCreateSheet({
   const businessAction = useBusinessAction()
 
   const [error, setError] = useState<string | null>(null)
+  const [createdParty, setCreatedParty] = useState<{
+    id: string
+    name: string
+  } | null>(null)
   const [customerGroupId, setCustomerGroupId] = useState("")
   const [customerTerms, setCustomerTerms] = useState("")
   const [supplierTerms, setSupplierTerms] = useState("")
@@ -1279,11 +1303,39 @@ function PartyCreateSheet({
   const [email, setEmail] = useState("")
   const [notes, setNotes] = useState("")
   const nameInputRef = useRef<HTMLInputElement>(null)
+  const savedHeadingRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!createdParty) return
+    const timer = window.setTimeout(() => savedHeadingRef.current?.focus(), 0)
+    return () => window.clearTimeout(timer)
+  }, [createdParty])
   const [entityType, setEntityType] = useState<PartyEntityType>("person")
   const [commercialProfile, setCommercialProfile] = useState(emptyPartyProfile)
   const commercialErrors = partyProfileErrors(commercialProfile)
   const parsedCustomerTerms = parseTermsDays(customerTerms)
   const parsedSupplierTerms = parseTermsDays(supplierTerms)
+  // Contact, group, pricing and terms live behind "More details": collapsed
+  // until one holds a value or an error names it.
+  const detailsHaveValue =
+    phone.trim() !== "" ||
+    email.trim() !== "" ||
+    notes.trim() !== "" ||
+    customerGroupId !== "" ||
+    customerTerms.trim() !== "" ||
+    supplierTerms.trim() !== "" ||
+    Object.values(commercialProfile).some((value) => value.trim() !== "")
+  const detailsHaveError =
+    !parsedCustomerTerms.valid ||
+    !parsedSupplierTerms.valid ||
+    Object.keys(commercialErrors).length > 0
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const detailsExpanded = detailsOpen || detailsHaveValue || detailsHaveError
+  const detailsNeedLatch = detailsHaveValue || detailsHaveError
+  /* oxlint-disable react/set-state-in-effect -- latch More details open once a value or error reveals it */
+  useEffect(() => {
+    if (detailsNeedLatch) setDetailsOpen(true)
+  }, [detailsNeedLatch])
+  /* oxlint-enable react/set-state-in-effect */
   const form = useForm({
     defaultValues: {
       display_name: "",
@@ -1295,39 +1347,43 @@ function PartyCreateSheet({
       if (Object.keys(commercialErrors).length) return
       try {
         const created = await businessAction(() =>
-          createParty({
-            display_name: value.display_name.trim(),
-            entity_type: entityType,
-            is_customer: value.is_customer,
-            is_supplier: value.is_supplier,
-            phone: phone.trim(),
-            email: email.trim(),
-            notes: notes.trim(),
-            source_context: "directory",
-            ...partyProfilePatch(commercialProfile),
-            ...(books
-              ? {
-                  customer_group_id:
-                    value.is_customer && customerGroupId
-                      ? customerGroupId
-                      : null,
-                  customer_payment_terms_days: value.is_customer
-                    ? parsedCustomerTerms.value
-                    : null,
-                  supplier_payment_terms_days: value.is_supplier
-                    ? parsedSupplierTerms.value
-                    : null,
-                }
-              : {}),
-          })
+          createParty(
+            buildCreatePartyPayload({
+              displayName: value.display_name,
+              entityType,
+              isCustomer: value.is_customer,
+              isSupplier: value.is_supplier,
+              phone,
+              email,
+              notes,
+              profile: commercialProfile,
+              books,
+              customerGroupId,
+              customerTermsDays: parsedCustomerTerms.value,
+              supplierTermsDays: parsedSupplierTerms.value,
+            })
+          )
         )
-        toast.success("Party saved")
-        await onCreated(created.id)
+        setCreatedParty({ id: created.id, name: value.display_name.trim() })
       } catch (err) {
         setError(errorMessage(err))
       }
     },
   })
+
+  function addAnother() {
+    form.reset()
+    setEntityType("person")
+    setCommercialProfile(emptyPartyProfile)
+    setCustomerGroupId("")
+    setCustomerTerms("")
+    setSupplierTerms("")
+    setPhone("")
+    setEmail("")
+    setNotes("")
+    setError(null)
+    setCreatedParty(null)
+  }
 
   return (
     <FormSheet
@@ -1350,30 +1406,32 @@ function PartyCreateSheet({
       }
       pending={form.state.isSubmitting}
       footer={
-        <form.Subscribe
-          selector={(state) =>
-            [
-              state.values.is_customer,
-              state.values.is_supplier,
-              state.isSubmitting,
-            ] as const
-          }
-        >
-          {([isCustomer, isSupplier, isSubmitting]) => (
-            <Button
-              type="submit"
-              disabled={
-                isSubmitting ||
-                (!isCustomer && !isSupplier) ||
-                !parsedCustomerTerms.valid ||
-                !parsedSupplierTerms.valid ||
-                Object.keys(commercialErrors).length > 0
-              }
-            >
-              {isSubmitting ? "Saving…" : "Save party"}
-            </Button>
-          )}
-        </form.Subscribe>
+        createdParty ? null : (
+          <form.Subscribe
+            selector={(state) =>
+              [
+                state.values.is_customer,
+                state.values.is_supplier,
+                state.isSubmitting,
+              ] as const
+            }
+          >
+            {([isCustomer, isSupplier, isSubmitting]) => (
+              <Button
+                type="submit"
+                disabled={
+                  isSubmitting ||
+                  (!isCustomer && !isSupplier) ||
+                  !parsedCustomerTerms.valid ||
+                  !parsedSupplierTerms.valid ||
+                  Object.keys(commercialErrors).length > 0
+                }
+              >
+                {isSubmitting ? "Saving…" : "Save party"}
+              </Button>
+            )}
+          </form.Subscribe>
+        )
       }
       form={{
         onSubmit: (event) => {
@@ -1382,200 +1440,258 @@ function PartyCreateSheet({
         },
       }}
     >
-      <FieldGroup density="comfortable">
-        <PartyEntityFields
-          idPrefix="party"
-          value={entityType}
-          onChange={setEntityType}
-          disabled={form.state.isSubmitting}
-        />
-        <form.Field
-          name="display_name"
-          validators={{
-            onSubmit: ({ value }) =>
-              requiredTrimmed(value, partyNameLabel(entityType)),
-          }}
+      {createdParty ? (
+        <section
+          aria-labelledby="party-saved-title"
+          className="flex flex-col gap-4"
         >
-          {(field) => (
-            <Field
-              data-invalid={field.state.meta.errors.length > 0 || undefined}
+          <div>
+            <h2
+              id="party-saved-title"
+              ref={savedHeadingRef}
+              tabIndex={-1}
+              className="font-heading text-lg font-semibold outline-none"
             >
-              <FieldLabel htmlFor="party-name">
-                {partyNameLabel(entityType)}
-              </FieldLabel>
-              <Input
-                ref={nameInputRef}
-                id="party-name"
-                aria-invalid={field.state.meta.errors.length > 0}
-                value={field.state.value}
-                onChange={(event) => field.handleChange(event.target.value)}
-              />
-              <FieldError errors={toFieldErrors(field.state.meta.errors)} />
-            </Field>
-          )}
-        </form.Field>
-        <FieldSet aria-describedby="party-role-error" density="compact">
-          <FieldLegend variant="label">Roles</FieldLegend>
-          <form.Field name="is_customer">
-            {(field) => (
-              <Field orientation="horizontal">
-                <Checkbox
-                  id="party-customer"
-                  checked={field.state.value}
-                  onCheckedChange={(checked) =>
-                    field.handleChange(checked === true)
-                  }
-                />
-                <FieldLabel htmlFor="party-customer">Customer</FieldLabel>
-              </Field>
-            )}
-          </form.Field>
-          <form.Field name="is_supplier">
-            {(field) => (
-              <Field orientation="horizontal">
-                <Checkbox
-                  id="party-supplier"
-                  checked={field.state.value}
-                  onCheckedChange={(checked) =>
-                    field.handleChange(checked === true)
-                  }
-                />
-                <FieldLabel htmlFor="party-supplier">Supplier</FieldLabel>
-              </Field>
-            )}
-          </form.Field>
-          <form.Subscribe
-            selector={(state) =>
-              [state.values.is_customer, state.values.is_supplier] as const
-            }
-          >
-            {([isCustomer, isSupplier]) =>
-              !isCustomer && !isSupplier ? (
-                <p
-                  id="party-role-error"
-                  role="alert"
-                  className="text-sm text-destructive"
-                >
-                  Choose Customer, Supplier, or both.
-                </p>
-              ) : null
-            }
-          </form.Subscribe>
-        </FieldSet>
-        <PartyProfileFields
-          entityType={entityType}
-          disabled={form.state.isSubmitting}
-          idPrefix="party-profile"
-          value={commercialProfile}
-          onChange={setCommercialProfile}
-        />
-        <FieldSet density="form">
-          <FieldLegend variant="label">Contact</FieldLegend>
-          <Field>
-            <FieldLabel htmlFor="party-phone">Phone</FieldLabel>
-            <Input
-              id="party-phone"
-              type="tel"
-              autoComplete="tel"
-              value={phone}
-              maxLength={32}
-              onChange={(event) => setPhone(event.target.value)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="party-email">Email</FieldLabel>
-            <Input
-              id="party-email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              maxLength={254}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </Field>
-        </FieldSet>
-        <Field>
-          <FieldLabel htmlFor="party-notes">Internal note</FieldLabel>
-          <Textarea
-            id="party-notes"
-            value={notes}
-            maxLength={2000}
-            onChange={(event) => setNotes(event.target.value)}
+              {createdParty.name} saved
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              The party is now available in pickers across sales, purchasing and
+              documents.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              onClick={() => void onCreated(createdParty.id)}
+            >
+              View party
+            </Button>
+            <Button type="button" variant="outline" onClick={addAnother}>
+              Add another
+            </Button>
+          </div>
+        </section>
+      ) : (
+        <FieldGroup density="comfortable">
+          <PartyEntityFields
+            idPrefix="party"
+            value={entityType}
+            onChange={setEntityType}
+            disabled={form.state.isSubmitting}
           />
-        </Field>
-        {books ? (
-          <FieldSet density="form">
-            <FieldLegend variant="label">Pricing and payment terms</FieldLegend>
-            <form.Subscribe selector={(state) => state.values.is_customer}>
-              {(isCustomer) =>
-                isCustomer ? (
-                  <>
-                    <Field>
-                      <FieldLabel htmlFor="party-customer-group">
-                        Customer group
-                      </FieldLabel>
-                      <AppSelect
-                        id="party-customer-group"
-                        value={customerGroupId}
-                        onChange={setCustomerGroupId}
-                        placeholder="Default or base price"
-                        clearLabel="Default or base price"
-                        options={customerGroups
-                          .filter((group) => group.is_active)
-                          .map((group) => ({
-                            value: group.id,
-                            label: group.name,
-                          }))}
-                      />
-                    </Field>
-                    <Field
-                      data-invalid={!parsedCustomerTerms.valid || undefined}
-                    >
-                      <FieldLabel htmlFor="party-customer-terms">
-                        Customer terms override (days)
-                      </FieldLabel>
-                      <Input
-                        id="party-customer-terms"
-                        value={customerTerms}
-                        onChange={(event) =>
-                          setCustomerTerms(event.target.value)
-                        }
-                        inputMode="numeric"
-                        placeholder="Inherit group"
-                        aria-invalid={!parsedCustomerTerms.valid}
-                      />
-                    </Field>
-                  </>
-                ) : null
+          <form.Field
+            name="display_name"
+            validators={{
+              onSubmit: ({ value }) =>
+                requiredTrimmed(value, partyNameLabel(entityType)),
+            }}
+          >
+            {(field) => (
+              <Field
+                data-invalid={field.state.meta.errors.length > 0 || undefined}
+              >
+                <FieldLabel htmlFor="party-name">
+                  {partyNameLabel(entityType)}
+                </FieldLabel>
+                <Input
+                  ref={nameInputRef}
+                  id="party-name"
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  value={field.state.value}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                />
+                <FieldError errors={toFieldErrors(field.state.meta.errors)} />
+              </Field>
+            )}
+          </form.Field>
+          <FieldSet aria-describedby="party-role-error" density="compact">
+            <FieldLegend variant="label">Roles</FieldLegend>
+            <form.Field name="is_customer">
+              {(field) => (
+                <Field orientation="horizontal">
+                  <Checkbox
+                    id="party-customer"
+                    checked={field.state.value}
+                    onCheckedChange={(checked) =>
+                      field.handleChange(checked === true)
+                    }
+                  />
+                  <FieldLabel htmlFor="party-customer">Customer</FieldLabel>
+                </Field>
+              )}
+            </form.Field>
+            <form.Field name="is_supplier">
+              {(field) => (
+                <Field orientation="horizontal">
+                  <Checkbox
+                    id="party-supplier"
+                    checked={field.state.value}
+                    onCheckedChange={(checked) =>
+                      field.handleChange(checked === true)
+                    }
+                  />
+                  <FieldLabel htmlFor="party-supplier">Supplier</FieldLabel>
+                </Field>
+              )}
+            </form.Field>
+            <form.Subscribe
+              selector={(state) =>
+                [state.values.is_customer, state.values.is_supplier] as const
               }
-            </form.Subscribe>
-            <form.Subscribe selector={(state) => state.values.is_supplier}>
-              {(isSupplier) =>
-                isSupplier ? (
-                  <Field data-invalid={!parsedSupplierTerms.valid || undefined}>
-                    <FieldLabel htmlFor="party-supplier-terms">
-                      Supplier payment terms (days)
-                    </FieldLabel>
-                    <Input
-                      id="party-supplier-terms"
-                      value={supplierTerms}
-                      onChange={(event) => setSupplierTerms(event.target.value)}
-                      inputMode="numeric"
-                      placeholder="Due immediately"
-                      aria-invalid={!parsedSupplierTerms.valid}
-                    />
-                  </Field>
+            >
+              {([isCustomer, isSupplier]) =>
+                !isCustomer && !isSupplier ? (
+                  <p
+                    id="party-role-error"
+                    role="alert"
+                    className="text-sm text-destructive"
+                  >
+                    Choose Customer, Supplier, or both.
+                  </p>
                 ) : null
               }
             </form.Subscribe>
           </FieldSet>
-        ) : null}
-        {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
-      </FieldGroup>
+          <Collapsible open={detailsExpanded} onOpenChange={setDetailsOpen}>
+            <CollapsibleTrigger
+              render={<Button type="button" variant="ghost" size="sm" />}
+            >
+              More details
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <FieldGroup density="comfortable">
+                <PartyProfileFields
+                  entityType={entityType}
+                  disabled={form.state.isSubmitting}
+                  idPrefix="party-profile"
+                  value={commercialProfile}
+                  onChange={setCommercialProfile}
+                />
+                <FieldSet density="form">
+                  <FieldLegend variant="label">Contact</FieldLegend>
+                  <Field>
+                    <FieldLabel htmlFor="party-phone">Phone</FieldLabel>
+                    <Input
+                      id="party-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      value={phone}
+                      maxLength={32}
+                      onChange={(event) => setPhone(event.target.value)}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="party-email">Email</FieldLabel>
+                    <Input
+                      id="party-email"
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      maxLength={254}
+                      onChange={(event) => setEmail(event.target.value)}
+                    />
+                  </Field>
+                </FieldSet>
+                <Field>
+                  <FieldLabel htmlFor="party-notes">Internal note</FieldLabel>
+                  <Textarea
+                    id="party-notes"
+                    value={notes}
+                    maxLength={2000}
+                    onChange={(event) => setNotes(event.target.value)}
+                  />
+                </Field>
+                {books ? (
+                  <FieldSet density="form">
+                    <FieldLegend variant="label">
+                      Pricing and payment terms
+                    </FieldLegend>
+                    <form.Subscribe
+                      selector={(state) => state.values.is_customer}
+                    >
+                      {(isCustomer) =>
+                        isCustomer ? (
+                          <>
+                            <Field>
+                              <FieldLabel htmlFor="party-customer-group">
+                                Customer group
+                              </FieldLabel>
+                              <AppSelect
+                                id="party-customer-group"
+                                value={customerGroupId}
+                                onChange={setCustomerGroupId}
+                                placeholder="Default or base price"
+                                clearLabel="Default or base price"
+                                options={customerGroups
+                                  .filter((group) => group.is_active)
+                                  .map((group) => ({
+                                    value: group.id,
+                                    label: group.name,
+                                  }))}
+                              />
+                            </Field>
+                            <Field
+                              data-invalid={
+                                !parsedCustomerTerms.valid || undefined
+                              }
+                            >
+                              <FieldLabel htmlFor="party-customer-terms">
+                                Customer terms override (days)
+                              </FieldLabel>
+                              <Input
+                                id="party-customer-terms"
+                                value={customerTerms}
+                                onChange={(event) =>
+                                  setCustomerTerms(event.target.value)
+                                }
+                                inputMode="numeric"
+                                placeholder="Inherit group"
+                                aria-invalid={!parsedCustomerTerms.valid}
+                              />
+                            </Field>
+                          </>
+                        ) : null
+                      }
+                    </form.Subscribe>
+                    <form.Subscribe
+                      selector={(state) => state.values.is_supplier}
+                    >
+                      {(isSupplier) =>
+                        isSupplier ? (
+                          <Field
+                            data-invalid={
+                              !parsedSupplierTerms.valid || undefined
+                            }
+                          >
+                            <FieldLabel htmlFor="party-supplier-terms">
+                              Supplier payment terms (days)
+                            </FieldLabel>
+                            <Input
+                              id="party-supplier-terms"
+                              value={supplierTerms}
+                              onChange={(event) =>
+                                setSupplierTerms(event.target.value)
+                              }
+                              inputMode="numeric"
+                              placeholder="Due immediately"
+                              aria-invalid={!parsedSupplierTerms.valid}
+                            />
+                          </Field>
+                        ) : null
+                      }
+                    </form.Subscribe>
+                  </FieldSet>
+                ) : null}
+              </FieldGroup>
+            </CollapsibleContent>
+          </Collapsible>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+        </FieldGroup>
+      )}
     </FormSheet>
   )
 }
@@ -1668,33 +1784,53 @@ function PartyEditSheet({
   )
   const parsedCustomerTerms = parseTermsDays(customerTerms)
   const parsedSupplierTerms = parseTermsDays(supplierTerms)
+  const savedProfile = partyProfile(party)
+  const savedEntityType = partyEntityType(party)
+  // Contact, group, pricing and terms live behind "More details": collapsed
+  // until one holds a value or an error names it.
+  const editDetailsHaveValue =
+    phone.trim() !== "" ||
+    email.trim() !== "" ||
+    notes.trim() !== "" ||
+    customerGroupId !== "" ||
+    customerTerms.trim() !== "" ||
+    supplierTerms.trim() !== "" ||
+    Object.values(commercialProfile).some((value) => value.trim() !== "")
+  const editDetailsHaveError =
+    !parsedCustomerTerms.valid ||
+    !parsedSupplierTerms.valid ||
+    Object.keys(commercialErrors).length > 0
+  const [editDetailsOpen, setEditDetailsOpen] = useState(false)
+  const editDetailsExpanded =
+    editDetailsOpen || editDetailsHaveValue || editDetailsHaveError
+  const editDetailsNeedLatch = editDetailsHaveValue || editDetailsHaveError
+  /* oxlint-disable react/set-state-in-effect -- latch More details open once a value or error reveals it */
+  useEffect(() => {
+    if (editDetailsNeedLatch) setEditDetailsOpen(true)
+  }, [editDetailsNeedLatch])
+  /* oxlint-enable react/set-state-in-effect */
 
   const save = useMutation({
     mutationFn: () =>
-      updateParty(party.id, {
-        display_name: name.trim(),
-        ...(entityType !== partyEntityType(party)
-          ? { entity_type: entityType }
-          : {}),
-        is_customer: isCustomer,
-        is_supplier: isSupplier,
-        notes,
-        phone: phone.trim(),
-        email: email.trim(),
-        ...partyProfilePatch(commercialProfile, partyProfile(party)),
-        ...(books
-          ? {
-              customer_group_id:
-                isCustomer && customerGroupId ? customerGroupId : null,
-              customer_payment_terms_days: isCustomer
-                ? parsedCustomerTerms.value
-                : null,
-              supplier_payment_terms_days: isSupplier
-                ? parsedSupplierTerms.value
-                : null,
-            }
-          : {}),
-      }),
+      updateParty(
+        party.id,
+        buildUpdatePartyPayload({
+          displayName: name,
+          entityType,
+          isCustomer,
+          isSupplier,
+          phone,
+          email,
+          notes,
+          profile: commercialProfile,
+          books,
+          customerGroupId,
+          customerTermsDays: parsedCustomerTerms.value,
+          supplierTermsDays: parsedSupplierTerms.value,
+          baselineEntityType: savedEntityType,
+          baselineProfile: savedProfile,
+        })
+      ),
     onSuccess: async () => {
       toast.success("Party updated")
       await onSaved()
@@ -1795,102 +1931,126 @@ function PartyEditSheet({
             </p>
           ) : null}
         </FieldSet>
-        <PartyProfileFields
-          entityType={entityType}
-          disabled={save.isPending}
-          idPrefix="edit-profile"
-          value={commercialProfile}
-          onChange={setCommercialProfile}
-        />
-        <FieldSet density="form">
-          <FieldLegend variant="label">Contact</FieldLegend>
-          <Field>
-            <FieldLabel htmlFor="edit-phone">Phone</FieldLabel>
-            <Input
-              id="edit-phone"
-              type="tel"
-              autoComplete="tel"
-              value={phone}
-              maxLength={32}
-              onChange={(event) => setPhone(event.target.value)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="edit-email">Email</FieldLabel>
-            <Input
-              id="edit-email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              maxLength={254}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </Field>
-        </FieldSet>
-        {books ? (
-          <FieldSet density="form">
-            <FieldLegend variant="label">Pricing and payment terms</FieldLegend>
-            {isCustomer ? (
-              <>
+        <Collapsible
+          open={editDetailsExpanded}
+          onOpenChange={setEditDetailsOpen}
+        >
+          <CollapsibleTrigger
+            render={<Button type="button" variant="ghost" size="sm" />}
+          >
+            More details
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <FieldGroup density="comfortable">
+              <PartyProfileFields
+                entityType={entityType}
+                disabled={save.isPending}
+                idPrefix="edit-profile"
+                value={commercialProfile}
+                onChange={setCommercialProfile}
+              />
+              <FieldSet density="form">
+                <FieldLegend variant="label">Contact</FieldLegend>
                 <Field>
-                  <FieldLabel htmlFor="edit-customer-group">
-                    Customer group
-                  </FieldLabel>
-                  <AppSelect
-                    id="edit-customer-group"
-                    value={customerGroupId}
-                    onChange={setCustomerGroupId}
-                    placeholder="Default or base price"
-                    clearLabel="Default or base price"
-                    options={customerGroups
-                      .filter((group) => group.is_active)
-                      .map((group) => ({
-                        value: group.id,
-                        label: group.name,
-                      }))}
-                  />
-                </Field>
-                <Field data-invalid={!parsedCustomerTerms.valid || undefined}>
-                  <FieldLabel htmlFor="edit-customer-terms">
-                    Customer terms override (days)
-                  </FieldLabel>
+                  <FieldLabel htmlFor="edit-phone">Phone</FieldLabel>
                   <Input
-                    id="edit-customer-terms"
-                    value={customerTerms}
-                    onChange={(event) => setCustomerTerms(event.target.value)}
-                    inputMode="numeric"
-                    placeholder="Inherit group"
-                    aria-invalid={!parsedCustomerTerms.valid}
+                    id="edit-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    value={phone}
+                    maxLength={32}
+                    onChange={(event) => setPhone(event.target.value)}
                   />
                 </Field>
-              </>
-            ) : null}
-            {isSupplier ? (
-              <Field data-invalid={!parsedSupplierTerms.valid || undefined}>
-                <FieldLabel htmlFor="edit-supplier-terms">
-                  Supplier payment terms (days)
-                </FieldLabel>
-                <Input
-                  id="edit-supplier-terms"
-                  value={supplierTerms}
-                  onChange={(event) => setSupplierTerms(event.target.value)}
-                  inputMode="numeric"
-                  placeholder="Due immediately"
-                  aria-invalid={!parsedSupplierTerms.valid}
+                <Field>
+                  <FieldLabel htmlFor="edit-email">Email</FieldLabel>
+                  <Input
+                    id="edit-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    maxLength={254}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </Field>
+              </FieldSet>
+              {books ? (
+                <FieldSet density="form">
+                  <FieldLegend variant="label">
+                    Pricing and payment terms
+                  </FieldLegend>
+                  {isCustomer ? (
+                    <>
+                      <Field>
+                        <FieldLabel htmlFor="edit-customer-group">
+                          Customer group
+                        </FieldLabel>
+                        <AppSelect
+                          id="edit-customer-group"
+                          value={customerGroupId}
+                          onChange={setCustomerGroupId}
+                          placeholder="Default or base price"
+                          clearLabel="Default or base price"
+                          options={customerGroups
+                            .filter((group) => group.is_active)
+                            .map((group) => ({
+                              value: group.id,
+                              label: group.name,
+                            }))}
+                        />
+                      </Field>
+                      <Field
+                        data-invalid={!parsedCustomerTerms.valid || undefined}
+                      >
+                        <FieldLabel htmlFor="edit-customer-terms">
+                          Customer terms override (days)
+                        </FieldLabel>
+                        <Input
+                          id="edit-customer-terms"
+                          value={customerTerms}
+                          onChange={(event) =>
+                            setCustomerTerms(event.target.value)
+                          }
+                          inputMode="numeric"
+                          placeholder="Inherit group"
+                          aria-invalid={!parsedCustomerTerms.valid}
+                        />
+                      </Field>
+                    </>
+                  ) : null}
+                  {isSupplier ? (
+                    <Field
+                      data-invalid={!parsedSupplierTerms.valid || undefined}
+                    >
+                      <FieldLabel htmlFor="edit-supplier-terms">
+                        Supplier payment terms (days)
+                      </FieldLabel>
+                      <Input
+                        id="edit-supplier-terms"
+                        value={supplierTerms}
+                        onChange={(event) =>
+                          setSupplierTerms(event.target.value)
+                        }
+                        inputMode="numeric"
+                        placeholder="Due immediately"
+                        aria-invalid={!parsedSupplierTerms.valid}
+                      />
+                    </Field>
+                  ) : null}
+                </FieldSet>
+              ) : null}
+              <Field>
+                <FieldLabel htmlFor="edit-notes">Notes</FieldLabel>
+                <Textarea
+                  id="edit-notes"
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
                 />
+                <FieldDescription>Internal staff notes only.</FieldDescription>
               </Field>
-            ) : null}
-          </FieldSet>
-        ) : null}
-        <Field>
-          <FieldLabel htmlFor="edit-notes">Notes</FieldLabel>
-          <Textarea
-            id="edit-notes"
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-          />
-          <FieldDescription>Internal staff notes only.</FieldDescription>
-        </Field>
+            </FieldGroup>
+          </CollapsibleContent>
+        </Collapsible>
         {save.error ? (
           <p role="alert" className="text-sm text-destructive">
             {errorMessage(save.error)}

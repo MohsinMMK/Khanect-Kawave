@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/drawer"
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -38,11 +39,13 @@ import { Input } from "@/components/ui/input"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { download } from "@/features/accounting/accounting-model"
 import {
+  fetchDevices,
   fetchInventoryLocations,
   fetchStockMovements,
   fetchStockMovementsCsv,
   fetchVariants,
 } from "@/lib/api"
+import { businessQueryKey } from "@/lib/session-runtime"
 import { useAuth } from "@/lib/auth"
 import { keys } from "@/lib/query-keys"
 import type {
@@ -220,23 +223,43 @@ function MovementRegister({
   rows,
   selectedId,
   onSelect,
+  filtered,
+  onClearFilters,
+  deviceLabel,
 }: {
   rows: StockMovement[]
   selectedId: string | null
   onSelect: (row: StockMovement) => void
+  filtered: boolean
+  onClearFilters: () => void
+  deviceLabel: (deviceId: string) => string
 }) {
   if (rows.length === 0) {
     return (
-      <Empty className="min-h-64">
+      <Empty
+        kind={filtered ? "no-results" : "nothing-yet"}
+        className="min-h-64"
+      >
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
           </EmptyMedia>
-          <EmptyTitle>No stock movements found</EmptyTitle>
+          <EmptyTitle>
+            {filtered ? "No matching movements" : "No stock movements yet"}
+          </EmptyTitle>
           <EmptyDescription>
-            Try clearing or widening the current filters.
+            {filtered
+              ? "Try another date range, location, type, variant, or device."
+              : "Posted sales, purchases, adjustments, and transfers appear here."}
           </EmptyDescription>
         </EmptyHeader>
+        {filtered ? (
+          <EmptyContent>
+            <Button type="button" variant="outline" onClick={onClearFilters}>
+              Clear filters
+            </Button>
+          </EmptyContent>
+        ) : null}
       </Empty>
     )
   }
@@ -306,7 +329,7 @@ function MovementRegister({
                     dir="auto"
                   >
                     {row.sku}
-                    {row.device_id ? ` · Device ${row.device_id}` : ""}
+                    {row.device_id ? ` · ${deviceLabel(row.device_id)}` : ""}
                   </p>
                 </div>
                 <p
@@ -419,6 +442,18 @@ export function StockMovementsWorkspace() {
     queryFn: () => fetchVariants(),
     enabled: user?.role !== "cashier",
   })
+  const devices = useQuery({
+    queryKey: businessQueryKey(["devices", "stock-movement-history"]),
+    queryFn: () => fetchDevices(),
+    enabled: user?.role !== "cashier",
+  })
+  // Rows name the device (never its raw id); unknown ids fall back to a
+  // plain serialized-device label.
+  const deviceLabel = (deviceId: string) =>
+    devices.data
+      ?.find((device) => device.id === deviceId)
+      ?.identifiers.map((identifier) => identifier.value)
+      .join(" · ") || "Serialized device"
   const requestFilters = { ...applied, cursor, limit: 50 }
   const movements = useQuery({
     queryKey: keys.stockMovements(requestFilters),
@@ -428,13 +463,14 @@ export function StockMovementsWorkspace() {
 
   if (user?.role === "cashier") {
     return (
-      <Alert>
-        <AlertTitle>Stock movement history is restricted</AlertTitle>
-        <AlertDescription>
-          Owner or accountant access is required because this view contains
-          inventory costs and values.
-        </AlertDescription>
-      </Alert>
+      <Empty kind="read-only" className="min-h-64">
+        <EmptyHeader>
+          <EmptyTitle>Stock movement history is restricted</EmptyTitle>
+          <EmptyDescription>
+            An owner or accountant can view inventory costs and values.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     )
   }
 
@@ -633,6 +669,9 @@ export function StockMovementsWorkspace() {
                 setSelectedMovementId(row.id)
                 if (!hasDetailPane) setDetailDrawerOpen(true)
               }}
+              filtered={activeFilterCount > 0}
+              onClearFilters={clearFilters}
+              deviceLabel={deviceLabel}
             />
             {rows.length > 0 ? (
               <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">

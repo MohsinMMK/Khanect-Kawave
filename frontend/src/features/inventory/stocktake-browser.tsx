@@ -403,7 +403,7 @@ export function StocktakeBrowser({
 }) {
   if (sessions.length === 0) {
     return (
-      <Empty className="min-h-64">
+      <Empty kind="nothing-yet" className="min-h-64">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />

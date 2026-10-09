@@ -402,7 +402,10 @@ export function PurchaseOrderBrowser({
       </div>
 
       {visibleOrders.length === 0 ? (
-        <Empty className="min-h-64">
+        <Empty
+          className="min-h-64"
+          kind={hasFilters ? "no-results" : "nothing-yet"}
+        >
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <HugeiconsIcon icon={ShoppingBag01Icon} aria-hidden="true" />

@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { toast } from "sonner"
@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { PurchasesWorkspace } from "./purchases-workspace"
-import type { DocumentListRow, Variant } from "@/lib/types"
+import type { AuthUser, DocumentListRow, Variant } from "@/lib/types"
 import { keys } from "@/lib/query-keys"
 
 // jsdom has no panel geometry; browser checks exercise the actual resize handle.
@@ -30,9 +30,13 @@ vi.mock("@/components/ui/resizable", () => ({
   ResizableHandle: () => <div />,
 }))
 
+const authMock = vi.hoisted(() => ({
+  user: { id: "u1", username: "books", role: "accountant" } as AuthUser,
+}))
+
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
-    user: { id: "u1", username: "books", role: "accountant" },
+    user: authMock.user,
     isLoading: false,
     isError: false,
     login: vi.fn(),
@@ -49,6 +53,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  authMock.user = { id: "u1", username: "books", role: "accountant" }
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
     value: originalViewportWidth,
@@ -301,7 +306,10 @@ describe("PurchasesWorkspace", () => {
       await user.click(
         await screen.findByRole("option", { name: "Device supplier" })
       )
-      await user.click(screen.getByRole("combobox", { name: "Device variant" }))
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.click(
+        await screen.findByRole("combobox", { name: "Device variant" })
+      )
       await user.click(
         await screen.findByRole("option", { name: "PHONE-A Original phone" })
       )
@@ -319,7 +327,7 @@ describe("PurchasesWorkspace", () => {
         screen.getByLabelText("Serial manufacturer scope"),
         "Original maker"
       )
-      await user.click(screen.getByRole("button", { name: "refurbished" }))
+      await user.click(screen.getByRole("button", { name: "Refurbished" }))
       async function refreshVariants(nextVariants: Variant[]) {
         const dataUpdateCount =
           queryClient.getQueryState(keys.variants)?.dataUpdateCount ?? 0
@@ -438,6 +446,9 @@ describe("PurchasesWorkspace", () => {
       expect(requests.filter((request) => request.method !== "GET")).toEqual([
         { url: "/api/purchases", method: "POST" },
       ])
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { name: /posted$/ })).toHaveFocus()
+      )
     }
   )
 
@@ -505,7 +516,10 @@ describe("PurchasesWorkspace", () => {
     await user.click(
       await screen.findByRole("option", { name: "Device supplier" })
     )
-    await user.click(screen.getByRole("combobox", { name: "Device variant" }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(
+      await screen.findByRole("combobox", { name: "Device variant" })
+    )
     await user.click(
       await screen.findByRole("option", { name: "PHONE-1 Phone" })
     )
@@ -1198,6 +1212,27 @@ describe("PurchasesWorkspace", () => {
           return json(foundationDateReadiness("2026-01-15"))
         const url = input
         if (url.endsWith("/api/auth/me")) return json({})
+        if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "per1",
+              name: "January",
+              status: "open",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+            },
+          ])
+        if (url.endsWith("/api/parties"))
+          return json([
+            {
+              id: "supplier-1",
+              display_name: "Gulf Mobile Trading",
+              is_supplier: true,
+              is_customer: false,
+              is_active: true,
+              notes: "",
+            },
+          ])
         return json([])
       })
     )
@@ -1211,10 +1246,18 @@ describe("PurchasesWorkspace", () => {
       screen.getByRole("heading", { level: 1, name: "New purchase" })
     ).toBeInTheDocument()
     await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { name: "Source and items" })
-      ).toHaveFocus()
+      expect(screen.getByRole("heading", { name: "Source" })).toHaveFocus()
     )
+    expect(
+      screen.queryByRole("textbox", { name: "Unit cost" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    await user.click(screen.getByRole("combobox", { name: "Supplier" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Gulf Mobile Trading" })
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
     const unitCosts = screen.getAllByRole("textbox", { name: "Unit cost" })
     await user.type(unitCosts[0], "123.45")
     await user.click(screen.getByRole("button", { name: "Back to purchases" }))
@@ -1223,6 +1266,93 @@ describe("PurchasesWorkspace", () => {
     expect(
       screen.getAllByRole("textbox", { name: "Unit cost" })[0]
     ).toHaveValue("123.45")
+  })
+
+  it("blocks the Source step while the transaction date is invalid", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json({
+            ...foundationDateReadiness("2026-01-15"),
+            can_post_historical: true,
+            historical_posting_enabled: true,
+          })
+        const url = input
+        if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "per1",
+              name: "January",
+              status: "open",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+            },
+          ])
+        if (url.endsWith("/api/parties"))
+          return json([
+            {
+              id: "supplier-1",
+              display_name: "Gulf Mobile Trading",
+              is_supplier: true,
+              is_customer: false,
+              is_active: true,
+              notes: "",
+            },
+          ])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+
+    await user.click(
+      await screen.findByRole("button", { name: "New purchase" })
+    )
+    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    await user.click(screen.getByRole("combobox", { name: "Supplier" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Gulf Mobile Trading" })
+    )
+    // Period and party are chosen and today is the valid default date.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    )
+    // A future date fails date validity, so Source blocks here instead of
+    // deferring the failure to the Payment step.
+    fireEvent.change(screen.getByLabelText("Transaction date"), {
+      target: { value: "2026-03-01" },
+    })
+    expect(
+      await screen.findByText("The transaction date cannot be in the future.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText("Transaction date"), {
+      target: { value: "" },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    )
+  })
+
+  it("shows cashiers a read-only gate without calling the API", async () => {
+    authMock.user = { id: "cashier-1", username: "till", role: "cashier" }
+    const requests: string[] = []
+    renderPurchases({
+      fetchImpl: async (url) => {
+        requests.push(url)
+        return json([])
+      },
+    })
+
+    expect(
+      await screen.findByText("Purchases are restricted")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("An owner or accountant can purchase or buy back stock.")
+    ).toBeInTheDocument()
+    expect(requests).toHaveLength(0)
   })
 
   it("offers a pack transaction unit and previews exact stock before adding", async () => {
@@ -1297,6 +1427,7 @@ describe("PurchasesWorkspace", () => {
             {
               id: "per1",
               name: "January",
+              status: "open",
               starts_on: "2026-01-01",
               ends_on: "2026-01-31",
             },
@@ -1322,6 +1453,13 @@ describe("PurchasesWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "New purchase" })
     )
+    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    await user.click(screen.getByRole("combobox", { name: "Supplier" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Gulf Mobile Trading" })
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(screen.getByRole("tab", { name: "Accessory" }))
     expect(screen.getByRole("tab", { name: "Accessory" })).toHaveAttribute(
       "aria-selected",
