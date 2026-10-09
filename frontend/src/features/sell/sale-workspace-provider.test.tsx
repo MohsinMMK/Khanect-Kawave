@@ -188,6 +188,9 @@ async function startService(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Continue to payment" }))
   await user.click(screen.getByRole("combobox", { name: "Period" }))
   await user.click(await screen.findByRole("option", { name: "September" }))
+  await user.click(screen.getByRole("combobox", { name: "Payment method" }))
+  await user.click(await screen.findByRole("option", { name: "Bank transfer" }))
+  await user.clear(screen.getByLabelText("Bank transfer QAR"))
   await user.type(screen.getByLabelText("Bank transfer QAR"), "50")
 }
 
@@ -415,7 +418,7 @@ describe("global sale workspace", () => {
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
     holdPost = null
-    await user.click(screen.getByRole("button", { name: "Retry same sale" }))
+    await user.click(screen.getByRole("button", { name: "Retry this sale" }))
     await screen.findByRole("heading", { name: "Sale posted" })
     expect(postedKeys).toHaveLength(2)
     expect(postedKeys[1]).toBe(postedKeys[0])

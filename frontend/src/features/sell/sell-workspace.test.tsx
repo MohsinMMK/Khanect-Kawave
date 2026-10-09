@@ -19,7 +19,7 @@ import {
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeAll, afterEach, describe, expect, it, vi } from "vite-plus/test"
-import { AuthProvider } from "@/lib/auth"
+import { AuthProvider, useAuth } from "@/lib/auth"
 import { previewPromotions } from "@/lib/api"
 import { KEYBOARD_WEDGE_STORAGE_KEY } from "@/lib/keyboard-wedge"
 import { businessQueryKey } from "@/lib/session-runtime"
@@ -98,7 +98,12 @@ function SaleTestHarness() {
   )
 }
 
-function renderSellWorkspace() {
+function AuthenticatedSaleOutlet({ role }: { role: "cashier" }) {
+  const { user, isLoading } = useAuth()
+  return !isLoading && user?.role === role ? <Outlet /> : null
+}
+
+function renderSellWorkspace(requiredRole?: "cashier") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -106,7 +111,11 @@ function renderSellWorkspace() {
     component: () => (
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <Outlet />
+          {requiredRole ? (
+            <AuthenticatedSaleOutlet role={requiredRole} />
+          ) : (
+            <Outlet />
+          )}
         </AuthProvider>
       </QueryClientProvider>
     ),
@@ -142,6 +151,24 @@ async function openCart(
       name: `Open cart, ${itemCount} ${itemLabel}`,
     })
   )
+}
+
+async function choosePaymentMethod(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string
+) {
+  await user.click(screen.getByRole("combobox", { name: "Payment method" }))
+  await user.click(await screen.findByRole("option", { name }))
+}
+
+async function removePaymentIfApplied(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string
+) {
+  const remove = screen.queryByRole("button", {
+    name: new RegExp(`^Remove ${name} payment`),
+  })
+  if (remove) await user.click(remove)
 }
 
 describe("sequential sale", () => {
@@ -339,12 +366,12 @@ describe("sequential sale", () => {
       screen.getByRole("button", { name: "Continue to payment" })
     ).toBeDisabled()
     const policyHelp = screen.getByRole("button", { name: "Sale policies" })
-    expect(screen.queryByText("Tax not configured")).not.toBeInTheDocument()
+    expect(screen.queryByText("Tax information")).not.toBeInTheDocument()
     await user.click(policyHelp)
-    expect(await screen.findByText("Tax not configured")).toBeInTheDocument()
+    expect(await screen.findByText("Tax information")).toBeInTheDocument()
     expect(screen.getByText(/No tax is currently applied/)).toBeInTheDocument()
     await user.keyboard("{Escape}")
-    expect(screen.queryByText("Tax not configured")).not.toBeInTheDocument()
+    expect(screen.queryByText("Tax information")).not.toBeInTheDocument()
     expect(policyHelp).toHaveFocus()
     expect(screen.getByLabelText("IMEI or serial")).toBeInTheDocument()
     expect(screen.queryByLabelText("Cash QAR")).not.toBeInTheDocument()
@@ -363,10 +390,16 @@ describe("sequential sale", () => {
     expect(screen.getByText("Amount due")).toBeInTheDocument()
     await user.click(screen.getByLabelText("Period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
+    await choosePaymentMethod(user, "Card terminal")
+    await removePaymentIfApplied(user, "Card terminal")
+    await user.clear(screen.getByLabelText("Card terminal QAR"))
     await user.type(screen.getByLabelText("Card terminal QAR"), "50")
     expect(
       screen.getByRole("button", { name: "Continue to review" })
     ).toBeDisabled()
+    await removePaymentIfApplied(user, "Card terminal")
+    await user.clear(screen.getByLabelText("Card terminal QAR"))
+    await choosePaymentMethod(user, "Card terminal")
     await user.clear(screen.getByLabelText("Card terminal QAR"))
     await user.type(screen.getByLabelText("Card terminal QAR"), "40")
     await user.type(screen.getByLabelText("Terminal reference"), "TERMINAL-1")
@@ -391,6 +424,7 @@ describe("sequential sale", () => {
       screen.getByLabelText("Promotion replacement reason"),
       "staff replacement"
     )
+    await removePaymentIfApplied(user, "Card terminal")
     await user.clear(screen.getByLabelText("Card terminal QAR"))
     await user.type(screen.getByLabelText("Card terminal QAR"), "45")
     await waitFor(() =>
@@ -405,14 +439,19 @@ describe("sequential sale", () => {
     expect(screen.getByLabelText("Terminal reference")).toHaveValue(
       "TERMINAL-1"
     )
+    await removePaymentIfApplied(user, "Card terminal")
     await user.clear(screen.getByLabelText("Card terminal QAR"))
     await user.type(screen.getByLabelText("Card terminal QAR"), "30")
     expect(
       screen.getByRole("button", { name: "Continue to review" })
     ).toBeDisabled()
+    await removePaymentIfApplied(user, "Card terminal")
     await user.clear(screen.getByLabelText("Card terminal QAR"))
     await user.type(screen.getByLabelText("Card terminal QAR"), "45")
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Post sale" })).toBeEnabled()
+    )
     await user.click(screen.getByRole("button", { name: "Post sale" }))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -426,6 +465,9 @@ describe("sequential sale", () => {
       screen.queryByRole("button", { name: "Post sale" })
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Post sale" })).toBeEnabled()
+    )
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Post sale" })).toBeEnabled()
     )
@@ -498,14 +540,15 @@ describe("sequential sale", () => {
     )
     expect(await screen.findByText("QAR 0.00")).toBeInTheDocument()
     expect(
-      screen.getByText(
-        "Promotion covers full sale. No payment method or tender is needed."
-      )
+      screen.getByText("Discount covers the full sale. No payment is needed.")
     ).toBeInTheDocument()
     expect(screen.queryByLabelText("Cash QAR")).not.toBeInTheDocument()
     await user.click(screen.getByLabelText("Period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Post sale" })).toBeEnabled()
+    )
     await user.click(screen.getByRole("button", { name: "Post sale" }))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toEqual(
@@ -690,10 +733,8 @@ describe("sequential sale", () => {
       await screen.findByRole("option", { name: "Unavailable pricing" })
     )
 
-    await waitFor(() =>
-      expect(customer).toHaveTextContent("Optional unless on account")
-    )
-    expect(await screen.findByText("QAR 90.00")).toBeInTheDocument()
+    await waitFor(() => expect(customer).toHaveValue(""))
+    expect((await screen.findAllByText("QAR 90.00")).length).toBeGreaterThan(0)
   })
 
   it("serializes customer switches while cart repricing is in flight", async () => {
@@ -764,7 +805,7 @@ describe("sequential sale", () => {
     )
     await waitFor(() => expect(customer).toBeEnabled())
     await waitFor(() =>
-      expect(screen.getByText("QAR 80.00")).toBeInTheDocument()
+      expect(screen.getAllByText("QAR 80.00").length).toBeGreaterThan(0)
     )
   })
 
@@ -1094,7 +1135,7 @@ describe("sequential sale", () => {
       screen.getByText("Enter a positive quantity with up to 4 decimals")
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Retry saved price" })
+      screen.queryByRole("button", { name: "Reload saved price" })
     ).not.toBeInTheDocument()
 
     await user.clear(quantity)
@@ -1156,7 +1197,7 @@ describe("sequential sale", () => {
       screen.getByText("Enter a QAR price with no more than 2 decimal places")
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Retry saved price" })
+      screen.queryByRole("button", { name: "Reload saved price" })
     ).not.toBeInTheDocument()
 
     await user.clear(unitPrice)
@@ -1209,7 +1250,7 @@ describe("sequential sale", () => {
       screen.getByText("Enter a QAR fee with no more than 2 decimal places")
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Retry saved price" })
+      screen.queryByRole("button", { name: "Reload saved price" })
     ).not.toBeInTheDocument()
 
     await user.clear(fee)
@@ -1287,7 +1328,7 @@ describe("sequential sale", () => {
     await user.type(quantity, "2")
     expect(add).toBeDisabled()
     expect(
-      screen.getByRole("button", { name: "Retry saved price" })
+      screen.getByRole("button", { name: "Reload saved price" })
     ).toBeInTheDocument()
   })
 
@@ -1968,7 +2009,7 @@ describe("cart line editing", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }))
     expect(
       await screen.findByText(
-        "Only an owner or accountant can override a saved price"
+        "Only an owner or accountant can change a saved price"
       )
     ).toBeInTheDocument()
     expect(screen.getAllByText("QAR 20.00").length).toBeGreaterThan(0)
@@ -2022,9 +2063,7 @@ describe("cart line editing", () => {
       await screen.findByRole("button", { name: "Confirm QAR 22.00" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByText(
-        "Only an owner or accountant can override a saved price"
-      )
+      screen.queryByText("Only an owner or accountant can change a saved price")
     ).toBeNull()
     expect(screen.getAllByText("QAR 44.00").length).toBeGreaterThan(0)
   })
@@ -2190,6 +2229,8 @@ describe("cart line editing", () => {
     )
     await user.click(screen.getByLabelText("Period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
+    await choosePaymentMethod(user, "Card terminal")
+    await user.clear(screen.getByLabelText("Card terminal QAR"))
     await user.type(screen.getByLabelText("Card terminal QAR"), "40")
     await user.type(screen.getByLabelText("Terminal reference"), "TERMINAL-1")
     await waitFor(() =>
@@ -2711,13 +2752,14 @@ describe("cart line editing corrections", () => {
       expect(screen.getAllByText("QAR 25.00").length).toBeGreaterThan(0)
     )
     expect(
-      screen.getByText(/changed or customer-fallback amount/)
+      screen.getByText(/prices you changed or entered/)
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", {
         name: "Confirm CASE Case at QAR 25.00",
       })
     ).toBeInTheDocument()
+    await user.clear(screen.getByLabelText("Cash QAR"))
     await user.type(screen.getByLabelText("Cash QAR"), "25")
     expect(
       screen.getByRole("button", { name: "Continue to review" })
@@ -2968,6 +3010,7 @@ describe("cart line editing corrections", () => {
         name: "Confirm CASE Case at QAR 25.00",
       })
     ).toBeInTheDocument()
+    await user.clear(screen.getByLabelText("Cash QAR"))
     await user.type(screen.getByLabelText("Cash QAR"), "25")
     expect(
       screen.getByRole("button", { name: "Continue to review" })
@@ -3085,6 +3128,8 @@ describe("cart line editing corrections", () => {
       )
       await user.click(screen.getByRole("combobox", { name: "Period" }))
       await user.click(await screen.findByRole("option", { name: "September" }))
+      await choosePaymentMethod(user, "Bank transfer")
+      await user.clear(screen.getByLabelText("Bank transfer QAR"))
       await user.type(screen.getByLabelText("Bank transfer QAR"), "50")
       await waitFor(() =>
         expect(
@@ -3125,6 +3170,11 @@ describe("cart line editing corrections", () => {
         ])
         const user = userEvent.setup()
         await prepareReview(user)
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Post sale" })
+          ).toBeEnabled()
+        )
         await user.click(screen.getByRole("button", { name: "Post sale" }))
         expect(
           await screen.findByText("Sale outcome unknown")
@@ -3147,7 +3197,7 @@ describe("cart line editing corrections", () => {
         expect(within(review).getByText("September")).toBeInTheDocument()
         expect(within(review).getByText("1 × QAR 50.00")).toBeInTheDocument()
         expect(
-          within(review).getByText("bank transfer QAR 50.00")
+          within(review).getByText("Bank transfer QAR 50.00")
         ).toBeInTheDocument()
         changeDate()
         vi.mocked(previewPromotions).mockResolvedValue({
@@ -3170,7 +3220,7 @@ describe("cart line editing corrections", () => {
         expect(within(review).getByText("1 × QAR 50.00")).toBeInTheDocument()
         expect(within(review).queryByText("QAR 40.00")).not.toBeInTheDocument()
         await user.click(
-          screen.getByRole("button", { name: "Retry same sale" })
+          screen.getByRole("button", { name: "Retry this sale" })
         )
         expect(
           await screen.findByRole("heading", { name: "Sale posted" })
@@ -3211,14 +3261,19 @@ describe("cart line editing corrections", () => {
         ])
         const user = userEvent.setup()
         await prepareReview(user)
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Post sale" })
+          ).toBeEnabled()
+        )
         await user.click(screen.getByRole("button", { name: "Post sale" }))
         await screen.findByText("Sale outcome unknown")
         await user.click(
-          screen.getByRole("button", { name: "Retry same sale" })
+          screen.getByRole("button", { name: "Retry this sale" })
         )
         await waitFor(() =>
           expect(
-            screen.getByRole("button", { name: "Retry same sale" })
+            screen.getByRole("button", { name: "Retry this sale" })
           ).toBeEnabled()
         )
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
@@ -3229,7 +3284,7 @@ describe("cart line editing corrections", () => {
           screen.queryByText("Promotion review changed")
         ).not.toBeInTheDocument()
         await user.click(
-          screen.getByRole("button", { name: "Retry same sale" })
+          screen.getByRole("button", { name: "Retry this sale" })
         )
         await screen.findByRole("heading", { name: "Sale posted" })
         expect(commands).toHaveLength(3)
@@ -3250,6 +3305,11 @@ describe("cart line editing corrections", () => {
         ])
         const user = userEvent.setup()
         await prepareReview(user, "accessory")
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Post sale" })
+          ).toBeEnabled()
+        )
         await user.click(screen.getByRole("button", { name: "Post sale" }))
         await screen.findByText(`insufficient accessory quantity (${code})`)
         expect(
@@ -3257,7 +3317,9 @@ describe("cart line editing corrections", () => {
         ).not.toBeInTheDocument()
         expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
         await user.click(screen.getByRole("button", { name: "Back" }))
-        expect(screen.getByLabelText("Bank transfer QAR")).toHaveValue("50")
+        expect(
+          screen.getByRole("button", { name: /^Remove Bank transfer payment/ })
+        ).toBeEnabled()
         await user.click(screen.getByRole("button", { name: "Back" }))
         const edit = screen.getByRole("button", { name: "Edit CASE Case" })
         expect(edit).toBeEnabled()
@@ -3278,6 +3340,9 @@ describe("cart line editing corrections", () => {
       ])
       const user = userEvent.setup()
       await prepareReview(user)
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Post sale" })).toBeEnabled()
+      )
       await user.click(screen.getByRole("button", { name: "Post sale" }))
       await screen.findByText("Sale rejected (validation_failed)")
       await waitFor(() =>
@@ -3285,7 +3350,10 @@ describe("cart line editing corrections", () => {
       )
       expect(screen.queryByText("Sale outcome unknown")).not.toBeInTheDocument()
       await user.click(screen.getByRole("button", { name: "Back" }))
-      expect(screen.getByLabelText("Bank transfer QAR")).toHaveValue("50")
+      expect(
+        screen.getByRole("button", { name: /^Remove Bank transfer payment/ })
+      ).toBeEnabled()
+      await removePaymentIfApplied(user, "Bank transfer")
       await user.clear(screen.getByLabelText("Bank transfer QAR"))
       await user.type(screen.getByLabelText("Bank transfer QAR"), "49")
       expect(
@@ -3353,6 +3421,9 @@ describe("cart line editing corrections", () => {
       const { commands } = recoveryFixture([() => pending.promise])
       const user = userEvent.setup()
       await prepareReview(user)
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Post sale" })).toBeEnabled()
+      )
       await user.click(screen.getByRole("button", { name: "Post sale" }))
       await waitFor(() => expect(commands).toHaveLength(1))
       resize(390)
@@ -3363,7 +3434,7 @@ describe("cart line editing corrections", () => {
       )
       expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
       expect(screen.getByRole("button", { name: /Posting/ })).toBeDisabled()
-      expect(screen.getByText("bank transfer QAR 50.00")).toBeInTheDocument()
+      expect(screen.getByText("Bank transfer QAR 50.00")).toBeInTheDocument()
       await act(async () => {
         pending.reject(new TypeError("Lost response"))
       })
@@ -3375,8 +3446,8 @@ describe("cart line editing corrections", () => {
         ).toBeInTheDocument()
       )
       expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-      expect(screen.getByText("bank transfer QAR 50.00")).toBeInTheDocument()
-      await user.click(screen.getByRole("button", { name: "Retry same sale" }))
+      expect(screen.getByText("Bank transfer QAR 50.00")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Retry this sale" }))
       await screen.findByRole("heading", { name: "Sale posted" })
       expect(commands).toHaveLength(2)
       expect(commands[1]).toEqual(commands[0])
@@ -3465,4 +3536,404 @@ describe("cart line editing corrections", () => {
       )
     }
   )
+})
+
+function a3Fixture(openDocuments?: (partyId: string) => Promise<Response>) {
+  const commands: Record<string, unknown>[] = []
+  const customers = [
+    {
+      id: "customer",
+      display_name: "Aisha",
+      is_customer: true,
+      is_supplier: true,
+      is_active: true,
+    },
+  ]
+  const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+    if (input.endsWith("/api/auth/me"))
+      return json({ id: "cashier", username: "cashier", role: "cashier" })
+    if (input.endsWith("/api/transaction-date"))
+      return json(foundationDateReadiness("2026-09-15"))
+    if (input.endsWith("/api/periods/open"))
+      return json([
+        {
+          id: "period",
+          name: "September",
+          starts_on: "2026-09-01",
+          ends_on: "2026-09-30",
+        },
+      ])
+    if (input.endsWith("/api/settings"))
+      return json({ tax_status: "not_configured" })
+    if (input.endsWith("/api/parties") && init?.method === "POST") {
+      const created = {
+        id: "created",
+        display_name: "Zed Mobile",
+        is_customer: true,
+        is_supplier: false,
+        is_active: true,
+      }
+      customers.push(created)
+      return json(created, 201)
+    }
+    if (input.endsWith("/api/parties")) return json(customers)
+    if (input.includes("/open-documents?entry_kind=receivable"))
+      return openDocuments
+        ? openDocuments(input.includes("/created/") ? "created" : "customer")
+        : json([])
+    if (input.includes("/api/devices?"))
+      return json([
+        {
+          id: "device",
+          variant_id: "phone",
+          status: "available",
+          condition_at_acquisition: "new",
+          notes: "",
+          identifiers: [
+            {
+              id: "imei",
+              identifier_type: "imei",
+              value: "356000000000001",
+              manufacturer_scope: null,
+            },
+          ],
+          warranties: [],
+        },
+      ])
+    if (input.endsWith("/api/variants"))
+      return json([
+        {
+          id: "phone",
+          product_id: "product",
+          sku: "PHONE",
+          name: "Phone",
+          tracking_mode: "serialized",
+          is_active: true,
+        },
+      ])
+    if (input.includes("/api/pricing/resolve"))
+      return json({
+        price: "42.35",
+        source_type: "base_price",
+        source_label: "Base price",
+        price_group_id: null,
+      })
+    if (input.endsWith("/api/sales") && init?.method === "POST") {
+      commands.push(
+        JSON.parse(typeof init.body === "string" ? init.body : "{}")
+      )
+      return json({ id: "sale", doc_number: "SI-42", party_id: null }, 201)
+    }
+    return json([])
+  })
+  vi.stubGlobal("fetch", fetchMock)
+  renderSellWorkspace("cashier")
+  return { commands, fetchMock }
+}
+
+async function scanA3Item(user: ReturnType<typeof userEvent.setup>) {
+  const scanner = await screen.findByLabelText("IMEI or serial")
+  await waitFor(() => expect(scanner).toHaveFocus())
+  await user.type(scanner, "356000000000001{Enter}")
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Continue to payment" })
+    ).toBeEnabled()
+  )
+}
+
+async function a3Payment(user: ReturnType<typeof userEvent.setup>) {
+  await scanA3Item(user)
+  await user.click(screen.getByRole("button", { name: "Continue to payment" }))
+  await waitFor(() =>
+    expect(screen.getByLabelText("Cash QAR")).toHaveValue("42.35")
+  )
+}
+
+describe("Sell simplified checkout", () => {
+  it.each([390, 1280])(
+    "posts scanned cash in three actions at %i px with the matching period preselected",
+    async (width) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: width,
+      })
+      const { commands } = a3Fixture()
+      const user = userEvent.setup()
+      await scanA3Item(user)
+      await user.click(
+        screen.getByRole("button", { name: "Continue to payment" })
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Continue to review" })
+        ).toBeEnabled()
+      )
+      expect(
+        screen.getByRole("combobox", { name: "Period" })
+      ).toHaveTextContent("September")
+      expect(screen.getByLabelText("Cash QAR")).toHaveValue("42.35")
+      await user.click(
+        screen.getByRole("button", { name: "Continue to review" })
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByRole("heading", { name: "Review sale" })
+        ).toHaveFocus()
+      )
+      expect(screen.queryByText("Server truth")).not.toBeInTheDocument()
+      expect(screen.queryByText(/Idempotency/)).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Post sale" })).toBeEnabled()
+      )
+      await user.click(screen.getByRole("button", { name: "Post sale" }))
+      expect(
+        await screen.findByRole("heading", { name: "Sale posted" })
+      ).toBeInTheDocument()
+      expect(commands[0].settlements).toEqual([
+        { method: "cash", amount: "42.35", cash_session_id: null },
+      ])
+    }
+  )
+
+  it("carries the typed create-row name into quick create and attaches the saved customer", async () => {
+    const { fetchMock } = a3Fixture()
+    const user = userEvent.setup()
+    await a3Payment(user)
+    await user.type(
+      screen.getByRole("combobox", { name: "Customer" }),
+      "Zed Mobile"
+    )
+    await user.click(
+      await screen.findByRole("option", { name: "Add customer “Zed Mobile”" })
+    )
+    const create = await screen.findByRole("dialog", { name: "Add customer" })
+    expect(within(create).getByRole("textbox", { name: /name/i })).toHaveValue(
+      "Zed Mobile"
+    )
+    await user.click(
+      within(create).getByRole("button", { name: "Save and select" })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Customer" })).toHaveValue(
+        "Zed Mobile"
+      )
+    )
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/parties",
+      expect.objectContaining({
+        method: "POST",
+        body: expect.stringContaining('"display_name":"Zed Mobile"'),
+      })
+    )
+  })
+
+  it("shows loading then the exact receivable balance without netting supplier payables", async () => {
+    const response = deferred<Response>()
+    const { fetchMock } = a3Fixture(() => response.promise)
+    const user = userEvent.setup()
+    await a3Payment(user)
+    await user.click(screen.getByRole("combobox", { name: "Customer" }))
+    await user.click(await screen.findByRole("option", { name: "Aisha" }))
+    expect(
+      await screen.findByText("Loading customer balance…")
+    ).toBeInTheDocument()
+    response.resolve(json([{ open_amount: "0.10" }, { open_amount: "0.20" }]))
+    expect(await screen.findByText(/Customer owes/)).toHaveTextContent(
+      "QAR 0.30"
+    )
+    expect(
+      fetchMock.mock.calls.some(([url]) => url.includes("entry_kind=payable"))
+    ).toBe(false)
+  })
+
+  it("shows a balance failure and lets the cashier reload it", async () => {
+    let failed = true
+    a3Fixture(async () =>
+      failed
+        ? json(
+            { error: { code: "internal", message: "Balance unavailable" } },
+            500
+          )
+        : json([{ open_amount: "12.50" }])
+    )
+    const user = userEvent.setup()
+    await a3Payment(user)
+    await user.click(screen.getByRole("combobox", { name: "Customer" }))
+    await user.click(await screen.findByRole("option", { name: "Aisha" }))
+    expect(
+      await screen.findByText("Customer balance unavailable.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Customer owes/)).not.toBeInTheDocument()
+    failed = false
+    await user.click(screen.getByRole("button", { name: "Reload balance" }))
+    expect(await screen.findByText(/Customer owes/)).toHaveTextContent(
+      "QAR 12.50"
+    )
+  })
+
+  it("shows quick-cash change locally and applies only the due amount", async () => {
+    const { commands } = a3Fixture()
+    const user = userEvent.setup()
+    await a3Payment(user)
+    for (const note of [10, 50, 100, 200, 500]) {
+      await user.click(screen.getByRole("button", { name: `QAR ${note}` }))
+      expect(screen.getByLabelText("Cash received QAR")).toHaveValue(
+        `${note}.00`
+      )
+    }
+    await user.click(screen.getByRole("button", { name: "QAR 10" }))
+    expect(screen.getByText(/Still needed ·/)).toHaveTextContent("QAR 32.35")
+    expect(
+      screen.getByRole("button", { name: "Continue to review" })
+    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "QAR 100" }))
+    expect(screen.getByText(/Change ·/)).toHaveTextContent("QAR 57.65")
+    await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Review sale" })).toHaveFocus()
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Post sale" })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Post sale" }))
+    await screen.findByRole("heading", { name: "Sale posted" })
+    expect(commands[0].settlements).toEqual([
+      { method: "cash", amount: "42.35", cash_session_id: null },
+    ])
+  })
+
+  it("adds/removes split payments and prefills the new balance", async () => {
+    a3Fixture()
+    const user = userEvent.setup()
+    await a3Payment(user)
+    await user.clear(screen.getByLabelText("Cash QAR"))
+    await user.type(screen.getByLabelText("Cash QAR"), "10")
+    await user.click(screen.getByRole("button", { name: "Add payment" }))
+    expect(
+      screen.getByRole("button", { name: /^Remove Cash payment/ })
+    ).toBeEnabled()
+    expect(screen.getByLabelText("Cash QAR")).toHaveValue("32.35")
+    await choosePaymentMethod(user, "Card terminal")
+    expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("32.35")
+    await user.type(screen.getByLabelText("Terminal reference"), "CARD-1")
+    await user.click(screen.getByRole("button", { name: "Add payment" }))
+    expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("0.00")
+    await user.click(
+      screen.getByRole("button", { name: /^Remove Cash payment/ })
+    )
+    expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("10.00")
+    expect(screen.getByLabelText("Terminal reference")).toHaveValue("CARD-1")
+  })
+
+  it("removes only the selected payment when the same method was applied twice", async () => {
+    a3Fixture()
+    const user = userEvent.setup()
+    await a3Payment(user)
+    for (const amount of ["10", "5"]) {
+      await user.clear(screen.getByLabelText("Cash QAR"))
+      await user.type(screen.getByLabelText("Cash QAR"), amount)
+      await user.click(screen.getByRole("button", { name: "Add payment" }))
+    }
+    expect(
+      screen.getAllByRole("button", { name: /^Remove Cash payment/ })
+    ).toHaveLength(2)
+    await user.click(
+      screen.getAllByRole("button", { name: /^Remove Cash payment/ })[0]
+    )
+    expect(screen.getByLabelText("Cash QAR")).toHaveValue("37.35")
+    expect(
+      screen.getAllByRole("button", { name: /^Remove Cash payment/ })
+    ).toHaveLength(1)
+  })
+
+  it("requires an attached customer before reviewing an on-account sale", async () => {
+    a3Fixture()
+    const user = userEvent.setup()
+    await a3Payment(user)
+    await choosePaymentMethod(user, "On account")
+    expect(
+      screen.getByRole("button", { name: "Continue to review" })
+    ).toBeDisabled()
+    await user.click(screen.getByRole("combobox", { name: "Customer" }))
+    await user.click(await screen.findByRole("option", { name: "Aisha" }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue to review" })
+      ).toBeEnabled()
+    )
+  })
+
+  it("keeps applied payments removable when a discount brings the sale total to zero", async () => {
+    a3Fixture()
+    const user = userEvent.setup()
+    await a3Payment(user)
+    await user.click(screen.getByRole("button", { name: "Add payment" }))
+    await user.clear(screen.getByLabelText("Manual discount"))
+    await user.type(screen.getByLabelText("Manual discount"), "42.35")
+    expect(
+      screen.getByRole("button", { name: "Continue to review" })
+    ).toBeDisabled()
+    await user.click(
+      screen.getByRole("button", { name: /^Remove Cash payment/ })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue to review" })
+      ).toBeEnabled()
+    )
+    expect(screen.queryByLabelText("Cash QAR")).not.toBeInTheDocument()
+  })
+
+  it("drives payment, customer, discount, help and completion from the keyboard", async () => {
+    const { commands } = a3Fixture()
+    const user = userEvent.setup()
+    await scanA3Item(user)
+    const scanner = screen.getByLabelText("IMEI or serial")
+    fireEvent.keyDown(scanner, { code: "KeyP", altKey: true })
+    expect(screen.queryByText("Amount due")).not.toBeInTheDocument()
+    fireEvent.keyDown(window, { code: "Enter", altKey: true })
+    expect(commands).toHaveLength(0)
+    fireEvent.keyDown(window, { code: "KeyP", altKey: true })
+    await screen.findByText("Amount due")
+    fireEvent.keyDown(window, { code: "KeyC", altKey: true })
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Customer" })).toHaveFocus()
+    )
+    fireEvent.keyDown(window, { code: "KeyD", altKey: true })
+    await waitFor(() =>
+      expect(screen.getByLabelText("Manual discount")).toHaveFocus()
+    )
+    fireEvent.keyDown(window, { key: "?", shiftKey: true, code: "Slash" })
+    const help = await screen.findByRole("dialog", {
+      name: "Sale keyboard shortcuts",
+    })
+    expect(help.querySelectorAll('[data-slot="kbd"]').length).toBeGreaterThan(5)
+    fireEvent.keyDown(window, { code: "Enter", altKey: true })
+    expect(commands).toHaveLength(0)
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Sale keyboard shortcuts" })
+      ).not.toBeInTheDocument()
+    )
+    await waitFor(() =>
+      expect(screen.getByLabelText("Manual discount")).toHaveFocus()
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue to review" })
+      ).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Review sale" })).toHaveFocus()
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Post sale" })).toBeEnabled()
+    )
+    fireEvent.keyDown(window, { code: "Enter", altKey: true })
+    await screen.findByRole("heading", { name: "Sale posted" })
+    expect(commands).toHaveLength(1)
+  })
 })

@@ -312,7 +312,7 @@ export const SellCart = memo(function SellCart({
               )}
               <p className="mt-1 text-xs text-foreground/65">
                 {line.price_source.source_label}
-                {line.price_overridden ? " · manual override" : ""}
+                {line.price_overridden ? " · price changed" : ""}
               </p>
               {line.kind === "accessory" && line.conversion ? (
                 <p className="mt-1 text-xs text-foreground/65">

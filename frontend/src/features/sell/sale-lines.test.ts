@@ -277,25 +277,25 @@ describe("sale command", () => {
       "Customer",
       "Line 1 · Phone",
       "Line 2 · CASE Case",
-      "Draft gross",
-      "Draft net",
-      "Tender",
-      "Tender details",
+      "Subtotal",
+      "Total after discounts",
+      "Payment total",
+      "Payment details",
       "Manual discount",
       "Memo",
       "Historical reason",
-      "Server truth",
+      "Saved sale",
     ])
     expect(items[0].value).toBe("2026-10-01")
     expect(items[2].value).toBe("Selected accounting period")
     expect(items[4].value).toBe("356000000000001 · 1 × QAR 1000.00")
     expect(items[5].value).toBe("2 × QAR 15.50 · 24 pc")
     expect(items[6]).toEqual({
-      label: "Draft gross",
+      label: "Subtotal",
       value: "1031.00",
       money: true,
     })
-    expect(items[9].value).toBe("cash QAR 995.00")
+    expect(items[9].value).toBe("Cash QAR 995.00")
   })
 })
 
