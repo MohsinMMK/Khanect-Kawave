@@ -1,0 +1,66 @@
+import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vite-plus/test"
+import { EMPTY_SETTLEMENT } from "@/lib/settlement"
+import type { CashSessionView } from "@/lib/types"
+import { SalePaymentFields } from "./sale-payment-fields"
+
+const openTill: CashSessionView = {
+  id: "open-till",
+  status: "open",
+  opened_by_user_id: "owner",
+  opened_at: "2026-10-10T00:00:00Z",
+  closed_at: null,
+  opening_cash: "100.00",
+  counted_cash: null,
+  expected_cash: null,
+  variance_amount: null,
+  notes: "",
+}
+
+describe("SalePaymentFields", () => {
+  it.each(["card", "bank"] as const)(
+    "shows applied cash attribution with next method %s",
+    async (method) => {
+      const onChange = vi.fn()
+      const onMethodChange = vi.fn()
+      const value = {
+        ...EMPTY_SETTLEMENT,
+        cash: "20.00",
+        cash_session_id: "closed-till",
+      }
+      render(
+        <SalePaymentFields
+          value={value}
+          onChange={onChange}
+          appliedPayments={[{ id: 1, method: "cash", amount: "20.00" }]}
+          onRemove={vi.fn()}
+          method={method}
+          onMethodChange={onMethodChange}
+          amount="10.00"
+          onAmountChange={vi.fn()}
+          remaining="10.00"
+          onApply={vi.fn()}
+          canApply
+          received=""
+          onReceivedChange={vi.fn()}
+          sessions={[openTill]}
+          requireTillSelection
+        />
+      )
+      const user = userEvent.setup()
+      await user.click(screen.getByRole("combobox", { name: "Till" }))
+      await user.click(
+        await screen.findByRole("option", { name: /Open · QAR 100.00/ })
+      )
+      expect(onChange).toHaveBeenCalledWith({
+        ...value,
+        cash_session_id: "open-till",
+      })
+      expect(onMethodChange).not.toHaveBeenCalled()
+      expect(
+        screen.queryByLabelText("Cash received QAR")
+      ).not.toBeInTheDocument()
+    }
+  )
+})

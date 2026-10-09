@@ -29,7 +29,8 @@ export function EditorShortcutsHelp({
 }) {
   const mod = modifierLabel()
   const rows: { label: string; keys: string[][] }[] = [
-    { label: "Find or scan an item", keys: [["/"], [mod, "K"]] },
+    { label: "Find or scan an item", keys: [["/"]] },
+    { label: "Command palette", keys: [[mod, "K"]] },
     { label: primaryLabel, keys: [[mod, "Enter"]] },
     { label: "Save now", keys: [[mod, "S"]] },
     { label: "Clear the item search", keys: [["Esc"]] },

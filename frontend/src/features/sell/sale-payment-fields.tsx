@@ -211,31 +211,35 @@ export function SalePaymentFields({
                 </FieldDescription>
               ) : null}
             </Field>
-            <Field>
-              <FieldLabel htmlFor="sell-cash-session">Till</FieldLabel>
-              <AppSelect
-                id="sell-cash-session"
-                value={value.cash_session_id}
-                onChange={(cash_session_id) => {
-                  if (cash_session_id) onChange({ ...value, cash_session_id })
-                }}
-                placeholder="Open till"
-                options={openSessions.map((session) => ({
-                  value: session.id,
-                  label: `Open · QAR ${session.opening_cash}${session.opened_at ? ` · ${session.opened_at.slice(0, 10)}` : ""}`,
-                }))}
-              />
-              <FieldDescription>
-                {requireTillSelection
-                  ? openSessions.length
-                    ? "Select an open till for this resumed cash payment."
-                    : "No open till. Replace the cash payment to continue."
-                  : openSessions.length
-                    ? "Cash belongs to the selected till, or the first open till when left blank."
-                    : "No open till. Cash can still be recorded."}
-              </FieldDescription>
-            </Field>
           </>
+        ) : null}
+        {method === "cash" ||
+        moneyPositive(value.cash) ||
+        requireTillSelection ? (
+          <Field>
+            <FieldLabel htmlFor="sell-cash-session">Till</FieldLabel>
+            <AppSelect
+              id="sell-cash-session"
+              value={value.cash_session_id}
+              onChange={(cash_session_id) => {
+                if (cash_session_id) onChange({ ...value, cash_session_id })
+              }}
+              placeholder="Open till"
+              options={openSessions.map((session) => ({
+                value: session.id,
+                label: `Open · QAR ${session.opening_cash}${session.opened_at ? ` · ${session.opened_at.slice(0, 10)}` : ""}`,
+              }))}
+            />
+            <FieldDescription>
+              {requireTillSelection
+                ? openSessions.length
+                  ? "Select an open till for this resumed cash payment."
+                  : "No open till. Replace the cash payment to continue."
+                : openSessions.length
+                  ? "Cash belongs to the selected till, or the first open till when left blank."
+                  : "No open till. Cash can still be recorded."}
+            </FieldDescription>
+          </Field>
         ) : null}
       </FieldGroup>
       <Button

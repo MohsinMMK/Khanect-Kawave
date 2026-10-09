@@ -1,3 +1,4 @@
+import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -168,6 +169,8 @@ export function InvoiceReviewSheet({
       onPosted(document)
     },
   })
+
+  useRetainedPostingGuard(posting.isRetained)
 
   const tenderTotal = settlementsDraftTotal(settlement, true)
   const hasOnAccount = Boolean(settlement.on_account.trim())

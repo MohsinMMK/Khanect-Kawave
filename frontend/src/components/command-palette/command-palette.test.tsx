@@ -1,3 +1,5 @@
+import { registerRetainedPosting } from "./retained-posting-guard"
+import { toast } from "sonner"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createMemoryHistory,
@@ -938,5 +940,47 @@ describe("session epoch", () => {
     const input = await screen.findByPlaceholderText(/Search commands/)
     expect(input).toHaveValue("")
     expect(screen.queryByRole("option", { name: /INV-9/ })).toBeNull()
+  })
+})
+
+describe("retained posting navigation", () => {
+  it("blocks retained task navigation and New sale using live state", async () => {
+    const user = userEvent.setup()
+    const { router, openSale } = await renderPalette({ path: "/money" })
+    let retained = false
+    const unregister = registerRetainedPosting(() => retained)
+    const toastSpy = vi.spyOn(toast, "error")
+    try {
+      // No render occurs between retaining the command and requesting navigation.
+      retained = true
+      await act(async () => {
+        void router.navigate({
+          to: "/money",
+          search: { task: "expense", party: undefined },
+        })
+      })
+      await waitFor(() => expect(toastSpy).toHaveBeenCalled())
+      expect(router.state.location.searchStr).toBe("")
+      await act(async () => {
+        void router.navigate({ to: "/invoices" })
+      })
+      expect(router.state.location.pathname).toBe("/money")
+      act(() => requestPaletteOpen())
+      await user.click(await screen.findByRole("option", { name: /New sale/ }))
+      expect(openSale).not.toHaveBeenCalled()
+      expect(screen.getByPlaceholderText(/Search commands/)).toBeInTheDocument()
+      retained = false
+      await user.click(screen.getByRole("option", { name: /New sale/ }))
+      await waitFor(() => expect(openSale).toHaveBeenCalledOnce())
+      unregister()
+      retained = true
+      await act(async () => {
+        await router.navigate({ to: "/invoices" })
+      })
+      expect(router.state.location.pathname).toBe("/invoices")
+    } finally {
+      unregister()
+      toastSpy.mockRestore()
+    }
   })
 })
