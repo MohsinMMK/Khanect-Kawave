@@ -245,7 +245,8 @@ describe("useSalePosting", () => {
       keys.dueQueue("receivables"),
       keys.reports.ar,
     ]
-    for (const queryKey of seeded) client.setQueryData(queryKey, { seeded: true })
+    for (const queryKey of seeded)
+      client.setQueryData(queryKey, { seeded: true })
     act(() => hook.result.current.submit(() => ({ command, review: [] })))
     await waitFor(() => expect(callbacks.onPosted).toHaveBeenCalled())
     await waitFor(() =>

@@ -762,7 +762,12 @@ describe("InvoiceEditorPage", () => {
   })
 
   it("unblocks a reloaded inactive unit once another unit is chosen", async () => {
-    const pack = (id: string, name: string, symbol: string, active: boolean) => ({
+    const pack = (
+      id: string,
+      name: string,
+      symbol: string,
+      active: boolean
+    ) => ({
       id,
       pack_key: id,
       version: 1,
@@ -846,7 +851,9 @@ describe("InvoiceEditorPage", () => {
 
     // An active pack: only its price is still needed.
     await user.click(screen.getByRole("combobox", { name: "Unit" }))
-    await user.click(await screen.findByRole("option", { name: "Carton (ctn)" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Carton (ctn)" })
+    )
     expect(
       await screen.findByText("Enter the price for this transaction unit.")
     ).toBeInTheDocument()

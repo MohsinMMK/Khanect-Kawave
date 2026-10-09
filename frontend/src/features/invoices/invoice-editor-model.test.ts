@@ -483,7 +483,8 @@ describe("hydrateInvoiceDraftLines", () => {
     expect(invoiceLineError(priced)).toBeNull()
     // A price typed meanwhile, or a pack chosen again, is never replaced.
     expect(
-      withBaseUnitPrice({ ...base, unit_price: "14" }, saved("15.00")).unit_price
+      withBaseUnitPrice({ ...base, unit_price: "14" }, saved("15.00"))
+        .unit_price
     ).toBe("14")
     expect(withBaseUnitPrice(repacked, saved("15.00"))).toBe(repacked)
 

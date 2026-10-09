@@ -173,9 +173,7 @@ describe("PostedInvoiceActions", () => {
     release()
     await user.click(await screen.findByRole("button", { name: "Print / PDF" }))
     const print = await screen.findByRole("dialog", { name: "Print / PDF" })
-    expect(within(print).getByLabelText("Document style")).toHaveValue(
-      "simple"
-    )
+    expect(within(print).getByLabelText("Document style")).toHaveValue("simple")
     expect(within(print).getByLabelText("Paper size")).toHaveValue("a5")
     await user.keyboard("{Escape}")
     await waitFor(() =>
