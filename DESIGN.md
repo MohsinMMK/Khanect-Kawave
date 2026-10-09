@@ -345,6 +345,7 @@ Current direction: date-grouped posted-bill register with contextual supplier re
 - Purchase orders and receiving are real separate workflows; never synthesize their state from the bill reader.
 - The generated concept's sample suppliers, dates, amounts and extra sidebar destinations are illustrative only; runtime content and navigation come from existing sources.
 - New purchase and Supplier return use distinct sticky task headers with the same desktop/mobile hierarchy as Purchase orders. The direct purchase note links to Purchase orders so staff can choose between stock already received and a future order. The purchase form keeps source and period outside the Device/Accessory tabs; switching tabs retains draft entries, and the item summary remains visible below them. The return flow keeps its own step and posting rules.
+- Receiving (Oct 2026 simplification): a four-step StepFlow — Source (transaction date, period, source type and supplier with inline create) → Items (device/accessory tabs, condition, identifiers, cost) → Payment → Review — where each step owns its fields and validity and Source also requires a valid transaction date. Posting happens only on Review and the request body is unchanged. Success leads with the posted heading (focused) and View purchase (primary) with Receive another. Cashiers see a read-only empty state naming who can receive stock.
 
 ### Purchase orders
 
@@ -451,12 +452,14 @@ Mode: Operate. Visual authority: selected [ledger and drawer concept](design-opt
 - Review validates without posting and freezes the submitted payload. The final Post adjustment action is explicit and permanent; only server success creates a posted-document confirmation.
 - An uncertain response locks editing and preserves the request/key for a safe retry. A definite client rejection allows correction. Closing/reopening retains the draft/review within the mounted page.
 - Keep the footer reachable while form content scrolls, including at 390×844. Reuse global fonts, tokens, keyboard focus and dialog behavior. The sheet overlay override is local to this surface.
+- New adjustment (Oct 2026 simplification) is a StepFlow: Location and reason → Lines → Review → Post. The note sits behind More details unless the reason is Other, which shows it and requires it. Review shows names and identifiers, never raw record IDs. An unknown outcome locks Back and editing and offers only the identical retry; leaving review after a definite rejection (header Back or Back to edit) releases the key so a corrected adjustment posts under a new one.
 
 ### Transfers
 
 Mode: Operate. Shared responsive header and unboxed draft/history sections using preset controls. Keep source/destination, line identities and movement quantities clear on narrow screens; use container breakpoints for draft lines. Resolve identifiers to loaded item/device labels where possible.
 
 Draft dispatch shows the exact full requested quantities read-only with LTR isolation and explains movement from source into transit. Cancelled drafts are terminal, show that no stock moved, and expose no receive/return/loss controls. Preserve carried value, partial receipt/return/loss rules, permissions, posted finality, and idempotency. No cosmetic change may combine or bypass posting actions. See [Status](docs/status.md) for verification limits.
+- New draft transfer (Oct 2026 simplification) is a boxed StepFlow: Source and destination → Lines (every touched row needs an item and a quantity) → Review → Create draft; nothing is created before Review. Dispatch, receive, return and loss actions are unchanged.
 
 ### Lots & expiry
 
@@ -481,6 +484,7 @@ Current direction: searchable directory and selected account reader. Preserve gl
 - New sale, sales planning, purchase, purchase order and trade-in offer compact in-flow party creation. Check name/contact matches before creating; keep the transaction draft and select the saved or reused profile.
 - Use existing desktop Sheet/mobile Drawer, logical arrows, dark/RTL and compact 390px rows.
 - Current pricing, terms and credit controls remain governed by server permissions and [policies](docs/policies.md).
+- Add and edit (Oct 2026 simplification): identity first (name, customer/supplier roles, entity type); contact, group, pricing and terms sit in one “More details” `Collapsible` that opens and stays open while any of them holds a non-blank value or an error. Save errors render outside the collapsible. Success focuses its heading and offers View party (primary) and Add another. Payloads are unchanged.
 
 ### Money
 

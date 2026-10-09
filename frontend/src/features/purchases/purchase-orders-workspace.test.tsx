@@ -957,10 +957,12 @@ describe("PurchaseOrdersWorkspace", () => {
     vi.stubGlobal("fetch", vi.fn())
     renderWorkspace()
 
-    expect(await screen.findByText("Not permitted")).toBeInTheDocument()
+    expect(
+      await screen.findByText("Purchase orders are restricted")
+    ).toBeInTheDocument()
     expect(
       screen.getByText(
-        /Owner or accountant required for books writes and reports/
+        /An owner or accountant can view or manage supplier purchase orders/
       )
     ).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()

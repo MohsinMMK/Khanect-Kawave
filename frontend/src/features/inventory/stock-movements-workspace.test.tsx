@@ -114,6 +114,7 @@ function mockDependencies(movementResponse: Response | (() => Response)) {
     vi.fn(async (input: string) => {
       if (input.endsWith("/api/inventory/locations")) return json([])
       if (input.endsWith("/api/variants")) return json([])
+      if (input.endsWith("/api/devices")) return json([])
       if (input.includes("/api/inventory/stock-movements")) {
         return typeof movementResponse === "function"
           ? movementResponse()
@@ -133,6 +134,7 @@ describe("StockMovementsWorkspace", () => {
         urls.push(input)
         if (input.endsWith("/api/inventory/locations")) return json([])
         if (input.endsWith("/api/variants")) return json([])
+        if (input.endsWith("/api/devices")) return json([])
         if (input.includes("cursor=")) {
           return json({
             rows: [movement("movement-b")],
@@ -189,7 +191,27 @@ describe("StockMovementsWorkspace", () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Retry" }))
     expect(
-      await screen.findByText("No stock movements found")
+      await screen.findByText("No stock movements yet")
+    ).toBeInTheDocument()
+  })
+
+  it("shows no-results with Clear filters when filters hide every movement", async () => {
+    mockDependencies(json({ rows: [], next_cursor: null, limit: 50 }))
+    const user = userEvent.setup()
+    renderWorkspace()
+    expect(
+      await screen.findByText("No stock movements yet")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: /Filters/ }))
+    await user.type(
+      await screen.findByLabelText("Device ID"),
+      "490154203237518"
+    )
+    await user.click(screen.getByRole("button", { name: "Apply filters" }))
+    expect(await screen.findByText("No matching movements")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(
+      await screen.findByText("No stock movements yet")
     ).toBeInTheDocument()
   })
 
@@ -201,7 +223,43 @@ describe("StockMovementsWorkspace", () => {
     expect(
       await screen.findByText("Stock movement history is restricted")
     ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "An owner or accountant can view inventory costs and values."
+      )
+    ).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it("names devices by identifier instead of raw device ids", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/inventory/locations")) return json([])
+        if (input.endsWith("/api/variants")) return json([])
+        if (input.endsWith("/api/devices"))
+          return json([
+            {
+              id: "dev-7",
+              identifiers: [
+                { identifier_type: "imei", value: "490154203237518" },
+              ],
+            },
+          ])
+        if (input.includes("/api/inventory/stock-movements")) {
+          return json({
+            rows: [movement("movement-x", false, { device_id: "dev-7" })],
+            next_cursor: null,
+            limit: 50,
+          })
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    renderWorkspace()
+
+    expect(await screen.findByText(/490154203237518/)).toBeInTheDocument()
+    expect(screen.queryByText(/dev-7/)).not.toBeInTheDocument()
   })
 
   it("distinguishes transactional returns from sale and purchase reversals", async () => {
@@ -277,6 +335,7 @@ describe("StockMovementsWorkspace", () => {
               ])
         }
         if (input.endsWith("/api/variants")) return json([])
+        if (input.endsWith("/api/devices")) return json([])
         if (input.includes("/api/inventory/stock-movements")) {
           return json({ rows: [], next_cursor: null, limit: 50 })
         }
@@ -348,6 +407,7 @@ describe("StockMovementsWorkspace", () => {
         urls.push(input)
         if (input.endsWith("/api/inventory/locations")) return json([])
         if (input.endsWith("/api/variants")) return json([])
+        if (input.endsWith("/api/devices")) return json([])
         if (input.includes("/api/inventory/stock-movements")) {
           return json({ rows: [], next_cursor: null, limit: 50 })
         }

@@ -20,11 +20,7 @@ import { PageHeader } from "@/components/page-header"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { PeriodField } from "@/components/period-field"
 import { PostingReview } from "@/components/posting-review"
-import {
-  ErrorAlert,
-  PermissionAlert,
-  QueryGate,
-} from "@/components/query-state"
+import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { RecordsTable } from "@/components/records-table"
 import { SettlementFields } from "@/components/settlement-fields"
 import { StepFlow, StepPanel } from "@/components/step-flow"
@@ -360,7 +356,15 @@ export function PurchaseOrdersWorkspace({
     return (
       <div className="flex min-w-0 flex-col gap-6">
         <PageHeader title="Purchase orders" />
-        <PermissionAlert action="view or manage supplier purchase orders" />
+        <Empty kind="read-only">
+          <EmptyHeader>
+            <EmptyTitle>Purchase orders are restricted</EmptyTitle>
+            <EmptyDescription>
+              An owner or accountant can view or manage supplier purchase
+              orders.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       </div>
     )
   }
@@ -1166,7 +1170,7 @@ function ReorderPlanning({
         errorTitle="Could not load reorder planning"
       >
         {suggestions.length === 0 ? (
-          <Empty className="min-h-64">
+          <Empty kind="nothing-yet" className="min-h-64">
             <EmptyHeader>
               <EmptyTitle>No reorder policies configured</EmptyTitle>
               <EmptyDescription>

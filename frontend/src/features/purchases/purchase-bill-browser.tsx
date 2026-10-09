@@ -1103,7 +1103,7 @@ export function PurchaseBillBrowser({
         </>
       ) : (
         <div className="flex min-h-64">
-          <Empty>
+          <Empty kind={noMatchingBills ? "no-results" : "nothing-yet"}>
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />

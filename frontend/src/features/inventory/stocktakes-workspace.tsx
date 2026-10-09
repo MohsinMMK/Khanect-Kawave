@@ -7,6 +7,12 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useNavigate } from "@tanstack/react-router"
 import { Add01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
 
 import { MoneyText } from "@/components/money-text"
 import { PeriodField } from "@/components/period-field"
@@ -444,13 +450,15 @@ export function StocktakesWorkspace({
 
   if (user?.role === "cashier") {
     return (
-      <Alert>
-        <AlertTitle>Stocktakes are restricted</AlertTitle>
-        <AlertDescription>
-          Owner or accountant access is required. Cashiers have no stocktake
-          access.
-        </AlertDescription>
-      </Alert>
+      <Empty kind="read-only" className="min-h-64">
+        <EmptyHeader>
+          <EmptyTitle>Stocktakes are restricted</EmptyTitle>
+          <EmptyDescription>
+            Owner or accountant access is required. Cashiers have no stocktake
+            access.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     )
   }
 

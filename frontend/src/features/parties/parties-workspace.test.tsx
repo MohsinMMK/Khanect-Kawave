@@ -568,6 +568,7 @@ describe("PartiesListPage", () => {
     renderPartiesList()
     await screen.findAllByText("Gulf Devices W.L.L.")
     await user.click(screen.getByRole("button", { name: "Add party" }))
+    await user.click(screen.getByRole("button", { name: "More details" }))
     const customerGroup = screen.getByRole("combobox", {
       name: "Customer group",
     })
@@ -805,6 +806,7 @@ describe("explicit customer entity type", () => {
       screen.getByRole("textbox", { name: "Person name" })
     ).toBeInTheDocument()
     await user.click(screen.getByRole("radio", { name: "Company" }))
+    await user.click(screen.getByRole("button", { name: "More details" }))
     await user.type(
       screen.getByRole("textbox", { name: "Company name" }),
       "Demo Devices Company"
@@ -836,6 +838,69 @@ describe("explicit customer entity type", () => {
       is_customer: true,
       is_supplier: false,
     })
+  })
+
+  it("ends creation on View party and Add another", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/parties") && init?.method === "POST") {
+          return json({ id: "party-new", display_name: "New Supplier" }, 201)
+        }
+        if (input.endsWith("/api/parties")) return json([])
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPartiesList()
+    await user.click(await screen.findByRole("button", { name: "Add party" }))
+    await user.type(
+      screen.getByRole("textbox", { name: "Person name" }),
+      "New Supplier"
+    )
+    await user.click(screen.getByRole("button", { name: "Save party" }))
+    expect(await screen.findByText("New Supplier saved")).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "New Supplier saved" })
+    ).toHaveFocus()
+    await user.click(screen.getByRole("button", { name: "Add another" }))
+    expect(screen.getByRole("textbox", { name: "Person name" })).toHaveValue("")
+  })
+
+  it("shows a name-only create failure outside the collapsed More details", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/parties") && init?.method === "POST") {
+          return json(
+            { error: { code: "validation_failed", message: "Name taken" } },
+            400
+          )
+        }
+        if (input.endsWith("/api/parties")) return json([])
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPartiesList()
+    await user.click(await screen.findByRole("button", { name: "Add party" }))
+    await user.type(
+      screen.getByRole("textbox", { name: "Person name" }),
+      "Corner Store"
+    )
+    await user.click(screen.getByRole("button", { name: "Save party" }))
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Name taken")
+    // More details was never opened, so a failure hidden inside it would
+    // stay invisible: the alert must render outside the collapsed section.
+    expect(
+      screen.getByRole("button", { name: "More details" })
+    ).toBeInTheDocument()
+    expect(alert).toBeVisible()
   })
 })
 

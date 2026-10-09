@@ -566,4 +566,49 @@ describe("lots workspace", () => {
       ).toBeTruthy()
     )
   })
+
+  it("renders nothing-yet empty states for empty lot registers", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup()
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/api/variants"))
+          return new Response(
+            JSON.stringify([
+              {
+                id: "v-1",
+                name: "Cable",
+                sku: "CABLE",
+                tracking_mode: "quantity",
+                is_active: true,
+              },
+            ]),
+            { status: 200 }
+          )
+        return new Response(JSON.stringify([]), { status: 200 })
+      })
+    )
+    render(
+      <QueryClientProvider client={client()}>
+        <SidebarProvider>
+          <LotsWorkspace />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+    const alerts = await screen.findByText("No expiring or expired lots")
+    expect(alerts.closest("[data-kind]")).toHaveAttribute(
+      "data-kind",
+      "nothing-yet"
+    )
+    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Cable · CABLE" })
+    )
+    await user.click(screen.getByRole("button", { name: "Load" }))
+    const balances = await screen.findByText("No lot balances")
+    expect(balances.closest("[data-kind]")).toHaveAttribute(
+      "data-kind",
+      "nothing-yet"
+    )
+  })
 })

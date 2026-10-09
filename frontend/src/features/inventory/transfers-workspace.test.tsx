@@ -337,24 +337,28 @@ describe("TransfersWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
     expect(await screen.findByText("New draft transfer")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Create draft" })).toBeNull()
     await user.click(screen.getByRole("combobox", { name: "Source" }))
     await user.click(await screen.findByRole("option", { name: /MAIN/ }))
     await user.click(screen.getByRole("combobox", { name: "Destination" }))
     await user.click(await screen.findByRole("option", { name: /DOHA-2/ }))
-    await user.click(screen.getByRole("combobox", { name: "Item 1" }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(await screen.findByRole("combobox", { name: "Item 1" }))
     await user.click(
       await screen.findByRole("option", { name: "Cable · CABLE" })
     )
     await user.type(screen.getByLabelText("Quantity row 1"), "2")
     await user.click(screen.getByRole("button", { name: "Add line" }))
-    // Second row names a variant but no quantity: the draft must not post
-    // the first row alone.
+    // Second row names a variant but no quantity: Lines stays invalid, so
+    // review (and its Create draft) is unreachable and nothing posts.
     await user.click(screen.getByRole("combobox", { name: "Item 2" }))
     await user.click(
       await screen.findByRole("option", { name: "Charger · CHARGER" })
     )
-    await user.click(screen.getByRole("button", { name: "Create draft" }))
-    expect(await screen.findByText(/Row 2 is incomplete/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Continue to review" })
+    ).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Create draft" })).toBeNull()
     expect(posts).toHaveLength(0)
   })
 

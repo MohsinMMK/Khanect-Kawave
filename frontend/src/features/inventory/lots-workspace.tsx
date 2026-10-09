@@ -8,6 +8,12 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { RecordsTable } from "@/components/records-table"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -377,59 +383,71 @@ export function LotsWorkspace() {
           onRetry={() => balances.refetch()}
           errorTitle="Could not load lot balances"
         >
-          <div className="min-w-0 overflow-x-auto">
-            <RecordsTable
-              rows={(balances.data ?? []).map((row, index) => ({
-                ...row,
-                id: row.lot_id ?? `legacy-${index}`,
-              }))}
-              caption="Lot balances"
-              emptyTitle="No lot balances"
-              emptyDescription="Identified lots and quarantined stock appear here."
-              columns={[
-                {
-                  id: "lot",
-                  header: "Supplier lot",
-                  cell: (row) => row.supplier_lot_code ?? "Unattributed legacy",
-                },
-                {
-                  id: "expiry",
-                  header: "Expiry",
-                  cell: (row) => row.expiry_date ?? "—",
-                },
-                { id: "qty", header: "Qty", cell: (row) => row.quantity },
-                {
-                  id: "location",
-                  header: "Location",
-                  cell: (row) =>
-                    row.location_id === "loc_transit"
-                      ? "In transit"
-                      : (locations.data?.find(
-                          (location) => location.id === row.location_id
-                        )?.name ??
-                        row.location_id ??
-                        "All locations"),
-                },
-                {
-                  id: "sellable",
-                  header: "Sellable",
-                  cell: (row) => (row.sellable ? "Yes" : "No"),
-                },
-                {
-                  id: "quarantine",
-                  header: "Quarantine",
-                  cell: (row) =>
-                    row.in_transit
-                      ? "In transit (not sellable)"
-                      : row.quarantined
-                        ? row.lot_id
-                          ? "Expired"
-                          : "Unattributed"
-                        : "No",
-                },
-              ]}
-            />
-          </div>
+          {(balances.data ?? []).length === 0 ? (
+            <Empty kind="nothing-yet" className="min-h-48">
+              <EmptyHeader>
+                <EmptyTitle>No lot balances</EmptyTitle>
+                <EmptyDescription>
+                  Identified lots and quarantined stock appear here.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <div className="min-w-0 overflow-x-auto">
+              <RecordsTable
+                rows={(balances.data ?? []).map((row, index) => ({
+                  ...row,
+                  id: row.lot_id ?? `legacy-${index}`,
+                }))}
+                caption="Lot balances"
+                emptyTitle="No lot balances"
+                emptyDescription="Identified lots and quarantined stock appear here."
+                columns={[
+                  {
+                    id: "lot",
+                    header: "Supplier lot",
+                    cell: (row) =>
+                      row.supplier_lot_code ?? "Unattributed legacy",
+                  },
+                  {
+                    id: "expiry",
+                    header: "Expiry",
+                    cell: (row) => row.expiry_date ?? "—",
+                  },
+                  { id: "qty", header: "Qty", cell: (row) => row.quantity },
+                  {
+                    id: "location",
+                    header: "Location",
+                    cell: (row) =>
+                      row.location_id === "loc_transit"
+                        ? "In transit"
+                        : (locations.data?.find(
+                            (location) => location.id === row.location_id
+                          )?.name ??
+                          row.location_id ??
+                          "All locations"),
+                  },
+                  {
+                    id: "sellable",
+                    header: "Sellable",
+                    cell: (row) => (row.sellable ? "Yes" : "No"),
+                  },
+                  {
+                    id: "quarantine",
+                    header: "Quarantine",
+                    cell: (row) =>
+                      row.in_transit
+                        ? "In transit (not sellable)"
+                        : row.quarantined
+                          ? row.lot_id
+                            ? "Expired"
+                            : "Unattributed"
+                          : "No",
+                  },
+                ]}
+              />
+            </div>
+          )}
         </QueryGate>
       ) : null}
 
@@ -536,34 +554,45 @@ export function LotsWorkspace() {
       >
         <section className="flex min-w-0 flex-col gap-3">
           <h2 className="font-heading text-lg font-semibold">Expiry alerts</h2>
-          <RecordsTable
-            rows={(alerts.data ?? []).map((row) => ({
-              ...row,
-              id: row.lot_id,
-            }))}
-            caption="Expiry alerts"
-            emptyTitle="No expiring or expired lots"
-            emptyDescription="Lots nearing expiry appear here."
-            columns={[
-              {
-                id: "lot",
-                header: "Supplier lot",
-                cell: (row) => row.supplier_lot_code,
-              },
-              {
-                id: "sku",
-                header: "SKU",
-                cell: (row) => row.variant_sku ?? "—",
-              },
-              {
-                id: "expiry",
-                header: "Expiry",
-                cell: (row) => row.expiry_date ?? "—",
-              },
-              { id: "qty", header: "Qty", cell: (row) => row.quantity },
-              { id: "status", header: "Status", cell: (row) => row.status },
-            ]}
-          />
+          {(alerts.data ?? []).length === 0 ? (
+            <Empty kind="nothing-yet" className="min-h-48">
+              <EmptyHeader>
+                <EmptyTitle>No expiring or expired lots</EmptyTitle>
+                <EmptyDescription>
+                  Lots nearing expiry appear here.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <RecordsTable
+              rows={(alerts.data ?? []).map((row) => ({
+                ...row,
+                id: row.lot_id,
+              }))}
+              caption="Expiry alerts"
+              emptyTitle="No expiring or expired lots"
+              emptyDescription="Lots nearing expiry appear here."
+              columns={[
+                {
+                  id: "lot",
+                  header: "Supplier lot",
+                  cell: (row) => row.supplier_lot_code,
+                },
+                {
+                  id: "sku",
+                  header: "SKU",
+                  cell: (row) => row.variant_sku ?? "—",
+                },
+                {
+                  id: "expiry",
+                  header: "Expiry",
+                  cell: (row) => row.expiry_date ?? "—",
+                },
+                { id: "qty", header: "Qty", cell: (row) => row.quantity },
+                { id: "status", header: "Status", cell: (row) => row.status },
+              ]}
+            />
+          )}
         </section>
       </QueryGate>
     </div>
