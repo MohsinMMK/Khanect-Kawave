@@ -197,7 +197,14 @@ fn assert_failure_fields(diagnostic: &str, stage: &str, cause: &str) {
             "{diagnostic}"
         );
     }
-    assert!(field("child_status").is_some(), "{diagnostic}");
+    assert!(
+        matches!(
+            field("child_status"),
+            Some("exited_success" | "exited_unsuccessful")
+        ),
+        "{diagnostic}"
+    );
+    assert_eq!(field("cleanup_ok"), Some("true"), "{diagnostic}");
 }
 
 #[test]

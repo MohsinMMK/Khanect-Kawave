@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command};
+use std::process::{Child, Command, ExitStatus};
 use std::time::{Duration, Instant};
 
 const MAX_FRAME: usize = MAX_PDF_BYTES * 4 / 3 + 65_536;
@@ -65,6 +65,7 @@ pub(crate) struct OwnedChrome {
     stage: &'static str,
     failure_cause: &'static str,
     reaped: bool,
+    exit_status: Option<ExitStatus>,
 }
 impl OwnedChrome {
     pub(crate) fn spawn(mut command: Command, timeout: Duration) -> DeliveryResult<Self> {
@@ -109,6 +110,7 @@ impl OwnedChrome {
             stage: "startup",
             failure_cause: "protocol_or_io",
             reaped: false,
+            exit_status: None,
         })
     }
     fn remaining(&self) -> DeliveryResult<Duration> {
@@ -213,13 +215,14 @@ impl OwnedChrome {
             };
             let elapsed_ms = self.started.elapsed().as_millis() as u64;
             let remaining_ms = self.remaining().map(|d| d.as_millis() as u64).unwrap_or(0);
-            let child_status = match self.child.try_wait() {
-                Ok(Some(status)) if status.success() => "exited_success",
-                Ok(Some(_)) => "exited_unsuccessful",
-                Ok(None) => "running",
-                Err(_) => "unavailable",
-            };
+            // A diagnostic wait must never reap/release the child PID before
+            // cleanup signals its owned process group. Use only retained status.
             let cleanup_ok = self.cleanup().is_ok();
+            let child_status = match self.exit_status {
+                Some(status) if status.success() => "exited_success",
+                Some(_) => "exited_unsuccessful",
+                None => "unavailable",
+            };
             tracing::warn!(
                 stage,
                 cause,
@@ -339,7 +342,8 @@ impl OwnedChrome {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             match self.child.try_wait() {
-                Ok(Some(_)) => {
+                Ok(Some(status)) => {
+                    self.exit_status = Some(status);
                     self.reaped = true;
                     return Ok(());
                 }
