@@ -77,3 +77,5 @@ Verified facts: invoice draft content (`B/domain/invoice_drafts.rs:36–88`, mig
 | FU-02 | Zero-variance till close period check (OD5) | No posting; behaviour change needs its own decision |
 | FU-03 | Partial IMEI/serial and server-side product/party search | Needs new endpoints (OD4) |
 | FU-04 | Sell first-open-till fallback (`sell-workspace.tsx:355/797`) differs from `SettlementFields` singleton-only default (`C/settlement-fields.tsx:58`) | Behaviour change on posting attribution; raise with owner later |
+| FU-05 | `invoice-editor-page.test.tsx` "shows the customer's terms and saves a change to days or a specific date" times out at the calendar step under heavy parallel CPU load (also seen on the pre-program base) | Test robustness; not a product regression |
+| FU-06 | Warranties › Policies needs a deep link target (`/warranties` opens Claims) and a link back to Settings › Warranty (R1-11) | Outside A2's files; C1 |
