@@ -1,6 +1,7 @@
 /* oxlint-disable react-refresh/only-export-components */
 import * as React from "react"
 
+import { isKeySequencePending } from "@/components/command-palette/sequence-guard"
 import { DirectionProvider } from "@/components/ui/direction"
 import {
   APPEARANCE_STORAGE_KEY,
@@ -145,6 +146,11 @@ export function AppearanceProvider({
             target.closest("input, textarea, select, [contenteditable='true']")
           ))
       ) {
+        return
+      }
+      // A pending `g` + letter sequence owns the next key: `g d` must never
+      // toggle the theme.
+      if (isKeySequencePending()) {
         return
       }
       setPreferences((current) => ({

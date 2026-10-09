@@ -8,6 +8,8 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
+import { Kbd } from "@/components/ui/kbd"
+import { usesCommandKey } from "@/features/sales-documents/use-editor-shortcuts"
 import type { RetailCapabilities, Role } from "@/lib/types"
 
 const stages = [
@@ -245,6 +247,30 @@ export function GettingStartedGuide({
             </CollapsibleContent>
           </Collapsible>
         ))}
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium">Keyboard shortcuts</h3>
+          <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
+            <li className="flex items-center gap-2">
+              <span dir="ltr">
+                <Kbd>{usesCommandKey() ? "⌘K" : "Ctrl K"}</Kbd>
+              </span>
+              Open the command palette to start a task or find a record.
+            </li>
+            <li className="flex items-center gap-2">
+              <span dir="ltr">
+                <Kbd>g</Kbd> then <Kbd>h i q p c m r s</Kbd>
+              </span>
+              Go to Home, Invoices, Quotes, Purchases, Catalog, Money, Reports
+              or Settings — only pages your role can open.
+            </li>
+            <li className="flex items-center gap-2">
+              <span dir="ltr">
+                <Kbd>/</Kbd>
+              </span>
+              Focus the page search field.
+            </li>
+          </ul>
+        </div>
         <p className="text-sm text-muted-foreground">
           You can reopen this guide from Help & shortcuts. Available actions
           depend on your role and the shop’s enabled features.
