@@ -10,6 +10,12 @@ export type DraftSaveStatus =
 export type DraftSaveState = Readonly<{
   status: DraftSaveStatus
   error: unknown
+  /**
+   * After a failure: true when the next save resends the identical request
+   * (an uncertain outcome, so it may have committed); false when a definite
+   * rejection released it and the next save sends the current edits.
+   */
+  retryRepeats: boolean
 }>
 export type DraftSaveRequest<T> = Readonly<{
   value: T
@@ -49,7 +55,11 @@ export class DraftSaveCoordinator<T> {
   private timer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
   private listeners = new Set<() => void>()
-  private state: DraftSaveState = { status: "saved", error: null }
+  private state: DraftSaveState = {
+    status: "saved",
+    error: null,
+    retryRepeats: false,
+  }
 
   private readonly options: SaveOptions<T>
 
@@ -70,7 +80,11 @@ export class DraftSaveCoordinator<T> {
 
   private publish(status: DraftSaveStatus, error: unknown = null) {
     if (this.disposed) return
-    this.state = { status, error }
+    this.state = {
+      status,
+      error,
+      retryRepeats: status === "failed" && this.attempt !== null,
+    }
     this.listeners.forEach((listener) => listener())
   }
 

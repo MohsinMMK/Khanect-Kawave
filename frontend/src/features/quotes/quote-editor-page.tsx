@@ -44,7 +44,11 @@ import { EditorShortcutsHelp } from "@/features/sales-documents/editor-shortcuts
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { useEditorShortcuts } from "@/features/sales-documents/use-editor-shortcuts"
 import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
-import { useAutosave, type AutosaveStatus } from "@/hooks/use-autosave"
+import {
+  autosaveRecovery,
+  useAutosave,
+  type AutosaveStatus,
+} from "@/hooks/use-autosave"
 import { autosaveNeedsLeaveGuard, useLeaveGuard } from "@/hooks/use-leave-guard"
 import {
   createSalesWork,
@@ -80,6 +84,7 @@ import {
   linesFollowingCustomerPrice,
   newDocumentTitle,
   quoteDraftPayload,
+  withCurrentPrices,
   withDeviceIdentifiers,
   withEnteredPrice,
   type CustomerPriceResult,
@@ -227,7 +232,16 @@ export function QuoteEditorPage({
   }
 
   /** Applies an edit; discrete edits may create a new draft. */
-  function commit(next: QuoteEditorDraft, discrete: boolean) {
+  function commit(edited: QuoteEditorDraft, discrete: boolean) {
+    // Staff who cannot override prices can only save current prices.
+    const priced = withCurrentPrices(edited.lines, books)
+    const next = priced.adopted ? { ...edited, lines: priced.lines } : edited
+    if (priced.adopted)
+      setNotice(
+        priced.adopted === 1
+          ? "1 line now uses the current price. Only an owner or accountant can keep a different price."
+          : `${priced.adopted} lines now use the current price. Only an owner or accountant can keep a different price.`
+      )
     setDraft(next)
     if (discrete) createIfReady(next)
   }
@@ -272,7 +286,8 @@ export function QuoteEditorPage({
       }
     }
     const requested = linesFollowingCustomerPrice(
-      latestDraft.current.lines
+      latestDraft.current.lines,
+      books
     ).flatMap((line) =>
       line.price_ref ? [[line, line.price_ref] as const] : []
     )
@@ -671,7 +686,7 @@ export function QuoteEditorPage({
         <ErrorAlert
           error={autosave.error}
           title="Latest changes not saved"
-          recovery="Your edits are kept. Retry sends the same change again."
+          recovery={autosaveRecovery(autosave.retryRepeats)}
           onRetry={() => void autosave.flush().catch(() => undefined)}
         />
       ) : null}
@@ -681,7 +696,9 @@ export function QuoteEditorPage({
           <AlertDescription>
             {work.has_availability_changes
               ? "Some lines are not available now. Review them before issuing or accepting."
-              : "Some saved prices differ from current prices; acceptance asks which to keep."}
+              : books
+                ? "Some saved prices differ from current prices; acceptance asks which to keep."
+                : "Some saved prices differ from current prices. Editing this draft moves them to the current price; only an owner or accountant can keep a saved price."}
             <Button
               type="button"
               variant="outline"

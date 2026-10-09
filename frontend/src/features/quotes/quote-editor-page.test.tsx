@@ -1061,4 +1061,128 @@ describe("QuoteEditorPage price entry", () => {
       ],
     })
   })
+
+  it("moves a cashier's stale saved price to the current price on the first edit", async () => {
+    authMock.user = { id: "cashier-1", username: "cashier", role: "cashier" }
+    const item: SalesWorkItem = {
+      ...draftQuote(),
+      has_price_changes: true,
+      lines: draftQuote().lines.map((line) => ({
+        ...line,
+        unit_price: "10.00",
+        current_unit_price: "12.00",
+        price_changed: true,
+      })),
+    }
+    const puts = stubSaved(item)
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    expect(
+      await screen.findByText(
+        /Editing this draft moves them to the current price/
+      )
+    ).toBeInTheDocument()
+    // Opening the draft changes nothing.
+    await settle()
+    expect(puts).toHaveLength(0)
+    await user.type(screen.getByLabelText("Memo"), "Call first")
+    await waitFor(() =>
+      expect(puts.at(-1)).toMatchObject({
+        memo: "September quoteCall first",
+        lines: [{ id: "line-1", unit_price: "12.00" }],
+      })
+    )
+    expect(puts.every((body) => JSON.stringify(body).includes('"12.00"'))).toBe(
+      true
+    )
+    expect(
+      screen.getByText(/1 line now uses the current price/)
+    ).toBeInTheDocument()
+  })
+
+  it("keeps an owner's saved price on an edit", async () => {
+    const item: SalesWorkItem = {
+      ...draftQuote(),
+      has_price_changes: true,
+      lines: draftQuote().lines.map((line) => ({
+        ...line,
+        unit_price: "10.00",
+        current_unit_price: "12.00",
+        price_changed: true,
+      })),
+    }
+    const puts = stubSaved(item)
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    expect(
+      await screen.findByText(/acceptance asks which to keep/)
+    ).toBeInTheDocument()
+    await user.type(screen.getByLabelText("Memo"), "Call first")
+    await waitFor(() => expect(puts.length).toBeGreaterThan(0))
+    expect(puts.at(-1)).toMatchObject({
+      lines: [{ id: "line-1", unit_price: "10.00" }],
+    })
+    expect(screen.queryByText(/now uses the current price/)).toBeNull()
+  })
+
+  it.each([
+    [403, "forbidden", /Correct what the message describes/],
+    [504, "gateway_timeout", /Retry sends the same change again/],
+  ] as const)(
+    "explains what Retry sends after a %s autosave failure",
+    async (status, code, recovery) => {
+      const item = draftQuote()
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = urlOf(input)
+          if (url.endsWith("/api/sales-work/work-1") && init?.method === "PUT")
+            return json({ error: { code, message: "Save refused" } }, status)
+          if (url.endsWith("/api/sales-work/work-1")) return json(item)
+          if (url.endsWith("/api/parties")) return json(customers)
+          if (url.endsWith("/api/variants")) return json([cableVariant()])
+          if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+          return json([])
+        })
+      )
+      const user = userEvent.setup()
+      renderQuotes("/quotes/work-1")
+      await screen.findByLabelText("Unit price (QAR)")
+      await user.type(screen.getByLabelText("Memo"), "x")
+      expect(await screen.findByText(recovery)).toBeInTheDocument()
+    }
+  )
+})
+
+describe("QuoteEditorPage cashier first price", () => {
+  it("replaces a cashier's first price when the chosen customer has a configured price", async () => {
+    authMock.user = { id: "cashier-1", username: "cashier", role: "cashier" }
+    const item: SalesWorkItem = {
+      ...unassignedDraft(),
+      lines: unassignedDraft().lines.map((line) => ({
+        ...line,
+        current_unit_price: null,
+      })),
+    }
+    const pricing = stubDeferredPricing(item)
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    const table = await screen.findByRole("table", { name: "Line items" })
+    const priceInputs = () =>
+      within(table).queryAllByRole("textbox", { name: "Unit price (QAR)" })
+    await waitFor(() => expect(priceInputs()).toHaveLength(1))
+    await user.clear(priceInputs()[0])
+    await user.type(priceInputs()[0], "9")
+    await chooseCustomer(user, /Maya Stores/)
+    await waitFor(() => expect(pricing.resolves).toHaveLength(1))
+    pricing.release("customer-1", "12.50")
+    await waitFor(() =>
+      expect(pricing.puts.at(-1)).toMatchObject({
+        party_id: "customer-1",
+        lines: [{ id: "line-1", unit_price: "12.50" }],
+      })
+    )
+    // The configured price is read-only for a cashier.
+    expect(priceInputs()).toHaveLength(0)
+  })
 })

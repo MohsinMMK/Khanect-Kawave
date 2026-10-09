@@ -2,10 +2,12 @@ import { describe, expect, it } from "vite-plus/test"
 import type { ResolvedPrice, SalesWorkItem, SalesWorkLine } from "@/lib/types"
 import {
   applyCustomerPrices,
+  differsFromCurrentPrice,
   editorDraftFromWork,
   editorLineError,
   lineUnitPriceEditable,
   linesFollowingCustomerPrice,
+  withCurrentPrices,
   withEnteredPrice,
   type EditorLine,
 } from "./quote-editor-model"
@@ -94,7 +96,7 @@ describe("editorDraftFromWork", () => {
     expect(device.price_ref).toEqual({ kind: "variant", id: "variant-phone" })
     expect(device.configured_price).toBe("3000.00")
     expect(device.price_overridden).toBe(false)
-    expect(linesFollowingCustomerPrice([device])).toEqual([device])
+    expect(linesFollowingCustomerPrice([device], true)).toEqual([device])
   })
 
   it("records a saved line without a configured price as staff-entered", () => {
@@ -103,7 +105,9 @@ describe("editorDraftFromWork", () => {
     ).lines
     expect(line.configured_price).toBeNull()
     expect(line.price_overridden).toBe(true)
-    expect(linesFollowingCustomerPrice([line])).toEqual([])
+    expect(linesFollowingCustomerPrice([line], true)).toEqual([])
+    // A cashier's entered price is resolved again for a new customer.
+    expect(linesFollowingCustomerPrice([line], false)).toEqual([line])
   })
 })
 
@@ -111,7 +115,7 @@ describe("applyCustomerPrices", () => {
   const [base] = editorDraftFromWork(workWith([savedLine()])).lines
 
   it("applies a resolved price only while the line's pricing is unchanged", () => {
-    const requested = linesFollowingCustomerPrice([base])
+    const requested = linesFollowingCustomerPrice([base], true)
     const results = new Map(
       requested.map((line) => [
         line.local_id,
@@ -139,6 +143,62 @@ describe("applyCustomerPrices", () => {
       configured_price: null,
       price_overridden: false,
     })
+  })
+})
+
+describe("cashier pricing", () => {
+  const [base] = editorDraftFromWork(workWith([savedLine()])).lines
+  const firstPrice = withEnteredPrice(
+    { ...base, configured_price: null },
+    "4.00"
+  )
+
+  it("replaces a cashier's first price when the new customer has a configured price", () => {
+    const results = new Map([
+      [firstPrice.local_id, { basis: firstPrice, resolved: price("8.00") }],
+    ])
+    expect(applyCustomerPrices([firstPrice], results)[0]).toMatchObject({
+      unit_price: "8.00",
+      configured_price: "8.00",
+      price_overridden: false,
+    })
+  })
+
+  it("keeps a cashier's first price when the new customer has none", () => {
+    const results = new Map([
+      [firstPrice.local_id, { basis: firstPrice, resolved: price(null) }],
+    ])
+    expect(applyCustomerPrices([firstPrice], results)[0]).toMatchObject({
+      unit_price: "4.00",
+      configured_price: null,
+      price_overridden: true,
+    })
+  })
+
+  it("moves stale saved prices to the current price only for cashiers", () => {
+    const [stale] = editorDraftFromWork(
+      workWith([
+        savedLine({ unit_price: "10.00", current_unit_price: "12.00" }),
+      ])
+    ).lines
+    expect(differsFromCurrentPrice(stale)).toBe(true)
+    const packed: EditorLine = { ...stale, pack_version_id: "pack-1" }
+    const unpriced = withEnteredPrice(
+      { ...base, configured_price: null },
+      "3.00"
+    )
+
+    const cashier = withCurrentPrices([stale, packed, unpriced, base], false)
+    expect(cashier.adopted).toBe(1)
+    expect(cashier.lines[0]).toMatchObject({
+      unit_price: "12.00",
+      price_overridden: false,
+    })
+    expect(cashier.lines.slice(1)).toEqual([packed, unpriced, base])
+
+    const owner = withCurrentPrices([stale], true)
+    expect(owner.adopted).toBe(0)
+    expect(owner.lines).toEqual([stale])
   })
 })
 

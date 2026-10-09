@@ -107,6 +107,7 @@ describe("serialized draft saves", () => {
       expect(editor.getSnapshot()).toEqual({
         status: "failed",
         error: rejection,
+        retryRepeats: false,
       })
       vi.useFakeTimers()
       editor.update({ memo: "corrected" })
@@ -138,7 +139,9 @@ describe("serialized draft saves", () => {
     })
     editor.update({ memo: "maybe committed" })
     await expect(editor.flush()).rejects.toThrow("Timeout")
+    expect(editor.getSnapshot().retryRepeats).toBe(true)
     await expect(editor.flush()).rejects.toThrow("Bad price")
+    expect(editor.getSnapshot().retryRepeats).toBe(true)
     editor.update({ memo: "corrected" })
     await editor.flush()
     expect(attempts[1]).toBe(attempts[0])

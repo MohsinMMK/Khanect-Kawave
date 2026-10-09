@@ -18,7 +18,11 @@ import { sessionRuntime } from "@/lib/session-runtime"
 export type AutosaveStatus = DraftSaveStatus | "incomplete"
 
 const CLOSED_ERROR_MESSAGE = "This draft editor is closed."
-const INITIAL_STATE: DraftSaveState = { status: "saved", error: null }
+const INITIAL_STATE: DraftSaveState = {
+  status: "saved",
+  error: null,
+  retryRepeats: false,
+}
 
 /**
  * Bridges one mounted editor to a `DraftSaveCoordinator` whose lifetime
@@ -100,6 +104,12 @@ export type UseAutosaveOptions<T> = {
 export type AutosaveResult<T> = {
   status: AutosaveStatus
   error: unknown
+  /**
+   * After a failure, true when Retry resends the identical change (its
+   * outcome was uncertain); false when the server refused it, so Retry sends
+   * the current edits.
+   */
+  retryRepeats: boolean
   /** True while `enabled` is false; the indicator shows Draft incomplete. */
   incomplete: boolean
   /** Saves any pending edit now and resolves with the authoritative version. */
@@ -175,9 +185,17 @@ export function useAutosave<T>({
         ? "incomplete"
         : state.status,
     error: retiredError ?? state.error,
+    retryRepeats: !retiredError && state.retryRepeats,
     incomplete: !enabled,
     flush: () =>
       retiredError ? Promise.reject(retiredError) : session.flush(),
     rebase: (serverValue, version) => session.rebase(serverValue, version),
   }
+}
+
+/** Recovery text for a failed autosave, matching what Retry will send. */
+export function autosaveRecovery(retryRepeats: boolean): string {
+  return retryRepeats
+    ? "Your edits are kept. Retry sends the same change again, so it cannot be saved twice."
+    : "Your edits are kept. Correct what the message describes; Retry then saves your current edits."
 }

@@ -282,14 +282,20 @@ export function editorPaperRows(lines: readonly EditorLine[]): PaperItemRow[] {
 }
 
 /**
- * Lines whose price should follow a new customer: not in a pack, not
- * entered by staff, and with a known catalog item.
+ * Lines whose price should follow a new customer: not in a pack and with a
+ * known catalog item. Owners and accountants keep a price they entered; other
+ * staff may only keep a first price where none is configured, so their
+ * entered prices are resolved again too.
  */
 export function linesFollowingCustomerPrice(
-  lines: readonly EditorLine[]
+  lines: readonly EditorLine[],
+  canOverridePrice: boolean
 ): EditorLine[] {
   return lines.filter(
-    (line) => !line.pack_version_id && !line.price_overridden && line.price_ref
+    (line) =>
+      !line.pack_version_id &&
+      line.price_ref &&
+      (!line.price_overridden || !canOverridePrice)
   )
 }
 
@@ -310,7 +316,8 @@ function samePricing(line: EditorLine, basis: EditorLine): boolean {
 /**
  * Applies customer prices resolved for `linesFollowingCustomerPrice`. A line
  * whose price, pack or override changed while the prices were loading keeps
- * the staff edit; a missing customer price keeps the current amount.
+ * the staff edit; a missing customer price keeps the current amount (and a
+ * price staff entered stays theirs).
  */
 export function applyCustomerPrices(
   lines: readonly EditorLine[],
@@ -319,13 +326,49 @@ export function applyCustomerPrices(
   return lines.map((line) => {
     const result = results.get(line.local_id)
     if (!result || !samePricing(line, result.basis)) return line
+    const price = result.resolved.price
     return {
       ...line,
-      unit_price: result.resolved.price ?? line.unit_price,
-      configured_price: result.resolved.price,
+      unit_price: price ?? line.unit_price,
+      configured_price: price,
+      price_overridden: price === null ? line.price_overridden : false,
+    }
+  })
+}
+
+/**
+ * The server refuses a price other than the configured one from staff who
+ * cannot override prices. For them, an edited draft moves every base-unit
+ * line priced differently (a saved quote whose catalog price changed, or a
+ * first price before the customer gained a configured one) to the current
+ * price. `adopted` counts the lines changed. Owners and accountants keep
+ * their prices.
+ */
+export function withCurrentPrices(
+  lines: readonly EditorLine[],
+  canOverridePrice: boolean
+): { lines: EditorLine[]; adopted: number } {
+  if (canOverridePrice) return { lines: [...lines], adopted: 0 }
+  let adopted = 0
+  const next = lines.map((line) => {
+    if (!differsFromCurrentPrice(line)) return line
+    adopted += 1
+    return {
+      ...line,
+      unit_price: line.configured_price ?? line.unit_price,
       price_overridden: false,
     }
   })
+  return { lines: next, adopted }
+}
+
+/** A base-unit line whose price is not the configured (current) price. */
+export function differsFromCurrentPrice(line: EditorLine): boolean {
+  return (
+    !line.pack_version_id &&
+    line.configured_price !== null &&
+    !moneyEqual(line.unit_price, line.configured_price)
+  )
 }
 
 /** Records a staff-entered price and whether it overrides the customer price. */

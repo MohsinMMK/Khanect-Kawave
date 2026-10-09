@@ -60,7 +60,11 @@ import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
 import { repriceLinesForCustomer } from "@/features/sell/sale-item-lookup"
 import { hasLineDiscounts, type CartLine } from "@/features/sell/sale-lines"
 import { useSaleTotals } from "@/features/sell/use-sale-totals"
-import { useAutosave, type AutosaveStatus } from "@/hooks/use-autosave"
+import {
+  autosaveRecovery,
+  useAutosave,
+  type AutosaveStatus,
+} from "@/hooks/use-autosave"
 import { autosaveNeedsLeaveGuard, useLeaveGuard } from "@/hooks/use-leave-guard"
 import {
   fetchParties,
@@ -812,7 +816,7 @@ export function InvoiceEditorPage({
         <ErrorAlert
           error={autosave.error}
           title="Latest changes not saved"
-          recovery="Your edits are kept. Retry sends the same change again."
+          recovery={autosaveRecovery(autosave.retryRepeats)}
           onRetry={() => void autosave.flush().catch(() => undefined)}
         />
       ) : null}
