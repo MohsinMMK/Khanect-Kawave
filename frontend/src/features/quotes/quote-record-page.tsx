@@ -125,7 +125,15 @@ function QuoteDeclineFacts({
  * exists; otherwise the saved lines, marked as not a frozen revision. One
  * primary action per state; everything else is in the Actions menu.
  */
-export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
+export function QuoteRecordPage({
+  work,
+  done,
+  onClearDone,
+}: {
+  work: SalesWorkItem
+  done?: "issued" | "accepted"
+  onClearDone?: () => void
+}) {
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
   const caps = quoteCapabilities(user, books)
@@ -248,10 +256,6 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
         </Link>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <WorkspaceTitle compact>{work.work_number}</WorkspaceTitle>
-          <QuoteStatusBadge
-            status={work.status}
-            revisionState={revisionState}
-          />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <DocumentActionsMenu
@@ -280,19 +284,85 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
               },
             ]}
           />
-          <span className="max-md:hidden">{primaryButton}</span>
         </div>
       </WorkspaceHeader>
+      {done ? (
+        <Alert>
+          <AlertTitle>
+            {done === "issued" ? "Quote issued" : "Order accepted"}
+          </AlertTitle>
+          <AlertDescription>
+            <span className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/quotes/new"
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" })
+                )}
+              >
+                New quote
+              </Link>
+              {onClearDone ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onClearDone}
+                >
+                  Dismiss
+                </Button>
+              ) : null}
+            </span>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
-          {primary?.disabledReason ? (
-            <p
-              id="quote-record-primary-reason"
-              className="text-sm text-muted-foreground"
-            >
-              {primary.label}: {primary.disabledReason}
-            </p>
+          {quote?.state === "declined" ? (
+            <QuoteDeclineFacts quote={quote} books={books} />
           ) : null}
+          <section
+            aria-label="Quote summary"
+            className="flex min-w-0 flex-col gap-3"
+          >
+            <QuoteStatusBadge
+              status={work.status}
+              revisionState={revisionState}
+            />
+            <dl className="grid min-w-0 grid-cols-2 gap-4">
+              <Fact label="Total">
+                <MoneyText value={work.total} />
+              </Fact>
+            </dl>
+            {primary?.disabledReason ? (
+              <p
+                id="quote-record-primary-reason"
+                className="text-sm text-muted-foreground"
+              >
+                {primary.label}: {primary.disabledReason}
+              </p>
+            ) : null}
+            {primaryButton ? (
+              <div className="hidden md:flex md:flex-col">{primaryButton}</div>
+            ) : null}
+            {quote && caps.send ? (
+              <Collapsible className="min-w-0">
+                <CollapsibleTrigger
+                  render={<Button variant="ghost" size="sm" />}
+                >
+                  Email delivery history
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <div className="pt-3">
+                    <QuoteDeliveryHistory
+                      key={`${quote.revision_id}:${quote.snapshot_hash}`}
+                      quote={quote}
+                      canReadHistory={caps.send}
+                    />
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+            ) : null}
+          </section>
           {pathNotice ? (
             <Alert variant="warning">
               <AlertTitle>{pathNotice}</AlertTitle>
@@ -311,9 +381,6 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
                 </Button>
               </AlertDescription>
             </Alert>
-          ) : null}
-          {quote?.state === "declined" ? (
-            <QuoteDeclineFacts quote={quote} books={books} />
           ) : null}
           {notice ? (
             <p role="status" className="text-sm">
@@ -351,9 +418,6 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
             {quote?.snapshot.terms ? (
               <Fact label="Offered terms">{quote.snapshot.terms}</Fact>
             ) : null}
-            <Fact label="Captured total">
-              <MoneyText value={work.total} />
-            </Fact>
             <Fact label="Version">
               {work.version} · updated{" "}
               {new Date(work.updated_at).toLocaleString()}
@@ -430,22 +494,6 @@ export function QuoteRecordPage({ work }: { work: SalesWorkItem }) {
             Non-reserving: saving or accepting does not reserve stock or post
             accounting. Availability is guaranteed only when an invoice posts.
           </p>
-          {quote && caps.send ? (
-            <Collapsible className="min-w-0">
-              <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>
-                Email delivery history
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <div className="pt-3">
-                  <QuoteDeliveryHistory
-                    key={`${quote.revision_id}:${quote.snapshot_hash}`}
-                    quote={quote}
-                    canReadHistory={caps.send}
-                  />
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          ) : null}
           <SalesReservationsPanel
             work={work}
             canReserve={books}

@@ -196,7 +196,13 @@ describe("Quote record page", () => {
     renderQuotes("/quotes/work-1")
     const user = userEvent.setup()
     await screen.findByRole("heading", { name: "QT-000001" })
-    expect(screen.getByText("Captured total")).toBeInTheDocument()
+    const summaryFacts = screen.getByRole("region", { name: "Quote summary" })
+    expect(
+      within(summaryFacts).getByText("Total", { selector: "dt" })
+    ).toBeInTheDocument()
+    expect(
+      within(summaryFacts).queryByText("Captured total")
+    ).not.toBeInTheDocument()
     await user.click(
       screen.getAllByRole("button", { name: "Record acceptance" })[0]
     )
@@ -933,5 +939,89 @@ describe("Quote record page", () => {
       ).toBeNull()
       expect(screen.getByRole("button", { name: "Reload" })).toBeEnabled()
     })
+
+    it("leads the summary with status, total, next action and delivery state", async () => {
+      authMock.user = detailedUser
+      stubRecord(plannedSale(), (url) =>
+        url.endsWith("/quote-revision")
+          ? json(revision())
+          : url.includes("/deliveries")
+            ? json([])
+            : null
+      )
+      renderQuotes("/quotes/work-1")
+      const summary = await screen.findByRole("region", {
+        name: "Quote summary",
+      })
+      const status = within(summary).getByText("Issued")
+      const total = within(summary).getByText("Total", { selector: "dt" })
+      const action = await within(summary).findByRole("button", {
+        name: "Send approval link",
+      })
+      const delivery = await within(summary).findByRole("button", {
+        name: "Email delivery history",
+      })
+      // The whole lead sits above the lines, history and frozen paper.
+      const lines = screen.getByRole("heading", { name: "Lines" })
+      const following = Node.DOCUMENT_POSITION_FOLLOWING
+      for (const [first, second] of [
+        [status, total],
+        [total, action],
+        [action, delivery],
+        [delivery, lines],
+      ] as const)
+        expect(first.compareDocumentPosition(second) & following).toBe(
+          following
+        )
+    })
+  })
+
+  it("keeps one primary action per breakpoint: phone bar plus desktop-only summary", async () => {
+    stubRecord(plannedSale())
+    renderQuotes("/quotes/work-1")
+    await screen.findByRole("heading", { name: "QT-000001" })
+    const primaries = screen.getAllByRole("button", {
+      name: "Record acceptance",
+    })
+    expect(primaries).toHaveLength(2)
+    // jsdom never evaluates media queries, so actual visibility per
+    // breakpoint cannot be asserted here: instead assert the complementary
+    // layout classes that show exactly one copy in a real browser.
+    expect(
+      primaries.filter((button) => button.closest('[class*="md:hidden"]'))
+    ).toHaveLength(1)
+    expect(
+      primaries.filter((button) => button.closest('[class*="hidden md:flex"]'))
+    ).toHaveLength(1)
+  })
+
+  it("leads the summary column with the declined warning", async () => {
+    authMock.user = {
+      id: "owner-1",
+      username: "owner",
+      role: "owner",
+      capabilities: ["sales_document_read"],
+    }
+    stubRecord(plannedSale(), (url) =>
+      url.endsWith("/quote-revision")
+        ? json({
+            ...revision("declined"),
+            decline: {
+              declined_at: "2026-10-02T09:00:00Z",
+              recipient_email: "maya@example.test",
+              reason: "Too slow",
+            },
+          })
+        : url.includes("/deliveries")
+          ? json([])
+          : null
+    )
+    renderQuotes("/quotes/work-1")
+    const warning = await screen.findByText("Declined by customer")
+    const summary = screen.getByRole("region", { name: "Quote summary" })
+    expect(
+      warning.compareDocumentPosition(summary) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 })

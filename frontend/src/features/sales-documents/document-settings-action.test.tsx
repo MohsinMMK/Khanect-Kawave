@@ -42,17 +42,20 @@ function renderMenu(open?: (section: string) => void) {
 }
 
 describe("useDocumentSettingsActionGroup", () => {
-  it("opens Settings › Invoices & quotes over the editor in the app shell", async () => {
-    auth.role = "accountant"
-    const open = vi.fn()
-    renderMenu(open)
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("button", { name: "Actions" }))
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Invoice & quote settings" })
-    )
-    expect(open).toHaveBeenCalledWith("documents")
-  })
+  it.each(["owner", "accountant"] as const)(
+    "links %s to the settings section instead of opening a dialog over the editor",
+    async (role) => {
+      auth.role = role
+      renderMenu(vi.fn())
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole("button", { name: "Actions" }))
+      expect(
+        await screen.findByRole("menuitem", {
+          name: "Invoice & quote settings",
+        })
+      ).toHaveAttribute("href", "/settings?section=documents")
+    }
+  )
 
   it("links to the settings section outside the app shell", async () => {
     auth.role = "owner"

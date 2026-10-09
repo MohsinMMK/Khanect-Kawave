@@ -52,3 +52,16 @@ export function validateNewQuoteSearch(
     customer: optionalSearchText(search.customer),
   }
 }
+
+export type QuoteWorkSearch = {
+  /** Success flag after issue/accept; cleared on dismiss or navigation. */
+  done?: "issued" | "accepted"
+}
+
+export function validateQuoteWorkSearch(
+  search: Record<string, unknown>
+): QuoteWorkSearch {
+  return {
+    done: optionalSearchChoice(search.done, ["issued", "accepted"]),
+  }
+}

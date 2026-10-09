@@ -30,12 +30,15 @@ export function QuoteAcceptanceDialog({
   work,
   transition,
   title,
+  onAccepted,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   work: SalesWorkItem
   transition: QuoteTransitionState
   title: string
+  /** Runs after a successful acceptance, e.g. to show the next actions. */
+  onAccepted?: () => void
 }) {
   const [priceAction, setPriceAction] = useState<"keep" | "refresh">("keep")
   const refreshable = canRefreshPrices(work)
@@ -97,7 +100,10 @@ export function QuoteAcceptanceDialog({
               transition.run(
                 work,
                 { action: "accept", priceAction: choice },
-                () => onOpenChange(false)
+                () => {
+                  onOpenChange(false)
+                  onAccepted?.()
+                }
               )
             }
           >

@@ -24,6 +24,17 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button, buttonVariants } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { Kbd } from "@/components/ui/kbd"
 import {
   Dialog,
@@ -136,6 +147,20 @@ import { useDuplicateInvoiceDraft } from "./use-duplicate-invoice"
 
 const NO_CART_LINES: CartLine[] = []
 
+/**
+ * Draft-content field names held behind "More details". A server validation
+ * error naming any of them opens the section so the problem is visible.
+ */
+const MORE_DETAILS_ERROR_FIELDS = [
+  "discount",
+  "discount_amount",
+  "manual_discount_reason",
+  "warranty_policy_id",
+  "customer_reference",
+  "customer_notes",
+  "memo",
+]
+
 /** Promotion amount between gross and net, when both are known. */
 function promotionDiscount(
   gross: string | null,
@@ -217,6 +242,9 @@ export function InvoiceEditorPage({
     latest.current = state
   })
   const [actionError, setActionError] = useState<unknown>(null)
+  // The review sheet's definite posting rejection, kept so a field error
+  // naming a More details field opens the section for correction.
+  const [postError, setPostError] = useState<unknown>(null)
   const [lineMessage, setLineMessage] = useState("")
   const [customerPending, setCustomerPending] = useState(false)
   const customerSequence = useRef(0)
@@ -524,10 +552,49 @@ export function InvoiceEditorPage({
   })
   const busy = preparing || create.isPending || customerPending
 
+  // "More details" stays collapsed until staff need it: it opens itself when
+  // any held field has a value or a server validation error names it. A
+  // non-empty prefilled default note counts as a value because it will print.
+  const discountEntry = state.discount.trim()
+  const moreDetailsHasValue =
+    (discountEntry !== "" &&
+      discountEntry !== "0" &&
+      discountEntry !== "0.00") ||
+    state.manual_discount_reason.trim() !== "" ||
+    state.warranty_policy_id !== "" ||
+    state.customer_reference.trim() !== "" ||
+    state.customer_notes.trim() !== "" ||
+    state.memo.trim() !== ""
+  const moreDetailsHasError = [
+    actionError,
+    create.error,
+    autosave.error,
+    postError,
+  ].some(
+    (error) =>
+      error instanceof ApiRequestError &&
+      MORE_DETAILS_ERROR_FIELDS.some((field) => error.fieldErrors[field])
+  )
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreExpanded = moreOpen || moreDetailsHasValue || moreDetailsHasError
+  // Latch: once the section opens for a value or error it stays open until
+  // the user closes it, so clearing a field never collapses it mid-edit.
+  const moreNeedsLatch = moreDetailsHasValue || moreDetailsHasError
+  /* oxlint-disable react/set-state-in-effect -- latch More details open once a value or error reveals it */
+  useEffect(() => {
+    if (moreNeedsLatch) setMoreOpen(true)
+  }, [moreNeedsLatch])
+  /* oxlint-enable react/set-state-in-effect */
+
+  // The paper stays a calm placeholder until the minimum worth previewing
+  // exists: a customer and at least one line.
+  const previewReady = Boolean(state.party_id) && state.lines.length > 0
+
   async function openReview() {
     if (!draft || block || busy) return
     setPreparing(true)
     setActionError(null)
+    setPostError(null)
     try {
       const version = await autosave.flush()
       versionRef.current = version
@@ -820,6 +887,9 @@ export function InvoiceEditorPage({
           onRetry={() => void autosave.flush().catch(() => undefined)}
         />
       ) : null}
+      {postError ? (
+        <ErrorAlert error={postError} title="Could not post invoice" />
+      ) : null}
       <FieldGroup density="form-compact">
         <CustomerCombobox
           value={state.party_id}
@@ -919,110 +989,127 @@ export function InvoiceEditorPage({
           onRetry={() => void totals.promotionPreview.refetch()}
         />
       ) : null}
-      <FieldGroup density="form-compact">
-        <Field>
-          <FieldLabel htmlFor="invoice-discount">
-            Manual discount (QAR)
-          </FieldLabel>
-          <Input
-            id="invoice-discount"
-            value={state.discount}
-            inputMode="decimal"
-            autoComplete="off"
-            onChange={(event) => patch({ discount: event.target.value })}
-          />
-          <FieldDescription>
-            Automatic promotions are chosen by the server. A manual discount or
-            line discounts replace them; they never stack.
-          </FieldDescription>
-        </Field>
-        {books && manualDiscountActive && !lineDiscountActive ? (
-          <Field>
-            <FieldLabel htmlFor="invoice-discount-reason">
-              Promotion replacement reason
-            </FieldLabel>
-            <Input
-              id="invoice-discount-reason"
-              value={state.manual_discount_reason}
-              maxLength={500}
-              autoComplete="off"
-              onChange={(event) =>
-                patch({ manual_discount_reason: event.target.value })
-              }
-            />
-            <FieldDescription>
-              Required only when replacing an automatic promotion.
-            </FieldDescription>
-          </Field>
-        ) : null}
-        {warrantiesEnabled ? (
-          <Field>
-            <FieldLabel htmlFor="invoice-warranty">Warranty policy</FieldLabel>
-            <AppSelect
-              id="invoice-warranty"
-              value={state.warranty_policy_id}
-              onChange={(value) => patch({ warranty_policy_id: value })}
-              placeholder="Shop default terms"
-              clearLabel={
-                state.warranty_policy_id ? "Use shop default terms" : undefined
-              }
-              options={(warranties.data ?? []).map((policy) => ({
-                value: policy.id,
-                label: policy.name,
-              }))}
-            />
-            <FieldDescription>
-              Saved with each sold device when the invoice is posted.
-            </FieldDescription>
-          </Field>
-        ) : null}
-        <Field>
-          <FieldLabel htmlFor="invoice-reference">
-            Customer reference (PO)
-          </FieldLabel>
-          <Input
-            id="invoice-reference"
-            value={state.customer_reference}
-            maxLength={CUSTOMER_REFERENCE_MAX_LENGTH}
-            autoComplete="off"
-            dir="auto"
-            onChange={(event) =>
-              patch({ customer_reference: singleLine(event.target.value) })
-            }
-          />
-          <FieldDescription>Printed on the invoice. Optional.</FieldDescription>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="invoice-notes">
-            Notes shown to customer
-          </FieldLabel>
-          <Textarea
-            id="invoice-notes"
-            value={state.customer_notes}
-            maxLength={CUSTOMER_NOTES_MAX_LENGTH}
-            dir="auto"
-            onChange={(event) => patch({ customer_notes: event.target.value })}
-          />
-          <FieldDescription>
-            {defaultNotes && state.customer_notes.trim() === defaultNotes
-              ? "Default notes from Invoices & quotes settings. Edit or clear them for this invoice; they print exactly as written."
-              : "Printed on the invoice exactly as written."}
-          </FieldDescription>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="invoice-memo">Internal memo</FieldLabel>
-          <Textarea
-            id="invoice-memo"
-            value={state.memo}
-            maxLength={MEMO_MAX_LENGTH}
-            dir="auto"
-            onChange={(event) => patch({ memo: event.target.value })}
-          />
-          <FieldDescription>
-            Staff only. Never printed on the invoice.
-          </FieldDescription>
-        </Field>
-      </FieldGroup>
+      <Collapsible open={moreExpanded} onOpenChange={setMoreOpen}>
+        <CollapsibleTrigger
+          render={<Button type="button" variant="ghost" size="sm" />}
+        >
+          More details
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <FieldGroup density="form-compact">
+            <Field>
+              <FieldLabel htmlFor="invoice-discount">
+                Manual discount (QAR)
+              </FieldLabel>
+              <Input
+                id="invoice-discount"
+                value={state.discount}
+                inputMode="decimal"
+                autoComplete="off"
+                onChange={(event) => patch({ discount: event.target.value })}
+              />
+              <FieldDescription>
+                Automatic promotions are chosen by the server. A manual discount
+                or line discounts replace them; they never stack.
+              </FieldDescription>
+            </Field>
+            {books && manualDiscountActive && !lineDiscountActive ? (
+              <Field>
+                <FieldLabel htmlFor="invoice-discount-reason">
+                  Promotion replacement reason
+                </FieldLabel>
+                <Input
+                  id="invoice-discount-reason"
+                  value={state.manual_discount_reason}
+                  maxLength={500}
+                  autoComplete="off"
+                  onChange={(event) =>
+                    patch({ manual_discount_reason: event.target.value })
+                  }
+                />
+                <FieldDescription>
+                  Required only when replacing an automatic promotion.
+                </FieldDescription>
+              </Field>
+            ) : null}
+            {warrantiesEnabled ? (
+              <Field>
+                <FieldLabel htmlFor="invoice-warranty">
+                  Warranty policy
+                </FieldLabel>
+                <AppSelect
+                  id="invoice-warranty"
+                  value={state.warranty_policy_id}
+                  onChange={(value) => patch({ warranty_policy_id: value })}
+                  placeholder="Shop default terms"
+                  clearLabel={
+                    state.warranty_policy_id
+                      ? "Use shop default terms"
+                      : undefined
+                  }
+                  options={(warranties.data ?? []).map((policy) => ({
+                    value: policy.id,
+                    label: policy.name,
+                  }))}
+                />
+                <FieldDescription>
+                  Saved with each sold device when the invoice is posted.
+                </FieldDescription>
+              </Field>
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor="invoice-reference">
+                Customer reference (PO)
+              </FieldLabel>
+              <Input
+                id="invoice-reference"
+                value={state.customer_reference}
+                maxLength={CUSTOMER_REFERENCE_MAX_LENGTH}
+                autoComplete="off"
+                dir="auto"
+                onChange={(event) =>
+                  patch({ customer_reference: singleLine(event.target.value) })
+                }
+              />
+              <FieldDescription>
+                Printed on the invoice. Optional.
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="invoice-notes">
+                Notes shown to customer
+              </FieldLabel>
+              <Textarea
+                id="invoice-notes"
+                value={state.customer_notes}
+                maxLength={CUSTOMER_NOTES_MAX_LENGTH}
+                dir="auto"
+                onChange={(event) =>
+                  patch({ customer_notes: event.target.value })
+                }
+              />
+              <FieldDescription>
+                {defaultNotes && state.customer_notes.trim() === defaultNotes
+                  ? "Default notes from Invoices & quotes settings. Edit or clear them for this invoice; they print exactly as written."
+                  : "Printed on the invoice exactly as written."}
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="invoice-memo">Internal memo</FieldLabel>
+              <Textarea
+                id="invoice-memo"
+                value={state.memo}
+                maxLength={MEMO_MAX_LENGTH}
+                dir="auto"
+                onChange={(event) => patch({ memo: event.target.value })}
+              />
+              <FieldDescription>
+                Staff only. Never printed on the invoice.
+              </FieldDescription>
+            </Field>
+          </FieldGroup>
+        </CollapsibleContent>
+      </Collapsible>
       <p className="text-sm text-muted-foreground">
         Saving a draft does not reserve stock or post accounting. Prices, stock
         and credit are checked again when the invoice is posted.
@@ -1030,7 +1117,7 @@ export function InvoiceEditorPage({
     </fieldset>
   )
 
-  const preview = (
+  const preview = previewReady ? (
     <PaperPreview label="Invoice preview">
       <DraftDocumentPaper
         kind="invoice"
@@ -1053,6 +1140,17 @@ export function InvoiceEditorPage({
         presentation={currentPaperPresentation(settings.data)}
       />
     </PaperPreview>
+  ) : (
+    <div role="region" aria-label="Invoice preview">
+      <Empty kind="nothing-yet">
+        <EmptyHeader>
+          <EmptyTitle>No preview yet</EmptyTitle>
+          <EmptyDescription>
+            Add a customer and an item to see the invoice.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </div>
   )
 
   const actionBar = (
@@ -1102,6 +1200,7 @@ export function InvoiceEditorPage({
             promotionError: totals.promotionPreview.isError,
           }}
           onPosted={(document) => {
+            setPostError(null)
             setPosted(document)
             queryClient.setQueryData(
               keys.invoiceDraft(draft.id),
@@ -1133,7 +1232,7 @@ export function InvoiceEditorPage({
               setDialog("conflict")
               return
             }
-            if (isInvoiceDraftClosed(error))
+            if (isInvoiceDraftClosed(error)) {
               void fetchInvoiceDraft(draft.id)
                 .then((view) => {
                   if (view.status !== "open") {
@@ -1142,6 +1241,20 @@ export function InvoiceEditorPage({
                   }
                 })
                 .catch(() => undefined)
+              return
+            }
+            // A rejection that names an editor field goes back to the editor,
+            // beside the fields it names; anything else (period, credit,
+            // promotion) stays in the review sheet, which shows the error.
+            if (
+              error instanceof ApiRequestError &&
+              MORE_DETAILS_ERROR_FIELDS.some(
+                (field) => error.fieldErrors[field]
+              )
+            ) {
+              setReviewOpen(false)
+              setPostError(error)
+            }
           }}
           onClose={() => {
             setLeaving(true)

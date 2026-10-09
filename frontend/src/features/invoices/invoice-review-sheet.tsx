@@ -365,7 +365,7 @@ export function InvoiceReviewSheet({
               {...newInvoiceLink()}
               className={cn(buttonVariants({ variant: "outline" }))}
             >
-              New invoice
+              Create another
             </Link>
           </PostedInvoiceActions>
         </div>

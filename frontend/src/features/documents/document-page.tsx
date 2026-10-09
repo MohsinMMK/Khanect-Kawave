@@ -410,9 +410,9 @@ export function DocumentPage() {
                         value: staffLabel(doc.doc_type),
                       },
                       {
-                        label: "Server truth",
+                        label: "What posting does",
                         value:
-                          "Original stays immutable. Reversal copies lines and identity snapshots.",
+                          "Original stays unchanged. The reversal copies its lines and saved details.",
                       },
                     ]}
                     warning={
@@ -425,8 +425,7 @@ export function DocumentPage() {
                   />
                   {reverse.error ? <ErrorAlert error={reverse.error} /> : null}
                   <p className="text-xs text-muted-foreground">
-                    Idempotency {reverseKey.key}. Retry keeps this key until
-                    success.
+                    Retrying sends the same reversal again until it succeeds.
                   </p>
                 </div>
               </FormSheet>

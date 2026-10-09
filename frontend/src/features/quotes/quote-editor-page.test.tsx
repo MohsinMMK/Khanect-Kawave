@@ -554,15 +554,19 @@ describe("QuoteEditorPage", () => {
       lines: plannedSale().lines,
     }
     const accepts: unknown[] = []
+    const accepted = { ...item, status: "accepted", version: 3 }
+    let saved = false
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = urlOf(input)
         if (url.endsWith("/api/sales-work/work-1/accept")) {
           accepts.push(bodyOf(init))
-          return json({ ...item, status: "accepted", version: 3 })
+          saved = true
+          return json(accepted)
         }
-        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.endsWith("/api/sales-work/work-1"))
+          return json(saved ? accepted : item)
         if (url.endsWith("/api/variants")) return json([cableVariant()])
         if (url.endsWith("/api/catalog/base-units"))
           return json([
@@ -572,7 +576,7 @@ describe("QuoteEditorPage", () => {
       })
     )
     const user = userEvent.setup()
-    renderQuotes("/quotes/work-1")
+    const { router } = renderQuotes("/quotes/work-1")
     await screen.findByRole("heading", { name: "SO-000002" })
     await waitFor(() =>
       expect(
@@ -602,6 +606,16 @@ describe("QuoteEditorPage", () => {
       revalidation_token: "token-refresh",
       price_action: "refresh",
     })
+    // Acceptance lands on the record page with a success alert.
+    expect(
+      await screen.findByRole("heading", { name: "SO-000002" })
+    ).toBeInTheDocument()
+    expect(await screen.findByText("Order accepted")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "New quote" })).toHaveAttribute(
+      "href",
+      "/quotes/new"
+    )
+    expect(router.state.location.search).toMatchObject({ done: "accepted" })
   })
 
   it("does not offer order acceptance to a cashier", async () => {
@@ -1184,5 +1198,165 @@ describe("QuoteEditorPage cashier first price", () => {
     )
     // The configured price is read-only for a cashier.
     expect(priceInputs()).toHaveLength(0)
+  })
+})
+
+describe("QuoteEditorPage more details and success", () => {
+  function stubNew() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/parties")) return json(customers)
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+        return json([])
+      })
+    )
+  }
+
+  it("keeps the memo behind More details and waits for content in the preview", async () => {
+    stubNew()
+    const user = userEvent.setup()
+    renderQuotes("/quotes/new")
+    const toggle = await screen.findByRole("button", { name: "More details" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByLabelText("Memo")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Preview" }))
+    expect(
+      await screen.findByText(
+        "Add a customer and an item to see the quotation."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("article", { name: "Draft quotation preview" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Edit" }))
+    await user.click(screen.getByRole("button", { name: "More details" }))
+    await user.type(await screen.findByLabelText("Memo"), "Call first")
+    // A held value keeps the section open: collapsing would hide it.
+    await user.click(screen.getByRole("button", { name: "More details" }))
+    expect(
+      screen.getByRole("button", { name: "More details" })
+    ).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByLabelText("Memo")).toHaveValue("Call first")
+  })
+
+  it("opens More details when the saved draft holds a memo", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1")) return json(draftQuote())
+        if (url.endsWith("/api/parties")) return json(customers)
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+        return json([])
+      })
+    )
+    renderQuotes("/quotes/work-1")
+    expect(
+      await screen.findByRole("button", { name: "More details" })
+    ).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByLabelText("Memo")).toHaveValue("September quote")
+  })
+
+  it("stays open after clearing the memo", async () => {
+    const item = draftQuote()
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1") && init?.method === "PUT") {
+          const body = bodyOf(init) as Record<string, unknown>
+          return json({ ...item, ...body, version: 3 })
+        }
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.endsWith("/api/parties")) return json(customers)
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    const toggle = await screen.findByRole("button", { name: "More details" })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    await user.clear(screen.getByLabelText("Memo"))
+    // Clearing the value never collapses the section under the cursor.
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByLabelText("Memo")).toHaveValue("")
+  })
+
+  it("ends an issued quotation on the record page with a success alert", async () => {
+    const item: SalesWorkItem = {
+      ...draftQuote(),
+      kind: "quotation",
+      work_number: "QT-000001",
+    }
+    const issued = { ...item, status: "issued", version: 3 } as SalesWorkItem
+    // After a real issue the record reads back as issued: returning the
+    // draft here would hide the draft-to-record swap this test covers.
+    let saved = false
+    const puts: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1/issue")) {
+          saved = true
+          return json(issued)
+        }
+        if (url.endsWith("/api/sales-work/work-1")) {
+          if (init?.method === "PUT") {
+            puts.push(bodyOf(init))
+            return json(saved ? issued : item)
+          }
+          return json(saved ? issued : item)
+        }
+        if (url.endsWith("/api/parties")) return json(customers)
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    const { router } = renderQuotes("/quotes/work-1")
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: "Issue quotation" })[0]
+      ).toBeEnabled()
+    )
+    await user.click(
+      screen.getAllByRole("button", { name: "Issue quotation" })[0]
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Issue quotation?",
+    })
+    await user.click(
+      within(dialog).getByRole("button", { name: "Issue quotation" })
+    )
+    // The editor swaps to the record page, which is the "View quote"
+    // destination, with a success alert and a New quote next action.
+    expect(
+      await screen.findByRole("heading", { name: "QT-000001" })
+    ).toBeInTheDocument()
+    expect(await screen.findByText("Quote issued")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "New quote" })).toHaveAttribute(
+      "href",
+      "/quotes/new"
+    )
+    expect(router.state.location.search).toMatchObject({ done: "issued" })
+    // Autosave never fires after the issue: no draft write follows it.
+    const putsAfterIssue = puts.length
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(puts.length).toBe(putsAfterIssue)
+    // Dismissing clears the flag but stays on the record page.
+    await user.click(screen.getByRole("button", { name: "Dismiss" }))
+    await waitFor(() => expect(router.state.location.search).toMatchObject({}))
+    expect(screen.queryByText("Quote issued")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "QT-000001" })
+    ).toBeInTheDocument()
   })
 })
