@@ -1,5 +1,7 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 
+import { fetchSettings } from "@/lib/api"
 import {
   assertArtifactIdentity,
   requestPdfDownload,
@@ -9,6 +11,7 @@ import {
   type DocumentArtifact,
 } from "@/lib/document-delivery"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { keys } from "@/lib/query-keys"
 import {
   createQuoteArtifact,
   downloadQuoteArtifact,
@@ -28,7 +31,20 @@ export function useQuotePdfDownload(
   quote: QuoteArtifactRevision,
   onReload: () => Promise<QuoteArtifactRevision>
 ) {
-  const [paper, setPaperState] = useState<ArtifactSelection["paper"]>("a4")
+  // Paper starts at the Invoices & quotes default (A4 without one). Settings
+  // that arrive later apply only until staff choose a paper or a download
+  // starts, so an explicit choice or a retained request is never changed.
+  // Quotation PDFs use the Detailed template only; the style default is
+  // for invoices.
+  const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
+  const defaultPaper = settings.data?.document_paper_default
+  const [paper, setPaperState] = useState<ArtifactSelection["paper"]>(
+    () => defaultPaper ?? "a4"
+  )
+  const paperChosen = useRef(false)
+  useEffect(() => {
+    if (defaultPaper && !paperChosen.current) setPaperState(defaultPaper)
+  }, [defaultPaper])
   const [artifact, setArtifact] = useState<DocumentArtifact | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState("")
@@ -44,6 +60,7 @@ export function useQuotePdfDownload(
   )
 
   function setPaper(next: ArtifactSelection["paper"]) {
+    paperChosen.current = true
     setPaperState(next)
     setArtifact(null)
     setNotice("")
@@ -53,6 +70,7 @@ export function useQuotePdfDownload(
   async function download() {
     if (lock.current) return
     lock.current = true
+    paperChosen.current = true
     setDownloading(true)
     setError(null)
     setNotice("")
