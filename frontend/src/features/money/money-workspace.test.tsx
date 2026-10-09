@@ -1,3 +1,4 @@
+import { hasRetainedPosting } from "@/components/command-palette/retained-posting-guard"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import { screen, waitFor } from "@testing-library/react"
@@ -592,6 +593,109 @@ describe("MoneyWorkspace", () => {
     expect(keys[2]).not.toBe(keys[0])
   })
 
+  it("locks an uncertain expense and retries its exact command after a later rejection", async () => {
+    let expensePosts = 0
+    const keys: string[] = []
+    const bodies: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
+        const url = input
+        if (url.endsWith("/api/parties")) return json([])
+        if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "per1",
+              name: "January",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+            },
+          ])
+        if (url.endsWith("/api/cash-sessions")) return json([])
+        if (url.endsWith("/api/accounts"))
+          return json([expenseAccount, utilitiesAccount])
+        if (url.endsWith("/api/expenses") && init?.method === "POST") {
+          expensePosts += 1
+          if (typeof init.body !== "string")
+            throw new Error("Missing expense body")
+          bodies.push(init.body)
+          const body = (
+            typeof init.body === "string" ? JSON.parse(init.body) : {}
+          ) as { idempotency_key: string; account_id: string | null }
+          keys.push(body.idempotency_key)
+          if (expensePosts === 1) {
+            return json(
+              { error: { code: "internal", message: "write failed" } },
+              500
+            )
+          }
+          if (expensePosts === 2)
+            return json(
+              {
+                error: { code: "validation_failed", message: "Retry rejected" },
+              },
+              400
+            )
+          return json({
+            id: `ex-${expensePosts}`,
+            doc_type: "expense",
+            status: "posted",
+            doc_number: `EX-${expensePosts}`,
+            period_id: null,
+            party_id: null,
+            originating_document_id: null,
+            linked_document_id: null,
+            currency: "QAR",
+            memo: "",
+            offset_amount: null,
+            posted_at: "2026-01-01T00:00:00Z",
+            journal_id: null,
+            tax_status: "not_configured",
+            tax_applied: false,
+            lines: [],
+            journal_lines: [],
+            settlements: [],
+          })
+        }
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderMoney()
+    await user.click(
+      await screen.findByRole("button", { name: /Record expense/ })
+    )
+    expect(await screen.findByLabelText("Expense account")).toBeInTheDocument()
+    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    await user.type(screen.getByLabelText("Amount"), "100")
+    await user.click(screen.getByLabelText("Expense account"))
+    await user.click(
+      await screen.findByRole("option", { name: /6100 Operating expense/ })
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(screen.getByLabelText("Cash QAR"), "100")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Post expense" }))
+    const retry = await screen.findByRole("button", { name: "Retry expense" })
+    expect(hasRetainedPosting()).toBe(true)
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled()
+    await user.click(retry)
+    await waitFor(() => expect(keys).toHaveLength(2))
+    await waitFor(() => expect(retry).toBeEnabled())
+    expect(hasRetainedPosting()).toBe(true)
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    await user.click(retry)
+    expect(await screen.findByText("Expense posted")).toBeInTheDocument()
+    expect(bodies).toHaveLength(3)
+    expect(bodies[1]).toBe(bodies[0])
+    expect(bodies[2]).toBe(bodies[0])
+    expect(hasRetainedPosting()).toBe(false)
+  })
+
   it("selects a unique-purpose expense account beside seeded opex", async () => {
     const posted: { account_id: string | null }[] = []
     vi.stubGlobal(
@@ -901,5 +1005,73 @@ describe("MoneyWorkspace hosted receipt lifetime", () => {
     expect(
       screen.getByLabelText(/^(Customer|Supplier)$/)
     ).not.toHaveTextContent("QA Customer")
+  })
+})
+
+describe("retained card settlement", () => {
+  it("keeps the exact card command and navigation lock after uncertainty and rejection", async () => {
+    const bodies: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "per1",
+              name: "January",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+            },
+          ])
+        if (url.endsWith("/api/card-settlements") && init?.method === "POST") {
+          if (typeof init.body !== "string")
+            throw new Error("Missing settlement body")
+          bodies.push(init.body)
+          if (bodies.length === 1) throw new TypeError("Response lost")
+          if (bodies.length === 2)
+            return json(
+              {
+                error: { code: "validation_failed", message: "Retry rejected" },
+              },
+              400
+            )
+          return json({
+            document: {
+              id: "card-1",
+              doc_number: "CS-1",
+              lines: [],
+              journal_lines: [],
+              settlements: [],
+            },
+          })
+        }
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderMoney("card-settlement")
+    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    await user.type(screen.getByLabelText("Clearing amount"), "100")
+    await user.type(screen.getByLabelText("Bank amount"), "100")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Post settlement" }))
+    const retry = await screen.findByRole("button", {
+      name: "Retry settlement",
+    })
+    expect(hasRetainedPosting()).toBe(true)
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    await user.click(retry)
+    await waitFor(() => expect(bodies).toHaveLength(2))
+    await waitFor(() => expect(retry).toBeEnabled())
+    expect(hasRetainedPosting()).toBe(true)
+    await user.click(retry)
+    expect(
+      await screen.findByText("Card settlement posted")
+    ).toBeInTheDocument()
+    expect(bodies).toHaveLength(3)
+    expect(bodies[1]).toBe(bodies[0])
+    expect(bodies[2]).toBe(bodies[0])
+    expect(hasRetainedPosting()).toBe(false)
   })
 })

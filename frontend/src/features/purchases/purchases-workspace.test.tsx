@@ -452,6 +452,147 @@ describe("PurchasesWorkspace", () => {
     }
   )
 
+  it.each([false, true])(
+    "retains exact receive retry and releases only initial rejection (%s)",
+    async (initialRejection) => {
+      const posts: string[] = []
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string, init?: RequestInit) => {
+          if (input.endsWith("/api/transaction-date"))
+            return json(foundationDateReadiness("2026-01-15"))
+          if (input.endsWith("/api/variants"))
+            return json([
+              {
+                id: "phone-1",
+                product_id: "product-1",
+                sku: "PHONE-1",
+                name: "Phone",
+                tracking_mode: "serialized",
+                condition_default: "new",
+                required_identifier_kind: "imei",
+                is_active: true,
+              },
+            ])
+          if (input.endsWith("/api/parties"))
+            return json([
+              {
+                id: "supplier-1",
+                display_name: "Device supplier",
+                is_supplier: true,
+                is_customer: false,
+                is_active: true,
+                notes: "",
+              },
+            ])
+          if (
+            input.endsWith("/api/periods") ||
+            input.endsWith("/api/periods/open")
+          )
+            return json([
+              {
+                id: "per1",
+                name: "January",
+                status: "open",
+                starts_on: "2026-01-01",
+                ends_on: "2026-01-31",
+              },
+            ])
+          if (input.endsWith("/api/purchases") && init?.method === "POST") {
+            if (typeof init.body !== "string")
+              throw new Error("Missing purchase body")
+            posts.push(init.body)
+            if (posts.length === 1) {
+              if (initialRejection)
+                return json(
+                  {
+                    error: {
+                      code: "validation_failed",
+                      message: "Rejected first attempt",
+                    },
+                  },
+                  400
+                )
+              throw new TypeError("Response lost after dispatch")
+            }
+            if (!initialRejection && posts.length === 2)
+              return json(
+                {
+                  error: {
+                    code: "validation_failed",
+                    message: "Retry rejected",
+                  },
+                },
+                400
+              )
+            return json(purchase, 201)
+          }
+          return json([])
+        })
+      )
+      const user = userEvent.setup()
+      const { queryClient } = renderPurchases()
+      await user.click(
+        await screen.findByRole("button", { name: "New purchase" })
+      )
+      await user.click(screen.getByRole("combobox", { name: "Supplier" }))
+      await user.click(
+        await screen.findByRole("option", { name: "Device supplier" })
+      )
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.click(
+        await screen.findByRole("combobox", { name: "Device variant" })
+      )
+      await user.click(
+        await screen.findByRole("option", { name: "PHONE-1 Phone" })
+      )
+      await user.type(
+        screen.getAllByRole("textbox", { name: "Unit cost" })[0],
+        "10"
+      )
+      await user.type(screen.getByLabelText("IMEI 1"), "001234567890123")
+      await user.click(
+        screen.getByRole("button", { name: "Add device to bill" })
+      )
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.type(screen.getByLabelText("On account QAR"), "10")
+      await user.click(screen.getByRole("button", { name: "Continue" }))
+      await user.click(screen.getByRole("button", { name: "Post purchase" }))
+      if (initialRejection) {
+        await screen.findByText(/Rejected first attempt/)
+        expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
+        await user.click(screen.getByRole("button", { name: "Post purchase" }))
+        await screen.findByRole("heading", { name: "Purchase PO-1 posted" })
+        expect(JSON.parse(posts[1]).idempotency_key).not.toBe(
+          JSON.parse(posts[0]).idempotency_key
+        )
+      } else {
+        const retry = await screen.findByRole("button", {
+          name: "Retry purchase",
+        })
+        expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+        await user.click(
+          screen.getByRole("button", { name: "Back to purchases" })
+        )
+        expect(retry).toBeVisible()
+        // Current prerequisites cannot rewrite or disable the retained request.
+        queryClient.setQueryData(keys.periods, [])
+        queryClient.setQueryData(keys.parties, [])
+        await user.click(retry)
+        await screen.findByText(/Retry rejected/)
+        expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+        expect(
+          screen.getByRole("button", { name: "Retry purchase" })
+        ).toBeEnabled()
+        await user.click(screen.getByRole("button", { name: "Retry purchase" }))
+        await screen.findByRole("heading", { name: "Purchase PO-1 posted" })
+        expect(posts).toHaveLength(3)
+        expect(posts[1]).toBe(posts[0])
+        expect(posts[2]).toBe(posts[0])
+      }
+    }
+  )
+
   it("posts both IMEIs on one device, retains zeros and rejects repeated draft identifiers", async () => {
     const posts: unknown[] = []
     vi.stubGlobal(

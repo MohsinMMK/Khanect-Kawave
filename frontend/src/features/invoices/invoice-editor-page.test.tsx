@@ -1,3 +1,4 @@
+import { hasRetainedPosting } from "@/components/command-palette/retained-posting-guard"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createMemoryHistory,
@@ -670,6 +671,7 @@ describe("InvoiceEditorPage", () => {
     expect(
       await within(sheet).findByText("Invoice outcome unknown")
     ).toBeInTheDocument()
+    expect(hasRetainedPosting()).toBe(true)
     await user.click(
       within(sheet).getByRole("button", { name: "Retry same invoice" })
     )

@@ -1,3 +1,4 @@
+import { hasRetainedPosting } from "@/components/command-palette/retained-posting-guard"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -3185,6 +3186,7 @@ describe("cart line editing corrections", () => {
         expect(
           await screen.findByText("Sale outcome unknown")
         ).toBeInTheDocument()
+        expect(hasRetainedPosting()).toBe(true)
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
         await user.click(screen.getByRole("button", { name: "Back" }))
         await user.keyboard("{Escape}")

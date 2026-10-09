@@ -1,3 +1,4 @@
+import { toast } from "sonner"
 import { BusinessProfileSection } from "./business-profile"
 import {
   Invoice03Icon,
@@ -13,7 +14,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
+import { useBlocker, useNavigate } from "@tanstack/react-router"
 import {
   useCallback,
   useEffect,
@@ -222,8 +223,31 @@ export function SettingsWorkspace({
   const [cardDiscardAction, setCardDiscardAction] = useState<{
     section?: SettingsSection
   } | null>(null)
-  const [, setDirtyCards] = useState<Record<string, boolean>>({})
+  const [dirtyCards, setDirtyCards] = useState<Record<string, boolean>>({})
   const cardsDirtyRef = useRef(false)
+  // The dialog must resolve departure before the shell observes a new URL.
+  // Retained Team commands have no discard option; editable cards reuse theirs.
+  useBlocker({
+    shouldBlockFn: () => {
+      if (!open || !teamTask.current.locked) return false
+      toast.error("Finish the retained Team change before leaving Settings.")
+      return true
+    },
+    enableBeforeUnload: () => open && teamTask.current.locked,
+    withResolver: false,
+  })
+  const routeGuard = useBlocker({
+    shouldBlockFn: () =>
+      open &&
+      !teamTask.current.locked &&
+      (teamTask.current.dirty || cardsDirtyRef.current),
+    enableBeforeUnload: () =>
+      open && (teamTask.current.dirty || cardsDirtyRef.current),
+    withResolver: true,
+  })
+  const routeDiscard = routeGuard.status === "blocked"
+  // Read state to rerender the guard as cards report changes.
+  const cardsDirty = Object.values(dirtyCards).some(Boolean)
   const reportDirty = useCallback(
     (id: string, dirty: boolean) => {
       if (!isCurrent()) return
@@ -437,6 +461,7 @@ export function SettingsWorkspace({
     cardsDirtyRef.current = false
     setCardDiscardAction(null)
     if (action.section) finishSectionChange(action.section)
+    else if (routeDiscard) routeGuard.proceed?.()
     else finishOpenChange(false)
   }
 
@@ -676,7 +701,9 @@ export function SettingsWorkspace({
             </div>
           </div>
           <TeamDiscardDialog
-            open={discardAction !== null}
+            open={
+              discardAction !== null || (routeDiscard && teamTaskState.dirty)
+            }
             finalFocus={() => {
               if (!isCurrent()) return false
               return transitionOrigin.current?.isConnected
@@ -684,12 +711,19 @@ export function SettingsWorkspace({
                 : dialogTitleRef.current
             }}
             onOpenChange={(nextOpen) => {
-              if (!nextOpen) setDiscardAction(null)
+              if (!nextOpen) {
+                setDiscardAction(null)
+                routeGuard.reset?.()
+              }
             }}
             onDiscard={() => {
-              if (!isCurrent() || teamTask.current.locked || !discardAction)
+              if (
+                !isCurrent() ||
+                teamTask.current.locked ||
+                (!discardAction && !routeDiscard)
+              )
                 return
-              const next = discardAction
+              const next = discardAction ?? {}
               teamTask.current = { dirty: false, locked: false }
               setTeamTaskState({ dirty: false, locked: false })
               setDiscardAction(null)
@@ -700,11 +734,15 @@ export function SettingsWorkspace({
                 return
               }
               if (next.section) finishSectionChange(next.section)
+              else if (routeDiscard) routeGuard.proceed?.()
               else finishOpenChange(false)
             }}
           />
           <UnsavedChangesDialog
-            open={cardDiscardAction !== null}
+            open={
+              cardDiscardAction !== null ||
+              (routeDiscard && !teamTaskState.dirty && cardsDirty)
+            }
             finalFocus={() => {
               if (!isCurrent()) return false
               return transitionOrigin.current?.isConnected
@@ -712,11 +750,14 @@ export function SettingsWorkspace({
                 : dialogTitleRef.current
             }}
             onOpenChange={(nextOpen) => {
-              if (!nextOpen) setCardDiscardAction(null)
+              if (!nextOpen) {
+                setCardDiscardAction(null)
+                routeGuard.reset?.()
+              }
             }}
             onDiscard={() => {
-              if (!isCurrent() || !cardDiscardAction) return
-              discardCardsAndProceed(cardDiscardAction)
+              if (!isCurrent() || (!cardDiscardAction && !routeDiscard)) return
+              discardCardsAndProceed(cardDiscardAction ?? {})
             }}
           />
         </DialogContent>

@@ -1,3 +1,4 @@
+import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import {
   PostingDateFields,
@@ -655,6 +656,7 @@ export function SellWorkspace({
       onCompleted()
     },
   })
+  useRetainedPostingGuard(() => salePosting.isRetained() || heldGuard.current)
   const uncertain = salePosting.uncertain
   const attemptedReview = salePosting.attemptedReview
 
@@ -2644,8 +2646,8 @@ export function SellWorkspace({
                   <Alert variant="warning">
                     <AlertTitle>Choose an open till</AlertTitle>
                     <AlertDescription>
-                      The saved till is closed or unavailable. Select Cash and
-                      choose an open till, or replace the cash payment.
+                      The saved till is closed or unavailable. Choose an open
+                      till, or replace the cash payment.
                     </AlertDescription>
                   </Alert>
                 ) : null}

@@ -1,3 +1,4 @@
+import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField } from "@/components/search-field"
@@ -441,6 +442,24 @@ export function MoneyWorkspace({
       }
     }
   }
+  const expenseCommand = useRef<{
+    idempotency_key: string
+    period_id: string
+    amount: string
+    category_id: string | null
+    account_id: string | null
+    settlements: ReturnType<typeof buildSettlements>
+  } | null>(null)
+  const cardCommand = useRef<{
+    idempotency_key: string
+    period_id: string
+    clearing_amount: string
+    fee_amount: string
+    bank_amount: string
+    terminal_reference: string | null
+  } | null>(null)
+  const [expenseUncertain, setExpenseUncertain] = useState(false)
+  const [cardUncertain, setCardUncertain] = useState(false)
   const [expensePending, setExpensePending] = useState(false)
   const [cardPending, setCardPending] = useState(false)
   // Guided-task steps owned above FormSheet so a breakpoint remount of the
@@ -563,8 +582,19 @@ export function MoneyWorkspace({
     movePending ||
     closePending ||
     expensePending ||
+    expenseUncertain ||
     categoryPending ||
-    cardPending
+    cardPending ||
+    cardUncertain
+
+  useRetainedPostingGuard(
+    () =>
+      moneyFormGuardRef.current ||
+      lifecycleGuarded() ||
+      expenseCommand.current !== null ||
+      cardCommand.current !== null ||
+      workspaceBusy
+  )
 
   useEffect(() => {
     if (selectedAction || !returnFocusActionId.current) return
@@ -2061,23 +2091,32 @@ export function MoneyWorkspace({
                           type="button"
                           disabled={expensePending}
                           onClick={async () => {
+                            if (expensePending) return
+                            const retrying = expenseCommand.current !== null
+                            const command = expenseCommand.current ?? {
+                              idempotency_key: expenseKey.key,
+                              period_id: expensePeriod,
+                              amount:
+                                parseStaffMoney(expenseAmount) ?? expenseAmount,
+                              category_id: expenseCategory || null,
+                              account_id: expenseAccount || null,
+                              settlements: buildSettlements(
+                                expenseSettle,
+                                false
+                              ),
+                            }
+                            expenseCommand.current = command
                             setExpensePending(true)
                             try {
                               const document = await businessAction(() =>
-                                postExpense({
-                                  idempotency_key: expenseKey.key,
-                                  period_id: expensePeriod,
-                                  amount:
-                                    parseStaffMoney(expenseAmount) ??
-                                    expenseAmount,
-                                  category_id: expenseCategory || null,
-                                  account_id: expenseAccount || null,
-                                  settlements: buildSettlements(
-                                    expenseSettle,
-                                    false
-                                  ),
-                                })
+                                postExpense(command)
                               )
+                              if (!document?.id || !document.doc_number)
+                                throw new Error(
+                                  "Posting result is unavailable. Retry the same command."
+                                )
+                              expenseCommand.current = null
+                              setExpenseUncertain(false)
                               expenseKey.rotate()
                               setExpenseStep(0)
                               setCompletion({
@@ -2089,6 +2128,13 @@ export function MoneyWorkspace({
                               })
                               toast.success("Expense posted")
                             } catch (error) {
+                              const keepCommand =
+                                retrying || !isDefiniteRejection(error)
+                              setExpenseUncertain(keepCommand)
+                              if (!keepCommand) {
+                                expenseCommand.current = null
+                                expenseKey.rotate()
+                              }
                               toast.error(
                                 error instanceof Error
                                   ? error.message
@@ -2104,33 +2150,39 @@ export function MoneyWorkspace({
                               <Spinner data-icon="inline-start" />
                               Posting…
                             </>
+                          ) : expenseUncertain ? (
+                            "Retry expense"
                           ) : (
                             "Post expense"
                           )}
                         </Button>
                       }
-                      pending={expensePending}
+                      pending={expensePending || expenseUncertain}
                       steps={[
                         {
                           title: "Expense details",
                           description:
                             "Choose the period, expense account, and amount.",
-                          valid: Boolean(
-                            expensePeriod &&
-                            expenseAccount &&
-                            expenseMoney &&
-                            expenseMoney !== "0.00" &&
-                            !expenseMoney.startsWith("-")
-                          ),
+                          valid:
+                            expenseUncertain ||
+                            Boolean(
+                              expensePeriod &&
+                              expenseAccount &&
+                              expenseMoney &&
+                              expenseMoney !== "0.00" &&
+                              !expenseMoney.startsWith("-")
+                            ),
                           hint: "Choose a period and expense account, and enter a positive amount.",
                         },
                         {
                           title: "Expense payment",
                           description: "Record the payment for this expense.",
-                          valid: Boolean(
-                            hasValidSettlements(expenseSettle, false) &&
-                            expenseMoney === expenseTender
-                          ),
+                          valid:
+                            expenseUncertain ||
+                            Boolean(
+                              hasValidSettlements(expenseSettle, false) &&
+                              expenseMoney === expenseTender
+                            ),
                           hint: "Enter valid payment details matching the expense amount.",
                         },
                         {
@@ -2302,21 +2354,33 @@ export function MoneyWorkspace({
                           type="button"
                           disabled={cardPending}
                           onClick={async () => {
+                            if (cardPending) return
+                            const retrying = cardCommand.current !== null
+                            const command = cardCommand.current ?? {
+                              idempotency_key: cardKey.key,
+                              period_id: cardPeriod,
+                              clearing_amount:
+                                parseStaffMoney(cardClear) ?? cardClear,
+                              fee_amount: parseStaffMoney(cardFee) ?? cardFee,
+                              bank_amount:
+                                parseStaffMoney(cardBank) ?? cardBank,
+                              terminal_reference: cardRef || null,
+                            }
+                            cardCommand.current = command
                             setCardPending(true)
                             try {
                               const settlement = await businessAction(() =>
-                                postCardSettlement({
-                                  idempotency_key: cardKey.key,
-                                  period_id: cardPeriod,
-                                  clearing_amount:
-                                    parseStaffMoney(cardClear) ?? cardClear,
-                                  fee_amount:
-                                    parseStaffMoney(cardFee) ?? cardFee,
-                                  bank_amount:
-                                    parseStaffMoney(cardBank) ?? cardBank,
-                                  terminal_reference: cardRef || null,
-                                })
+                                postCardSettlement(command)
                               )
+                              if (
+                                !settlement.document?.id ||
+                                !settlement.document.doc_number
+                              )
+                                throw new Error(
+                                  "Posting result is unavailable. Retry the same command."
+                                )
+                              cardCommand.current = null
+                              setCardUncertain(false)
                               cardKey.rotate()
                               setCardStep(0)
                               setCompletion({
@@ -2328,6 +2392,13 @@ export function MoneyWorkspace({
                               })
                               toast.success("Card settlement posted")
                             } catch (error) {
+                              const keepCommand =
+                                retrying || !isDefiniteRejection(error)
+                              setCardUncertain(keepCommand)
+                              if (!keepCommand) {
+                                cardCommand.current = null
+                                cardKey.rotate()
+                              }
                               toast.error(
                                 error instanceof Error
                                   ? error.message
@@ -2343,18 +2414,20 @@ export function MoneyWorkspace({
                               <Spinner data-icon="inline-start" />
                               Posting…
                             </>
+                          ) : cardUncertain ? (
+                            "Retry settlement"
                           ) : (
                             "Post settlement"
                           )}
                         </Button>
                       }
-                      pending={cardPending}
+                      pending={cardPending || cardUncertain}
                       steps={[
                         {
                           title: "Card settlement details",
                           description:
                             "Choose the period, then enter the settlement and fee.",
-                          valid: validCardSettlement,
+                          valid: cardUncertain || validCardSettlement,
                           hint: "Choose a period. Enter positive clearing and bank amounts, with bank plus fee equal to clearing.",
                         },
                         {

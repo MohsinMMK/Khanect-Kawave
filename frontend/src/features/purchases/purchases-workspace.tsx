@@ -1,3 +1,7 @@
+import {
+  blockRetainedPosting,
+  useRetainedPostingGuard,
+} from "@/components/command-palette/retained-posting-guard"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { isDefiniteRejection } from "@/lib/http"
 import {
@@ -298,7 +302,9 @@ export function PurchasesWorkspace({
             workspaceMode === "return" ? <PurchaseReturnHelp /> : undefined
           }
           backLabel="Back to purchases"
-          onBack={() => setWorkspaceMode("reader")}
+          onBack={() => {
+            if (!blockRetainedPosting()) setWorkspaceMode("reader")
+          }}
         />
       ) : null}
       <div hidden={workspaceMode !== "reader"}>
@@ -639,12 +645,35 @@ function PurchaseForm() {
     quantity.find((variant) => variant.id === accVariant)?.base_unit_symbol ??
     selectedAccProfile?.base_unit_symbol
 
+  const attemptedCommand = useRef<ReturnType<
+    typeof buildPurchaseRequest
+  > | null>(null)
+  const outcomeUnknown = useRef(false)
+  const [uncertain, setUncertain] = useState(false)
+  useRetainedPostingGuard(() => attemptedCommand.current !== null)
   const mutation = useMutation({
-    mutationFn: postPurchase,
-    onError: () => {
+    mutationFn: async (command: ReturnType<typeof buildPurchaseRequest>) => {
+      const document = await postPurchase(command)
+      if (!document?.id || !document.doc_number)
+        throw new Error(
+          "Purchase result is unavailable. Retry the same purchase."
+        )
+      return document
+    },
+    onError: (error) => {
+      const keepCommand = outcomeUnknown.current || !isDefiniteRejection(error)
+      outcomeUnknown.current = keepCommand
+      setUncertain(keepCommand)
+      if (!keepCommand) {
+        attemptedCommand.current = null
+        purchaseKey.rotate()
+      }
       void transactionDate.refresh()
     },
     onSuccess: async (document) => {
+      attemptedCommand.current = null
+      outcomeUnknown.current = false
+      setUncertain(false)
       setPostedPurchase({ id: document.id, docNumber: document.doc_number })
       transactionDate.reset()
       void transactionDate.refresh()
@@ -658,14 +687,13 @@ function PurchaseForm() {
     },
   })
 
+  const postingLocked = mutation.isPending || uncertain
   const { markTouched: markPeriodTouched } = useDefaultPeriod({
     periods: periods.data,
     effectiveDate: transactionDate.state.effectiveDate,
     value: periodId,
     onChange: setPeriodId,
-    locked:
-      mutation.isPending ||
-      (mutation.isError && !isDefiniteRejection(mutation.error)),
+    locked: postingLocked,
   })
 
   const draftTotal = useMemo(() => {
@@ -755,24 +783,29 @@ function PurchaseForm() {
   }
 
   function submitPurchase() {
+    if (mutation.isPending) return
+    if (attemptedCommand.current) {
+      mutation.mutate(attemptedCommand.current)
+      return
+    }
     if (!canPost) {
       toast.error(
         "Complete period, party, valid line, and matching tender before posting"
       )
       return
     }
-    mutation.mutate(
-      buildPurchaseRequest({
-        dateInput: transactionDate.prepare() as Record<string, unknown>,
-        idempotencyKey: purchaseKey.key,
-        periodId,
-        partyId,
-        source,
-        devices,
-        accessories,
-        settlement,
-      })
-    )
+    const command = buildPurchaseRequest({
+      dateInput: transactionDate.prepare() as Record<string, unknown>,
+      idempotencyKey: purchaseKey.key,
+      periodId,
+      partyId,
+      source,
+      devices,
+      accessories,
+      settlement,
+    })
+    attemptedCommand.current = command
+    mutation.mutate(command)
   }
 
   function addDevice() {
@@ -889,24 +922,42 @@ function PurchaseForm() {
         </section>
       ) : (
         <StepFlow
-          pending={mutation.isPending}
+          finalAction={
+            <Button
+              type="button"
+              disabled={mutation.isPending || (!uncertain && !canPost)}
+              onClick={() => submitPurchase()}
+            >
+              {mutation.isPending ? (
+                <>
+                  <Spinner data-icon="inline-start" />
+                  Posting…
+                </>
+              ) : uncertain ? (
+                "Retry purchase"
+              ) : (
+                "Post purchase"
+              )}
+            </Button>
+          }
+          pending={postingLocked}
           steps={[
             {
               title: "Source",
               description: "Choose the date, period and supplier.",
-              valid: sourceValid,
+              valid: postingLocked || sourceValid,
               hint: "Enter a valid transaction date, an open period and an eligible party.",
             },
             {
               title: "Items",
               description: "Add the stock received now.",
-              valid: itemsValid,
+              valid: postingLocked || itemsValid,
               hint: "Add at least one valid device or accessory.",
             },
             {
               title: "Payment",
               description: "Record payment and any balance owed.",
-              valid: Boolean(canPost),
+              valid: postingLocked || Boolean(canPost),
               hint: "Match payment to the purchase total. Credit requires a supplier.",
             },
             {
@@ -929,7 +980,7 @@ function PurchaseForm() {
               <PostingDateFields
                 date={transactionDate}
                 idPrefix="purchase"
-                pending={mutation.isPending}
+                pending={postingLocked}
               />
               <FieldGroup
                 density="compact"
@@ -1586,20 +1637,7 @@ function PurchaseForm() {
                 }
               />
               {mutation.error ? <ErrorAlert error={mutation.error} /> : null}
-              <Button
-                type="button"
-                disabled={mutation.isPending || !canPost}
-                onClick={() => submitPurchase()}
-              >
-                {mutation.isPending ? (
-                  <>
-                    <Spinner data-icon="inline-start" />
-                    Posting…
-                  </>
-                ) : (
-                  "Post purchase"
-                )}
-              </Button>
+
               <p className="text-xs text-muted-foreground">
                 If posting is interrupted, retrying sends the same purchase
                 again. It will not post twice.

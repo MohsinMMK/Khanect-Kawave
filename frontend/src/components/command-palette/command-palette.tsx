@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { useNavigate, useRouterState } from "@tanstack/react-router"
+import { useBlocker, useNavigate, useRouterState } from "@tanstack/react-router"
 
 import {
   Command,
@@ -37,6 +37,10 @@ import type {
   Role,
   SalesWorkSummary,
 } from "@/lib/types"
+import {
+  blockRetainedPosting,
+  hasRetainedPosting,
+} from "./retained-posting-guard"
 import { subscribePaletteOpen } from "./palette-bus"
 import {
   GO_TARGETS,
@@ -147,6 +151,13 @@ export function CommandPalette({
   const lastFocused = useRef<HTMLElement | null>(null)
   /** Action queued while the palette dismisses; runs after React commits. */
   const pendingRun = useRef<(() => void) | null>(null)
+  // This shell-mounted blocker covers sidebar, palette, history and search-only
+  // navigation; it never offers discard for a retained posting command.
+  useBlocker({
+    shouldBlockFn: blockRetainedPosting,
+    enableBeforeUnload: hasRetainedPosting,
+    withResolver: false,
+  })
 
   const openPalette = useCallback(() => {
     if (
@@ -172,6 +183,7 @@ export function CommandPalette({
   }, [])
 
   const closeThenRun = useCallback((run: () => void) => {
+    if (blockRetainedPosting()) return
     pendingRun.current = run
     setOpen(false)
     setQuery("")
@@ -186,7 +198,7 @@ export function CommandPalette({
     if (!run) return
     pendingRun.current = null
     lastFocused.current?.focus?.()
-    run()
+    if (!blockRetainedPosting()) run()
   }, [open])
 
   // A retired session/business generation unmounts the palette through its
@@ -254,6 +266,7 @@ export function CommandPalette({
         const target = GO_TARGETS.find((entry) => entry.letter === letter)
         if (!target || !canGoTo(target.to, role)) return
         event.preventDefault()
+        if (blockRetainedPosting()) return
         if (target.to === "/settings") {
           if (openSettings) openSettings("shop")
           else void navigate({ to: "/settings" })

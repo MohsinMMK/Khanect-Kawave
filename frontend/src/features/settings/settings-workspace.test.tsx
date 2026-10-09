@@ -1,3 +1,6 @@
+import { NewSaleContext } from "@/features/sell/use-new-sale"
+import { CommandPalette } from "@/components/command-palette/command-palette"
+import { requestPaletteOpen } from "@/components/command-palette/palette-bus"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { useEffect, useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -175,7 +178,7 @@ const baseReadiness: LocalReadiness = {
   deferred_scope: ["multi-location transfers, stocktakes, and expiry"],
 }
 
-function renderSettings() {
+function renderSettings(withPalette = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -184,6 +187,16 @@ function renderSettings() {
       <ThemeProvider>
         <QueryClientProvider client={queryClient}>
           <Outlet />
+          {withPalette ? (
+            <NewSaleContext.Provider
+              value={{ openSale: () => undefined, warmSale: () => undefined }}
+            >
+              <CommandPalette
+                role="owner"
+                capabilities={baseSettings.capabilities}
+              />
+            </NewSaleContext.Provider>
+          ) : null}
         </QueryClientProvider>
       </ThemeProvider>
     ),
@@ -203,14 +216,25 @@ function renderSettings() {
     path: "/",
     component: () => <p>Home after settings</p>,
   })
+  const invoiceRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/invoices/new",
+    component: () => <p>New invoice destination</p>,
+  })
   const history = createMemoryHistory({ initialEntries: ["/settings"] })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([settingsRoute, checkRoute, homeRoute]),
+    routeTree: rootRoute.addChildren([
+      settingsRoute,
+      checkRoute,
+      homeRoute,
+      invoiceRoute,
+    ]),
     history,
   })
   return {
     queryClient,
     history,
+    router,
     ...render(
       <SidebarProvider>
         <RouterProvider router={router} />
@@ -1120,6 +1144,44 @@ describe("Settings simplified rail and guards", () => {
     })
   })
 
+  it("guards route departure before unmounting unsaved Settings", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    if (typeof Element.prototype.scrollIntoView !== "function")
+      Element.prototype.scrollIntoView = () => undefined
+    mockSettingsApi()
+    const user = userEvent.setup()
+    const { router, history } = renderSettings(true)
+    await user.type(await screen.findByLabelText("Shop name"), " (Doha)")
+    act(() => requestPaletteOpen())
+    await user.click(await screen.findByRole("option", { name: /New invoice/ }))
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Discard unsaved changes?",
+    })
+    expect(history.location.pathname).toBe("/settings")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Keep editing" })
+    )
+    expect(screen.getByLabelText("Shop name")).toHaveValue("Khanect POS (Doha)")
+    await act(async () => {
+      void router.navigate({ to: "/check" })
+    })
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Discard unsaved changes?",
+        })
+      ).getByRole("button", { name: "Discard changes" })
+    )
+    expect(await screen.findByText("Developer checks page")).toBeVisible()
+  })
+
   it("asks before switching sections with a dirty card and keeps the edit on cancel", async () => {
     mockSettingsApi()
     const user = userEvent.setup()
@@ -1402,6 +1464,7 @@ describe("Settings managed Team task ownership", () => {
     })
     return {
       history,
+      router,
       generationClient: () => activeClient,
       requestInitialSection: (section: SettingsSection) => {
         if (!updateInitialSection)
@@ -1548,7 +1611,7 @@ describe("Settings managed Team task ownership", () => {
       authState.managed = true
       const state = teamLedger()
       const user = userEvent.setup()
-      const { history, requestInitialSection } = renderGuardedSettings()
+      const { history, router, requestInitialSection } = renderGuardedSettings()
       await editManagedMember(user)
       const proposal = screen.getByRole("form", {
         name: "Change access for member@example.test",
@@ -1561,6 +1624,16 @@ describe("Settings managed Team task ownership", () => {
         )
         await screen.findByText(/Retry uses the same request/)
       }
+      await act(async () => {
+        void router.navigate({ to: "/" })
+      })
+      expect(history.location.pathname).toBe("/settings")
+      expect(
+        screen.getByRole("form", {
+          name: "Change access for member@example.test",
+        })
+      ).toBe(proposal)
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
       for (const section of ["system", "team", "appearance"] as const) {
         await act(async () => requestInitialSection(section))
         expect(history.location.pathname).toBe("/settings")
