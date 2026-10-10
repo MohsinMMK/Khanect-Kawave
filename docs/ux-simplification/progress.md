@@ -109,4 +109,4 @@ Owner decision (10 Oct 2026): FU-11 option 1 — any staff member records cash a
 | Lane | Scope | Implement → review | Status |
 | --- | --- | --- | --- |
 | Z1 Cashier till attribution | FU-11 option 1: cashier till lists include the open till; cashier Money page shows it read-only | Codex high → Grok | running |
-| Z2 Sell and invoice review polish | W1 duplicate till hint, W2 prominent change due, W3 invoice review filler rows | Grok medium → Codex | running |
+| Z2 Sell and invoice review polish | W1 duplicate till hint, W2 prominent change due, W3 invoice review filler rows | Grok medium (`p8-z2-grok`, 722 s) → Codex (`p8-z2-review-codex`, 160 s: multi-till sentence still repeated; name unattributed cash) → `p8-z2-fix-grok` (edits and tests complete; the CLI then exited 1 on a Grok network error, orchestrator verified the result) | Merged. Lint 0, typecheck, Sell+invoices+qa 408/408 |
