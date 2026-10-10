@@ -291,7 +291,6 @@ describe("sale command", () => {
     })
     expect(items.map((item) => item.label)).toEqual([
       "Transaction date",
-      "Recorded time",
       "Period",
       "Customer",
       "Line 1 · Phone",
@@ -303,18 +302,77 @@ describe("sale command", () => {
       "Manual discount",
       "Memo",
       "Historical reason",
-      "Saved sale",
     ])
+    expect(items.map((item) => item.label)).not.toContain("Recorded time")
+    expect(items.map((item) => item.label)).not.toContain("Saved sale")
     expect(items[0].value).toBe("2026-10-01")
-    expect(items[2].value).toBe("Selected accounting period")
-    expect(items[4].value).toBe("356000000000001 · 1 × QAR 1000.00")
-    expect(items[5].value).toBe("2 × QAR 15.50 · 24 pc")
-    expect(items[6]).toEqual({
+    expect(items[1].value).toBe("Selected accounting period")
+    expect(items[3].value).toBe("356000000000001 · 1 × QAR 1000.00")
+    expect(items[4].value).toBe("2 × QAR 15.50 · 24 pc")
+    expect(items[5]).toEqual({
       label: "Subtotal",
       value: "1031.00",
       money: true,
     })
-    expect(items[9].value).toBe("Cash QAR 995.00")
+    expect(items[8].value).toBe("Cash QAR 995.00 · No till selected")
+  })
+
+  it("keeps method, amount, cash till and card reference on the payment row", () => {
+    const command = buildSaleCommand({
+      ...commandInput,
+      settlements: [
+        { method: "cash", amount: "100.00", cash_session_id: "till-1" },
+        {
+          method: "card_terminal",
+          amount: "50.00",
+          terminal_reference: "TERM-9",
+        },
+      ],
+    })
+    const context = {
+      reviewDate: "Today",
+      periodLabel: "October",
+      customerLabel: "Maya",
+      lines: [device],
+      draftGross: "150.00",
+      draftNet: "150.00",
+      tenderTotal: "150.00",
+    }
+    const labeled = saleReviewItems(command, {
+      ...context,
+      tillLabel: "Till opened 10 Oct 2026, 09:35 · QAR 200.00",
+    })
+    expect(
+      labeled.find((item) => item.label === "Payment details")?.value
+    ).toBe(
+      "Cash QAR 100.00 · Till opened 10 Oct 2026, 09:35 · QAR 200.00; Card terminal QAR 50.00 · TERM-9"
+    )
+    const unlabeled = saleReviewItems(command, context)
+    expect(
+      unlabeled.find((item) => item.label === "Payment details")?.value
+    ).toBe(
+      "Cash QAR 100.00 · Selected till unavailable; Card terminal QAR 50.00 · TERM-9"
+    )
+    const unattributed = saleReviewItems(
+      buildSaleCommand({
+        ...commandInput,
+        settlements: [
+          { method: "cash", amount: "12.50", cash_session_id: null },
+        ],
+      }),
+      context
+    )
+    expect(
+      unattributed.find((item) => item.label === "Payment details")?.value
+    ).toBe("Cash QAR 12.50 · No till selected")
+    expect(JSON.stringify(unlabeled)).not.toContain("till-1")
+    const sellReview = saleReviewItems(command, {
+      ...context,
+      includePaymentDetails: false,
+    })
+    expect(sellReview.map((item) => item.label)).not.toContain(
+      "Payment details"
+    )
   })
 })
 
@@ -483,7 +541,7 @@ describe("editor line discounts and terms", () => {
       draftNet: "18.00",
       tenderTotal: "18.00",
     })
-    expect(items[4].value).toBe("1 × QAR 20.00 · line discount QAR 2.00 (10%)")
+    expect(items[3].value).toBe("1 × QAR 20.00 · line discount QAR 2.00 (10%)")
   })
 })
 

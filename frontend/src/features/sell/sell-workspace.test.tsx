@@ -310,6 +310,14 @@ describe("cashier sale review", () => {
     expect(screen.getByRole("combobox", { name: "Till" })).toHaveTextContent(
       "Till opened 15 Sept 2026, 11:00 · QAR 200.00"
     )
+    const tillRule =
+      "Cash belongs to the selected till. Only a single open till is selected automatically."
+    expect(screen.getAllByText(tillRule)).toHaveLength(1)
+    expect(
+      screen
+        .getByRole("combobox", { name: "Till" })
+        .closest("[data-slot=field]")
+    ).toHaveTextContent(tillRule)
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await user.click(screen.getByRole("button", { name: "Post sale" }))
     await screen.findByRole("heading", { name: "Sale posted" })
@@ -370,12 +378,20 @@ describe("cashier sale review", () => {
     const review = screen.getByRole("button", { name: "Continue to review" })
     await waitFor(() =>
       expect(review).toHaveAccessibleDescription(
-        "Choose an open till for this cash payment."
+        "Choose a till above to continue."
       )
     )
     expect(
-      screen.getAllByText("Choose an open till for this cash payment.").length
-    ).toBeGreaterThanOrEqual(2)
+      screen.getAllByText("Choose an open till for this cash payment.")
+    ).toHaveLength(1)
+    expect(
+      screen.queryByRole("alert", { name: "Choose an open till" })
+    ).toBeNull()
+    expect(
+      screen.queryByText(
+        "Cash belongs to the selected till. Only a single open till is selected automatically."
+      )
+    ).toBeNull()
     await user.click(selector)
     await user.click(
       await screen.findByRole("option", { name: /Till opened .*QAR 300.00/ })
@@ -404,8 +420,8 @@ describe("cashier sale review", () => {
     const user = userEvent.setup()
     await addServiceAndPay(user)
     expect(
-      screen.getAllByText("No open till. Cash can still be recorded.").length
-    ).toBeGreaterThanOrEqual(1)
+      screen.getAllByText("No open till. Cash can still be recorded.")
+    ).toHaveLength(1)
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await user.click(screen.getByRole("button", { name: "Post sale" }))
     await screen.findByRole("heading", { name: "Sale posted" })
@@ -434,7 +450,7 @@ describe("cashier sale review", () => {
     })
     await waitFor(() =>
       expect(review).toHaveAccessibleDescription(
-        "Choose an open till for this cash payment."
+        "Choose a till above to continue."
       )
     )
     expect(review).toBeDisabled()
@@ -669,8 +685,14 @@ describe("cashier sale review", () => {
       expect(within(review).queryByText("Recorded time")).toBeNull()
       await user.click(screen.getByRole("button", { name: "Post sale" }))
       await screen.findByRole("heading", { name: "Sale posted" })
-      expect(screen.getByText(/Change due/)).toHaveTextContent(
-        "Change due QAR 50.00"
+      const changeDue = screen.getByRole("status")
+      expect(changeDue).toHaveTextContent("Change due QAR 50.00")
+      expect(changeDue).toHaveAttribute("aria-atomic", "true")
+      expect(screen.getAllByRole("status")).toHaveLength(1)
+      expect(within(changeDue).getByText("QAR 50.00")).toHaveClass(
+        "font-heading",
+        "text-2xl",
+        "tabular-nums"
       )
       expect(
         screen.getByRole("link", { name: "View receipt" })

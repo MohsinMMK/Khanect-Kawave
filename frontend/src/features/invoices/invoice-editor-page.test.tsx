@@ -759,9 +759,15 @@ describe("InvoiceEditorPage", () => {
     expect(
       within(sheet).getByText("Today in Qatar when posted")
     ).toBeInTheDocument()
-    expect(
-      within(sheet).getByRole("region", { name: "Check before posting" })
-    ).not.toHaveTextContent(/server/i)
+    const check = within(sheet).getByRole("region", {
+      name: "Check before posting",
+    })
+    expect(check).not.toHaveTextContent(/server/i)
+    expect(within(check).queryByText("Recorded time")).toBeNull()
+    expect(within(check).queryByText("Time when the sale is saved")).toBeNull()
+    expect(within(check).queryByText("Saved sale")).toBeNull()
+    expect(within(check).getByText("Payment details")).toBeInTheDocument()
+    expect(within(check).getByText("On account QAR 24.00")).toBeInTheDocument()
     await user.click(
       within(sheet).getByRole("button", { name: "Post invoice" })
     )

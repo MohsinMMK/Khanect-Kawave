@@ -418,6 +418,34 @@ function lineDiscountReview(line: CartLine): string {
   return ` · line discount QAR ${amount ?? "—"}${percent}`
 }
 
+const settlementMethodLabels: Record<string, string> = {
+  cash: "Cash",
+  card_terminal: "Card terminal",
+  bank_transfer: "Bank transfer",
+  on_account: "On account",
+}
+
+/**
+ * One payment fact: method, amount, the cash till (or that none was chosen),
+ * and the card reference when the terminal supplied one. A till id is never shown.
+ */
+function paymentDetailValue(
+  entry: SaleSettlements[number],
+  tillLabel: string | undefined
+): string {
+  const method = settlementMethodLabels[entry.method] ?? "Payment"
+  const till =
+    entry.method === "cash"
+      ? entry.cash_session_id
+        ? ` · ${tillLabel ?? "Selected till unavailable"}`
+        : " · No till selected"
+      : ""
+  const reference = entry.terminal_reference
+    ? ` · ${entry.terminal_reference}`
+    : ""
+  return `${method} QAR ${entry.amount}${till}${reference}`
+}
+
 /** Frozen review facts shown beside an attempted (possibly uncertain) sale. */
 export function saleReviewItems(
   command: Readonly<SaleCommand>,
@@ -429,14 +457,21 @@ export function saleReviewItems(
     draftGross: string
     draftNet: string
     tenderTotal: string
+    /** Human till name for a chosen cash till. Never a session id. */
+    tillLabel?: string
+    /**
+     * Invoice review lists this summary. Sell lists each payment itself
+     * and passes false so the summary is not repeated.
+     */
+    includePaymentDetails?: boolean
   }
 ): SaleReviewItem[] {
+  const includePaymentDetails = context.includePaymentDetails !== false
   return [
     {
       label: "Transaction date",
       value: command.transaction_date ?? context.reviewDate,
     },
-    { label: "Recorded time", value: "Time when the sale is saved" },
     {
       label: "Period",
       value: context.periodLabel ?? "Selected accounting period",
@@ -452,25 +487,22 @@ export function saleReviewItems(
     { label: "Subtotal", value: context.draftGross, money: true },
     { label: "Total after discounts", value: context.draftNet, money: true },
     { label: "Payment total", value: context.tenderTotal, money: true },
-    {
-      label: "Payment details",
-      value:
-        command.settlements
-          .map(
-            (entry) =>
-              `${{ cash: "Cash", card_terminal: "Card terminal", bank_transfer: "Bank transfer", on_account: "On account" }[entry.method]} QAR ${entry.amount}${entry.terminal_reference ? ` · ${entry.terminal_reference}` : ""}`
-          )
-          .join("; ") || "No payment required",
-    },
+    ...(includePaymentDetails
+      ? [
+          {
+            label: "Payment details",
+            value:
+              command.settlements
+                .map((entry) => paymentDetailValue(entry, context.tillLabel))
+                .join("; ") || "No payment required",
+          },
+        ]
+      : []),
     { label: "Manual discount", value: command.discount_amount, money: true },
     ...(command.memo ? [{ label: "Memo", value: command.memo }] : []),
     ...(command.backdate_reason
       ? [{ label: "Historical reason", value: command.backdate_reason }]
       : []),
-    {
-      label: "Saved sale",
-      value: "Completing the sale saves items and payments together.",
-    },
   ]
 }
 
