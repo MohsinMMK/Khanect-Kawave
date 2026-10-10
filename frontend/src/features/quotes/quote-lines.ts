@@ -59,7 +59,7 @@ export function draftLinesPayload(lines: readonly DraftLine[]) {
 
 export function kindLabel(kind: SalesWorkKind): string {
   return kind === "held_cart"
-    ? "Held cart"
+    ? "Earlier held sale"
     : kind === "quotation"
       ? "Quotation"
       : "Sales order"

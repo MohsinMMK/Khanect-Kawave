@@ -70,7 +70,7 @@ export type QuoteDraftPayload = {
 export const KIND_TITLES: Record<SalesWorkKind, string> = {
   quotation: "quotation",
   sales_order: "sales order",
-  held_cart: "held cart",
+  held_cart: "held sale",
 }
 
 export function newDocumentTitle(kind: SalesWorkKind): string {
@@ -81,7 +81,14 @@ export function emptyEditorDraft(
   kind: SalesWorkKind,
   partyId: string | null
 ): QuoteEditorDraft {
-  return { kind, party_id: partyId, memo: "", lines: [] }
+  // Old new-quote URLs may still request a held cart. New POS holds belong
+  // to Sell; saved legacy records retain their kind via editorDraftFromWork.
+  return {
+    kind: kind === "held_cart" ? "quotation" : kind,
+    party_id: partyId,
+    memo: "",
+    lines: [],
+  }
 }
 
 export function editorDraftFromWork(work: SalesWorkItem): QuoteEditorDraft {

@@ -55,6 +55,40 @@ const fields = {
   },
 }
 describe("held content boundaries and fresh resume", () => {
+  it.each([undefined, "1"])(
+    "round trips Sell's single service line with quantity %s",
+    async (quantity) => {
+      vi.mocked(fetchVariants).mockResolvedValue([])
+      vi.mocked(fetchVariantUnitProfiles).mockResolvedValue([])
+      vi.mocked(fetchCashSessions).mockResolvedValue([])
+      vi.mocked(fetchServices).mockResolvedValue([
+        {
+          id: "setup",
+          name: "Setup",
+          is_active: true,
+          notes: "",
+          base_selling_price: "50.00",
+        },
+      ])
+      vi.mocked(resolvePrice).mockResolvedValue(line.price_source)
+      const content = heldCartContent(fields)
+      expect(content.lines[0]).not.toHaveProperty("quantity")
+      if (quantity) content.lines[0]!.quantity = quantity
+      const resumed = await resumeHeldCart(
+        { content } as PosHeldCartView,
+        new QueryClient()
+      )
+      expect(resumed.lines[0]).toMatchObject({
+        kind: "service",
+        service_id: "setup",
+        unit_price: "50.00",
+      })
+      expect(resumed.lines[0]).not.toHaveProperty("quantity")
+      expect(
+        heldCartContent({ ...fields, lines: resumed.lines }).lines
+      ).toEqual(heldCartContent(fields).lines)
+    }
+  )
   it.each([
     {
       savedId: null,

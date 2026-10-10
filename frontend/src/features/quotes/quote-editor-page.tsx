@@ -114,7 +114,6 @@ import { quoteCapabilities } from "./use-quote-revision"
 const KIND_OPTIONS: { value: SalesWorkKind; label: string }[] = [
   { value: "quotation", label: "Quotation" },
   { value: "sales_order", label: "Sales order" },
-  { value: "held_cart", label: "Held cart" },
 ]
 
 const SALES_WORK_PAGES = () => businessQueryKey(["sales-work", "pages"])
@@ -160,6 +159,13 @@ export function QuoteEditorPage({
   const catalog = useQuoteCatalog()
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   const settingsActions = useDocumentSettingsActionGroup()
+  const kindOptions =
+    work?.kind === "held_cart"
+      ? [
+          ...KIND_OPTIONS,
+          { value: "held_cart" as const, label: "Earlier held sale" },
+        ]
+      : KIND_OPTIONS
   const [mountedWork] = useState(work)
   const [draft, setDraft] = useState<QuoteEditorDraft>(() => {
     if (!work) return emptyEditorDraft(initialKind, initialCustomerId)
@@ -769,9 +775,9 @@ export function QuoteEditorPage({
             id="quote-kind"
             value={draft.kind}
             placeholder="Type"
-            options={KIND_OPTIONS}
+            options={kindOptions}
             onChange={(value) => {
-              const kind = KIND_OPTIONS.find(
+              const kind = kindOptions.find(
                 (option) => option.value === value
               )?.value
               if (kind) commit({ ...draft, kind }, true)

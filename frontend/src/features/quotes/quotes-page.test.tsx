@@ -63,6 +63,33 @@ const summaries: SalesWorkSummary[] = [
 ]
 
 describe("QuotesPage", () => {
+  it.each(["table", "board"] as const)(
+    "keeps earlier held sales readable and filterable in %s view",
+    async (view) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) =>
+          urlOf(input).includes("/api/sales-work/page")
+            ? page(summaries)
+            : json([])
+        )
+      )
+      renderQuotes(
+        `/quotes?type=held_cart${view === "board" ? "&view=board" : ""}`
+      )
+      const link = await screen.findByRole("link", {
+        name: /Open HC-000001, Earlier held sale/,
+      })
+      expect(link).toHaveAttribute("href", "/quotes/held-1")
+      expect(screen.queryByRole("link", { name: /QT-000001/ })).toBeNull()
+      expect(
+        screen.getByRole("combobox", { name: "Filter by type" })
+      ).toHaveTextContent("Earlier held sales")
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "New held sales live in Sell › Held."
+      )
+    }
+  )
   it("finds an older quote by server search, keeps it in the URL and loads the next page", async () => {
     const newer: SalesWorkSummary = {
       ...summaries[1],
@@ -154,6 +181,9 @@ describe("QuotesPage", () => {
     expect(
       await screen.findByRole("heading", { name: "Create your first quote" })
     ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Quotations and sales orders you save appear here/)
+    ).toHaveTextContent("New held sales live in Sell › Held.")
     await user.click(screen.getByRole("button", { name: "Board" }))
     expect(
       screen.getByRole("heading", { name: "Create your first quote" })
@@ -253,7 +283,10 @@ describe("QuotesPage", () => {
     ).toHaveValue("nothing-matches")
     expect(
       screen.getByRole("combobox", { name: "Filter by type" })
-    ).toHaveTextContent("Held carts")
+    ).toHaveTextContent("Earlier held sales")
+    expect(
+      await screen.findByText(/Try another number, customer, type, or stage/)
+    ).toHaveTextContent("New held sales live in Sell › Held.")
     expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute(
       "aria-pressed",
       "true"
