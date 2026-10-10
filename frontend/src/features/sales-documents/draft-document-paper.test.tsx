@@ -60,6 +60,22 @@ describe("DraftDocumentPaper", () => {
     expect(screen.getByText("Discount")).toBeInTheDocument()
   })
 
+  it("displays whole quantities plainly in a quote preview and keeps the source rows", () => {
+    const lines = [{ ...rows[0], title: "Phone", quantityLabel: "1.0000 pc" }]
+    render(
+      <DraftDocumentPaper
+        kind="quotation"
+        issuerName="Kawave shop"
+        customer={null}
+        lines={lines}
+        totals={null}
+      />
+    )
+    expect(screen.getByRole("table")).toHaveTextContent("1 pc")
+    expect(screen.getByRole("table")).not.toHaveTextContent("1.0000")
+    expect(lines[0].quantityLabel).toBe("1.0000 pc")
+  })
+
   it("shows a walk-in quotation and withholds incomplete totals", () => {
     render(
       <DraftDocumentPaper

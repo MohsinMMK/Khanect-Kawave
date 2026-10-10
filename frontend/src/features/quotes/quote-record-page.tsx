@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -21,6 +21,7 @@ import {
 import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
 import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
+import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { SalesReservationsPanel } from "@/features/sales/sales-reservations-panel"
 import {
@@ -30,7 +31,7 @@ import {
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import type { QuoteRevisionState } from "@/lib/document-status"
-import { formatQatar } from "@/lib/qatar"
+import { formatQatarPostedOn } from "@/lib/posted-on"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
@@ -93,7 +94,7 @@ function QuoteDeclineFacts({
         {decline ? (
           <dl className="mt-2 grid min-w-0 gap-2">
             <Fact label="Declined (Qatar)">
-              {formatQatar(decline.declined_at)}
+              {formatQatarPostedOn(decline.declined_at)}
             </Fact>
             <Fact label="Link recipient">
               <bdi>{decline.recipient_email}</bdi>
@@ -165,6 +166,22 @@ export function QuoteRecordPage({
     "accept" | "cancel" | "pdf" | "convert" | null
   >(null)
   const [notice, setNotice] = useState("")
+  const [dismissedDone, setDismissedDone] = useState<typeof done>()
+  const doneMatchesStatus =
+    done === "issued"
+      ? work.status === "issued" && (!quote || quote.state === "pending")
+      : done === "accepted"
+        ? work.status === "accepted" && (!quote || quote.state === "accepted")
+        : false
+  useEffect(() => {
+    // Includes customer decline/acceptance learned from a revision refresh.
+    if (done && !doneMatchesStatus) onClearDone?.()
+  }, [done, doneMatchesStatus, onClearDone])
+
+  function clearSuccess() {
+    setDismissedDone(done)
+    onClearDone?.()
+  }
   const [reloadError, setReloadError] = useState<unknown>(null)
   const [reloading, setReloading] = useState(false)
   const duplicate = useDuplicateQuote()
@@ -192,6 +209,16 @@ export function QuoteRecordPage({
 
   function runAction(id: QuoteActionId) {
     if (transition.isLocked() || command.pending) return
+    if (
+      [
+        "record-acceptance",
+        "revise",
+        "convert",
+        "invoice-remaining",
+        "cancel",
+      ].includes(id)
+    )
+      clearSuccess()
     if (id === "send") setCommandAction("send")
     else if (id === "record-acceptance") {
       if (path === "detailed") setCommandAction("accept")
@@ -286,7 +313,7 @@ export function QuoteRecordPage({
           />
         </div>
       </WorkspaceHeader>
-      {done ? (
+      {done && doneMatchesStatus && done !== dismissedDone ? (
         <Alert>
           <AlertTitle>
             {done === "issued" ? "Quote issued" : "Order accepted"}
@@ -306,7 +333,7 @@ export function QuoteRecordPage({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={onClearDone}
+                  onClick={clearSuccess}
                 >
                   Dismiss
                 </Button>
@@ -407,7 +434,7 @@ export function QuoteRecordPage({
             <Fact label="Type">{kindLabel(work.kind)}</Fact>
             {quote ? (
               <Fact label="Valid until (Qatar)">
-                {formatQatar(quote.expires_at)}
+                {formatQatarPostedOn(quote.expires_at)}
               </Fact>
             ) : null}
             {quote?.snapshot.customer_reference ? (
@@ -418,10 +445,7 @@ export function QuoteRecordPage({
             {quote?.snapshot.terms ? (
               <Fact label="Offered terms">{quote.snapshot.terms}</Fact>
             ) : null}
-            <Fact label="Version">
-              {work.version} · updated{" "}
-              {new Date(work.updated_at).toLocaleString()}
-            </Fact>
+            <Fact label="Updated">{formatQatarPostedOn(work.updated_at)}</Fact>
           </dl>
           {liveConditionsChanged ? (
             <Alert variant={openForChanges ? "destructive" : "warning"}>
@@ -461,8 +485,9 @@ export function QuoteRecordPage({
                     <MoneyText value={line.line_amount} />
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {line.remaining_quantity} {line.base_unit_symbol ?? ""}{" "}
-                    remaining · captured <MoneyText value={line.unit_price} />
+                    {displayQuantity(line.remaining_quantity)}{" "}
+                    {line.base_unit_symbol ?? ""} remaining · captured{" "}
+                    <MoneyText value={line.unit_price} />
                     {line.price_changed ? (
                       <>
                         {" "}
@@ -564,7 +589,7 @@ export function QuoteRecordPage({
                     key: line.id,
                     title: line.item_name,
                     identity: line.sku ? [line.sku] : [],
-                    quantityLabel: `${line.transaction_quantity ?? line.quantity}${(line.pack_symbol ?? line.base_unit_symbol) ? ` ${line.pack_symbol ?? line.base_unit_symbol}` : ""}`,
+                    quantityLabel: `${displayQuantity(line.transaction_quantity ?? line.quantity)}${(line.pack_symbol ?? line.base_unit_symbol) ? ` ${line.pack_symbol ?? line.base_unit_symbol}` : ""}`,
                     unitPrice: line.unit_price,
                     amount: line.line_amount,
                   }))}

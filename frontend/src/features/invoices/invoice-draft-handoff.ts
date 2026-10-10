@@ -34,6 +34,8 @@ export type CreatedDraftHandoff = {
   state: InvoiceEditorState
   /** Content the server saved as version 1. */
   savedContent: InvoiceDraftContent
+  /** Continue scanning only for the add that created this draft. */
+  focusItemSearch: boolean
 }
 
 export const createdInvoiceDraftHandoffs = new Map<

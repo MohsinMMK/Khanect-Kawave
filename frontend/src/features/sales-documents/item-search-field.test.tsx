@@ -149,14 +149,20 @@ beforeEach(() => {
 })
 afterEach(() => vi.resetAllMocks())
 
-function renderField(onResolved = vi.fn(), existingDeviceIds: string[] = []) {
+function renderField(
+  onResolved = vi.fn(),
+  existingDeviceIds: string[] = [],
+  autoFocusOnMount = false
+) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ItemSearchField
         onResolved={onResolved}
         customerId="customer-1"
         existingDeviceIds={existingDeviceIds}
+        autoFocusOnMount={autoFocusOnMount}
       />
+      <input aria-label="Next field" />
     </QueryClientProvider>
   )
   return {
@@ -219,6 +225,43 @@ describe("catalogItemTitle", () => {
 })
 
 describe("ItemSearchField", () => {
+  it("focuses once from a mount handoff without refocusing on rerenders", async () => {
+    const user = userEvent.setup()
+    const queryClient = new QueryClient()
+    const onResolved = vi.fn()
+    const field = (autoFocusOnMount: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <ItemSearchField
+          customerId={null}
+          onResolved={onResolved}
+          autoFocusOnMount={autoFocusOnMount}
+        />
+        <input aria-label="Next field" />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(field(true))
+    const input = screen.getByRole("combobox", { name: "Add item" })
+    expect(input).toHaveFocus()
+    await user.click(screen.getByRole("textbox", { name: "Next field" }))
+    rerender(field(false))
+    rerender(field(true))
+    expect(screen.getByRole("textbox", { name: "Next field" })).toHaveFocus()
+  })
+
+  it("does not steal another control's focus on mount even with a handoff", () => {
+    render(<input aria-label="Elsewhere" />)
+    const elsewhere = screen.getByRole("textbox", { name: "Elsewhere" })
+    elsewhere.focus()
+    const { input } = renderField(vi.fn(), [], true)
+    expect(elsewhere).toHaveFocus()
+    expect(input).not.toHaveFocus()
+  })
+
+  it("does not focus an ordinarily opened search field", () => {
+    const { input } = renderField()
+    expect(input).not.toHaveFocus()
+  })
+
   it("adds an exact device by IMEI on Enter with its customer price", async () => {
     vi.mocked(fetchDevices).mockImplementation(async (params) =>
       params?.imei === "356000000000001" ? [device] : []
@@ -237,7 +280,67 @@ describe("ItemSearchField", () => {
     })
     expect(resolvePrice).toHaveBeenCalledWith("variant", "phone", "customer-1")
     expect(input).toHaveValue("")
+    expect(input).toHaveFocus()
+    await user.keyboard("356000000000001{Enter}")
+    await waitFor(() => expect(onResolved).toHaveBeenCalledTimes(2))
+    expect(input).toHaveFocus()
   })
+
+  it("keeps scan focus while a lookup is pending and restores it after failure", async () => {
+    let rejectPrice!: (reason: Error) => void
+    vi.mocked(fetchDevices).mockResolvedValue([device])
+    vi.mocked(resolvePrice).mockReturnValue(
+      new Promise<ResolvedPrice>((_resolve, reject) => {
+        rejectPrice = reject
+      })
+    )
+    const user = userEvent.setup()
+    const { input, onResolved } = renderField()
+    await user.type(input, "356000000000001{Enter}")
+    await waitFor(() => expect(resolvePrice).toHaveBeenCalled())
+    expect(input).not.toBeDisabled()
+    expect(input).toHaveAttribute("readonly")
+    expect(input).toHaveAttribute("aria-busy", "true")
+    expect(input).toHaveFocus()
+    input.blur()
+    rejectPrice(new Error("Price unavailable. Try again."))
+    await screen.findByText("Price unavailable. Try again.")
+    expect(input).toHaveFocus()
+    expect(input).not.toHaveAttribute("readonly")
+    expect(input).toHaveValue("356000000000001")
+    expect(onResolved).not.toHaveBeenCalled()
+  })
+
+  it.each(["success", "failure"])(
+    "keeps focus on the next field after tabbing away during a pending add (%s)",
+    async (outcome) => {
+      let completePrice!: (price: ResolvedPrice) => void
+      let rejectPrice!: (error: Error) => void
+      vi.mocked(fetchDevices).mockResolvedValue([device])
+      vi.mocked(resolvePrice).mockReturnValue(
+        new Promise<ResolvedPrice>((resolve, reject) => {
+          completePrice = resolve
+          rejectPrice = reject
+        })
+      )
+      const user = userEvent.setup()
+      const { input, onResolved } = renderField()
+      await user.type(input, "356000000000001{Enter}")
+      await waitFor(() => expect(resolvePrice).toHaveBeenCalled())
+      await user.tab()
+      const nextField = screen.getByRole("textbox", { name: "Next field" })
+      expect(nextField).toHaveFocus()
+      if (outcome === "success") {
+        completePrice(price)
+        await waitFor(() => expect(onResolved).toHaveBeenCalledOnce())
+      } else {
+        rejectPrice(new Error("Price unavailable. Try again."))
+        await screen.findByText("Price unavailable. Try again.")
+      }
+      expect(nextField).toHaveFocus()
+      expect(input).not.toHaveAttribute("readonly")
+    }
+  )
 
   it("falls back to a catalog barcode", async () => {
     vi.mocked(fetchVariantByBarcode).mockResolvedValue(cable)
@@ -438,8 +541,12 @@ describe("ItemSearchField", () => {
     expect(input).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByRole("listbox")).toBeNull()
     expect(screen.queryByText("No matching items")).toBeNull()
-    // Focus stays for the next item; the list reopens only with matches.
-    await user.type(input, "zz")
+    // The next scanner read lands without clicking the input again.
+    expect(input).toHaveFocus()
+    await user.keyboard("fitting{Enter}")
+    await waitFor(() => expect(onResolved).toHaveBeenCalledTimes(2))
+    expect(input).toHaveFocus()
+    await user.keyboard("zz")
     expect(screen.queryByRole("listbox")).toBeNull()
     expect(screen.queryByText("No matching items")).toBeNull()
   })

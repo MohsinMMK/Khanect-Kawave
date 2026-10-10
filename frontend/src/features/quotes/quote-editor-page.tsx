@@ -47,6 +47,7 @@ import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-pa
 import { currentPaperPresentation } from "@/features/sales-documents/document-branding"
 import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
 import { ItemSearchField } from "@/features/sales-documents/item-search-field"
+import { canKeepScanFocus } from "@/features/sales-documents/item-search-focus"
 import {
   LineItemsTable,
   type LineItemRow,
@@ -120,10 +121,14 @@ const KIND_OPTIONS: { value: SalesWorkKind; label: string }[] = [
 const SALES_WORK_PAGES = () => businessQueryKey(["sales-work", "pages"])
 
 /**
- * Edits made while the first save was in flight, handed to the saved
- * record's editor so they are kept (and autosaved) after the address change.
+ * One-shot scan focus and any edits made during the first save, handed to
+ * the created record's editor and deleted on mount. Focus is handed off
+ * even when the saved content already matches the current draft.
  */
-const createdDraftHandoffs = new Map<string, QuoteEditorDraft>()
+const createdDraftHandoffs = new Map<
+  string,
+  { draft?: QuoteEditorDraft; focusItemSearch: boolean }
+>()
 
 function draftBlock(status: AutosaveStatus) {
   return status === "incomplete"
@@ -161,9 +166,12 @@ export function QuoteEditorPage({
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   const settingsActions = useDocumentSettingsActionGroup()
   const [mountedWork] = useState(work)
+  const [handoff] = useState(() =>
+    work ? createdDraftHandoffs.get(work.id) : undefined
+  )
   const [draft, setDraft] = useState<QuoteEditorDraft>(() => {
     if (!work) return emptyEditorDraft(initialKind, initialCustomerId)
-    return createdDraftHandoffs.get(work.id) ?? editorDraftFromWork(work)
+    return handoff?.draft ?? editorDraftFromWork(work)
   })
   useEffect(() => {
     if (work) createdDraftHandoffs.delete(work.id)
@@ -220,15 +228,30 @@ export function QuoteEditorPage({
   const createKey = useIdempotencyKey("sales-work")
   const createdPath = useRef<string | null>(null)
   const create = useMutation({
-    mutationFn: (body: QuoteDraftPayload) =>
-      createSalesWork({ ...body, idempotency_key: createKey.key }),
-    onSuccess: (item, sent) => {
+    mutationFn: ({
+      body,
+    }: {
+      body: QuoteDraftPayload
+      fromItemSearch: boolean
+    }) => createSalesWork({ ...body, idempotency_key: createKey.key }),
+    onSuccess: (item, { body: sent, fromItemSearch }) => {
       createKey.rotate()
       queryClient.setQueryData(keys.salesWorkItem(item.id), item)
       void queryClient.invalidateQueries({ queryKey: SALES_WORK_PAGES() })
       const current = latestDraft.current
-      if (JSON.stringify(quoteDraftPayload(current)) !== JSON.stringify(sent))
-        createdDraftHandoffs.set(item.id, current)
+      createdDraftHandoffs.set(item.id, {
+        draft:
+          JSON.stringify(quoteDraftPayload(current)) !== JSON.stringify(sent)
+            ? current
+            : undefined,
+        focusItemSearch:
+          fromItemSearch &&
+          canKeepScanFocus(
+            searchRegion.current?.querySelector<HTMLInputElement>(
+              "input[role='combobox']"
+            ) ?? null
+          ),
+      })
       createdPath.current = `/quotes/${item.id}`
       toast.success(`Draft saved — it’s ${item.work_number} in Quotes`, {
         description: "Changes now save automatically.",
@@ -241,14 +264,18 @@ export function QuoteEditorPage({
     },
   })
 
-  function createIfReady(next: QuoteEditorDraft) {
+  function createIfReady(next: QuoteEditorDraft, fromItemSearch = false) {
     if (work || create.isPending || create.isSuccess) return
     if (!draftValid(next.lines, catalog.stockCatalog)) return
-    create.mutate(quoteDraftPayload(next))
+    create.mutate({ body: quoteDraftPayload(next), fromItemSearch })
   }
 
   /** Applies an edit; discrete edits may create a new draft. */
-  function commit(edited: QuoteEditorDraft, discrete: boolean) {
+  function commit(
+    edited: QuoteEditorDraft,
+    discrete: boolean,
+    fromItemSearch = false
+  ) {
     // Staff who cannot override prices can only save current prices.
     const priced = withCurrentPrices(edited.lines, books)
     const next = priced.adopted ? { ...edited, lines: priced.lines } : edited
@@ -259,7 +286,7 @@ export function QuoteEditorPage({
           : `${priced.adopted} lines now use the current price. Only an owner or accountant can keep a different price.`
       )
     setDraft(next)
-    if (discrete) createIfReady(next)
+    if (discrete) createIfReady(next, fromItemSearch)
   }
 
   // A customer or type preselected from a link is not an edit.
@@ -348,6 +375,7 @@ export function QuoteEditorPage({
         ...latestDraft.current,
         lines: addResolvedLine(latestDraft.current.lines, item),
       },
+      true,
       true
     )
   }
@@ -785,6 +813,7 @@ export function QuoteEditorPage({
         />
         <div ref={searchRegion} className="contents">
           <ItemSearchField
+            autoFocusOnMount={handoff?.focusItemSearch ?? false}
             customerId={draft.party_id}
             existingDeviceIds={draft.lines.flatMap((line) =>
               line.device_id ? [line.device_id] : []

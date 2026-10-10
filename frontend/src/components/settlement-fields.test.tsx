@@ -283,9 +283,7 @@ describe("SettlementFields cash session default", () => {
     const { draft } = renderFields({ ...EMPTY_SETTLEMENT, cash: "25" })
 
     await screen.findByText(/choose which open till/i)
-    await user.click(
-      screen.getByRole("combobox", { name: "Open cash session" })
-    )
+    await user.click(screen.getByRole("combobox", { name: "Till" }))
     await user.click(await screen.findByRole("option", { name: /50\.00/ }))
 
     await waitFor(() => expect(draft().cash_session_id).toBe("s-2"))
@@ -430,9 +428,7 @@ describe("SettlementFields cash session default", () => {
     })
 
     await screen.findByText(/choose which open till/i)
-    await user.click(
-      screen.getByRole("combobox", { name: "Open cash session" })
-    )
+    await user.click(screen.getByRole("combobox", { name: "Till" }))
     await user.click(await screen.findByRole("option", { name: /100\.00/ }))
     await waitFor(() => expect(draft().cash_session_id).toBe("s-old"))
     calls.length = 0
@@ -490,5 +486,19 @@ describe("SettlementFields cash session default", () => {
     expect(
       await screen.findByText(/can post without a till/)
     ).toBeInTheDocument()
+  })
+})
+
+describe("SettlementFields Qatar times", () => {
+  it("shows the till opening across Qatar midnight with no seconds", async () => {
+    fetchCashSessionsMock.mockResolvedValue([
+      { ...session("qatar-till"), opened_at: "2026-10-09T23:46:29Z" },
+    ])
+    renderFields()
+    const till = screen.getByRole("combobox", { name: "Till" })
+    await waitFor(() =>
+      expect(till).toHaveTextContent("Open · QAR 100.00 · 10 Oct 2026, 02:46")
+    )
+    expect(till).not.toHaveTextContent("2026-10-09")
   })
 })

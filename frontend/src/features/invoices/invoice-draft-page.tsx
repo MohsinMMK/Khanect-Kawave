@@ -82,6 +82,7 @@ export function InvoiceDraftPage({ draftId }: { draftId: string }) {
         draft={mounted.view}
         initialState={mounted.state}
         savedContent={mounted.savedContent}
+        focusItemSearch={handoff?.focusItemSearch ?? false}
       />
     )
   if (view && view.status !== "open") return <InvoiceDraftClosed draft={view} />

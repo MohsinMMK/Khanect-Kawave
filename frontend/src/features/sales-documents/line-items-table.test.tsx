@@ -35,6 +35,20 @@ const rows: LineItemRow[] = [
 ]
 
 describe("LineItemsTable", () => {
+  it("displays device quantities as whole numbers without changing editable precision", () => {
+    render(
+      <LineItemsTable
+        rows={[
+          { ...rows[0], quantity: "1.0000" },
+          { ...rows[1], quantity: "2.1250" },
+        ]}
+        onQuantityChange={vi.fn()}
+      />
+    )
+    const quantities = screen.getAllByLabelText("Quantity")
+    expect(quantities[0]).toHaveTextContent(/^1$/)
+    expect(quantities[1]).toHaveValue("2.1250")
+  })
   it("renders identities, LTR-isolated identifiers and amounts", () => {
     const { container } = render(<LineItemsTable rows={rows} />)
     const table = screen.getByRole("table", { name: "Line items" })
