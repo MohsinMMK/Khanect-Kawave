@@ -189,10 +189,12 @@ export function MoneyWorkspace({
   )
   const selectedSessionVerified =
     sessions.isSuccess && !sessions.isFetching && Boolean(openSession)
+  const canManageSelectedSession =
+    books || openSession?.opened_by_user_id === user?.id
   const reconciliation = useQuery({
     queryKey: keys.cashReconciliation(selectedSessionId || "none"),
     queryFn: () => fetchCashReconciliation(selectedSessionId),
-    enabled: selectedSessionVerified,
+    enabled: selectedSessionVerified && canManageSelectedSession,
   })
   const categories = useQuery({
     queryKey: keys.expenseCategories,
@@ -240,6 +242,16 @@ export function MoneyWorkspace({
   const lifecycleEpoch = useRef(sessionRuntime.getSnapshot().epoch)
   const attemptedTillCommand = useRef<TillCommand | null>(null)
   const [lifecycleLocked, setLifecycleLocked] = useState(false)
+  const sharedOpenSession =
+    user?.role === "cashier" && !lifecycleLocked
+      ? openSessions.find((session) => session.opened_by_user_id !== user.id)
+      : undefined
+  const visibleCashSessions = sharedOpenSession
+    ? (sessions.data ?? []).filter(
+        (session) =>
+          session.opened_by_user_id === user?.id && session.status === "closed"
+      )
+    : (sessions.data ?? [])
   const [lifecycleError, setLifecycleError] = useState<string | null>(null)
   const closeConfirmationRef = useRef(false)
   const lifecycleGuarded = () =>
@@ -1102,7 +1114,41 @@ export function MoneyWorkspace({
                 ) : null}
                 {selectedAction.tab === "cash" ? (
                   <div className="flex flex-col gap-4">
-                    {openSessions.length > 0 || selectedSessionId ? (
+                    {sharedOpenSession ? (
+                      <QueryGate
+                        isPending={sessions.isPending}
+                        error={sessions.error}
+                        onRetry={() => void sessions.refetch()}
+                        isRetrying={sessions.isFetching}
+                      >
+                        <>
+                          <Alert role="status" layout="stacked">
+                            <AlertTitle>Till open</AlertTitle>
+                            <AlertDescription>
+                              Till open since{" "}
+                              {formatQatar(sharedOpenSession.opened_at)}{" "}
+                              (Qatar). Your cash sales go to this till. The
+                              owner or an accountant closes it.
+                            </AlertDescription>
+                            <Button
+                              type="button"
+                              onClick={() => newSale?.openSale()}
+                              disabled={!newSale}
+                            >
+                              Start a sale
+                            </Button>
+                          </Alert>
+                          {selectedAction.id === "cash-movement" ? (
+                            <p className="text-sm text-muted-foreground">
+                              Cash in and out on this till is handled by the
+                              owner or an accountant.
+                            </p>
+                          ) : null}
+                        </>
+                      </QueryGate>
+                    ) : null}
+                    {!sharedOpenSession &&
+                    (openSessions.length > 0 || selectedSessionId) ? (
                       <Field>
                         <FieldLabel htmlFor="lifecycle-session">
                           Till for reconciliation and cash actions
@@ -1196,9 +1242,12 @@ export function MoneyWorkspace({
                         </AlertDescription>
                       </Alert>
                     ) : null}
-                    {selectedAction.id !== "cash-shift" ||
-                    !sessions.isSuccess ||
-                    sessions.data.length > 0 ? (
+                    {(!sharedOpenSession ||
+                      (sessions.isSuccess &&
+                        selectedAction.id === "cash-shift")) &&
+                    (selectedAction.id !== "cash-shift" ||
+                      !sessions.isSuccess ||
+                      visibleCashSessions.length > 0) ? (
                       <div
                         className={
                           selectedAction.id === "cash-shift"
@@ -1213,7 +1262,7 @@ export function MoneyWorkspace({
                           isRetrying={sessions.isFetching}
                         >
                           <RecordsTable
-                            rows={sessions.data ?? []}
+                            rows={visibleCashSessions}
                             emptyTitle="No tills"
                             emptyDescription="Open the till to start a cash shift."
                             columns={[
@@ -1259,7 +1308,7 @@ export function MoneyWorkspace({
                         </QueryGate>
                       </div>
                     ) : null}
-                    {selectedSessionVerified ? (
+                    {selectedSessionVerified && canManageSelectedSession ? (
                       <QueryGate
                         isPending={reconciliation.isPending}
                         error={reconciliation.error}
@@ -1503,7 +1552,8 @@ export function MoneyWorkspace({
                         ) : null}
                       </QueryGate>
                     ) : null}
-                    {sessions.isSuccess || lifecycleLocked ? (
+                    {!sharedOpenSession &&
+                    (sessions.isSuccess || lifecycleLocked) ? (
                       !lifecycleLocked &&
                       sessions.isSuccess &&
                       !sessions.isFetching &&

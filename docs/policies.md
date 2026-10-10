@@ -21,6 +21,12 @@ Owner decisions of 8 October 2026:
 - A direct invoice may carry an optional customer reference (PO) and customer-visible notes. They are frozen into the issued invoice and shown on its PDF. The memo stays internal.
 - A customer may decline a pending quotation from their link with an optional reason. The decline is immutable evidence; the quotation stays issued until staff revise or cancel it. The reason is visible to staff only.
 
+## Cash tills
+
+Only one till may be open per shop. Any staff member may record cash against that open till, whoever opened it; those cash sales count in its expected cash at close. Cashiers see the open till and their own past tills, but cannot read another person's till detail or reconciliation, move cash on it, or close it. Owners and accountants keep the shop-wide view and controls.
+
+Home's "Till is closed" alert appears only when the shop has no open till, for every staff role. The Shifts report includes the currently open till for cashiers, while closed rows remain limited to tills they opened; the report's date filters and pagination still apply.
+
 ## POS held carts
 
 Owner decision D4 of 9 October 2026 (UX simplification program):

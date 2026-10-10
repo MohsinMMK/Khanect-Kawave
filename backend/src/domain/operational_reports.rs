@@ -969,7 +969,7 @@ async fn shifts_report(
         "SELECT cs.id,cs.status,cs.opened_at,cs.closed_at,u.username,
                 cs.opening_cash,cs.expected_cash,cs.counted_cash,cs.variance_amount
          FROM cash_sessions cs JOIN users u ON u.id=cs.opened_by_user_id
-         WHERE ($1 OR cs.opened_by_user_id=$2)
+         WHERE ($1 OR cs.opened_by_user_id=$2 OR cs.status='open')
            AND ($3::date IS NULL OR cs.opened_at >= $3::timestamp AT TIME ZONE 'Asia/Qatar')
            AND ($4::date IS NULL OR cs.opened_at < ($4::date + INTERVAL '1 day') AT TIME ZONE 'Asia/Qatar')
            AND ($7::text IS NULL OR cs.opened_at < $6 OR (cs.opened_at = $6 AND cs.id < $7))
@@ -1206,7 +1206,7 @@ async fn stock_age_report(
 
 pub async fn operational_alerts(
     pool: &PgPool,
-    actor_id: &str,
+    _actor_id: &str,
     include_books: bool,
 ) -> Result<Vec<OperationalAlert>, AppError> {
     // One statement gives every alert the same PostgreSQL statement snapshot.
@@ -1225,11 +1225,11 @@ pub async fn operational_alerts(
            GROUP BY pol.variant_id)
          SELECT
            EXISTS(SELECT 1 FROM cash_sessions
-             WHERE status='open' AND ($2 OR opened_by_user_id=$1)) AS open_till,
+             WHERE status='open') AS open_till,
            (SELECT COUNT(DISTINCT document_id) FROM subledger_entries
              WHERE entry_kind='receivable' AND open_amount>0 AND due_on<(clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date)
              AS overdue_receivables,
-           CASE WHEN $2 THEN (SELECT COUNT(*) FROM variant_reorder_policies rp
+           CASE WHEN $1 THEN (SELECT COUNT(*) FROM variant_reorder_policies rp
              JOIN variants v ON v.id=rp.variant_id JOIN products p ON p.id=v.product_id
              LEFT JOIN on_hand oh ON oh.variant_id=rp.variant_id
              LEFT JOIN outstanding os ON os.variant_id=rp.variant_id
@@ -1243,7 +1243,6 @@ pub async fn operational_alerts(
            (SELECT COUNT(*) FROM warranty_claims WHERE status IN ('open','noted'))
              AS warranty_count",
     )
-    .bind(actor_id)
     .bind(include_books)
     .fetch_one(pool)
     .await?;

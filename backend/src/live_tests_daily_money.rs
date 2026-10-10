@@ -697,3 +697,201 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
             .any(|row| { row["document_id"] == "p8-invoice" && row["open_amount"] == "60.00" })
     );
 }
+
+/// FU-11: list access allows attribution without granting till management.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn cash_shared_open_till_lists_preserve_cashier_handler_boundaries() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    let owner_id: String = sqlx::query_scalar("SELECT id FROM users WHERE username='owner'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for (username, role) in [("cashier", "cashier"), ("accountant", "accountant")] {
+        create_user(
+            &pool,
+            &owner_id,
+            CreateUserRequest {
+                username: username.into(),
+                password: "cash-test-password".into(),
+                role: role.into(),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let cashier_id: String = sqlx::query_scalar("SELECT id FROM users WHERE username='cashier'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for (id, actor, status) in [
+        ("owner-open", &owner_id, "open"),
+        ("owner-closed", &owner_id, "closed"),
+        ("cashier-closed", &cashier_id, "closed"),
+    ] {
+        sqlx::query("INSERT INTO cash_sessions (id, opened_by_user_id, opening_cash, status) VALUES ($1,$2,0,$3)")
+            .bind(id)
+            .bind(actor)
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let cashier = login(router.clone(), "cashier", "cash-test-password").await;
+    let owner = login(router.clone(), "owner", "correct-horse-battery").await;
+    let accountant = login(router.clone(), "accountant", "cash-test-password").await;
+    for (cookies, books) in [(&cashier, false), (&owner, true), (&accountant, true)] {
+        let response = get_authed(router.clone(), "/api/operational-alerts", cookies).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let alerts = json_body(response).await;
+        assert!(
+            !alerts
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|alert| alert["id"] == "open-till"),
+            "Home must not show Till is closed while the owner's till is open"
+        );
+        let response = get_authed(router.clone(), "/api/reports/operational/shifts", cookies).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let report = json_body(response).await;
+        let rows = report["rows"].as_array().unwrap();
+        let ids: Vec<&str> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
+        assert!(ids.contains(&"owner-open"));
+        assert!(ids.contains(&"cashier-closed"));
+        assert_eq!(ids.contains(&"owner-closed"), books);
+        assert_eq!(ids.len(), if books { 3 } else { 2 });
+        let open = rows.iter().find(|row| row["id"] == "owner-open").unwrap();
+        assert!(open["expected_cash"].is_null());
+        assert!(open["counted_cash"].is_null());
+        assert!(open["variance"].is_null());
+        for path in [
+            "/api/cash-sessions",
+            "/api/pos/bootstrap",
+            "/api/pos/sell-bootstrap",
+        ] {
+            let response = get_authed(router.clone(), path, cookies).await;
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            let body = json_body(response).await;
+            let rows = if path == "/api/cash-sessions" {
+                &body
+            } else {
+                &body["cash_sessions"]
+            }
+            .as_array()
+            .unwrap();
+            let ids: Vec<&str> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
+            assert!(ids.contains(&"owner-open"), "open till missing: {path}");
+            if path == "/api/pos/sell-bootstrap" {
+                assert_eq!(ids, ["owner-open"]);
+            } else {
+                assert!(ids.contains(&"cashier-closed"));
+                assert_eq!(ids.contains(&"owner-closed"), books);
+                assert_eq!(ids.len(), if books { 3 } else { 2 });
+            }
+            let open = rows.iter().find(|row| row["id"] == "owner-open").unwrap();
+            assert!(open["counted_cash"].is_null());
+            assert!(open["expected_cash"].is_null());
+            assert!(open["variance_amount"].is_null());
+            assert_eq!(open.as_object().unwrap().len(), 10);
+        }
+    }
+    for suffix in ["", "/reconciliation"] {
+        let response = get_authed(
+            router.clone(),
+            &format!("/api/cash-sessions/owner-open{suffix}"),
+            &cashier,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    for (suffix, body) in [
+        (
+            "movements",
+            serde_json::json!({"idempotency_key":"cashier-other-move", "period_id":"unused", "kind":"in", "amount":"1.00"}),
+        ),
+        (
+            "close",
+            serde_json::json!({"idempotency_key":"cashier-other-close", "period_id":"unused", "counted_cash":"0.00"}),
+        ),
+    ] {
+        let response = send(
+            router.clone(),
+            json_request(
+                Method::POST,
+                &format!("/api/cash-sessions/owner-open/{suffix}"),
+                body,
+                Some(&cashier),
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    for cookies in [&owner, &accountant] {
+        let response = get_authed(router.clone(), "/api/cash-sessions/owner-open", cookies).await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let response = get_authed(
+        router.clone(),
+        "/api/cash-sessions/cashier-closed",
+        &cashier,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // A full history page must not push the shop's open till off the list.
+    sqlx::query(
+        "INSERT INTO cash_sessions (id, opened_by_user_id, opening_cash, status, opened_at)
+         SELECT 'cash-history-' || sequence, $1, 0, 'closed', now() + interval '1 day'
+         FROM generate_series(1, 101) AS sequence",
+    )
+    .bind(&cashier_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let response = get_authed(router.clone(), "/api/cash-sessions", &cashier).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = json_body(response).await;
+    let rows = body.as_array().unwrap();
+    assert_eq!(rows.len(), 101);
+    assert!(rows.iter().any(|row| row["id"] == "owner-open"));
+    assert!(!rows.iter().any(|row| row["id"] == "owner-closed"));
+
+    // Once the shared till closes, Home prompts every role and the cashier's
+    // report must immediately stop exposing that other person's closed row.
+    sqlx::query("UPDATE cash_sessions SET status='closed', closed_at=now() WHERE id='owner-open'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for cookies in [&cashier, &owner, &accountant] {
+        let response = get_authed(router.clone(), "/api/operational-alerts", cookies).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let alerts = json_body(response).await;
+        assert!(
+            alerts
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|alert| { alert["id"] == "open-till" && alert["title"] == "Till is closed" })
+        );
+    }
+    let response = get_authed(
+        router,
+        "/api/reports/operational/shifts?limit=100",
+        &cashier,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let report = json_body(response).await;
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 100);
+    assert!(rows.iter().all(|row| row["opened_by"] == "cashier"));
+    assert!(report["next_cursor"].as_str().is_some());
+}

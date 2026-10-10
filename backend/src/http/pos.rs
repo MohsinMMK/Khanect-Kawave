@@ -78,13 +78,12 @@ pub async fn sell_bootstrap(
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
     let pool = &__tenant_pool;
-    let cashier = (user.role == Role::Cashier).then_some(user.id.as_str());
     let (open_periods, customers, variants, services, cash_sessions) = tokio::try_join!(
         list_open_periods(pool),
         list_sell_customers(pool),
         list_sell_variants(pool),
         list_sell_services(pool),
-        list_open_sessions(pool, cashier),
+        list_open_sessions(pool),
     )?;
     Ok(Json(SellBootstrap {
         open_periods,
