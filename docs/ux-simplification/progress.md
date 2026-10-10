@@ -93,7 +93,7 @@ Fix lanes (disjoint files; each cross-reviewed by a different CLI before merge).
 | Lane | Defects | Implement → review | Status |
 | --- | --- | --- | --- |
 | Y1 Sell till, scan focus, discount, review/change | D1, D2 (Sell), D4, D9 | Codex high → Grok | running |
-| Y2 Held sales and quotes | D5, D6, D7, D19, api.md part of D15 | Codex high → Grok | running |
+| Y2 Held sales and quotes | D5, D6, D7, D19, api.md part of D15 | Codex high (`p7-y2-codex`, 388 s) → Grok (`p7-y2-review-grok`, 618 s: one api.md must-fix, patched by the orchestrator; closed-update 409 and legacy duplicate fixed in `p7-y2-fix-codex`, 158 s) | Merged `67aadc3`. Lint 0, typecheck, Sell+quotes 336/336, `cargo test pos_held_carts` 8/8, Docker live held-cart 4/4 |
 | Y3 Plain words and accessible names | D8, D17, D18 (shared files), FU-07 guard | Muse high → Codex | running |
 | Y4 Settings roles, wizard Back, business name, signup limit, palette test | D3, D10 (settings), D11, D12, D16, D18 (team), D20 | Grok high → Codex | running |
 | Y5 Invoice/quote editors | D2 (editors), D10, D13, D14, D18/D8 (these files) | Codex → Grok | queued |
