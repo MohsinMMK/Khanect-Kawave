@@ -26,6 +26,7 @@ Branch: `ux/simplify` (not pushed, no PR). Range: `main...ux/simplify`, 207 file
 | `cargo test live_tests_invoice_drafts / live_tests_business:: / live_tests_invoice_terms_discounts -- --ignored` | B1 | 2/2, 1/1, 2/2 |
 | `cargo test --lib live_tests_tenancy::live::provision_retry_migration_trigger_sweep_pool_budget -- --ignored` | F5 (asserts the seeded shop name) | Pass |
 | `KHANECT_DOCUMENT_RENDERER_EXECUTABLE=… ./scripts/verify-local.sh full` | `ux/simplify` at `005168a` | Pass (exit 0): backend 340 unit + 276 Docker integration tests, cargo audit clean; frontend typecheck, lint 0 warnings, design:lint 0/0, format, 178 files / 1655 tests + Sell 80, build; pnpm audit 0 vulnerabilities; python 32 tests |
+| `KHANECT_DOCUMENT_RENDERER_EXECUTABLE=… ./scripts/verify-local.sh full` | `ux/simplify` at `3108a51` (after Phase 7 fix lanes Y1–Y6) | Pass (exit 0): backend 344 unit + 276 Docker integration, cargo audit clean; frontend typecheck, lint 0, design:lint 0/0, format, 186 files / 1748 tests + Sell 96, build; pnpm audit 0; python 32 |
 | Browser journeys | isolated stacks (55210/18100/15200 and 55211/18101/15201) | See evidence.md |
 
 ## Skipped or partial checks, and why
@@ -54,4 +55,5 @@ OD1–OD8 in backlog.md, plus the following:
 
 - **FU-01 to FU-08** in backlog.md.
 - **Process note in progress.md:** a broad `pkill` was used once on the sandbox API. Protected-port state before that moment was not recorded.
-- **Phase 7:** the separate extra-high review session (prompts.md).
+- **Phase 7:** independent review done ([review-findings.md](review-findings.md)); defects D1–D20 fixed in lanes Y1–Y6 (progress.md). Not re-walked in a browser (FU-10). Opportunities O1–O15 wait for owner decisions (backlog.md).
+- **Attribution change to note:** with two or more open tills, a Sell cash payment now needs an explicit till before review (previously the first open till was used silently, against DESIGN.md).
