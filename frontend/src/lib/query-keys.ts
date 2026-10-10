@@ -24,7 +24,8 @@ export const keys = {
     return businessQueryKey(["sell", "services"] as const)
   },
   get sellCash() {
-    return businessQueryKey(["sell", "cash"] as const)
+    // All till mutations invalidate keys.cash, including the Sell list.
+    return businessQueryKey(["cash-sessions", "sell"] as const)
   },
   get settings() {
     return businessQueryKey(["settings"] as const)

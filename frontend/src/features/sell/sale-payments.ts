@@ -1,4 +1,12 @@
-import { addMoney, moneyPositive, parseStaffMoney, subMoney } from "@/lib/money"
+import {
+  addMoney,
+  moneyAtLeast,
+  moneyPositive,
+  parseStaffMoney,
+  subMoney,
+} from "@/lib/money"
+import { formatQatarPostedOn } from "@/lib/posted-on"
+import type { CashSessionView } from "@/lib/types"
 import { settlementsDraftTotal, type SettlementDraft } from "@/lib/settlement"
 
 export type SalePaymentMethod = "cash" | "card" | "bank" | "on_account"
@@ -7,6 +15,25 @@ export type SaleAppliedPayment = {
   id: number
   method: SalePaymentMethod
   amount: string
+  /** Local tender information only; never persisted in a held cart or command. */
+  change?: string
+}
+
+export function saleTillLabel(session: CashSessionView): string {
+  return `Till opened ${formatQatarPostedOn(session.opened_at)} · QAR ${session.opening_cash}`
+}
+
+export function saleDiscountError(
+  discount: string,
+  gross: string | null
+): string | null {
+  const amount = parseStaffMoney(discount.trim() || "0.00")
+  if (!amount) return "Enter a discount amount with up to 2 decimals."
+  if (amount.startsWith("-") || (gross && !moneyAtLeast(gross, amount)))
+    return gross
+      ? `Enter a discount from QAR 0.00 to QAR ${gross}.`
+      : "Enter a discount of QAR 0.00 or more."
+  return null
 }
 
 export const salePaymentLabels: Record<SalePaymentMethod, string> = {
