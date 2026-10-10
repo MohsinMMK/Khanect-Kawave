@@ -101,3 +101,12 @@ Fix lanes (disjoint files; each cross-reviewed by a different CLI before merge).
 | Orchestrator | D15 status.md, DESIGN.md and api.md wording, backlog FU-09/FU-10 and O1–O15, gate | — | docs committed; gate below |
 
 **Gate 7: passed.** `KHANECT_DOCUMENT_RENDERER_EXECUTABLE=… ./scripts/verify-local.sh full` passed at `3108a51` (backend 344 unit + 276 Docker integration tests, cargo audit clean; frontend typecheck, lint 0 warnings, design:lint 0/0, format, 186 files / 1748 tests + Sell 96, build; pnpm audit 0 vulnerabilities; python 32). Handoff: [handoff.md](handoff.md).
+
+## Follow-up after the browser re-walk
+
+Owner decision (10 Oct 2026): FU-11 option 1 — any staff member records cash against the single open till. Plus re-walk issues W1–W3.
+
+| Lane | Scope | Implement → review | Status |
+| --- | --- | --- | --- |
+| Z1 Cashier till attribution | FU-11 option 1: cashier till lists include the open till; cashier Money page shows it read-only | Codex high → Grok | running |
+| Z2 Sell and invoice review polish | W1 duplicate till hint, W2 prominent change due, W3 invoice review filler rows | Grok medium → Codex | running |
