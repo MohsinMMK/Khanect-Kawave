@@ -80,7 +80,7 @@ function work(lines: SalesWorkLine[], partyId: string | null = null) {
 
 describe("labels", () => {
   it("names kinds and detail statuses", () => {
-    expect(kindLabel("held_cart")).toBe("Held cart")
+    expect(kindLabel("held_cart")).toBe("Earlier held sale")
     expect(kindLabel("quotation")).toBe("Quotation")
     expect(kindLabel("sales_order")).toBe("Sales order")
     expect(statusLabel("partially_fulfilled")).toBe("Partially fulfilled")

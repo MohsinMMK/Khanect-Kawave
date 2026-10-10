@@ -86,6 +86,26 @@ async function addItem(
 }
 
 describe("QuoteEditorPage", () => {
+  it.each([390, 1280])(
+    "offers only quotation and sales order for a new quote at %s px",
+    async (width) => {
+      vi.stubGlobal("innerWidth", width)
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => json([]))
+      )
+      renderQuotes("/quotes/new")
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole("combobox", { name: "Type" }))
+      expect(
+        await screen.findByRole("option", { name: "Quotation" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("option", { name: "Sales order" })
+      ).toBeInTheDocument()
+      expect(screen.getAllByRole("option")).toHaveLength(2)
+    }
+  )
   it.each(["missing", "inactive"] as const)(
     "blocks a quantity item with a %s base unit, refreshes choices without losing its draft, then creates once",
     async (prerequisite) => {
@@ -634,7 +654,7 @@ describe("QuoteEditorPage", () => {
     expect(screen.queryByRole("button", { name: "Accept order" })).toBeNull()
   })
 
-  it("prices a new item for the chosen customer and creates the draft on that change", async () => {
+  it("creates a quotation from an old new-held URL, keeping the customer and customer price", async () => {
     const posts: unknown[] = []
     vi.stubGlobal(
       "fetch",
@@ -653,16 +673,16 @@ describe("QuoteEditorPage", () => {
           return json({
             ...draftQuote(),
             id: "work-new",
-            kind: "held_cart",
-            work_number: "HC-000009",
+            kind: "quotation",
+            work_number: "QT-000009",
           })
         }
         if (url.endsWith("/api/sales-work/work-new"))
           return json({
             ...draftQuote(),
             id: "work-new",
-            kind: "held_cart",
-            work_number: "HC-000009",
+            kind: "quotation",
+            work_number: "QT-000009",
           })
         return json([])
       })
@@ -672,7 +692,7 @@ describe("QuoteEditorPage", () => {
       "/quotes/new?type=held_cart&customer=customer-1"
     )
     expect(
-      await screen.findByRole("heading", { name: "New held cart" })
+      await screen.findByRole("heading", { name: "New quotation" })
     ).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Customer" })).toHaveValue(
@@ -682,7 +702,7 @@ describe("QuoteEditorPage", () => {
     await addItem(user, "USB", /USB-C Cable/)
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({
-      kind: "held_cart",
+      kind: "quotation",
       party_id: "customer-1",
       lines: [{ variant_id: "variant-1", quantity: "1", unit_price: "12.50" }],
     })
@@ -728,6 +748,9 @@ describe("QuoteEditorPage", () => {
     const user = userEvent.setup()
     renderQuotes("/quotes/work-1")
     const price = await screen.findByLabelText("Unit price (QAR)")
+    expect(screen.getByRole("combobox", { name: "Type" })).toHaveTextContent(
+      "Earlier held sale"
+    )
     expect(price).toHaveValue("15.00")
     await user.click(screen.getByRole("combobox", { name: "Customer" }))
     await user.click(await screen.findByRole("option", { name: /Maya Stores/ }))

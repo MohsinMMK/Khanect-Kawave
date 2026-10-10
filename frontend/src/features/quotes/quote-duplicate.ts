@@ -1,6 +1,7 @@
 /**
  * Duplicate a quotation, sales order or held cart into a new draft of the
- * same type for the same customer. Accessory and service lines keep their
+ * same type for the same customer, with legacy held carts copied as quotations.
+ * Accessory and service lines keep their
  * quantity (in the chosen transaction unit) and captured unit price; device
  * lines are left out because a device is sold once. The internal memo is
  * not copied. Nothing is reserved or posted.
@@ -49,7 +50,7 @@ export function duplicateQuoteBody(
     }))
   return {
     body: {
-      kind: work.kind,
+      kind: work.kind === "held_cart" ? "quotation" : work.kind,
       party_id: work.party_id,
       memo: "",
       warranty_policy_id: null,

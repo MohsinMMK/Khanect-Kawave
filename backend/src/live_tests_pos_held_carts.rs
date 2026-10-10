@@ -208,6 +208,47 @@ async fn live_tests_pos_held_carts_scope_cas_discard() {
     assert_eq!(status, StatusCode::CREATED, "{cart}");
     let id = cart["id"].as_str().unwrap();
     let path = format!("/api/pos-held-carts/{id}");
+    // Both write paths refuse PAN in discount reasons and lossy service
+    // quantities before persistence; the original cart remains unchanged.
+    for (field, value, code) in [
+        (
+            "manual_discount_reason",
+            "4111 1111 1111 1111",
+            "validation_failed",
+        ),
+        (
+            "manual_discount_reason",
+            "4111-1111 1111-1111",
+            "validation_failed",
+        ),
+        ("quantity", "2", "pos_held_cart_service_quantity_invalid"),
+    ] {
+        let mut invalid = content("rejected");
+        if field == "quantity" {
+            invalid["lines"][0][field] = json!(value);
+        } else {
+            invalid[field] = json!(value);
+        }
+        for (method, url, body) in [
+            (
+                Method::POST,
+                "/api/pos-held-carts",
+                json!({"idempotency_key":"invalid-content","content":invalid.clone()}),
+            ),
+            (
+                Method::PUT,
+                path.as_str(),
+                json!({"expected_version":1,"content":invalid.clone()}),
+            ),
+        ] {
+            let (status, error) = call(&router, method, url, body, &cashier).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(error["error"]["code"], code);
+        }
+    }
+    let (_, unchanged) = call(&router, Method::GET, &path, Value::Null, &cashier).await;
+    assert_eq!(unchanged["version"], 1);
+    assert_eq!(unchanged["content"], cart["content"]);
     assert_eq!(cart["estimated_gross"], "100.00");
     let (status, distinct) = call(
         &router,

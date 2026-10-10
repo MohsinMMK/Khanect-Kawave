@@ -63,7 +63,7 @@ export function useHeldCart(onGuardChange: (guarded: boolean) => void) {
         !result?.id ||
         !Number.isInteger(result.version) ||
         result.version < 1 ||
-        result.status !== "open"
+        !["open", "consumed", "discarded"].includes(result.status)
       )
         throw new ApiRequestError(
           "This held sale is no longer available. Reload held sales.",
@@ -73,25 +73,62 @@ export function useHeldCart(onGuardChange: (guarded: boolean) => void) {
       createAttempt.current = null
       unknownCreate.current = false
       setUncertain(false)
-      setActive(result)
+      setReloadRequired(false)
       void queryClient.invalidateQueries({ queryKey: keys.posHeldCarts })
+      if (result.status !== "open") {
+        // A closed replay acknowledges the save. Returning null preserves the
+        // caller's local lines and prevents checkout using the closed link.
+        setActive(null)
+        setError(
+          new Error(
+            `This held sale was already ${result.status === "consumed" ? "completed" : "discarded"} on another screen. Your items are still here. You can carry on or clear the sale.`
+          )
+        )
+        return null
+      }
+      setActive(result)
       return result
     } catch (failure) {
       if (sessionRuntime.getSnapshot().epoch !== epoch.current) return null
+      if (
+        active &&
+        failure instanceof ApiRequestError &&
+        failure.status === 409 &&
+        failure.code === "pos_held_cart_closed"
+      ) {
+        createAttempt.current = null
+        unknownCreate.current = false
+        setActive(null)
+        setUncertain(false)
+        setReloadRequired(false)
+        setError(
+          new Error(
+            "This held sale was already completed or discarded on another screen. Your items are still here. You can carry on or clear the sale."
+          )
+        )
+        void queryClient.invalidateQueries({ queryKey: keys.posHeldCarts })
+        return null
+      }
       setError(failure)
       if (active)
         setReloadRequired(
           heldCartConflict(failure) ||
             (failure instanceof ApiRequestError && failure.status === 404) ||
             !isDefiniteRejection(failure, {
-              400: ["pos_held_cart_amount_too_large"],
+              400: [
+                "pos_held_cart_amount_too_large",
+                "pos_held_cart_service_quantity_invalid",
+              ],
             })
         )
       else {
         const keep =
           unknownCreate.current ||
           !isDefiniteRejection(failure, {
-            400: ["pos_held_cart_amount_too_large"],
+            400: [
+              "pos_held_cart_amount_too_large",
+              "pos_held_cart_service_quantity_invalid",
+            ],
           })
         unknownCreate.current = keep
         setUncertain(keep)

@@ -78,14 +78,14 @@ const stageOptions: { value: StageFilter; label: string }[] = [
 
 const typeOptions: { value: SalesWorkKind | "all"; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "held_cart", label: "Held carts" },
+  { value: "held_cart", label: "Earlier held sales" },
   { value: "quotation", label: "Quotations" },
   { value: "sales_order", label: "Sales orders" },
 ]
 
 function kindLabel(kind: SalesWorkKind): string {
   return kind === "held_cart"
-    ? "Held cart"
+    ? "Earlier held sale"
     : kind === "quotation"
       ? "Quotation"
       : "Sales order"
@@ -120,8 +120,8 @@ function PlanningEmpty({
         </EmptyTitle>
         <EmptyDescription>
           {hasItems
-            ? "Try another number, customer, type, or stage."
-            : "Quotations, sales orders and held carts you save appear here. Start one with New quote; nothing is reserved or posted until you invoice."}
+            ? "Try another number, customer, type, or stage. New held sales live in Sell › Held."
+            : "Quotations and sales orders you save appear here. Start one with New quote; nothing is reserved or posted until you invoice. Earlier held sales remain here. New held sales live in Sell › Held."}
         </EmptyDescription>
       </EmptyHeader>
       {hasItems ? (
@@ -314,6 +314,11 @@ export function QuotesBrowser({
           {viewSwitch}
         </div>
       </div>
+      {kindFilter === "held_cart" ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          Earlier held sales are kept here. New held sales live in Sell › Held.
+        </p>
+      ) : null}
       <QueryGate isPending={pending} error={error} onRetry={onRetry}>
         {visible.length === 0 ? (
           <PlanningEmpty

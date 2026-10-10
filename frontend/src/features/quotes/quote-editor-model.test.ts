@@ -5,6 +5,8 @@ import {
   differsFromCurrentPrice,
   editorDraftFromWork,
   editorLineError,
+  emptyEditorDraft,
+  quoteDraftPayload,
   lineUnitPriceEditable,
   linesFollowingCustomerPrice,
   withCurrentPrices,
@@ -80,6 +82,29 @@ function price(value: string | null): ResolvedPrice {
 }
 
 describe("editorDraftFromWork", () => {
+  it("preserves the kind and content of an earlier held sale", () => {
+    const work = {
+      ...workWith([savedLine()]),
+      kind: "held_cart" as const,
+      memo: "Keep this note",
+    }
+    const draft = editorDraftFromWork(work)
+    expect(draft.kind).toBe("held_cart")
+    expect(quoteDraftPayload(draft)).toMatchObject({
+      kind: "held_cart",
+      memo: "Keep this note",
+      lines: [{ id: "line-1", quantity: "1.0000", unit_price: "10.00" }],
+    })
+  })
+  it("normalizes old new-held links while preserving new sales orders", () => {
+    expect(emptyEditorDraft("held_cart", "customer")).toEqual({
+      kind: "quotation",
+      party_id: "customer",
+      memo: "",
+      lines: [],
+    })
+    expect(emptyEditorDraft("sales_order", null).kind).toBe("sales_order")
+  })
   it("restores the customer-price link of a saved device line", () => {
     const [device] = editorDraftFromWork(
       workWith([

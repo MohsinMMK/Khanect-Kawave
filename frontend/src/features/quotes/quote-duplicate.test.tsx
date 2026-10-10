@@ -109,6 +109,14 @@ function stubApi(source: SalesWorkItem) {
 }
 
 describe("duplicateQuoteBody", () => {
+  it("copies a legacy held cart as a quotation with its non-device lines", () => {
+    const work = mixedQuote()
+    const expected = duplicateQuoteBody(work)
+    expect(duplicateQuoteBody({ ...work, kind: "held_cart" })).toEqual(expected)
+    expect(expected.body.kind).toBe("quotation")
+    expect(expected.body.lines).toHaveLength(2)
+  })
+
   it("keeps type, customer and non-device lines in their transaction unit and clears the memo", () => {
     const work = mixedQuote()
     work.lines[0] = {
@@ -158,6 +166,26 @@ describe("duplicateQuoteBody", () => {
 })
 
 describe("Duplicate quote", () => {
+  it("creates a quotation draft when duplicating a legacy held sale", async () => {
+    const source = { ...mixedQuote(), kind: "held_cart" as const }
+    const posts = stubApi(source)
+    const user = userEvent.setup()
+    const { router } = renderQuotes("/quotes/work-1")
+    await user.click(await screen.findByRole("button", { name: "Actions" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Duplicate quote" })
+    )
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/quotes/work-2")
+    )
+    expect(posts).toHaveLength(1)
+    expect(posts[0]).toMatchObject(duplicateQuoteBody(source).body)
+    expect(posts[0]).toMatchObject({ kind: "quotation" })
+    expect(
+      await screen.findByRole("heading", { name: "QT-000002" })
+    ).toBeInTheDocument()
+  })
+
   it("duplicates from the record's Actions menu and opens the new draft", async () => {
     const posts = stubApi(mixedQuote())
     const user = userEvent.setup()

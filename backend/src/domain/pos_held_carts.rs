@@ -252,7 +252,7 @@ fn reject_card_number(value: Option<&str>) -> Result<(), AppError> {
         } else if character != ' ' && character != '-' {
             if (13..=19).contains(&digits) {
                 return Err(AppError::validation(
-                    "Do not enter card numbers in held sale notes or terminal references",
+                    "Do not enter card numbers in held sale notes, discount reasons or terminal references",
                 ));
             }
             digits = 0;
@@ -356,6 +356,7 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
         MAX_REASON_CHARS,
         false,
     )?;
+    reject_card_number(content.manual_discount_reason.as_deref())?;
     optional_money(content.discount_amount.as_deref(), "discount_amount")?;
     if content.schema_version != 1 {
         return Err(AppError::validation("schema_version must be 1"));
@@ -408,6 +409,13 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
                 (line.variant_id.is_some(), quantity)
             }
             "service" => {
+                if quantity.is_some_and(|quantity| quantity != Decimal::ONE) {
+                    return Err(AppError::new(
+                        axum::http::StatusCode::BAD_REQUEST,
+                        "pos_held_cart_service_quantity_invalid",
+                        "a held sale service line must have quantity 1 or omit quantity",
+                    ));
+                }
                 if line.device_id.is_some()
                     || line.variant_id.is_some()
                     || line.pack_version_id.is_some()
@@ -416,7 +424,7 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
                         "service held-cart lines take service_id only",
                     ));
                 }
-                (line.service_id.is_some(), quantity.or(Some(Decimal::ONE)))
+                (line.service_id.is_some(), Some(Decimal::ONE))
             }
             _ => {
                 return Err(AppError::validation(
@@ -1125,6 +1133,9 @@ mod tests {
                 let mut memo = content_value();
                 memo["memo"] = json!(format!("Note {number} done"));
                 assert!(checked(memo).is_err());
+                let mut reason = content_value();
+                reason["manual_discount_reason"] = json!(format!("Reason {number} done"));
+                assert!(checked(reason).is_err());
                 let mut reference = content_value();
                 reference["tender_intent"] =
                     json!([{"method":"card_terminal","terminal_reference":number}]);
@@ -1138,6 +1149,49 @@ mod tests {
             "12345678901234567890",
         ] {
             assert!(reject_card_number(Some(text)).is_ok());
+        }
+    }
+
+    #[test]
+    fn held_content_rejects_card_numbers_in_discount_reasons() {
+        for number in ["4111 1111 1111 1111", "4111-1111 1111-1111"] {
+            let mut content = content_value();
+            content["manual_discount_reason"] = json!(number);
+            let error = checked(content).unwrap_err();
+            assert_eq!(error.status, axum::http::StatusCode::BAD_REQUEST);
+            assert_eq!(error.code, "validation_failed");
+            assert!(error.message.contains("discount reasons"));
+        }
+        let mut content = content_value();
+        content["manual_discount_reason"] = json!("Customer loyalty discount");
+        assert!(checked(content).is_ok());
+    }
+
+    #[test]
+    fn held_content_service_quantity_is_one() {
+        for quantity in [json!(null), json!("1"), json!("1.0000")] {
+            let mut content = content_value();
+            content["lines"][2]["quantity"] = quantity;
+            assert_eq!(
+                checked(content).unwrap().estimated_gross,
+                Some(Decimal::new(28000, 2))
+            );
+        }
+        let mut absent = content_value();
+        absent["lines"][2]
+            .as_object_mut()
+            .unwrap()
+            .remove("quantity");
+        assert_eq!(
+            checked(absent).unwrap().estimated_gross,
+            Some(Decimal::new(28000, 2))
+        );
+        for quantity in ["0", "0.5", "2", "2.0000"] {
+            let mut content = content_value();
+            content["lines"][2]["quantity"] = json!(quantity);
+            let error = checked(content).unwrap_err();
+            assert_eq!(error.status, axum::http::StatusCode::BAD_REQUEST);
+            assert_eq!(error.code, "pos_held_cart_service_quantity_invalid");
         }
     }
 
