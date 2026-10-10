@@ -83,7 +83,7 @@ Verified facts: invoice draft content (`B/domain/invoice_drafts.rs:36–88`, mig
 | FU-08 | `useRetainedPostingGuard` callers pass inline predicates, so the guard re-registers every render (correct, slightly wasteful) | Optimisation only |
 | FU-09 | The plain-copy guard tokenises with `typescript/unstable/ast` because the installed TypeScript 7 has no `createSourceFile`; an upgrade may move that path | Test-only dependency on an unstable entry point |
 | FU-10 | Phase 7 fixes re-walked in the browser on 10 October (evidence.md "Phase 7 fix re-walk"); D6 and phone/RTL beyond Home remain unwalked; W1–W3 are small follow-ups | D6 needs a dropped response |
-| FU-11 | Cashier till attribution: cashiers list only tills they opened, yet only one till can be open per business, so a cashier's cash sale while the owner's till is open has no till (evidence W4). Options: let staff attribute to the single open till, or allow one open till per user | Money-attribution rule; owner decision |
+| FU-11 | Cashier till attribution: cashiers list only tills they opened, yet only one till can be open per business, so a cashier's cash sale while the owner's till is open has no till (evidence W4). Options: let staff attribute to the single open till, or allow one open till per user | Money-attribution rule; owner chose option 1 on 10 Oct 2026, done in lane Z1 |
 
 ## Phase 7 review opportunities (owner decisions)
 

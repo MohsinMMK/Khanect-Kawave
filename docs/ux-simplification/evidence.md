@@ -64,7 +64,7 @@ Not re-walked: D6 (needs a dropped network response; unit and cross-review only)
 
 | ID | Issue | Severity | Status |
 | --- | --- | --- | --- |
-| W1 | Sell Payment shows the till hint "Cash belongs to the selected till. Only a single open till is selected automatically." twice | low | open |
-| W2 | "Change due" after posting is a normal-size alert line, not a prominent figure | low | open (relates to O4) |
-| W3 | Invoice review still has the filler rows removed from Sell ("Recorded time: Time when the sale is saved", "Saved sale: …") | low | open (D9 covered Sell only) |
-| W4 | A cashier's till list contains only tills they opened (`backend/src/http/pos.rs:39`, `domain/cash.rs:66`), but the server allows one open till per business. While the owner's till is open, a cashier sees no till and cash they take posts without one, so till close under-counts. Pre-existing on `main`; not changed by this program | medium | owner decision (FU-11) |
+| W1 | Sell Payment shows the till hint "Cash belongs to the selected till. Only a single open till is selected automatically." twice | low | fixed in lane Z2 |
+| W2 | "Change due" after posting is a normal-size alert line, not a prominent figure | low | fixed in lane Z2 |
+| W3 | Invoice review still has the filler rows removed from Sell ("Recorded time: Time when the sale is saved", "Saved sale: …") | low | fixed in lane Z2 |
+| W4 | A cashier's till list contains only tills they opened (`backend/src/http/pos.rs:39`, `domain/cash.rs:66`), but the server allows one open till per business. While the owner's till is open, a cashier sees no till and cash they take posts without one, so till close under-counts. Pre-existing on `main`; not changed by this program | medium | owner chose option 1; fixed in lane Z1 |
