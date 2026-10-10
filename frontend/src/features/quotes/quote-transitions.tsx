@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { moneyEqual } from "@/lib/money"
 import type { SalesWorkItem } from "@/lib/types"
 import {
   canRefreshPrices,
@@ -42,8 +43,11 @@ export function QuoteAcceptanceDialog({
 }) {
   const [priceAction, setPriceAction] = useState<"keep" | "refresh">("keep")
   const refreshable = canRefreshPrices(work)
-  const choice = refreshable ? priceAction : "keep"
   const keepNet = work.keep_preview?.net ?? work.total
+  const showPriceChoice =
+    refreshable &&
+    (!work.refresh_preview || !moneyEqual(keepNet, work.refresh_preview.net))
+  const choice = showPriceChoice ? priceAction : "keep"
   return (
     <Dialog
       open={open}
@@ -62,30 +66,37 @@ export function QuoteAcceptanceDialog({
           </DialogDescription>
         </DialogHeader>
         {transition.error ? <ErrorAlert error={transition.error} /> : null}
-        <fieldset disabled={transition.pending} className="min-w-0">
-          <RadioGroup
-            aria-label="Prices to accept"
-            value={choice}
-            onValueChange={(value) => {
-              if (value === "keep" || value === "refresh") setPriceAction(value)
-            }}
-          >
-            <AcceptanceChoice
-              value="keep"
-              label="Accept captured prices"
-              preview={work.keep_preview}
-              fallbackNet={keepNet}
-            />
-            {refreshable ? (
+        {showPriceChoice ? (
+          <fieldset disabled={transition.pending} className="min-w-0">
+            <RadioGroup
+              aria-label="Prices to accept"
+              value={choice}
+              onValueChange={(value) => {
+                if (value === "keep" || value === "refresh")
+                  setPriceAction(value)
+              }}
+            >
               <AcceptanceChoice
-                value="refresh"
-                label="Refresh prices and accept"
-                preview={work.refresh_preview}
-                fallbackNet={null}
+                value="keep"
+                label="Accept captured prices"
+                preview={work.keep_preview}
+                fallbackNet={keepNet}
               />
-            ) : null}
-          </RadioGroup>
-        </fieldset>
+              {refreshable ? (
+                <AcceptanceChoice
+                  value="refresh"
+                  label="Refresh prices and accept"
+                  preview={work.refresh_preview}
+                  fallbackNet={null}
+                />
+              ) : null}
+            </RadioGroup>
+          </fieldset>
+        ) : (
+          <p className="text-sm">
+            Total to accept · <MoneyText value={keepNet} />
+          </p>
+        )}
         <DialogFooter>
           <Button
             variant="outline"

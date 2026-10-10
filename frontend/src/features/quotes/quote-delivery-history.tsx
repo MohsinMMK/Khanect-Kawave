@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { deliveryStatusLabel } from "@/lib/document-delivery"
 import { listQuoteDeliveries, type QuoteRevision } from "@/lib/quote-approval"
+import { formatQatarPostedOn } from "@/lib/posted-on"
 import { businessQueryKey } from "@/lib/session-runtime"
 
 /** The revision facts that bind delivery records and PDFs to one offer. */
@@ -83,7 +84,7 @@ export function QuoteDeliveryHistory({
               </p>
               <p className="text-muted-foreground">
                 {record.attempts} / {record.max_attempts} attempts ·{" "}
-                {new Date(record.updated_at).toLocaleString()}
+                {formatQatarPostedOn(record.updated_at)}
               </p>
               {record.status === "uncertain" ? (
                 <p>

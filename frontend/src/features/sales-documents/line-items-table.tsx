@@ -25,6 +25,8 @@ import {
   TableRow,
 } from "@/components/ui/table"
 
+import { displayQuantity } from "./display-quantity"
+
 export type LineItemKind = "device" | "variant" | "service"
 
 export type LineDiscountMode = "amount" | "percent"
@@ -289,7 +291,7 @@ function LineItemRowView({
           />
         ) : (
           <output id={`${id}-quantity`} className="tabular-nums" dir="ltr">
-            {row.quantity}
+            {displayQuantity(row.quantity)}
           </output>
         )}
       </TableCell>

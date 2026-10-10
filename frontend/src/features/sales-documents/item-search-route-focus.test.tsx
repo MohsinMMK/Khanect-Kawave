@@ -1,0 +1,236 @@
+import { act, render, screen, waitFor } from "@testing-library/react"
+import { RouterProvider } from "@tanstack/react-router"
+import userEvent from "@testing-library/user-event"
+import { afterEach, expect, it, vi } from "vite-plus/test"
+import type { AuthUser } from "@/lib/types"
+import { keys } from "@/lib/query-keys"
+import {
+  json,
+  plannedSale,
+  renderQuotes,
+  cableVariant,
+  deferredResponse,
+  urlOf,
+} from "@/features/quotes/quotes-test-support"
+
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({
+    user: {
+      id: "owner-1",
+      username: "owner",
+      role: "owner",
+    } satisfies AuthUser,
+    isLoading: false,
+    isError: false,
+  }),
+}))
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+function stubQuoteFocus(delayCreate = false) {
+  const work = {
+    ...plannedSale(),
+    status: "draft" as const,
+    issued_at: null,
+    has_price_changes: false,
+  }
+  let writes = 0
+  const saved = deferredResponse()
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input)
+      if (url.endsWith("/api/variants")) return json([cableVariant()])
+      if (url.includes("/api/catalog/barcodes/")) return json(cableVariant())
+      if (url.endsWith("/api/catalog/base-units"))
+        return json([
+          { id: "unit-each", name: "Each", symbol: "pc", is_active: true },
+        ])
+      if (url.includes("/api/pricing/resolve"))
+        return json({
+          price: "12.00",
+          source_type: "base",
+          source_label: "Base price",
+          price_group_id: null,
+        })
+      if (url.endsWith("/api/sales-work") && init?.method === "POST") {
+        writes += 1
+        return delayCreate ? saved.promise : json(work)
+      }
+      if (/\/api\/sales-work\/work-[12]$/.test(url)) {
+        if (init?.method === "PUT") writes += 1
+        return json({
+          ...work,
+          id: url.endsWith("work-2") ? "work-2" : "work-1",
+          version: writes + 1,
+        })
+      }
+      return json([])
+    })
+  )
+  return { work, saved, writes: () => writes }
+}
+
+it("keeps consecutive quote scans focused across the first saved-draft remount", async () => {
+  const api = stubQuoteFocus()
+  const user = userEvent.setup()
+  const { router } = renderQuotes("/quotes/new")
+  const input = await screen.findByRole("combobox", { name: "Add item" })
+  await user.type(input, "CABLE-1{Enter}")
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/quotes/work-1")
+  )
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
+  )
+  await user.keyboard("CABLE-1{Enter}")
+  await waitFor(() => expect(api.writes()).toBeGreaterThan(1))
+  expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
+})
+
+it.each(["elsewhere", "tab"])(
+  "does not arm a quote handoff after focus leaves search during first save (%s)",
+  async (destination) => {
+    const api = stubQuoteFocus(true)
+    const user = userEvent.setup()
+    const { router } = renderQuotes("/quotes/new")
+    render(<input aria-label="Elsewhere" />)
+    await user.type(
+      await screen.findByRole("combobox", { name: "Add item" }),
+      "CABLE-1{Enter}"
+    )
+    await waitFor(() => expect(api.writes()).toBe(1))
+    if (destination === "tab") {
+      await user.tab()
+      expect(
+        screen.getByRole("button", { name: "Scan with camera" })
+      ).toHaveFocus()
+    } else {
+      await user.click(screen.getByRole("textbox", { name: "Elsewhere" }))
+    }
+    api.saved.resolve(json(api.work))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/quotes/work-1")
+    )
+    await screen.findByRole("combobox", { name: "Add item" })
+    if (destination === "elsewhere")
+      expect(screen.getByRole("textbox", { name: "Elsewhere" })).toHaveFocus()
+    expect(screen.getByRole("combobox", { name: "Add item" })).not.toHaveFocus()
+  }
+)
+
+it.each([false, true])(
+  "does not hand focus to a different draft while the first save is pending (cached: %s)",
+  async (cached) => {
+    const api = stubQuoteFocus(true)
+    const user = userEvent.setup()
+    const { router, queryClient, unmount } = renderQuotes("/quotes/new")
+    const input = await screen.findByRole("combobox", { name: "Add item" })
+    if (cached)
+      queryClient.setQueryData(keys.salesWorkItem("work-2"), {
+        ...api.work,
+        id: "work-2",
+      })
+    await user.type(input, "CABLE-1{Enter}")
+    await waitFor(() => expect(api.writes()).toBe(1))
+    expect(input).toHaveFocus()
+    await act(async () => {
+      void router.navigate({
+        to: "/quotes/$workId",
+        params: { workId: "work-2" },
+        replace: true,
+        ignoreBlocker: true,
+      })
+    })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/quotes/work-2")
+    )
+    expect(
+      await screen.findByRole("combobox", { name: "Add item" })
+    ).not.toHaveFocus()
+    unmount()
+    await act(async () => {
+      api.saved.resolve(json(api.work))
+      await api.saved.promise
+    })
+  }
+)
+
+it("consumes a quote focus handoff even when the mount cannot focus, without replay on revisit", async () => {
+  const api = stubQuoteFocus(true)
+  const user = userEvent.setup()
+  const { router } = renderQuotes("/quotes/new")
+  const sourceInput = await screen.findByRole("combobox", { name: "Add item" })
+  await user.type(sourceInput, "CABLE-1{Enter}")
+  await waitFor(() => expect(api.writes()).toBe(1))
+  // Simulate a destination whose input cannot take focus. The handoff is
+  // still consumed at mount; it must never focus on a later visit.
+  const focus = vi
+    .spyOn(HTMLInputElement.prototype, "focus")
+    .mockImplementation(() => undefined)
+  try {
+    api.saved.resolve(json(api.work))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/quotes/work-1")
+    )
+    expect(
+      await screen.findByRole("combobox", { name: "Add item" })
+    ).not.toHaveFocus()
+    await act(async () => {
+      void router.navigate({
+        to: "/quotes/$workId",
+        params: { workId: "work-2" },
+        ignoreBlocker: true,
+      })
+    })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/quotes/work-2")
+    )
+    await screen.findByRole("combobox", { name: "Add item" })
+    focus.mockRestore()
+    expect(screen.getByRole("combobox", { name: "Add item" })).not.toHaveFocus()
+    await act(async () => {
+      void router.navigate({
+        to: "/quotes/$workId",
+        params: { workId: "work-1" },
+        ignoreBlocker: true,
+      })
+    })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/quotes/work-1")
+    )
+    expect(
+      await screen.findByRole("combobox", { name: "Add item" })
+    ).not.toHaveFocus()
+  } finally {
+    focus.mockRestore()
+  }
+})
+
+it("cannot hand focus to a later editor after the new quote unmounts during save", async () => {
+  const api = stubQuoteFocus(true)
+  const user = userEvent.setup()
+  const { router, unmount } = renderQuotes("/quotes/new")
+  await user.type(
+    await screen.findByRole("combobox", { name: "Add item" }),
+    "CABLE-1{Enter}"
+  )
+  await waitFor(() => expect(api.writes()).toBe(1))
+  unmount()
+  await act(async () => {
+    api.saved.resolve(json(api.work))
+    await api.saved.promise
+  })
+  await act(async () => {
+    void router.navigate({
+      to: "/quotes/$workId",
+      params: { workId: "work-2" },
+    })
+  })
+  render(<RouterProvider router={router} />)
+  expect(
+    await screen.findByRole("combobox", { name: "Add item" })
+  ).not.toHaveFocus()
+})

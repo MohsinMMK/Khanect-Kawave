@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { FormSheet } from "@/components/form-sheet"
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import { PostedInvoiceActions } from "@/features/invoices/posted-invoice-actions"
 import { fetchOpenPeriods, fulfillSalesWork } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
@@ -47,7 +48,12 @@ function openLines(work: SalesWorkItem): SalesWorkLine[] {
 
 function defaultQuantities(work: SalesWorkItem): Record<string, string> {
   return Object.fromEntries(
-    openLines(work).map((line) => [line.id, line.remaining_quantity])
+    openLines(work).map((line) => [
+      line.id,
+      line.kind === "device"
+        ? displayQuantity(line.remaining_quantity)
+        : line.remaining_quantity,
+    ])
   )
 }
 
@@ -66,7 +72,7 @@ function quantityError(line: SalesWorkLine, raw: string | undefined) {
   if (!isQuantityString(quantity))
     return "Enter a quantity with up to 4 decimals."
   if (Number(quantity) > Number(line.remaining_quantity))
-    return `Up to ${line.remaining_quantity} remains on this order.`
+    return `Up to ${displayQuantity(line.remaining_quantity)} remains on this order.`
   return null
 }
 
@@ -97,6 +103,10 @@ export function ConvertToInvoiceSheet({
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
   const [step, setStep] = useState(0)
   const [posted, setPosted] = useState<SalesWorkFulfillmentResult | null>(null)
+  const successHeading = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (open && posted) successHeading.current?.focus()
+  }, [open, posted])
   const periods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
@@ -190,7 +200,11 @@ export function ConvertToInvoiceSheet({
             ? `Invoice remaining · ${work.work_number}`
             : `Convert ${work.work_number} to invoice`
       }
-      description="Choose quantities and payment, then review before posting."
+      description={
+        posted
+          ? "The invoice is saved. View it or return to the order."
+          : "Choose quantities and payment, then review before posting."
+      }
       size="lg"
       pending={posting}
       footer={null}
@@ -199,7 +213,14 @@ export function ConvertToInvoiceSheet({
       {posted ? (
         <div className="flex flex-col gap-4">
           <Alert>
-            <AlertTitle>Invoice {posted.document.doc_number} posted</AlertTitle>
+            <AlertTitle
+              ref={successHeading}
+              role="heading"
+              aria-level={2}
+              tabIndex={-1}
+            >
+              Invoice {posted.document.doc_number} posted
+            </AlertTitle>
             <AlertDescription>
               Stock and accounting are posted.{" "}
               {posted.work_item.status === "fulfilled"
@@ -279,7 +300,8 @@ export function ConvertToInvoiceSheet({
                   return (
                     <Field key={line.id} data-invalid={Boolean(error)}>
                       <FieldLabel htmlFor={`fulfill-${line.id}`}>
-                        {line.item_name} · up to {line.remaining_quantity}
+                        {line.item_name} · up to{" "}
+                        {displayQuantity(line.remaining_quantity)}
                       </FieldLabel>
                       <FieldDescription>
                         {entitlementDescription(line)}
@@ -347,7 +369,8 @@ export function ConvertToInvoiceSheet({
                     label: "Lines",
                     value: selectedLines
                       .map(
-                        (line) => `${line.item_name} × ${quantities[line.id]}`
+                        (line) =>
+                          `${line.item_name} × ${displayQuantity(quantities[line.id] ?? "")}`
                       )
                       .join(", "),
                   },

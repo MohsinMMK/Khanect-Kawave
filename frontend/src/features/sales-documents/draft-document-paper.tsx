@@ -1,3 +1,5 @@
+import { displayQuantity } from "./display-quantity"
+
 import { formatDueDate } from "@/features/invoices/invoice-terms"
 import type { PaperPresentation } from "./document-branding"
 import {
@@ -159,7 +161,13 @@ export function DraftDocumentPaper({
             reference={
               record ? `${text.title} ${record.number}` : `${text.title} draft`
             }
-            rows={lines}
+            rows={lines.map((line) => ({
+              ...line,
+              quantityLabel: line.quantityLabel.replace(
+                /^\d+(?:\.\d+)?(?=\s|$)/,
+                displayQuantity
+              ),
+            }))}
             emptyText="Items you add appear here."
           />
           {totals ? (

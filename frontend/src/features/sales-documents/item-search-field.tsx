@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent } from "react"
+import { useId, useEffect, useRef, useState, type KeyboardEvent } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { BarcodeScanIcon } from "@hugeicons/core-free-icons"
 
@@ -25,6 +25,7 @@ import {
 } from "@/lib/keyboard-wedge"
 import type { DeviceView } from "@/lib/types"
 import { UnitPickerDialog } from "./unit-picker-dialog"
+import { canKeepScanFocus } from "./item-search-focus"
 import {
   useItemLookup,
   type DeviceModel,
@@ -53,6 +54,7 @@ export function ItemSearchField({
   existingDeviceIds,
   disabled = false,
   label = "Add item",
+  autoFocusOnMount = false,
 }: {
   onResolved: (item: ResolvedItem) => void
   customerId: string | null
@@ -60,6 +62,8 @@ export function ItemSearchField({
   existingDeviceIds?: readonly string[]
   disabled?: boolean
   label?: string
+  /** One-shot focus from the just-created draft's consumed handoff. */
+  autoFocusOnMount?: boolean
 }) {
   const id = useId()
   const inputId = `${id}-item`
@@ -73,6 +77,14 @@ export function ItemSearchField({
   const [unitModel, setUnitModel] = useState<DeviceModel | null>(null)
   const highlighted = useRef<string | undefined>(undefined)
   const inFlight = useRef(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [focusOnMount] = useState(autoFocusOnMount)
+  const focusAttempted = useRef(false)
+  useEffect(() => {
+    if (!focusOnMount || focusAttempted.current) return
+    focusAttempted.current = true
+    if (canKeepScanFocus(inputRef.current)) inputRef.current?.focus()
+  }, [focusOnMount])
   const suggestions = lookup.suggest(query)
 
   function add(item: ResolvedItem) {
@@ -86,10 +98,12 @@ export function ItemSearchField({
     inFlight.current = true
     setPending(true)
     setError(null)
+    let choosingUnit = false
     try {
       const resolution = await work()
       if (resolution?.status === "found") add(resolution.item)
       if (resolution?.status === "choose_unit") {
+        choosingUnit = true
         setOpen(false)
         setUnitModel(resolution.model)
       }
@@ -102,6 +116,9 @@ export function ItemSearchField({
     } finally {
       inFlight.current = false
       setPending(false)
+      // Keep scanning only while the user has not moved to another control.
+      if (!choosingUnit && canKeepScanFocus(inputRef.current))
+        inputRef.current?.focus()
     }
   }
 
@@ -205,14 +222,17 @@ export function ItemSearchField({
         itemToStringLabel={(value) =>
           suggestions.find((item) => item.value === value)?.title ?? ""
         }
-        disabled={disabled || pending}
+        disabled={disabled}
       >
         <ComboboxInput
+          ref={inputRef}
           id={inputId}
           placeholder="Scan IMEI, serial or barcode, or search"
           autoComplete="off"
           showTrigger={false}
-          disabled={disabled || pending}
+          disabled={disabled}
+          readOnly={pending}
+          aria-busy={pending}
           className="w-full"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}

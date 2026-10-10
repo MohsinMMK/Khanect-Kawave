@@ -50,7 +50,7 @@ const delivery: DocumentDelivery = {
   local_captured_at: null,
   last_error_code: null,
   created_at: "2026-10-02T18:00:00Z",
-  updated_at: "2026-10-02T18:00:00Z",
+  updated_at: "2026-10-02T22:00:39Z",
 }
 afterEach(() => vi.unstubAllGlobals())
 function show(canReadHistory = true) {
@@ -77,6 +77,7 @@ describe("staff quote delivery history", () => {
       )
     ).toBeInTheDocument()
     expect(screen.getByText("recipient@example.test")).toBeInTheDocument()
+    expect(screen.getByText(/3 Oct 2026, 01:00/)).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: /retry/i })
     ).not.toBeInTheDocument()

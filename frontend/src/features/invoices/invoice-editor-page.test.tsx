@@ -27,6 +27,7 @@ import type { AuthUser } from "@/lib/types"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { keys } from "@/lib/query-keys"
 import { InvoiceDraftPage } from "./invoice-draft-page"
+import { createdInvoiceDraftHandoffs } from "./invoice-draft-handoff"
 import { NewInvoicePage } from "./new-invoice-page"
 import {
   validateNewInvoiceSearch,
@@ -48,6 +49,7 @@ vi.mock("@/lib/auth", () => ({
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  createdInvoiceDraftHandoffs.clear()
 })
 
 function json(data: unknown, status = 200) {
@@ -381,6 +383,167 @@ function draftStore(initial: InvoiceDraftView | null = null) {
 }
 
 describe("InvoiceEditorPage", () => {
+  it.each([false, true])(
+    "does not focus a different invoice draft during the first save (cached: %s)",
+    async (cached) => {
+      const store = draftStore()
+      let completeSave!: (response: Response) => void
+      const saved = new Promise<Response>((resolve) => {
+        completeSave = resolve
+      })
+      let response: Response | undefined
+      const otherDraft = { ...cableDraft(), id: "draft-2" }
+      const calls = stubApi((call) => {
+        if (call.url.endsWith("/api/invoice-drafts/draft-2"))
+          return json(otherDraft)
+        const result = store.handle(call)
+        if (
+          call.url.endsWith("/api/invoice-drafts") &&
+          call.method === "POST"
+        ) {
+          response = result
+          return saved
+        }
+        return result
+      })
+      const user = userEvent.setup()
+      const { router, queryClient, unmount } = renderInvoices("/invoices/new")
+      if (cached)
+        queryClient.setQueryData(keys.invoiceDraft("draft-2"), otherDraft)
+      await scan(user, "CABLE-BAR")
+      await waitFor(() => expect(draftWrites(calls, "POST")).toHaveLength(1))
+      await act(async () => {
+        void router.navigate({
+          to: "/invoices/drafts/$draftId",
+          params: { draftId: "draft-2" },
+          replace: true,
+          ignoreBlocker: true,
+        })
+      })
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/invoices/drafts/draft-2")
+      )
+      expect(
+        await screen.findByRole("combobox", { name: "Add item" })
+      ).not.toHaveFocus()
+      unmount()
+      await act(async () => {
+        completeSave(response!)
+        await saved
+      })
+    }
+  )
+
+  it("consumes the new invoice's handoff so revisiting it never focuses search", async () => {
+    const store = draftStore()
+    stubApi((call) => store.handle(call))
+    const user = userEvent.setup()
+    const { router } = renderInvoices("/invoices/new")
+    await scan(user, "CABLE-BAR")
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/invoices/drafts/draft-1")
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
+    )
+    expect(createdInvoiceDraftHandoffs.has("draft-1")).toBe(false)
+    await act(async () => {
+      await router.navigate({ to: "/invoices", ignoreBlocker: true })
+    })
+    await screen.findByText("Invoices register")
+    await act(async () => {
+      await router.navigate({
+        to: "/invoices/drafts/$draftId",
+        params: { draftId: "draft-1" },
+      })
+    })
+    expect(
+      await screen.findByRole("combobox", { name: "Add item" })
+    ).not.toHaveFocus()
+  })
+
+  it("does not hand off focus when a customer change triggered creation before a scan", async () => {
+    const store = draftStore()
+    let completeSave!: (response: Response) => void
+    const saved = new Promise<Response>((resolve) => {
+      completeSave = resolve
+    })
+    let response: Response | undefined
+    const calls = stubApi((call) => {
+      const result = store.handle(call)
+      if (call.url.endsWith("/api/invoice-drafts") && call.method === "POST") {
+        response = result
+        return saved
+      }
+      return result
+    })
+    const user = userEvent.setup()
+    const { router } = renderInvoices("/invoices/new")
+    await user.type(
+      await screen.findByRole("combobox", { name: "Customer" }),
+      "Maya"
+    )
+    await user.click(await screen.findByRole("option", { name: /Maya Stores/ }))
+    await waitFor(() => expect(draftWrites(calls, "POST")).toHaveLength(1))
+    await scan(user, "CABLE-BAR")
+    await screen.findByRole("button", { name: /Remove USB-C Cable/ })
+    expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
+    completeSave(response!)
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/invoices/drafts/draft-1")
+    )
+    expect(
+      await screen.findByRole("combobox", { name: "Add item" })
+    ).not.toHaveFocus()
+  })
+
+  it.each(["elsewhere", "tab"])(
+    "does not arm the first-add invoice handoff after leaving search during save (%s)",
+    async (destination) => {
+      const store = draftStore()
+      let completeSave!: (response: Response) => void
+      const saved = new Promise<Response>((resolve) => {
+        completeSave = resolve
+      })
+      let response: Response | undefined
+      const calls = stubApi((call) => {
+        const result = store.handle(call)
+        if (
+          call.url.endsWith("/api/invoice-drafts") &&
+          call.method === "POST"
+        ) {
+          response = result
+          return saved
+        }
+        return result
+      })
+      const user = userEvent.setup()
+      const { router } = renderInvoices("/invoices/new")
+      render(<input aria-label="Elsewhere" />)
+      await scan(user, "CABLE-BAR")
+      await waitFor(() => expect(draftWrites(calls, "POST")).toHaveLength(1))
+      if (destination === "tab") {
+        await user.tab()
+        expect(
+          screen.getByRole("button", { name: "Scan with camera" })
+        ).toHaveFocus()
+      } else {
+        await user.click(screen.getByRole("textbox", { name: "Elsewhere" }))
+      }
+      expect(response).toBeDefined()
+      completeSave(response!)
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/invoices/drafts/draft-1")
+      )
+      await screen.findByRole("heading", { name: "Invoice draft" })
+      if (destination === "elsewhere")
+        expect(screen.getByRole("textbox", { name: "Elsewhere" })).toHaveFocus()
+      expect(
+        screen.getByRole("combobox", { name: "Add item" })
+      ).not.toHaveFocus()
+    }
+  )
+
   it("adds by IMEI scan, barcode and autocomplete, creating the draft once and autosaving each version", async () => {
     const store = draftStore()
     const calls = stubApi((call) => store.handle(call))
@@ -408,7 +571,10 @@ describe("InvoiceEditorPage", () => {
     ).toBeInTheDocument()
     expect(screen.getAllByText("Phone 15").length).toBeGreaterThan(0)
 
-    await scan(user, "CABLE-BAR")
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
+    )
+    await user.keyboard("CABLE-BAR{Enter}")
     await waitFor(() => expect(draftWrites(calls, "PUT")).toHaveLength(1))
     expect(draftWrites(calls, "PUT")[0].body).toMatchObject({
       expected_version: 1,
@@ -449,6 +615,13 @@ describe("InvoiceEditorPage", () => {
       },
     })
     expect(draftWrites(calls, "POST")).toHaveLength(1)
+    expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
+    await user.click(screen.getByRole("tab", { name: "Preview" }))
+    const paper = await screen.findByRole("article", {
+      name: "Draft invoice preview",
+    })
+    expect(within(paper).getByText("Walk-in customer")).toBeInTheDocument()
+    expect(within(paper).getByText("Phone 15")).toBeInTheDocument()
   })
 
   it("reprices customer-following lines when the customer changes", async () => {
@@ -583,6 +756,10 @@ describe("InvoiceEditorPage", () => {
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     expect(within(sheet).getByText("PO-77")).toBeInTheDocument()
     expect(within(sheet).getByText("Gate 2")).toBeInTheDocument()
+    expect(within(sheet).getByText("Today (Qatar)")).toBeInTheDocument()
+    expect(
+      within(sheet).getByRole("region", { name: "Review before post" })
+    ).not.toHaveTextContent(/server/i)
     await user.click(
       within(sheet).getByRole("button", { name: "Post invoice" })
     )
@@ -715,6 +892,11 @@ describe("InvoiceEditorPage", () => {
     await screen.findByLabelText("Internal memo")
     await reviewAndPost(user)
     expect(await screen.findByText("Invoice SI-77 posted")).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Invoice SI-77 posted" })
+      ).toHaveFocus()
+    )
     const sales = calls.filter(
       (call) => call.url.endsWith("/api/sales") && call.method === "POST"
     )
@@ -1091,7 +1273,7 @@ describe("InvoiceEditorPage quick wins", () => {
     expect(notes).toHaveValue("Thank you for shopping with us.")
     await user.click(screen.getByRole("tab", { name: "Preview" }))
     expect(
-      await screen.findByText("Add a customer and an item to see the invoice.")
+      await screen.findByText("Add an item to see the invoice.")
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("article", { name: "Draft invoice preview" })

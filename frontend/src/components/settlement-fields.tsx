@@ -11,6 +11,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { fetchCashSessions } from "@/lib/api"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
+import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import type { SettlementDraft } from "@/lib/settlement"
 
@@ -166,7 +167,7 @@ export function SettlementFields({
       </Field>
       {showCashSession ? (
         <Field>
-          <FieldLabel htmlFor={sessionId}>Open cash session</FieldLabel>
+          <FieldLabel htmlFor={sessionId}>Till</FieldLabel>
           <AppSelect
             id={sessionId}
             value={value.cash_session_id}
@@ -184,7 +185,7 @@ export function SettlementFields({
             aria-describedby={`${sessionId}-hint`}
             options={openSessions.map((session) => ({
               value: session.id,
-              label: `Open · ${session.opening_cash}${session.opened_at ? ` · ${session.opened_at.slice(0, 10)}` : ""}`,
+              label: `Open · QAR ${session.opening_cash}${session.opened_at ? ` · ${formatQatarPostedOn(session.opened_at)}` : ""}`,
             }))}
           />
           <FieldDescription id={`${sessionId}-hint`}>

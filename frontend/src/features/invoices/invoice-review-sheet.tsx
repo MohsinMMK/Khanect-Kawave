@@ -1,6 +1,6 @@
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { useDefaultPeriod } from "@/lib/use-default-period"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -127,6 +127,10 @@ export function InvoiceReviewSheet({
   const [creditOverrideReason, setCreditOverrideReason] = useState("")
   const [promotionChanged, setPromotionChanged] = useState(false)
   const [posted, setPosted] = useState<DocumentView | null>(null)
+  const successHeading = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (open && posted) successHeading.current?.focus()
+  }, [open, posted])
   const periods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
@@ -254,7 +258,7 @@ export function InvoiceReviewSheet({
   function reviewEntries(command: ReturnType<typeof commandFor>) {
     return [
       ...saleReviewItems(command, {
-        reviewDate: transactionDate.reviewDate,
+        reviewDate: transactionDate.draft.date || "Today (Qatar)",
         periodLabel,
         customerLabel,
         lines,
@@ -365,7 +369,14 @@ export function InvoiceReviewSheet({
       {posted ? (
         <div className="flex flex-col gap-4">
           <Alert>
-            <AlertTitle>Invoice {posted.doc_number} posted</AlertTitle>
+            <AlertTitle
+              ref={successHeading}
+              role="heading"
+              aria-level={2}
+              tabIndex={-1}
+            >
+              Invoice {posted.doc_number} posted
+            </AlertTitle>
             <AlertDescription>
               The invoice, stock and payment entries were saved together. The
               draft is closed and the posted invoice cannot be edited.
@@ -386,8 +397,8 @@ export function InvoiceReviewSheet({
             <Alert variant="warning">
               <AlertTitle>Promotion review changed</AlertTitle>
               <AlertDescription>
-                The server promotion changed. Review the renewed total and
-                payment before posting again.
+                The promotion changed. Review the renewed total and payment
+                before posting again.
               </AlertDescription>
               <Button
                 type="button"
@@ -494,8 +505,7 @@ export function InvoiceReviewSheet({
                   <Alert variant="warning">
                     <AlertTitle>Customer has overdue receivables</AlertTitle>
                     <AlertDescription>
-                      Warning only. The server confirms the credit decision when
-                      posting.
+                      Warning only. Credit eligibility is checked when posting.
                     </AlertDescription>
                   </Alert>
                 ) : null}
@@ -553,8 +563,7 @@ export function InvoiceReviewSheet({
                   <AlertDescription>
                     The invoice may already be posted. Keep this review open and
                     retry the same invoice to recover it. The payment, lines and
-                    retry key stay locked until the server confirms the saved
-                    document.
+                    retry key stay locked until the saved invoice is confirmed.
                   </AlertDescription>
                 </Alert>
               ) : null}

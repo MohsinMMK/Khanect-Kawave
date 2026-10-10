@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
 import { keys } from "@/lib/query-keys"
-import type { ShopSettings } from "@/lib/types"
+import type { SalesWorkItem, ShopSettings } from "@/lib/types"
 import { QuoteCommandDialog } from "./quote-command-dialog"
 import { defaultQuoteValidUntil } from "./quote-issue-defaults"
 import { plannedSale } from "./quotes-test-support"
@@ -25,7 +25,10 @@ describe("defaultQuoteValidUntil", () => {
   })
 })
 
-function renderIssue(settings: Partial<ShopSettings>) {
+function renderIssue(
+  settings: Partial<ShopSettings>,
+  workPatch: Partial<SalesWorkItem> = {}
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -44,7 +47,7 @@ function renderIssue(settings: Partial<ShopSettings>) {
   render(
     <QueryClientProvider client={client}>
       <QuoteCommandDialog
-        work={{ ...plannedSale(), revalidation_token: "token-1" }}
+        work={{ ...plannedSale(), revalidation_token: "token-1", ...workPatch }}
         quote={undefined}
         action="issue"
         onActionChange={vi.fn()}
@@ -79,7 +82,7 @@ describe("Issue detailed quotation defaults", () => {
     expect(terms).toHaveAccessibleDescription(
       "Edited for this quotation. The default terms in settings are unchanged."
     )
-    await user.click(screen.getByRole("button", { name: "Issue revision" }))
+    await user.click(screen.getByRole("button", { name: "Issue quote" }))
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: "issue",
@@ -97,4 +100,43 @@ describe("Issue detailed quotation defaults", () => {
     const expiry = screen.getByLabelText("Valid until (Qatar time)")
     expect((expiry as HTMLInputElement).value).not.toMatch(/T23:59$/)
   })
+})
+
+it("hides the issue price choice when the reviewed totals are equal", async () => {
+  const { user, run } = renderIssue(
+    {},
+    {
+      keep_preview: { gross: "24.00", discount: "0.00", net: "24.00" },
+      refresh_preview: { gross: "24.00", discount: "0.00", net: "24.00" },
+      refresh_revalidation_token: "refresh-token",
+    }
+  )
+  expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
+  expect(screen.getByText(/Total to issue/)).toHaveTextContent("QAR 24.00")
+  await user.click(screen.getByRole("button", { name: "Issue quote" }))
+  expect(run).toHaveBeenCalledWith(
+    expect.objectContaining({
+      body: expect.objectContaining({
+        price_action: "keep",
+        revalidation_token: "token-1",
+      }),
+    })
+  )
+})
+
+it("offers both issue totals when prices differ", () => {
+  renderIssue(
+    {},
+    {
+      keep_preview: { gross: "24.00", discount: "0.00", net: "24.00" },
+      refresh_preview: { gross: "30.00", discount: "0.00", net: "30.00" },
+      refresh_revalidation_token: "refresh-token",
+    }
+  )
+  expect(
+    screen.getByRole("radio", { name: /Keep captured prices/ })
+  ).toBeInTheDocument()
+  expect(
+    screen.getByRole("radio", { name: /Use refreshed prices/ })
+  ).toBeInTheDocument()
 })

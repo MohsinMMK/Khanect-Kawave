@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { keys } from "@/lib/query-keys"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import type { AuthUser, SalesWorkItem } from "@/lib/types"
 import {
@@ -153,11 +154,12 @@ describe("Quote record page", () => {
           })
         : null
     )
-    renderQuotes("/quotes/work-1")
+    const { router } = renderQuotes("/quotes/work-1?done=issued")
     const user = userEvent.setup()
     expect(
       await screen.findByRole("heading", { name: "QT-000001" })
     ).toBeInTheDocument()
+    expect(screen.getByText("Quote issued")).toBeInTheDocument()
     expect(screen.getByText(/Non-reserving/)).toBeInTheDocument()
     expect(screen.getByText("Current catalog differs")).toBeInTheDocument()
     expect(screen.getByText("Not a frozen revision")).toBeInTheDocument()
@@ -167,6 +169,10 @@ describe("Quote record page", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "Record acceptance",
     })
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("done")
+    )
+    expect(screen.queryByText("Quote issued")).not.toBeInTheDocument()
     await user.click(
       within(dialog).getByRole("radio", { name: /Refresh prices and accept/ })
     )
@@ -658,15 +664,20 @@ describe("Quote record page", () => {
           })
         : null
     )
-    renderQuotes("/quotes/work-1")
+    const { router } = renderQuotes("/quotes/work-1?done=accepted")
     const user = userEvent.setup()
     await screen.findByRole("heading", { name: "SO-000001" })
+    expect(screen.getByText("Order accepted")).toBeInTheDocument()
     await user.click(
       screen.getAllByRole("button", { name: "Convert to invoice" })[0]
     )
     const sheet = await screen.findByRole("dialog", {
       name: "Convert SO-000001 to invoice",
     })
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("done")
+    )
+    expect(screen.queryByText("Order accepted")).not.toBeInTheDocument()
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     await user.click(within(sheet).getByRole("combobox", { name: "Period" }))
     await user.click(await screen.findByRole("option", { name: /September/ }))
@@ -677,6 +688,21 @@ describe("Quote record page", () => {
     )
     const posted = await screen.findByRole("dialog", { name: "Invoice posted" })
     expect(within(posted).getByText("Invoice SI-9 posted")).toBeInTheDocument()
+    expect(
+      within(posted).getByText(
+        "The invoice is saved. View it or return to the order."
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(posted).queryByText(
+        "Choose quantities and payment, then review before posting."
+      )
+    ).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        within(posted).getByRole("heading", { name: "Invoice SI-9 posted" })
+      ).toHaveFocus()
+    )
     expect(
       within(posted).getByRole("link", { name: "View invoice SI-9" })
     ).toHaveAttribute("href", "/documents/doc-9")
@@ -763,11 +789,15 @@ describe("Quote record page", () => {
             ? json([])
             : null
       )
-      renderQuotes("/quotes/work-1")
+      const { router } = renderQuotes("/quotes/work-1?done=issued")
       const user = userEvent.setup()
       expect(
         await screen.findByText("Declined by customer")
       ).toBeInTheDocument()
+      await waitFor(() =>
+        expect(router.state.location.search).not.toHaveProperty("done")
+      )
+      expect(screen.queryByText("Quote issued")).not.toBeInTheDocument()
       expect(screen.getByText("Declined")).toBeInTheDocument()
       expect(
         screen.getByText("Found a better price elsewhere")
@@ -1025,3 +1055,152 @@ describe("Quote record page", () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 })
+
+describe("Quote record current status and plain facts", () => {
+  it("clears the issue banner when the status changes outside a staff action", async () => {
+    const item = plannedSale()
+    stubRecord(item)
+    const { router, queryClient } = renderQuotes("/quotes/work-1?done=issued")
+    await screen.findByText("Quote issued")
+    await act(async () => {
+      queryClient.setQueryData(keys.salesWorkItem(item.id), {
+        ...item,
+        status: "cancelled",
+      })
+    })
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("done")
+    )
+    expect(screen.queryByText("Quote issued")).not.toBeInTheDocument()
+  })
+
+  it("shows an updated Qatar time and unpadded device quantities", async () => {
+    const item = plannedSale()
+    item.updated_at = "2026-10-09T22:32:29Z"
+    item.lines[0] = {
+      ...item.lines[0],
+      kind: "device",
+      quantity: "1.0000",
+      remaining_quantity: "1.0000",
+    }
+    stubRecord(item)
+    renderQuotes("/quotes/work-1")
+    await screen.findByRole("heading", { name: "QT-000001" })
+    expect(screen.getByText("Updated", { selector: "dt" })).toBeInTheDocument()
+    expect(screen.getByText("10 Oct 2026, 01:32")).toBeInTheDocument()
+    expect(
+      screen.queryByText("Version", { selector: "dt" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Lines" })).toHaveTextContent(
+      "1 pc remaining"
+    )
+    expect(screen.getByRole("region", { name: "Lines" })).not.toHaveTextContent(
+      "1.0000"
+    )
+  })
+
+  it("hides equal acceptance totals and keeps the captured-price command", async () => {
+    const item = plannedSale()
+    item.keep_preview = { gross: "24.00", discount: "0.00", net: "24.00" }
+    item.refresh_preview = { gross: "24.00", discount: "0.00", net: "24.00" }
+    const { posts } = stubRecord(item, (url) =>
+      url.endsWith("/accept")
+        ? json({ ...item, status: "accepted", version: 3 })
+        : null
+    )
+    renderQuotes("/quotes/work-1")
+    const user = userEvent.setup()
+    await screen.findByRole("heading", { name: "QT-000001" })
+    await user.click(
+      screen.getAllByRole("button", { name: "Record acceptance" })[0]
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Record acceptance",
+    })
+    expect(within(dialog).queryByRole("radiogroup")).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/Total to accept/)).toHaveTextContent(
+      "QAR 24.00"
+    )
+    await user.click(
+      within(dialog).getByRole("button", { name: "Confirm acceptance" })
+    )
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(posts()[0].body).toMatchObject({
+      price_action: "keep",
+      revalidation_token: "token-current",
+    })
+  })
+})
+
+it.each([
+  { remaining: "1.0000", edited: false, shown: "1", total: "10.00" },
+  { remaining: "1.0000", edited: true, shown: "2.5", total: "10.00" },
+])(
+  "keeps the device quantity as raw input and posts exactly what is shown ($shown)",
+  async ({ remaining, edited, shown, total }) => {
+    const item = salesOrder()
+    item.lines[0] = {
+      ...item.lines[0],
+      kind: "device",
+      device_id: "device-1",
+      quantity: remaining,
+      remaining_quantity: remaining,
+      line_amount: "10.00",
+    }
+    item.total = item.lines[0].line_amount
+    const { posts } = stubRecord(item, (url, init) =>
+      init?.method === "POST" && url.endsWith("/fulfillments")
+        ? json({
+            fulfillment_id: "f-device",
+            document: { id: "doc-device", doc_number: "SI-DEVICE" },
+            work_item: { ...item, status: "fulfilled", version: 4 },
+          })
+        : null
+    )
+    renderQuotes("/quotes/work-1")
+    const user = userEvent.setup()
+    await screen.findByRole("heading", { name: "SO-000001" })
+    await user.click(
+      screen.getAllByRole("button", { name: "Convert to invoice" })[0]
+    )
+    const sheet = await screen.findByRole("dialog", {
+      name: "Convert SO-000001 to invoice",
+    })
+    const quantity = within(sheet).getByLabelText(/USB-C Cable · up to/)
+    expect(quantity).toHaveValue("1")
+    if (edited) {
+      await user.clear(quantity)
+      await user.type(quantity, "2")
+      expect(quantity).toHaveValue("2")
+      await user.keyboard(".")
+      expect(quantity).toHaveValue("2.")
+      await user.keyboard("5")
+      expect(quantity).toHaveValue("2.5")
+      // Validation reads the same raw state that remains visible in the field.
+      expect(
+        within(sheet).getByText("Up to 1 remains on this order.")
+      ).toBeInTheDocument()
+      expect(
+        within(sheet).getByRole("button", { name: "Continue" })
+      ).toBeDisabled()
+      expect(posts()).toHaveLength(0)
+      return
+    }
+    expect(quantity).toHaveValue(shown)
+    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    await user.click(within(sheet).getByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("option", { name: /September/ }))
+    await user.type(within(sheet).getByLabelText("On account QAR"), total)
+    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    expect(
+      within(sheet).getByText(`USB-C Cable × ${shown}`)
+    ).toBeInTheDocument()
+    await user.click(
+      within(sheet).getByRole("button", { name: "Post invoice" })
+    )
+    await screen.findByRole("dialog", { name: "Invoice posted" })
+    expect(posts()[0].body).toMatchObject({
+      lines: [{ work_line_id: "line-1", quantity: shown }],
+    })
+  }
+)

@@ -26,6 +26,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
 import { fetchSettings } from "@/lib/api"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { moneyEqual } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { qatarWallToUtc, utcToQatarWall } from "@/lib/qatar"
 import type { QuoteRevision } from "@/lib/quote-approval"
@@ -174,6 +175,16 @@ function QuoteCommandForm({
     () => settings.data?.document_paper_default ?? "a4"
   )
   const [validation, setValidation] = useState<string | null>(null)
+  const keepNet = work.keep_preview?.net ?? work.total
+  const refreshNet = work.refresh_preview?.net
+  const showPriceChoice = Boolean(
+    work.refresh_preview &&
+    work.refresh_revalidation_token &&
+    refreshNet &&
+    !moneyEqual(keepNet, refreshNet)
+  )
+  const chosenPriceAction = showPriceChoice ? priceAction : "keep"
+  const issueLabel = quote ? CONFIRM.issue : "Issue quote"
 
   async function resultChanged(
     result: Awaited<ReturnType<typeof command.run>>
@@ -221,7 +232,7 @@ function QuoteCommandForm({
     if (action === "issue") {
       const date = qatarExpiry(expires)
       const revalidation =
-        priceAction === "refresh"
+        chosenPriceAction === "refresh"
           ? (work.refresh_revalidation_token ?? work.revalidation_token)
           : work.revalidation_token
       if (!date || date.getTime() <= Date.now() || !revalidation) {
@@ -236,7 +247,7 @@ function QuoteCommandForm({
           idempotency_key: newIdempotencyKey("quote-issue"),
           expected_version: work.version,
           revalidation_token: revalidation,
-          price_action: priceAction,
+          price_action: chosenPriceAction,
           expires_at: date.toISOString(),
           terms: terms.trim() || null,
           customer_reference: reference.trim() || null,
@@ -289,10 +300,6 @@ function QuoteCommandForm({
     }
     await resultChanged(await command.run(operation))
   }
-
-  const canRefreshPrices = Boolean(
-    work.refresh_preview && work.refresh_revalidation_token
-  )
 
   return (
     <>
@@ -367,30 +374,34 @@ function QuoteCommandForm({
           ) : null}
           {action === "issue" ? (
             <>
-              <Field>
-                <Label id="quote-pricing-label">Reviewed prices</Label>
-                <RadioGroup
-                  aria-labelledby="quote-pricing-label"
-                  value={priceAction}
-                  onValueChange={(value) => {
-                    if (value === "keep" || value === "refresh")
-                      setPriceAction(value)
-                  }}
-                >
-                  <PriceChoice
-                    value="keep"
-                    label="Keep captured prices"
-                    net={work.keep_preview?.net ?? work.total}
-                  />
-                  {canRefreshPrices ? (
+              {showPriceChoice ? (
+                <Field>
+                  <Label id="quote-pricing-label">Reviewed prices</Label>
+                  <RadioGroup
+                    aria-labelledby="quote-pricing-label"
+                    value={priceAction}
+                    onValueChange={(value) => {
+                      if (value === "keep" || value === "refresh")
+                        setPriceAction(value)
+                    }}
+                  >
+                    <PriceChoice
+                      value="keep"
+                      label="Keep captured prices"
+                      net={work.keep_preview?.net ?? work.total}
+                    />
                     <PriceChoice
                       value="refresh"
                       label="Use refreshed prices"
                       net={work.refresh_preview?.net ?? work.total}
                     />
-                  ) : null}
-                </RadioGroup>
-              </Field>
+                  </RadioGroup>
+                </Field>
+              ) : (
+                <p className="text-sm">
+                  Total to issue · <MoneyText value={keepNet} />
+                </p>
+              )}
               <Field>
                 <FieldLabel htmlFor="quote-reference">
                   Customer PO / reference (optional)
@@ -501,7 +512,9 @@ function QuoteCommandForm({
             ? "Working…"
             : command.uncertain
               ? "Retry original request"
-              : CONFIRM[action]}
+              : action === "issue"
+                ? issueLabel
+                : CONFIRM[action]}
         </Button>
       </DialogFooter>
     </>

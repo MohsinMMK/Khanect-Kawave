@@ -60,6 +60,7 @@ import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-pa
 import { currentPaperPresentation } from "@/features/sales-documents/document-branding"
 import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
 import { ItemSearchField } from "@/features/sales-documents/item-search-field"
+import { canKeepScanFocus } from "@/features/sales-documents/item-search-focus"
 import {
   LineItemsTable,
   type LineItemRow,
@@ -217,12 +218,14 @@ export function InvoiceEditorPage({
   draft,
   initialState,
   savedContent,
+  focusItemSearch = false,
 }: {
   /** The saved draft, or null on `/invoices/new`. */
   draft: InvoiceDraftView | null
   initialState: InvoiceEditorState
   /** Content saved as `draft.version`; defaults to the initial state. */
   savedContent?: InvoiceDraftContent
+  focusItemSearch?: boolean
 }) {
   const { user } = useAuth()
   const books = Boolean(user && isBooksRole(user.role))
@@ -313,10 +316,15 @@ export function InvoiceEditorPage({
   const createAttempt = useRef<{
     key: string
     content: InvoiceDraftContent
+    fromItemSearch: boolean
   } | null>(null)
   const createdPath = useRef<string | null>(null)
   const create = useMutation({
-    mutationFn: (attempt: { key: string; content: InvoiceDraftContent }) =>
+    mutationFn: (attempt: {
+      key: string
+      content: InvoiceDraftContent
+      fromItemSearch: boolean
+    }) =>
       createInvoiceDraft({
         idempotency_key: attempt.key,
         content: attempt.content,
@@ -329,6 +337,13 @@ export function InvoiceEditorPage({
       createdInvoiceDraftHandoffs.set(view.id, {
         state: latest.current,
         savedContent: attempt.content,
+        focusItemSearch:
+          attempt.fromItemSearch &&
+          canKeepScanFocus(
+            searchRegion.current?.querySelector<HTMLInputElement>(
+              "input[role='combobox']"
+            ) ?? null
+          ),
       })
       createdPath.current = `/invoices/drafts/${view.id}`
       toast.success("Draft saved — it’s in Invoices › Drafts", {
@@ -342,21 +357,26 @@ export function InvoiceEditorPage({
     },
   })
 
-  function createIfReady(next: InvoiceEditorState) {
+  function createIfReady(next: InvoiceEditorState, fromItemSearch = false) {
     if (draft || create.isPending || create.isSuccess) return
     if (!next.party_id && !next.lines.length) return
     createAttempt.current ??= {
       key: createKey.key,
       content: invoiceDraftContent(next),
+      fromItemSearch,
     }
     create.mutate(createAttempt.current)
   }
 
   /** Applies an edit; discrete edits may create the draft. */
-  function commit(next: InvoiceEditorState, discrete: boolean) {
+  function commit(
+    next: InvoiceEditorState,
+    discrete: boolean,
+    fromItemSearch = false
+  ) {
     latest.current = next
     setState(next)
-    if (discrete) createIfReady(next)
+    if (discrete) createIfReady(next, fromItemSearch)
   }
 
   function patch(fields: Partial<InvoiceEditorState>) {
@@ -460,7 +480,7 @@ export function InvoiceEditorPage({
       profile?.stock_precision_class ?? null
     )
     setLineMessage(result.message ?? "")
-    commit({ ...latest.current, lines: result.lines }, true)
+    commit({ ...latest.current, lines: result.lines }, true, true)
   }
 
   /**
@@ -587,8 +607,8 @@ export function InvoiceEditorPage({
   /* oxlint-enable react/set-state-in-effect */
 
   // The paper stays a calm placeholder until the minimum worth previewing
-  // exists: a customer and at least one line.
-  const previewReady = Boolean(state.party_id) && state.lines.length > 0
+  // exists: at least one line, including walk-in invoices.
+  const previewReady = state.lines.length > 0
 
   async function openReview() {
     if (!draft || block || busy) return
@@ -913,6 +933,7 @@ export function InvoiceEditorPage({
         ) : null}
         <div ref={searchRegion} className="contents">
           <ItemSearchField
+            autoFocusOnMount={focusItemSearch}
             customerId={state.party_id}
             existingDeviceIds={invoiceDeviceIds(state.lines)}
             onResolved={addItem}
@@ -1009,8 +1030,8 @@ export function InvoiceEditorPage({
                 onChange={(event) => patch({ discount: event.target.value })}
               />
               <FieldDescription>
-                Automatic promotions are chosen by the server. A manual discount
-                or line discounts replace them; they never stack.
+                Eligible promotions apply automatically. A manual discount or
+                line discounts replace them; they never stack.
               </FieldDescription>
             </Field>
             {books && manualDiscountActive && !lineDiscountActive ? (
@@ -1145,9 +1166,7 @@ export function InvoiceEditorPage({
       <Empty kind="nothing-yet">
         <EmptyHeader>
           <EmptyTitle>No preview yet</EmptyTitle>
-          <EmptyDescription>
-            Add a customer and an item to see the invoice.
-          </EmptyDescription>
+          <EmptyDescription>Add an item to see the invoice.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     </div>
