@@ -258,7 +258,7 @@ export function InvoiceReviewSheet({
   function reviewEntries(command: ReturnType<typeof commandFor>) {
     return [
       ...saleReviewItems(command, {
-        reviewDate: transactionDate.draft.date || "Today (Qatar)",
+        reviewDate: transactionDate.reviewDate,
         periodLabel,
         customerLabel,
         lines,

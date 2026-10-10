@@ -113,7 +113,7 @@ export function AppearanceSection() {
       <SectionHeader
         id="appearance-heading"
         title="Appearance"
-        description="Tune this workspace for the device in front of you. These choices are not synced to staff accounts or the server."
+        description="Tune this workspace for the device in front of you. These choices stay on this device."
         action={
           <div className="flex shrink-0 flex-wrap gap-2">
             <Button

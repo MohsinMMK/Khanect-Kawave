@@ -756,9 +756,11 @@ describe("InvoiceEditorPage", () => {
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     expect(within(sheet).getByText("PO-77")).toBeInTheDocument()
     expect(within(sheet).getByText("Gate 2")).toBeInTheDocument()
-    expect(within(sheet).getByText("Today (Qatar)")).toBeInTheDocument()
     expect(
-      within(sheet).getByRole("region", { name: "Review before post" })
+      within(sheet).getByText("Today in Qatar when posted")
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).getByRole("region", { name: "Check before posting" })
     ).not.toHaveTextContent(/server/i)
     await user.click(
       within(sheet).getByRole("button", { name: "Post invoice" })
@@ -797,7 +799,7 @@ describe("InvoiceEditorPage", () => {
     await user.type(within(sheet).getByLabelText("On account QAR"), "24.00")
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     let review = within(sheet).getByRole("region", {
-      name: "Review before post",
+      name: "Check before posting",
     })
     expect(within(review).getByText("Period")).toBeInTheDocument()
     expect(within(review).getByText("October")).toBeInTheDocument()
@@ -828,7 +830,7 @@ describe("InvoiceEditorPage", () => {
       ).toBeEnabled()
     )
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    review = within(sheet).getByRole("region", { name: "Review before post" })
+    review = within(sheet).getByRole("region", { name: "Check before posting" })
     expect(within(review).getByText("October")).toBeInTheDocument()
     await user.click(within(sheet).getByRole("button", { name: "Back" }))
     openPeriods = [

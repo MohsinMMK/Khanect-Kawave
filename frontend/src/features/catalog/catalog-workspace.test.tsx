@@ -1470,7 +1470,11 @@ describe("CatalogWorkspace", () => {
     expect(
       screen.queryByRole("button", { name: "Add variant" })
     ).not.toBeInTheDocument()
-    expect(screen.getByText(/cannot write catalog/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Your role can't write catalog. Ask the owner or an accountant."
+      )
+    ).toBeInTheDocument()
   })
 
   it("brand-group menu keeps search and category as an intersection", async () => {

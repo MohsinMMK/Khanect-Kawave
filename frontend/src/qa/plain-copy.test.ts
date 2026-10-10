@@ -32,27 +32,6 @@ import { describe, expect, it } from "vite-plus/test"
  * such as `<string>value` stays code; `.tsx` files do.
  */
 
-// TEMPORARY allowlist: files owned by other lanes that still show technical
-// wording. The orchestrator removes an entry as that lane merges its fix.
-// Each entry cites the user-visible line and a plain-words suggestion.
-const TEMPORARY_ALLOWLIST: ReadonlySet<string> = new Set([
-  // Settlement lane: "Open cash session" label -> "Till".
-  "components/settlement-fields.tsx",
-  // Invoices lane: "Automatic promotions are chosen by the server." -> "Automatic promotions are chosen for you."
-  "features/invoices/invoice-editor-page.tsx",
-  // Invoices lane: "The server promotion changed ...", "The server confirms the credit decision ...", "... until the server confirms ..." -> drop "server".
-  "features/invoices/invoice-review-sheet.tsx",
-  // Money lane: "No cash sessions" empty title -> "No tills".
-  "features/money/money-workspace.tsx",
-  // Quotes lane (D5): "held cart" labels and empty-state copy -> "held sale".
-  "features/quotes/quote-editor-model.ts",
-  "features/quotes/quote-editor-page.tsx",
-  "features/quotes/quote-lines.ts",
-  "features/quotes/quotes-browser.tsx",
-  // Settings lane: "These choices are not synced to ... the server." -> "These choices stay on this device."
-  "features/settings/settings-appearance.tsx",
-])
-
 const BANNED_PHRASES: readonly string[] = [
   "server default",
   "Server role",
@@ -133,8 +112,11 @@ function pullTokens(source: string): CopyToken[] {
   // Brace/paren/bracket levels where each open `${ ... }` substitution
   // started. A `}` closes a substitution exactly when all three levels are
   // back at the head's levels; anything else is an ordinary close brace.
-  const templateStack: Array<{ brace: number; paren: number; bracket: number }> =
-    []
+  const templateStack: Array<{
+    brace: number
+    paren: number
+    bracket: number
+  }> = []
   let brace = 0
   let paren = 0
   let bracket = 0
@@ -198,8 +180,7 @@ function pullTokens(source: string): CopyToken[] {
           text: resumedText,
           value: scanner.getTokenValue(),
         })
-        if (resumed === SyntaxKind.TemplateMiddle)
-          templateStack.push(levels())
+        if (resumed === SyntaxKind.TemplateMiddle) templateStack.push(levels())
       } else if (kind === SyntaxKind.CloseBraceToken) {
         brace -= 1
       } else if (kind === SyntaxKind.CloseParenToken) {
@@ -402,11 +383,7 @@ class CopyScan {
           end += 1
         }
         return end
-      } else if (
-        isStringPart(kind) &&
-        atZero() &&
-        !this.fromSeen(from, j)
-      ) {
+      } else if (isStringPart(kind) && atZero() && !this.fromSeen(from, j)) {
         // A bare `import "specifier"`: no `from` precedes it.
         let end = j
         if (
@@ -476,8 +453,8 @@ class CopyScan {
     return false
   }
 
-  private static readonly ALIAS_CONTINUATION: ReadonlySet<SyntaxKind> =
-    new Set([
+  private static readonly ALIAS_CONTINUATION: ReadonlySet<SyntaxKind> = new Set(
+    [
       SyntaxKind.BarToken,
       SyntaxKind.AmpersandToken,
       SyntaxKind.CommaToken,
@@ -488,7 +465,8 @@ class CopyScan {
       SyntaxKind.ColonToken,
       SyntaxKind.QuestionToken,
       SyntaxKind.LessThanToken,
-    ])
+    ]
+  )
 
   private static readonly ALIAS_CONTINUATION_WORDS: ReadonlySet<string> =
     new Set(["extends", "keyof", "infer"])
@@ -536,8 +514,7 @@ class CopyScan {
       } else if (kind === SyntaxKind.GreaterThanToken) {
         angle -= 1
       }
-      const grouped =
-        brace !== 0 || paren !== 0 || bracket !== 0 || angle !== 0
+      const grouped = brace !== 0 || paren !== 0 || bracket !== 0 || angle !== 0
       if (kind === SyntaxKind.SemicolonToken && !grouped) return j
       if (!grouped && this.newlineBetween(j, j + 1)) {
         const endsOpen =
@@ -937,10 +914,7 @@ class CopyScan {
       if (!this.skipped.has(i)) {
         if (isStringPart(token.kind)) {
           this.checkString(token)
-        } else if (
-          this.isTsx &&
-          token.kind === SyntaxKind.LessThanToken
-        ) {
+        } else if (this.isTsx && token.kind === SyntaxKind.LessThanToken) {
           const end = this.tryElementAt(i, false)
           if (end !== -1) {
             i = end > i ? end : i + 1
@@ -954,15 +928,14 @@ class CopyScan {
 }
 
 function scanSource(relative: string, source: string): CopyHit[] {
-  return new CopyScan(
-    relative,
-    source,
-    relative.endsWith(".tsx")
-  ).run()
+  return new CopyScan(relative, source, relative.endsWith(".tsx")).run()
 }
 
 function scanFile(root: string, relative: string): CopyHit[] {
-  return scanSource(relative, fs.readFileSync(path.join(root, relative), "utf8"))
+  return scanSource(
+    relative,
+    fs.readFileSync(path.join(root, relative), "utf8")
+  )
 }
 
 function sourceFiles(root: string): string[] {
@@ -989,23 +962,12 @@ const SRC_ROOT = path.dirname(
 )
 
 describe("plain staff copy (FU-07)", () => {
-  it("has no banned technical wording outside the TEMPORARY allowlist", () => {
-    const hits = sourceFiles(SRC_ROOT)
-      .filter((file) => !TEMPORARY_ALLOWLIST.has(file))
-      .flatMap((file) => scanFile(SRC_ROOT, file))
-    expect(
-      hits.map((hit) => `${hit.file}:${hit.line} [${hit.phrase}] ${hit.text}`)
-    ).toEqual([])
-  })
-
-  it("keeps every TEMPORARY allowlist entry still needed", () => {
-    const stale = [...TEMPORARY_ALLOWLIST].filter(
-      (file) => scanFile(SRC_ROOT, file).length === 0
+  it("has no banned technical wording", () => {
+    const hits = sourceFiles(SRC_ROOT).flatMap((file) =>
+      scanFile(SRC_ROOT, file)
     )
     expect(
-      stale.map(
-        (file) => `${file} no longer flags: remove it from the allowlist`
-      )
+      hits.map((hit) => `${hit.file}:${hit.line} [${hit.phrase}] ${hit.text}`)
     ).toEqual([])
   })
 })

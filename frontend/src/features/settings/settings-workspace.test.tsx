@@ -433,7 +433,9 @@ describe("SettingsWorkspace", () => {
     expect(
       screen.getByRole("heading", { name: "Appearance" })
     ).toBeInTheDocument()
-    expect(screen.getByText(/not synced to staff accounts/i)).toBeVisible()
+    expect(
+      screen.getByText(/These choices stay on this device\./)
+    ).toBeVisible()
 
     await user.click(screen.getByRole("radio", { name: /Dark/i }))
     await waitFor(() => expect(document.documentElement).toHaveClass("dark"))
