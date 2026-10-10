@@ -146,6 +146,8 @@ Roles are enforced on the server.
 
 `POST /api/auth/login` `{ "username","password" }` → 200 + Set-Cookie + `{ "id","username","role" }`.
 
+`POST /api/auth/signup` `{ "name","email","business_name" }` → 202 `{ "accepted": true }` (does not claim the account was created or the email delivered). `business_name` is trimmed and must be 1–120 UTF-8 bytes, the same rule as the shop name: empty → 400 "business name is required"; longer → 400 validation "Use a shorter name: up to 120 English letters or about 60 Arabic letters." Settings `PATCH /api/settings` `shop_name` uses the same rule and message.
+
 `POST /api/auth/logout` → 204
 
 `GET /api/auth/me` → `{ "id","username","role" }`
