@@ -68,3 +68,14 @@ Not re-walked: D6 (needs a dropped network response; unit and cross-review only)
 | W2 | "Change due" after posting is a normal-size alert line, not a prominent figure | low | fixed in lane Z2 |
 | W3 | Invoice review still has the filler rows removed from Sell ("Recorded time: Time when the sale is saved", "Saved sale: …") | low | fixed in lane Z2 |
 | W4 | A cashier's till list contains only tills they opened (`backend/src/http/pos.rs:39`, `domain/cash.rs:66`), but the server allows one open till per business. While the owner's till is open, a cashier sees no till and cash they take posts without one, so till close under-counts. Pre-existing on `main`; not changed by this program | medium | owner chose option 1; fixed in lane Z1 |
+
+## Till attribution and polish re-check (10 October 2026, `73412f8`)
+
+Sandbox APIs rebuilt from `73412f8` and restarted by recorded PID. Owner's till (opened 09:35) still open on stack 1; signed in as `walk_cashier`, desktop dark.
+
+| Item | Check | Result |
+| --- | --- | --- |
+| FU-11 (Z1) | Home shows no "Till is closed" alert (0 actionable alerts). Money › Cash shift: "Till open since 10 Oct 2026, 09:35 (Qatar). Your cash sales go to this till. The owner or an accountant closes it." with Start a sale and no Open till form. Sell Payment preselects the owner's till; post KW-SI-00000010 (QAR 15 cash, QAR 50 received). DB: settlement by `walk_cashier` on the till opened by `sandbox_owner`, status open. The cashier's `GET /api/cash-sessions` lists that till; `GET /api/cash-sessions/{id}` returns 404 | Pass |
+| W1 (Z2) | Sell Payment shows "Cash belongs to the selected till…" once | Pass |
+| W2 (Z2) | Posted screen leads with "Change due" and "QAR 35.00" at 30 px (body text 14 px), one status announcement | Pass |
+| W3 (Z2) | Invoice review has no "Recorded time" or "Saved sale" rows; payment reads "Cash QAR 15.00 · Till opened 10 Oct 2026, 09:35 · QAR 200.00" (cashier, not posted) | Pass |
