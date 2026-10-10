@@ -174,9 +174,9 @@ Freezing: a new `sale` issue snapshot captures `payment_details_text`, `receipt_
 
 `GET /api/periods/open` is authenticated staff read. It returns only open periods as `{id, name, starts_on, ends_on}`; it exposes no status, closure metadata, or period controls. Full period list and writes remain owner/accountant-only.
 
-`GET /api/pos/bootstrap` is authenticated staff read. One payload for till screens: `{ settings, open_periods, parties, variants, services, cash_sessions, warranty_policies, products }`. Same shapes as the individual list GETs. Existing list endpoints stay the source of truth after a mutation.
+`GET /api/pos/bootstrap` is authenticated staff read. One payload for till screens: `{ settings, open_periods, parties, variants, services, cash_sessions, warranty_policies, products }`. Same shapes as the individual list GETs. Cashiers receive every open till and their own past tills; owners and accountants receive the shop-wide list. Existing list endpoints stay the source of truth after a mutation.
 
-`GET /api/pos/sell-bootstrap` is authenticated staff read with cashier-scoped sessions. Slimmer sell payload: `{ open_periods, customers, variants, services, cash_sessions }`.
+`GET /api/pos/sell-bootstrap` is authenticated staff read with every currently open till, whoever opened it, for all staff roles. Slimmer sell payload: `{ open_periods, customers, variants, services, cash_sessions }`.
 
 `GET /api/readiness` is an owner-only, read-only local-pilot inventory. It reports observed or missing profile-specific catalog, staff, current-date open-period, unreversed stock/document, partial-receipt, and zero-variance till facts; return history is explicitly optional. Audit-row existence never means an audit was reviewed, and unrelated historical records never prove one linked pilot run. `recorded_facts_require_review` means only that the required facts were observed and an owner must still inspect a coherent linked run; there is no automatic ready/accepted state. The read creates no sample data, stock, balance, document, session, attestation, or audit event.
 
@@ -513,7 +513,7 @@ Pass a URL-encoded returned cursor with unchanged search/status; reset it when f
 
 One open till at a time.
 
-Cashier cash-session list/detail/bootstrap responses are scoped to sessions opened by that cashier. Owners and accountants retain the shop-wide view.
+`GET /api/cash-sessions` and the POS bootstrap include every open till plus the cashier's own past tills; another person's closed tills stay hidden. The Sell bootstrap includes every open till for all staff. Any staff member may attribute cash settlements to the open till, whoever opened it. Cashier detail and reconciliation reads, cash movements and close remain limited to tills they opened; another person's till returns `404`. Owners and accountants retain the shop-wide view. The list response fields are unchanged; counted cash, expected cash and variance remain null until close.
 
 `POST /api/cash-sessions` `{opening_cash}` — operational opening; no GL.
 
@@ -548,10 +548,10 @@ Date filters are inclusive on `posted_at::date`.
 
 Operational reports (all staff, with server-side role filtering):
 
-- `GET /api/reports/operational/{sales|purchases|returns|dues|shifts|audit|stock_age}?from_date=&to_date=&location_id=&entry_kind=&cursor=&limit=` — returns `definition`, `availability` (`available`, `empty`, or `unavailable`), explicit `unavailable_fields`, applied filters, deterministic rows, and an opaque continuation cursor. Purchases and audit are owner/accountant-only; cashiers receive sale-return-only returns, receivable-only dues, their own shifts, and no cost/margin/current-cost fields.
+- `GET /api/reports/operational/{sales|purchases|returns|dues|shifts|audit|stock_age}?from_date=&to_date=&location_id=&entry_kind=&cursor=&limit=` — returns `definition`, `availability` (`available`, `empty`, or `unavailable`), explicit `unavailable_fields`, applied filters, deterministic rows, and an opaque continuation cursor. Purchases and audit are owner/accountant-only; cashiers receive sale-return-only returns, receivable-only dues, their own shifts plus the shop's currently open till (date filters and pagination still apply), and no cost/margin/current-cost fields. Another person's closed till stays hidden from the cashier's Shifts report.
 - `format=csv` exports the complete filtered result rather than the displayed page, rejects a supplied cursor, preserves the same role redaction, neutralizes spreadsheet formulas, and fails with `conflict` above 5,000 rows so filters must be narrowed.
 - Sale and sale-return net values come from the posted revenue and contra-revenue journal effect, allocated proportionally across immutable item lines before location filtering, pagination, or export. Deterministic largest remainder uses immutable line order for cent ties. They are not cash collected. Category, stock unit, and optional pack/version/ratio/transaction-quantity facts come from immutable posting snapshots; location is the persisted stock-event location and is never inferred from today's shop selection.
-- `GET /api/operational-alerts` — one-statement current snapshot of supported persisted conditions. Returned links open existing till, due, reorder, sales/fulfillment, or warranty workspaces. No forecast, automatic state change, provider call, or external notification occurs.
+- `GET /api/operational-alerts` — one-statement current snapshot of supported persisted conditions. Home's "Till is closed" alert appears only when no till is open in the shop, regardless of staff role or who opened it. Returned links open existing till, due, reorder, sales/fulfillment, or warranty workspaces. No forecast, automatic state change, provider call, or external notification occurs.
 - `stock_age` reports exact serialized-device age only. Quantity-batch age and expiry remain explicitly unavailable until a lot/expiry model exists.
 
 CSV (`format=csv`) uses RFC 4180 quoting (comma, quote, CR, LF) and prefixes formula-like text fields (`=`, `+`, `-`, `@`, tab) with `'`.

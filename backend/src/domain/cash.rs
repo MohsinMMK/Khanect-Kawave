@@ -63,6 +63,8 @@ pub async fn list_sessions(pool: &PgPool) -> Result<Vec<CashSessionView>, AppErr
     rows.into_iter().map(map_session).collect()
 }
 
+// Cashiers can attribute cash to any open till, but retain only their own history.
+// Detail, reconciliation, movement and close use the separate ownership check.
 pub async fn list_sessions_for_user(
     pool: &PgPool,
     user_id: &str,
@@ -70,8 +72,12 @@ pub async fn list_sessions_for_user(
     let rows = sqlx::query(
         "SELECT id, status, opened_by_user_id, opened_at, closed_at, opening_cash,
                 counted_cash, expected_cash, variance_amount, notes
-         FROM cash_sessions WHERE opened_by_user_id=$1
-         ORDER BY opened_at DESC LIMIT 100",
+         FROM cash_sessions
+         WHERE status='open' OR id IN (
+             SELECT id FROM cash_sessions WHERE opened_by_user_id=$1
+             ORDER BY opened_at DESC LIMIT 100
+         )
+         ORDER BY opened_at DESC",
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -79,19 +85,14 @@ pub async fn list_sessions_for_user(
     rows.into_iter().map(map_session).collect()
 }
 
-pub async fn list_open_sessions(
-    pool: &PgPool,
-    user_id: Option<&str>,
-) -> Result<Vec<CashSessionView>, AppError> {
+pub async fn list_open_sessions(pool: &PgPool) -> Result<Vec<CashSessionView>, AppError> {
     let rows = sqlx::query(
         "SELECT id, status, opened_by_user_id, opened_at, closed_at, opening_cash,
                 counted_cash, expected_cash, variance_amount, notes
          FROM cash_sessions
          WHERE status = 'open'
-           AND ($1::text IS NULL OR opened_by_user_id = $1)
          ORDER BY opened_at DESC",
     )
-    .bind(user_id)
     .fetch_all(pool)
     .await?;
     rows.into_iter().map(map_session).collect()
