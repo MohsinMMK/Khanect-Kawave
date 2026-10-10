@@ -83,3 +83,18 @@ Browser evidence: [evidence.md](evidence.md). Second isolated stack for the mana
 **Process note (10 Oct 2026):** while restarting the sandbox API the orchestrator used `pkill -f "target/debug/khanect-api"`, a pattern that could also match a protected service on 8080 started from this checkout. Afterwards nothing listened on 8080 or 5173; whether a protected service had been running before was not recorded. Sandbox processes are now stopped only by recorded PID.
 
 **Gate 6: passed.** `KHANECT_DOCUMENT_RENDERER_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/verify-local.sh full` on `ux/simplify` at `005168a` (after X5): exit 0. Backend 340 unit + 276 Docker integration tests (1093 s), cargo audit clean; frontend typecheck, lint 0 warnings, design:lint 0 errors / 0 warnings, format, 178 files / 1655 tests + Sell 80, build (chunk-size warning only); pnpm audit 0 vulnerabilities; python 32 tests. Handoff: [handoff.md](handoff.md). Phase 7 (independent review) is for the owner to start.
+
+## Phase 7
+
+Independent review (separate Opus 5.5 extra-high session) at `1d1f2f5`: [review-findings.md](review-findings.md). Verdict **ship after fixes**; defects D1–D20, opportunities O1–O15. The reviewer's `verify-local.sh focused main` (full lanes) exited 1 only on the flaky palette test (D16); build, pnpm audit and Python passed when run separately.
+
+Fix lanes (disjoint files; each cross-reviewed by a different CLI before merge). Opportunities O1–O15 are not in scope: they change workflows and wait for owner decisions.
+
+| Lane | Defects | Implement → review | Status |
+| --- | --- | --- | --- |
+| Y1 Sell till, scan focus, discount, review/change | D1, D2 (Sell), D4, D9 | Codex high → Grok | running |
+| Y2 Held sales and quotes | D5, D6, D7, D19, api.md part of D15 | Codex high → Grok | running |
+| Y3 Plain words and accessible names | D8, D17, D18 (shared files), FU-07 guard | Muse high → Codex | running |
+| Y4 Settings roles, wizard Back, business name, signup limit, palette test | D3, D10 (settings), D11, D12, D16, D18 (team), D20 | Grok high → Codex | running |
+| Y5 Invoice/quote editors | D2 (editors), D10, D13, D14, D18/D8 (these files) | Codex → Grok | queued |
+| Orchestrator | D15 status.md, DESIGN.md wording, gate | — | after merges |
