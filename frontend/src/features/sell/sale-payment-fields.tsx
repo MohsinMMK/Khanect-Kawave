@@ -1,4 +1,3 @@
-import { formatQatarPostedOn } from "@/lib/posted-on"
 import { AppSelect } from "@/components/app-select"
 import { MoneyText } from "@/components/money-text"
 import { Button } from "@/components/ui/button"
@@ -21,6 +20,7 @@ import type { CashSessionView } from "@/lib/types"
 import {
   saleCashChange,
   salePaymentLabels,
+  saleTillLabel,
   type SalePaymentMethod,
   type SaleAppliedPayment,
 } from "./sale-payments"
@@ -43,6 +43,7 @@ export function SalePaymentFields({
   onReceivedChange,
   sessions,
   requireTillSelection = false,
+  totalError,
 }: {
   appliedPayments: readonly SaleAppliedPayment[]
   onRemove: (payment: SaleAppliedPayment) => void
@@ -58,6 +59,7 @@ export function SalePaymentFields({
   received: string
   onReceivedChange: (received: string) => void
   requireTillSelection?: boolean
+  totalError?: string | null
   sessions: readonly CashSessionView[]
 }) {
   const nextCash = method === "cash" && moneyPositive(amount) ? amount : "0.00"
@@ -105,7 +107,13 @@ export function SalePaymentFields({
         )}
         <p>
           Balance due ·{" "}
-          {remaining ? <MoneyText value={remaining} /> : "Checking total…"}
+          {remaining ? (
+            <MoneyText value={remaining} />
+          ) : totalError ? (
+            "Fix the manual discount."
+          ) : (
+            "Checking total…"
+          )}
         </p>
       </div>
       <FieldGroup density="compact">
@@ -228,17 +236,19 @@ export function SalePaymentFields({
               placeholder="Open till"
               options={openSessions.map((session) => ({
                 value: session.id,
-                label: `Open · QAR ${session.opening_cash}${session.opened_at ? ` · ${formatQatarPostedOn(session.opened_at)}` : ""}`,
+                label: saleTillLabel(session),
               }))}
             />
             <FieldDescription>
-              {requireTillSelection
-                ? openSessions.length
-                  ? "Select an open till for this resumed cash payment."
-                  : "No open till. Replace the cash payment to continue."
-                : openSessions.length
-                  ? "Cash belongs to the selected till, or the first open till when left blank."
-                  : "No open till. Cash can still be recorded."}
+              {openSessions.length > 1
+                ? "Choose an open till for this cash payment."
+                : requireTillSelection
+                  ? openSessions.length
+                    ? "Select an open till for this resumed cash payment."
+                    : "No open till. Replace the cash payment to continue."
+                  : openSessions.length
+                    ? "Cash belongs to the selected till. Only a single open till is selected automatically."
+                    : "No open till. Cash can still be recorded."}
             </FieldDescription>
           </Field>
         ) : null}

@@ -23,6 +23,7 @@ import {
   useState,
   type ReactNode,
   type RefObject,
+  type KeyboardEvent,
 } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
@@ -82,6 +83,7 @@ import { Spinner } from "@/components/ui/spinner"
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
@@ -106,12 +108,14 @@ import {
 } from "@/lib/keyboard-wedge"
 import {
   moneyAtLeast,
+  addMoney,
   moneyEqual,
   moneyPositive,
   parseStaffMoney,
   subMoney,
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
+import { STALE } from "@/lib/query-policy"
 import { isBooksRole } from "@/lib/roles"
 import { useIsMobile } from "@/hooks/use-mobile"
 import {
@@ -164,9 +168,14 @@ import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { SaleCustomerBalance } from "./sale-customer-balance"
 import { SalePaymentFields } from "./sale-payment-fields"
+import { useDefaultSaleTill } from "./use-default-sale-till"
 import {
   applySalePayment,
   remainingSaleBalance,
+  saleCashChange,
+  saleDiscountError,
+  salePaymentLabels,
+  saleTillLabel,
   type SalePaymentMethod,
   type SaleAppliedPayment,
 } from "./sale-payments"
@@ -248,7 +257,20 @@ export function SellWorkspace({
   const cash = useQuery({
     queryKey: keys.sellCash,
     queryFn: fetchCashSessions,
+    staleTime: STALE.reference,
   })
+  useEffect(() => {
+    if (!open || checkoutStep !== 1) return
+    void queryClient
+      .fetchQuery({
+        queryKey: keys.sellCash,
+        queryFn: fetchCashSessions,
+        staleTime: STALE.reference,
+      })
+      .catch((error: unknown) => {
+        console.error("Could not refresh tills for sale payment", error)
+      })
+  }, [open, checkoutStep, queryClient])
   const warranties = useQuery({
     queryKey: keys.warranties,
     queryFn: fetchWarrantyPolicies,
@@ -275,6 +297,7 @@ export function SellWorkspace({
   const wasAccessoryBarcodeOpen = useRef(false)
   const [barcodeScanError, setBarcodeScanError] = useState<string | null>(null)
   const [barcodeScanPending, setBarcodeScanPending] = useState(false)
+  const barcodeScanInFlight = useRef(false)
   const [price, setPrice] = useState("")
   const [deviceAddPending, setDeviceAddPending] = useState(false)
   const deviceAddInFlight = useRef(false)
@@ -318,6 +341,15 @@ export function SellWorkspace({
   const [lines, setLines] = useState<CartLine[]>([])
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
+  const selectAutomaticTill = useCallback(
+    (cashSessionId: string) => {
+      setSettlement((current) => ({
+        ...current,
+        cash_session_id: cashSessionId,
+      }))
+    },
+    [setSettlement]
+  )
   const [idempotencyKey] = useState(() => newIdempotencyKey("si"))
   const [lookupError, setLookupError] = useState<string | null>(null)
   const transactionDate = useTransactionDate(periodId, {
@@ -392,9 +424,10 @@ export function SellWorkspace({
         .map((service) => ({ value: service.id, label: service.name })),
     [services.data]
   )
-  const openSession = (cash.data ?? []).find(
+  const openSessions = (cash.data ?? []).filter(
     (session) => session.status === "open"
   )
+  const openSession = openSessions.length === 1 ? openSessions[0] : undefined
 
   function clearAccessoryDraft() {
     accessoryPriceRequest.current += 1
@@ -619,6 +652,7 @@ export function SellWorkspace({
   const { draftGross, draftNet, cartSettled, promotionPreview } = useSaleTotals(
     { lines, partyId, discount }
   )
+  const discountError = saleDiscountError(discount, draftGross)
 
   const heldGuard = useRef(false)
   const postingGuard = useRef(false)
@@ -667,13 +701,61 @@ export function SellWorkspace({
   const uncertain = salePosting.uncertain
   const attemptedReview = salePosting.attemptedReview
 
+  // A disabled Add control can drop focus to body. Restore entry only if the
+  // cashier has not moved focus to another control or auxiliary dialog.
+  function retainItemEntryFocus(targetId: string) {
+    const origin = document.activeElement
+    const entry = itemEntryRef.current
+    let moved = !origin || !itemEntryRef.current?.contains(origin)
+    const trackFocus = (event: FocusEvent) => {
+      if (event.target !== origin && event.target !== document.body)
+        moved = true
+    }
+    document.addEventListener("focusin", trackFocus)
+    return () => {
+      document.removeEventListener("focusin", trackFocus)
+      window.requestAnimationFrame(() => {
+        if (
+          !entry?.isConnected ||
+          moved ||
+          (document.activeElement !== origin &&
+            document.activeElement !== document.body)
+        )
+          return
+        const target = document.getElementById(targetId)
+        if (target && !target.matches(":disabled"))
+          target.focus({ preventScroll: true })
+      })
+    }
+  }
+
+  function addOnEnter(
+    event: KeyboardEvent<HTMLInputElement>,
+    add: () => Promise<void>
+  ) {
+    if (
+      event.key !== "Enter" ||
+      event.repeat ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return
+    event.preventDefault()
+    void add()
+  }
+
   async function scanBarcode() {
+    if (barcodeScanInFlight.current) return
     const barcode = barcodeScan.trim()
     if (!barcode) {
       setBarcodeScanError(EMPTY_BARCODE_MESSAGE)
       return
     }
 
+    barcodeScanInFlight.current = true
     setBarcodeScanPending(true)
     setBarcodeScanError(null)
     try {
@@ -687,6 +769,7 @@ export function SellWorkspace({
       setBarcodeScan("")
       setAccessoryBarcodeOpen(false)
     } finally {
+      barcodeScanInFlight.current = false
       setBarcodeScanPending(false)
     }
   }
@@ -701,6 +784,7 @@ export function SellWorkspace({
       return
     }
     deviceAddInFlight.current = true
+    const restoreFocus = retainItemEntryFocus("imei-lookup")
     setDeviceAddPending(true)
     try {
       const found = await lookupSellableDevice(code, cartDeviceIds(lines))
@@ -735,6 +819,7 @@ export function SellWorkspace({
     } finally {
       deviceAddInFlight.current = false
       setDeviceAddPending(false)
+      restoreFocus()
     }
   }
 
@@ -763,6 +848,7 @@ export function SellWorkspace({
     }
     const selectedPack = accessoryPackId || undefined
     accessoryAddInFlight.current = true
+    const restoreFocus = retainItemEntryFocus("sell-acc")
     setAccessoryAddPending(true)
     setAccessoryQuantityError(null)
     setAccessoryPriceError(null)
@@ -801,6 +887,7 @@ export function SellWorkspace({
     } finally {
       accessoryAddInFlight.current = false
       setAccessoryAddPending(false)
+      restoreFocus()
     }
   }
 
@@ -821,6 +908,7 @@ export function SellWorkspace({
       return
     }
     serviceAddInFlight.current = true
+    const restoreFocus = retainItemEntryFocus("sell-svc")
     setServiceAddPending(true)
     setServicePriceError(null)
     try {
@@ -846,6 +934,7 @@ export function SellWorkspace({
     } finally {
       serviceAddInFlight.current = false
       setServiceAddPending(false)
+      restoreFocus()
     }
   }
 
@@ -900,11 +989,18 @@ export function SellWorkspace({
         draftGross: draftGross!,
         draftNet: draftNet!,
         tenderTotal: tenderTotal!,
-      }).map((item) => ({
-        label: item.label,
-        value: item.money ? <MoneyText value={item.value} /> : item.value,
-      }))
-      return { command, review }
+      })
+        .filter(
+          (item) =>
+            !["Recorded time", "Saved sale", "Payment details"].includes(
+              item.label
+            )
+        )
+        .map((item) => ({
+          label: item.label,
+          value: item.money ? <MoneyText value={item.value} /> : item.value,
+        }))
+      return { command, review: [...review, ...paymentReviewItems] }
     })
   }
 
@@ -1028,6 +1124,18 @@ export function SellWorkspace({
     accessoryAddPending ||
     serviceAddPending ||
     cartEditPending
+  const { markTouched: markTillTouched } = useDefaultSaleTill({
+    sessions: cash.data,
+    value: settlement.cash_session_id,
+    onChange: selectAutomaticTill,
+    locked:
+      !open ||
+      checkoutStep === 2 ||
+      checkoutPending ||
+      resumedTillNeedsSelection ||
+      !cash.isSuccess ||
+      cash.isFetching,
+  })
   const { markTouched: markPeriodTouched, reset: resetPeriodChoice } =
     useDefaultPeriod({
       periods: periods.data,
@@ -1073,15 +1181,18 @@ export function SellWorkspace({
   const tenderTotal = settlementsDraftTotal(postingSettlement, true)
   const zeroNet = draftNet === "0.00"
   const hasOnAccount = Boolean(postingSettlement.on_account.trim())
+  const cashTillNeedsSelection =
+    Boolean(postingSettlement.cash.trim()) &&
+    (resumedTillNeedsSelection || openSessions.length > 1)
+  const cashTillSelectionMissing =
+    cashTillNeedsSelection &&
+    !openSessions.some((session) => session.id === settlement.cash_session_id)
   const canPost =
+    !discountError &&
+    (!postingSettlement.cash.trim() || !cash.isFetching) &&
     !heldPostingConflict &&
     !held.reloadRequired &&
-    (!resumedTillNeedsSelection ||
-      !postingSettlement.cash.trim() ||
-      (cash.data ?? []).some(
-        (session) =>
-          session.id === settlement.cash_session_id && session.status === "open"
-      )) &&
+    !cashTillSelectionMissing &&
     (checkoutStep !== 1 || paymentForReview !== null) &&
     saleCanPost({
       transactionDateCanPost: transactionDate.canPost,
@@ -1099,12 +1210,62 @@ export function SellWorkspace({
       pendingPartyId,
     })
 
+  const changeDue = appliedPayments.reduce(
+    (total, payment) => addMoney(total, payment.change ?? "0.00"),
+    "0.00"
+  )
+  const reviewBlockedReason = discountError
+    ? "Fix the manual discount to continue to review."
+    : checkoutPending
+      ? "Finish the current sale action before continuing."
+      : canPost
+        ? null
+        : !periodId
+          ? "Choose an open accounting period to continue."
+          : !transactionDate.canPost
+            ? "Check the transaction date before continuing."
+            : postingSettlement.cash.trim() && cash.isFetching
+              ? "Refreshing open tills before review…"
+              : cashTillSelectionMissing
+                ? "Choose an open till for this cash payment."
+                : hasOnAccount && !partyId
+                  ? "Choose a customer for the on-account payment."
+                  : paymentForReview === null
+                    ? "Check the next payment amount, cash received and card reference."
+                    : promotionPreview.isPending || !cartSettled
+                      ? "Checking the sale total…"
+                      : "Check the items and match payments to the amount due before continuing."
+  const selectedTill = cash.data?.find(
+    (session) => session.id === settlement.cash_session_id
+  )
+  const paymentReviewItems = [
+    ...appliedPayments.map((payment, index) => ({
+      label: `Payment ${index + 1} · ${salePaymentLabels[payment.method]}`,
+      value: (
+        <>
+          <MoneyText value={payment.amount} />
+          {payment.method === "cash"
+            ? ` · ${selectedTill ? saleTillLabel(selectedTill) : settlement.cash_session_id ? "Selected till unavailable" : "No till selected"}`
+            : payment.method === "card" && settlement.terminal_reference.trim()
+              ? ` · ${settlement.terminal_reference.trim()}`
+              : ""}
+        </>
+      ),
+    })),
+    ...(moneyPositive(changeDue)
+      ? [{ label: "Change", value: <MoneyText value={changeDue} /> }]
+      : []),
+  ]
+
   function applyNextPayment() {
     if (!canApplyPayment || !nextSettlement) return
     const payment: SaleAppliedPayment = {
       id: ++appliedPaymentSequence.current,
       method: paymentMethod,
       amount: parseStaffMoney(nextAmount)!,
+      ...(paymentMethod === "cash" && cashReceived.trim()
+        ? { change: saleCashChange(cashReceived, nextAmount) ?? "0.00" }
+        : {}),
     }
     setAppliedPayments((current) => [...current, payment])
     setSettlement(nextSettlement)
@@ -1260,6 +1421,13 @@ export function SellWorkspace({
             view or print the receipt, or start another sale.
           </AlertDescription>
         </Alert>
+        {moneyPositive(changeDue) ? (
+          <Alert className="mt-4" role="status">
+            <AlertTitle>
+              Change due <MoneyText value={changeDue} />
+            </AlertTitle>
+          </Alert>
+        ) : null}
         <Button
           className="mt-4"
           variant="outline"
@@ -1419,6 +1587,7 @@ export function SellWorkspace({
       customerChangeSequence.current += 1
       invalidateUnaddedItemDrafts()
       setLines(restored.lines)
+      markTillTouched()
       setSettlement(restored.settlement)
       setPaymentMethod(restored.nextMethod)
       setResumedTillNeedsSelection(restored.tillNeedsSelection)
@@ -1546,10 +1715,22 @@ export function SellWorkspace({
         <Button
           type="button"
           disabled={!canPost || checkoutPending}
+          aria-describedby={
+            reviewBlockedReason ? "sell-review-blocked" : undefined
+          }
           onClick={() => void continueToReview()}
         >
           Continue to review
         </Button>
+        {reviewBlockedReason ? (
+          <p
+            id="sell-review-blocked"
+            role="status"
+            className="w-full text-sm text-muted-foreground"
+          >
+            {reviewBlockedReason}
+          </p>
+        ) : null}
       </div>
     ) : (
       <div className="flex w-full items-center justify-between gap-3">
@@ -1624,7 +1805,8 @@ export function SellWorkspace({
                 void scanBarcode()
               }
             }}
-            disabled={barcodeScanPending}
+            readOnly={barcodeScanPending}
+            aria-busy={barcodeScanPending}
           />
           <Button
             type="button"
@@ -1925,7 +2107,8 @@ export function SellWorkspace({
                               setLookup(event.target.value)
                               setLookupError(null)
                             }}
-                            disabled={deviceAddPending}
+                            readOnly={deviceAddPending}
+                            aria-busy={deviceAddPending}
                             autoComplete="off"
                             onKeyDown={(event) => {
                               if (
@@ -2189,7 +2372,11 @@ export function SellWorkspace({
                               setAccessoryQuantityError(null)
                               setAccessoryPriceError(null)
                             }}
-                            disabled={accessoryAddPending}
+                            readOnly={accessoryAddPending}
+                            aria-busy={accessoryAddPending}
+                            onKeyDown={(event) =>
+                              addOnEnter(event, addAccessory)
+                            }
                             inputMode="decimal"
                             autoComplete="off"
                           />
@@ -2215,7 +2402,12 @@ export function SellWorkspace({
                               setAccessoryPrice(event.target.value)
                               setAccessoryPriceError(null)
                             }}
-                            disabled={!accessoryId || accessoryAddPending}
+                            disabled={!accessoryId}
+                            readOnly={accessoryAddPending}
+                            aria-busy={accessoryAddPending}
+                            onKeyDown={(event) =>
+                              addOnEnter(event, addAccessory)
+                            }
                             inputMode="decimal"
                             autoComplete="off"
                             placeholder="0.00"
@@ -2359,7 +2551,10 @@ export function SellWorkspace({
                             setServicePrice(event.target.value)
                             setServicePriceError(null)
                           }}
-                          disabled={!serviceId || serviceAddPending}
+                          disabled={!serviceId}
+                          readOnly={serviceAddPending}
+                          aria-busy={serviceAddPending}
+                          onKeyDown={(event) => addOnEnter(event, addService)}
                           inputMode="decimal"
                           autoComplete="off"
                           placeholder="0.00"
@@ -2490,8 +2685,10 @@ export function SellWorkspace({
                   <span>Amount due</span>
                   {draftNet ? (
                     <MoneyText value={draftNet} />
+                  ) : discountError ? (
+                    "Fix the manual discount."
                   ) : (
-                    "Complete the previous step"
+                    "Checking total…"
                   )}
                 </div>
 
@@ -2598,10 +2795,15 @@ export function SellWorkspace({
                     />
                     <FieldDescription>Saved with the sale.</FieldDescription>
                   </Field>
-                  <Field>
+                  <Field data-invalid={Boolean(discountError)}>
                     <FieldLabel htmlFor="discount">Manual discount</FieldLabel>
                     <Input
                       id="discount"
+                      inputMode="decimal"
+                      aria-invalid={Boolean(discountError)}
+                      aria-describedby={
+                        discountError ? "sell-discount-error" : undefined
+                      }
                       value={discount}
                       onChange={(event) => setDiscount(event.target.value)}
                       autoComplete="off"
@@ -2609,6 +2811,11 @@ export function SellWorkspace({
                     <FieldDescription>
                       A manual discount replaces automatic promotions.
                     </FieldDescription>
+                    {discountError ? (
+                      <FieldError id="sell-discount-error">
+                        {discountError}
+                      </FieldError>
+                    ) : null}
                   </Field>
                   {canOverridePrice && discount !== "0.00" ? (
                     <Field>
@@ -2659,9 +2866,7 @@ export function SellWorkspace({
                     />
                   </Field>
                 </FieldGroup>
-                {resumedTillNeedsSelection &&
-                postingSettlement.cash.trim() &&
-                !settlement.cash_session_id ? (
+                {cashTillSelectionMissing ? (
                   <Alert variant="warning">
                     <AlertTitle>Choose an open till</AlertTitle>
                     <AlertDescription>
@@ -2673,14 +2878,14 @@ export function SellWorkspace({
                 ) : null}
                 {resumedTillNeedsSelection && postingSettlement.cash.trim() ? (
                   <p className="text-sm text-foreground/80">
-                    {openSession
+                    {openSessions.length > 0
                       ? "Cash will be recorded in the open till you select."
                       : "No open till. Replace the cash payment to continue."}
                   </p>
-                ) : openSession ? (
+                ) : openSessions.length > 0 ? (
                   <p className="text-sm text-foreground/80">
-                    Cash will be recorded in the selected till, or the first
-                    open till if none is chosen.
+                    Cash belongs to the selected till. Only a single open till
+                    is selected automatically.
                   </p>
                 ) : (
                   <p className="text-sm text-foreground/80">
@@ -2694,8 +2899,13 @@ export function SellWorkspace({
                 ) : null}
                 {!zeroNet || appliedPayments.length > 0 ? (
                   <SalePaymentFields
+                    totalError={discountError}
                     value={settlement}
-                    onChange={setSettlement}
+                    onChange={(next) => {
+                      if (next.cash_session_id !== settlement.cash_session_id)
+                        markTillTouched()
+                      setSettlement(next)
+                    }}
                     method={paymentMethod}
                     onMethodChange={(method) => {
                       setPaymentMethod(method)
@@ -2742,10 +2952,6 @@ export function SellWorkspace({
                       {
                         label: "Transaction date",
                         value: transactionDate.draft.date || "Today (Qatar)",
-                      },
-                      {
-                        label: "Recorded time",
-                        value: "Time when the sale is saved",
                       },
                       {
                         label: "Period",
@@ -2798,6 +3004,7 @@ export function SellWorkspace({
                           "Check the payment amounts"
                         ),
                       },
+                      ...paymentReviewItems,
                       {
                         label: "Payment match",
                         value:
@@ -2808,11 +3015,6 @@ export function SellWorkspace({
                           ) : (
                             <Badge variant="outline">Must match</Badge>
                           ),
-                      },
-                      {
-                        label: "Saved sale",
-                        value:
-                          "Completing the sale saves items and payments together.",
                       },
                     ]
                   }

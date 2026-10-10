@@ -52,7 +52,7 @@ describe("SalePaymentFields", () => {
       await user.click(screen.getByRole("combobox", { name: "Till" }))
       await user.click(
         await screen.findByRole("option", {
-          name: "Open · QAR 100.00 · 10 Oct 2026, 01:50",
+          name: "Till opened 10 Oct 2026, 01:50 · QAR 100.00",
         })
       )
       expect(screen.getByRole("combobox", { name: "Till" })).toBeInTheDocument()
