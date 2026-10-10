@@ -249,11 +249,12 @@ function renderWizard(
     path: "/login",
     component: () => <p>Login</p>,
   })
+  const history = createMemoryHistory({
+    initialEntries: [`/onboarding${search}`],
+  })
   const router = createRouter({
     routeTree: root.addChildren([onboarding, home, login]),
-    history: createMemoryHistory({
-      initialEntries: [`/onboarding${search}`],
-    }),
+    history,
     context: {
       queryClient: workspace,
       authQueryClient: authClient,
@@ -261,7 +262,7 @@ function renderWizard(
     },
   })
   render(<RouterProvider router={router} />)
-  return { router, workspace, authClient }
+  return { router, history, workspace, authClient }
 }
 
 function renderPage() {
@@ -322,6 +323,62 @@ describe("OnboardingWizard", () => {
     expect(router.state.location.search).toEqual({ step: 1 })
   })
 
+  it("normalises a missing step with replace, then pushes Continue and Back", async () => {
+    installFetch()
+    const user = userEvent.setup()
+    const { router, history } = renderWizard()
+    expect(
+      await screen.findByRole("heading", { name: "Shop name" })
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ step: 1 })
+    )
+    expect(history.length).toBe(1)
+
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(
+      await screen.findByRole("heading", { name: "What you sell" })
+    ).toBeInTheDocument()
+    expect(router.state.location.search).toEqual({ step: 2 })
+    expect(history.length).toBe(2)
+
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(
+      await screen.findByRole("heading", { name: "Contact details" })
+    ).toBeInTheDocument()
+    expect(router.state.location.search).toEqual({ step: 3 })
+    expect(history.length).toBe(3)
+
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(
+      await screen.findByRole("heading", { name: "What you sell" })
+    ).toBeInTheDocument()
+    expect(router.state.location.search).toEqual({ step: 2 })
+    expect(history.length).toBe(4)
+
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(
+      await screen.findByRole("heading", { name: "Shop name" })
+    ).toBeInTheDocument()
+    expect(router.state.location.search).toEqual({ step: 1 })
+    expect(history.length).toBe(5)
+  })
+
+  it("replaces a deep link when step 2 is unmet", async () => {
+    installFetch({
+      shop_name: "Already named",
+      business_profile: "pending" as "electronics",
+    })
+    const { router, history } = renderWizard("?step=4")
+    expect(
+      await screen.findByRole("heading", { name: "What you sell" })
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ step: 2 })
+    )
+    expect(history.length).toBe(1)
+  })
+
   it("prefills the signup name and rejects a name over 120 bytes", async () => {
     installFetch()
     renderWizard()
@@ -329,7 +386,9 @@ describe("OnboardingWizard", () => {
     expect(input).toHaveValue("Al Noor")
     fireEvent.change(input, { target: { value: "a".repeat(121) } })
     expect(
-      await screen.findByText("This shop name is too long. Please shorten it.")
+      await screen.findByText(
+        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
+      )
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     fireEvent.change(input, { target: { value: "   " } })

@@ -1,4 +1,5 @@
 import type { BusinessConfigurationSettings } from "@/lib/business-configuration"
+import { SHOP_NAME_LIMIT_MESSAGE } from "@/features/settings/settings-model"
 
 export const DEFAULT_SHOP_NAME = "Khanect shop"
 export const SHOP_NAME_MAX_BYTES = 120
@@ -25,8 +26,7 @@ export function prefilledShopName(
 export function shopNameError(name: string): string | null {
   const bytes = new TextEncoder().encode(name.trim()).length
   if (bytes < 1) return "Shop name is required."
-  if (bytes > SHOP_NAME_MAX_BYTES)
-    return "This shop name is too long. Please shorten it."
+  if (bytes > SHOP_NAME_MAX_BYTES) return SHOP_NAME_LIMIT_MESSAGE
   return null
 }
 

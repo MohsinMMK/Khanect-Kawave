@@ -43,6 +43,7 @@ import {
   type MemberStatus,
   type TeamCommand,
 } from "@/lib/business-access"
+import { formatQatar } from "@/lib/qatar"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
@@ -439,8 +440,7 @@ export function BusinessTeamSection({
                               {invitation.status}
                             </p>
                             <p className="text-muted-foreground">
-                              Expires{" "}
-                              {new Date(invitation.expires_at).toLocaleString()}
+                              Expires {formatQatar(invitation.expires_at)}
                             </p>
                           </div>
                           {invitation.status === "pending" ? (

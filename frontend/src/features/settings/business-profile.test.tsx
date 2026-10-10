@@ -1,9 +1,39 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import type { ReactNode } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { BusinessProfileSection } from "./business-profile"
 import type { BusinessConfiguration } from "@/lib/business-configuration"
+import { sessionRuntime } from "@/lib/session-runtime"
+import type { RouterContext } from "@/routes/__root"
+
+const sessionUser = {
+  id: "owner",
+  username: "owner",
+  role: "owner" as const,
+  current_business: {
+    business_id: "business-a",
+    display_name: "A shop",
+  },
+}
+
+function sessionReads() {
+  const impl = globalThis.fetch as unknown as {
+    mock?: { calls: unknown[][] }
+  }
+  return (impl.mock?.calls ?? []).filter(([input]) =>
+    String(input).includes("/api/auth/me")
+  ).length
+}
 const configuration: BusinessConfiguration = {
   business_id: "business-a",
   settings: {
@@ -44,20 +74,50 @@ const configuration: BusinessConfiguration = {
 }
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status })
-function setup(onboarding = false, canConfigure = true) {
+
+function renderProfile(node: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  render(
-    <QueryClientProvider client={client}>
-      <BusinessProfileSection
-        canConfigure={canConfigure}
-        onboarding={onboarding}
-      />
-    </QueryClientProvider>
+  const rootRoute = createRootRouteWithContext<RouterContext>()({
+    component: () => (
+      <QueryClientProvider client={client}>
+        <Outlet />
+      </QueryClientProvider>
+    ),
+  })
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/",
+    component: () => node,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    context: {
+      queryClient: client,
+      authQueryClient: client,
+      authUser: null,
+    },
+  })
+  return render(<RouterProvider router={router} />)
+}
+
+function setup(onboarding = false, canConfigure = true) {
+  renderProfile(
+    <BusinessProfileSection
+      canConfigure={canConfigure}
+      onboarding={onboarding}
+    />
   )
 }
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  sessionRuntime.adopt(null, true)
+})
+beforeEach(() => {
+  sessionRuntime.adopt(sessionUser, true)
+})
 describe("saved business configuration", () => {
   it("points to Invoices & quotes for document defaults inside Settings", async () => {
     vi.stubGlobal(
@@ -65,13 +125,8 @@ describe("saved business configuration", () => {
       vi.fn(async () => json(configuration))
     )
     const open = vi.fn()
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={client}>
-        <BusinessProfileSection canConfigure onOpenDocumentSettings={open} />
-      </QueryClientProvider>
+    renderProfile(
+      <BusinessProfileSection canConfigure onOpenDocumentSettings={open} />
     )
     const user = userEvent.setup()
     await user.click(
@@ -81,18 +136,21 @@ describe("saved business configuration", () => {
     expect(screen.queryByLabelText("Default document style")).toBeNull()
     expect(screen.queryByLabelText("Default paper")).toBeNull()
   })
-  it("does not request configuration without the admin capability", () => {
+  it("does not request configuration without the admin capability", async () => {
     const fetch = vi.fn()
     vi.stubGlobal("fetch", fetch)
     setup(false, false)
-    expect(screen.getByText("Business admin required")).toBeInTheDocument()
+    expect(
+      await screen.findByText("Business admin required")
+    ).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
   it("saves exact versioned fields with optional email and a server completion marker", async () => {
     const bodies: Record<string, unknown>[] = []
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_path: string, options: RequestInit) => {
+      vi.fn(async (path: string, options: RequestInit) => {
+        if (String(path).includes("/api/auth/me")) return json(sessionUser)
         if (options.method === "GET") return json(configuration)
         const body = JSON.parse(options.body as string)
         bodies.push(body)
@@ -119,6 +177,7 @@ describe("saved business configuration", () => {
       screen.getByRole("button", { name: "Save and complete business setup" })
     )
     await screen.findByText(/Business profile saved and setup marked complete/)
+    await waitFor(() => expect(sessionReads()).toBe(1))
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).toMatchObject({
       expected_version: 3,
@@ -135,7 +194,8 @@ describe("saved business configuration", () => {
     const bodies: Record<string, unknown>[] = []
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_path: string, options: RequestInit) => {
+      vi.fn(async (path: string, options: RequestInit) => {
+        if (String(path).includes("/api/auth/me")) return json(sessionUser)
         if (options.method === "GET") return json(current)
         bodies.push(JSON.parse(options.body as string))
         return json(
@@ -189,12 +249,14 @@ describe("saved business configuration", () => {
     })
     expect(bodies[1]?.expected_version).toBe(4)
     expect(bodies[1]?.idempotency_key).not.toBe(bodies[0]?.idempotency_key)
+    await waitFor(() => expect(sessionReads()).toBe(1))
   })
   it("retries an uncertain write with the original body and frozen fields", async () => {
     const bodies: string[] = []
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_path: string, options: RequestInit) => {
+      vi.fn(async (path: string, options: RequestInit) => {
+        if (String(path).includes("/api/auth/me")) return json(sessionUser)
         if (options.method === "GET") return json(configuration)
         bodies.push(options.body as string)
         if (bodies.length === 1) throw new TypeError("lost response")
@@ -219,41 +281,35 @@ describe("saved business configuration", () => {
     )
     await screen.findByText(/Business profile saved. Previously issued/)
     expect(bodies[1]).toBe(bodies[0])
+    expect(sessionReads()).toBe(0)
   })
 })
 
 describe("settings business profile cards", () => {
   function setupCards() {
     const bodies: Record<string, unknown>[] = []
+    let settings = configuration.settings
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_path: string, options: RequestInit) => {
-        if (options.method === "GET") return json(configuration)
+      vi.fn(async (path: string, options: RequestInit) => {
+        if (String(path).includes("/api/auth/me")) return json(sessionUser)
+        if (options.method === "GET")
+          return json({ ...configuration, settings })
         const body = JSON.parse(options.body as string) as {
           expected_version: number
           settings: Record<string, unknown>
         }
         bodies.push(body)
-        return json({
-          ...configuration,
-          settings: {
-            ...configuration.settings,
-            ...body.settings,
-            configuration_version: 4,
-          },
-        })
+        settings = {
+          ...settings,
+          ...body.settings,
+          configuration_version: 4,
+        }
+        return json({ ...configuration, settings })
       })
     )
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={client}>
-        <BusinessProfileSection
-          canConfigure
-          onOpenDocumentSettings={() => {}}
-        />
-      </QueryClientProvider>
+    renderProfile(
+      <BusinessProfileSection canConfigure onOpenDocumentSettings={() => {}} />
     )
     return { bodies, user: userEvent.setup() }
   }
@@ -271,6 +327,7 @@ describe("settings business profile cards", () => {
     await screen.findByText(
       /Business profile saved. Previously issued documents/
     )
+    await waitFor(() => expect(sessionReads()).toBe(1))
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).toMatchObject({
       expected_version: 3,
@@ -295,6 +352,7 @@ describe("settings business profile cards", () => {
     expect(Object.keys(bodies[1].settings as object).sort()).toEqual([
       "business_phone",
     ])
+    expect(sessionReads()).toBe(1)
   })
 
   it("rejects business names longer than 120 bytes before sending", async () => {
@@ -305,9 +363,12 @@ describe("settings business profile cards", () => {
     await user.type(name, "ﻡ".repeat(41))
     await user.click(screen.getByRole("button", { name: "Save business name" }))
     expect(
-      screen.getByText("This business name is too long. Please shorten it.")
+      screen.getByText(
+        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
+      )
     ).toBeInTheDocument()
     expect(bodies).toHaveLength(0)
+    expect(sessionReads()).toBe(0)
   })
 
   it("retries the identical uncertain name command after a reload made the draft match", async () => {
@@ -315,7 +376,8 @@ describe("settings business profile cards", () => {
     const bodies: string[] = []
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_path: string, options: RequestInit) => {
+      vi.fn(async (path: string, options: RequestInit) => {
+        if (String(path).includes("/api/auth/me")) return json(sessionUser)
         if (options.method === "GET") return json(current)
         bodies.push(options.body as string)
         // First name save loses its response; the contact save conflicts.
@@ -344,16 +406,8 @@ describe("settings business profile cards", () => {
         })
       })
     )
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={client}>
-        <BusinessProfileSection
-          canConfigure
-          onOpenDocumentSettings={() => {}}
-        />
-      </QueryClientProvider>
+    renderProfile(
+      <BusinessProfileSection canConfigure onOpenDocumentSettings={() => {}} />
     )
     const user = userEvent.setup()
     const name = await screen.findByLabelText("Business name")
@@ -401,5 +455,6 @@ describe("settings business profile cards", () => {
     await screen.findByText(/Business profile saved. Previously issued/)
     expect(bodies).toHaveLength(3)
     expect(bodies[2]).toBe(bodies[0])
+    await waitFor(() => expect(sessionReads()).toBe(1))
   })
 })

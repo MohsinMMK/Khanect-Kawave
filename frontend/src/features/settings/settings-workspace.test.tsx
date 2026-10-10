@@ -71,6 +71,7 @@ vi.mock("@/lib/auth", () => ({
     isError: false,
     login: vi.fn(),
     logout: vi.fn(),
+    refreshSession: vi.fn(async () => null),
   }),
 }))
 
@@ -584,15 +585,19 @@ describe("SettingsWorkspace", () => {
     )
   })
 
-  it("keeps location management read-only for cashiers", async () => {
+  it("hides location management from cashiers", async () => {
     authState.role = "cashier"
     mockSettingsApi()
-    const user = userEvent.setup()
     renderSettings()
 
-    await user.click(await screen.findByRole("button", { name: "Locations" }))
-    expect((await screen.findAllByText("Current shop"))[0]).toBeVisible()
-    expect(screen.getByText(/Cashiers can view locations/i)).toBeVisible()
+    const rail = await screen.findByRole("navigation", {
+      name: "Settings sections",
+    })
+    expect(
+      await screen.findByRole("heading", { name: "Appearance" })
+    ).toBeVisible()
+    expect(within(rail).queryByRole("button", { name: "Locations" })).toBeNull()
+    expect(screen.queryByText(/Cashiers can view locations/i)).toBeNull()
     expect(screen.queryByRole("button", { name: "Add location" })).toBeNull()
   })
 
@@ -734,7 +739,9 @@ describe("SettingsWorkspace", () => {
     await user.clear(name)
     await user.type(name, "ﻡ".repeat(41))
     expect(
-      screen.getByText("This shop name is too long. Please shorten it.")
+      screen.getByText(
+        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
+      )
     ).toBeInTheDocument()
     expect(save).toBeDisabled()
 
@@ -742,7 +749,9 @@ describe("SettingsWorkspace", () => {
     await user.clear(name)
     await user.type(name, "ﻡ".repeat(40))
     expect(
-      screen.queryByText("This shop name is too long. Please shorten it.")
+      screen.queryByText(
+        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
+      )
     ).toBeNull()
     expect(save).toBeEnabled()
   })
@@ -823,6 +832,19 @@ describe("SettingsWorkspace", () => {
         screen.getByRole("heading", { name: "Confirm the staff account" })
       ).toHaveFocus()
     )
+    expect(
+      screen.getByText(
+        "Can manage invoice and quote settings, locations and warranty policies."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Cannot change shop details, warranty defaults or manage the team."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Can use Appearance and printer settings.")
+    ).toBeNull()
     expect(screen.queryByDisplayValue("safe-password-2026")).toBeNull()
     expect(screen.queryByText("safe-password-2026")).toBeNull()
     expect(screen.getByText(/Hidden · meets the 12–200/i)).toBeInTheDocument()
@@ -869,6 +891,15 @@ describe("SettingsWorkspace", () => {
       "fictional-password-2026"
     )
     await user.click(screen.getByRole("button", { name: "Review user" }))
+    expect(
+      screen.getByText("Can use Appearance and printer settings.")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Cannot change shop settings.")).toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        "Can manage invoice and quote settings, locations and warranty policies."
+      )
+    ).toBeNull()
     await user.click(screen.getByRole("button", { name: "Create user" }))
     await waitFor(() =>
       expect(posts).toEqual([
@@ -909,8 +940,9 @@ describe("SettingsWorkspace", () => {
     )
     expect(screen.getByText("Access · sara")).toBeInTheDocument()
     expect(
-      screen.getByText("Cannot list, create or manage staff accounts.")
+      screen.getByText("Can use Appearance and printer settings.")
     ).toBeInTheDocument()
+    expect(screen.getByText("Cannot change shop settings.")).toBeInTheDocument()
     await user.click(
       screen.getByRole("button", { name: "Close access details" })
     )
@@ -939,25 +971,47 @@ describe("SettingsWorkspace", () => {
     await waitFor(() => expect(patches).toContainEqual({ is_active: false }))
   })
 
-  it("shows actual read-only access and never requests staff for cashier", async () => {
+  it("hides Team from cashiers and never requests staff", async () => {
     authState.role = "cashier"
     const urls: string[] = []
     mockSettingsApi((url) => {
       urls.push(url)
       return null
     })
-    const user = userEvent.setup()
-    renderSettings()
-
-    await user.click(await screen.findByRole("button", { name: "Team" }))
-    expect(
-      screen.getByText(/only the owner can list or manage staff accounts/i)
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText("Cannot list, create or manage staff accounts.")
-    ).toBeInTheDocument()
-    expect(urls.some((url) => url.endsWith("/api/users"))).toBe(false)
-    expect(screen.queryByRole("button", { name: "Readiness" })).toBeNull()
+    window.history.replaceState(null, "", "/settings?section=team")
+    try {
+      renderSettings()
+      expect(
+        await screen.findByRole("heading", { name: "Appearance" })
+      ).toBeVisible()
+      const rail = screen.getByRole("navigation", {
+        name: "Settings sections",
+      })
+      expect(within(rail).queryByRole("button", { name: "Team" })).toBeNull()
+      expect(within(rail).queryByRole("button", { name: "Shop" })).toBeNull()
+      expect(
+        within(rail).queryByRole("button", { name: "Warranty" })
+      ).toBeNull()
+      expect(
+        within(rail).queryByRole("button", { name: "Capabilities" })
+      ).toBeNull()
+      expect(
+        within(rail).queryByRole("button", { name: "Readiness" })
+      ).toBeNull()
+      expect(
+        within(rail).getByRole("button", { name: "Printer and scanner" })
+      ).toBeInTheDocument()
+      expect(
+        within(rail).getByRole("button", { name: "System" })
+      ).toBeInTheDocument()
+      expect(screen.getByLabelText("Section")).toHaveValue("appearance")
+      expect(
+        screen.queryByText(/only the owner can list or manage staff accounts/i)
+      ).toBeNull()
+      expect(urls.some((url) => url.endsWith("/api/users"))).toBe(false)
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
   })
 
   it("shows an owner-only source-backed readiness walkthrough", async () => {
@@ -1026,6 +1080,65 @@ describe("Settings simplified rail and guards", () => {
     expect(
       within(selector).getByRole("group", { name: "Shop" })
     ).toBeInTheDocument()
+  })
+
+  it("shows accountants the books sections they can change", async () => {
+    authState.role = "accountant"
+    mockSettingsApi()
+    const user = userEvent.setup()
+    renderSettings()
+
+    const rail = await screen.findByRole("navigation", {
+      name: "Settings sections",
+    })
+    expect(
+      await screen.findByRole("heading", { name: "Appearance" })
+    ).toBeVisible()
+    await waitFor(() => {
+      expect(
+        within(rail)
+          .getAllByRole("button")
+          .map((button) => button.textContent)
+      ).toEqual([
+        "Appearance",
+        "Printer and scanner",
+        "Locations",
+        "Invoices & quotes",
+        "Warranty",
+        "System",
+      ])
+    })
+    await user.click(within(rail).getByRole("button", { name: "Warranty" }))
+    expect(
+      await screen.findByRole("heading", { name: "Warranty policy" })
+    ).toBeVisible()
+    expect(screen.getByLabelText("Default duration in days")).toBeDisabled()
+    expect(screen.getByLabelText("Warranty terms")).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Save policy" })).toBeNull()
+    expect(
+      screen.getByRole("link", { name: "Manage warranty policies" })
+    ).toHaveAttribute("href", "/warranties?tab=policies")
+    expect(
+      screen.getByText(
+        "Only the owner can change these shop defaults. You can manage warranty policies."
+      )
+    ).toBeInTheDocument()
+    await user.click(within(rail).getByRole("button", { name: "Locations" }))
+    expect(screen.queryByText(/Cashiers can view locations/i)).toBeNull()
+    expect(
+      screen.getAllByRole("button", { name: "Add location" }).length
+    ).toBeGreaterThan(0)
+    await user.click(
+      within(rail).getByRole("button", { name: "Invoices & quotes" })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Invoices & quotes" })
+    ).toBeVisible()
+    expect(
+      screen.queryByText(
+        /Only the owner or an accountant can change invoice and quote settings/i
+      )
+    ).toBeNull()
   })
 
   it("hides Warranty while the warranties capability is off", async () => {
@@ -2189,10 +2302,11 @@ describe("Settings Team same-business authority retirement", () => {
       fireEvent.click(staleReload)
     })
     expect(
-      await screen.findByText(
-        "Only a business admin can view and manage this team."
-      )
+      await screen.findByRole("heading", { name: "Appearance" })
     ).toBeVisible()
+    expect(
+      screen.queryByText("Only a business admin can view and manage this team.")
+    ).not.toBeInTheDocument()
     expect(activeClient).not.toBe(clientA)
     expect(clientA.getQueryCache().getAll()).toHaveLength(0)
     expect(requests.filter((request) => request.method !== "GET")).toEqual([])

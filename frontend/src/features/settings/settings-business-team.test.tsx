@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import { formatQatar } from "@/lib/qatar"
 import { BusinessTeamSection } from "./settings-business-team"
 import type {
   BusinessInvitation,
@@ -395,6 +396,10 @@ describe("managed team command recovery", () => {
     expect(
       within(invitations).getByText(invitation.email).closest("bdi")
     ).toHaveAttribute("dir", "ltr")
+    const expires = formatQatar(invitation.expires_at)
+    expect(expires).toContain("31 Dec 2026")
+    expect(expires).toContain("13:00")
+    expect(within(invitations).getByText(`Expires ${expires}`)).toBeVisible()
     await user.click(
       screen.getByRole("button", {
         name: "Change access for member@example.test",

@@ -293,15 +293,7 @@ pub async fn patch_settings_tx(
     };
     validate_capabilities(business_profile, &capabilities)?;
     let shop_name = match patch.shop_name {
-        Some(name) => {
-            let name = name.trim().to_string();
-            if name.is_empty() || name.len() > 120 {
-                return Err(AppError::validation(
-                    "shop_name must be 1 to 120 characters",
-                ));
-            }
-            name
-        }
+        Some(name) => normalize_shop_name(&name)?,
         None => current.shop_name,
     };
     let tax_treatment = match patch.tax_treatment {
@@ -420,6 +412,24 @@ fn merge_contact(
     Ok((!value.is_empty()).then(|| value.to_owned()))
 }
 
+/// Trimmed shop or signup business name: 1–120 UTF-8 bytes.
+pub const SHOP_NAME_MAX_BYTES: usize = 120;
+
+pub fn shop_name_limit_message() -> &'static str {
+    "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
+}
+
+pub fn normalize_shop_name(raw: &str) -> Result<String, AppError> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err(AppError::validation("shop_name is required"));
+    }
+    if name.len() > SHOP_NAME_MAX_BYTES {
+        return Err(AppError::validation(shop_name_limit_message()));
+    }
+    Ok(name.to_string())
+}
+
 fn validate_capabilities(
     business_profile: BusinessProfile,
     capabilities: &RetailCapabilities,
@@ -439,7 +449,10 @@ fn validate_capabilities(
 
 #[cfg(test)]
 mod tests {
-    use super::{BusinessProfile, RetailCapabilities, validate_capabilities};
+    use super::{
+        BusinessProfile, RetailCapabilities, SHOP_NAME_MAX_BYTES, normalize_shop_name,
+        shop_name_limit_message, validate_capabilities,
+    };
 
     #[test]
     fn general_retail_defaults_keep_device_features_hidden() {
@@ -452,6 +465,30 @@ mod tests {
                 immediate_services: true,
                 delivery: false,
             }
+        );
+    }
+
+    #[test]
+    fn shop_name_limit_counts_utf8_bytes_and_says_so() {
+        assert_eq!(normalize_shop_name("  Al Noor  ").unwrap(), "Al Noor");
+        assert_eq!(normalize_shop_name(&"a".repeat(120)).unwrap().len(), 120);
+        let too_long = normalize_shop_name(&"a".repeat(121)).unwrap_err();
+        assert_eq!(too_long.message, shop_name_limit_message());
+        assert!(!shop_name_limit_message().contains("character"));
+        // Arabic letters are two UTF-8 bytes; 60 fit and 61 do not.
+        assert_eq!("م".len(), 2);
+        assert!(normalize_shop_name(&"م".repeat(60)).is_ok());
+        assert_eq!(
+            normalize_shop_name(&"م".repeat(61)).unwrap_err().message,
+            shop_name_limit_message()
+        );
+        // 40 three-byte letters are exactly the limit; 41 exceed it.
+        assert_eq!("店".len() * 40, SHOP_NAME_MAX_BYTES);
+        assert!(normalize_shop_name(&"店".repeat(40)).is_ok());
+        assert!(normalize_shop_name(&"店".repeat(41)).is_err());
+        assert_eq!(
+            normalize_shop_name("   ").unwrap_err().message,
+            "shop_name is required"
         );
     }
 

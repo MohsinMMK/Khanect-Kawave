@@ -67,6 +67,7 @@ import {
   errorMessage,
   requireSettings,
   requireUsers,
+  settingsSectionVisible,
   type SettingsSection,
 } from "./settings-model"
 import { ShopSection } from "./settings-shop"
@@ -206,9 +207,22 @@ export function SettingsWorkspace({
   const [activeSection, setActiveSection] = useState<SettingsSection>(() => {
     if (initialSection) return initialSection
     const requested = new URLSearchParams(window.location.search).get("section")
-    return SECTION_OPTIONS.some((section) => section.value === requested)
-      ? (requested as SettingsSection)
-      : "shop"
+    const known = SECTION_OPTIONS.some((section) => section.value === requested)
+    if (known && requested && user) {
+      const section = requested as SettingsSection
+      // Warranty stays requested until shop settings say the capability is
+      // off. Any other hidden section starts on one this person can use.
+      if (
+        settingsSectionVisible(section, {
+          role: user.role,
+          capabilities: user.capabilities,
+        })
+      )
+        return section
+    } else if (known && requested && !user) {
+      return requested as SettingsSection
+    }
+    return user && !isOwner(user.role) ? "appearance" : "shop"
   })
   const activeSectionRef = useRef(activeSection)
   const transitionOrigin = useRef<HTMLElement | null>(null)
@@ -343,12 +357,19 @@ export function SettingsWorkspace({
 
   const warrantiesEnabled = settings.data
     ? settings.data.capabilities.warranties !== false
-    : true
-  const visibleSections = SECTION_OPTIONS.filter(
-    (section) =>
-      (section.value !== "readiness" || isOwnerUser) &&
-      (section.value !== "warranty" || warrantiesEnabled)
-  ).map((section) =>
+    : undefined
+  const visibleSections = SECTION_OPTIONS.filter((section) => {
+    if (!user) {
+      if (section.value === "readiness") return false
+      if (section.value === "warranty") return warrantiesEnabled !== false
+      return true
+    }
+    return settingsSectionVisible(section.value, {
+      role: user.role,
+      capabilities: user.capabilities,
+      warrantiesEnabled,
+    })
+  }).map((section) =>
     section.value === "shop" && managedBusiness && isOwnerUser
       ? { ...section, label: "Business" }
       : section

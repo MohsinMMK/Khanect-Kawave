@@ -36,6 +36,7 @@ export function CommandPaletteMount() {
       key={epoch}
       role={user.role}
       capabilities={settings.data?.capabilities}
+      granted={user.capabilities}
     />
   )
 }

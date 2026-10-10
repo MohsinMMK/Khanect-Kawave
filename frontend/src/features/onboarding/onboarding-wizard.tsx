@@ -76,6 +76,21 @@ const STEP_PREFIX = [
   "onboarding-documents",
 ] as const
 
+function knownProfile(value: string) {
+  return value === "electronics" || value === "general_retail"
+}
+
+/** The first required step before `before` that StepFlow will not leave. */
+function firstUnmetStep(
+  before: number,
+  shopName: string,
+  profile: string
+): number | null {
+  if (before > SHOP_STEP && shopNameError(shopName)) return SHOP_STEP
+  if (before > PROFILE_STEP && !knownProfile(profile)) return PROFILE_STEP
+  return null
+}
+
 export function OnboardingWizard() {
   const query = useQuery({
     queryKey: businessQueryKey(["business", "configuration"]),
@@ -112,7 +127,9 @@ function WizardEditor({
   reload: () => Promise<BusinessConfiguration>
 }) {
   const { user, refreshSession } = useAuth()
-  const { step, setStep } = useStepSearchParam(ONBOARDING_STEPS)
+  const { step, setStep } = useStepSearchParam(ONBOARDING_STEPS, {
+    pushHistory: true,
+  })
   const navigate = useNavigate()
   const router = useRouter()
   const client = useQueryClient()
@@ -208,7 +225,7 @@ function WizardEditor({
     // A session refresh can remount the editor after the URL is already Done.
     // Another business or user never inherits this tab's Done step.
     if (step === DONE_STEP && !finishedRef.current) {
-      setStep(DOCUMENTS_STEP)
+      setStep(DOCUMENTS_STEP, "replace")
       return
     }
     if (
@@ -216,7 +233,7 @@ function WizardEditor({
       hasSavedContact(saved.settings) &&
       !allowContact.current
     )
-      setStep(DOCUMENTS_STEP)
+      setStep(DOCUMENTS_STEP, "replace")
   }, [completionScope, saved.settings, setStep, step])
 
   function operationFor(current: number): Operation {
@@ -402,7 +419,11 @@ function WizardEditor({
       }
       if (next < current) {
         if (next === CONTACT_STEP) allowContact.current = true
-        setStep(next)
+        // StepFlow pulls a deep link back to an unmet required step. That
+        // correction replaces; a real Back pushes.
+        const correcting =
+          firstUnmetStep(current, shopRef.current, profileRef.current) === next
+        setStep(next, correcting ? "replace" : undefined)
         return
       }
       if (skipping.current) {
@@ -448,7 +469,8 @@ function WizardEditor({
   const frozen = inFlight || held || reloading
   const comparing = notice.startsWith("Latest saved")
   const shopValid = !nameError && !(blocked && step === SHOP_STEP)
-  const profileValid = !(blocked && step === PROFILE_STEP)
+  const profileValid =
+    knownProfile(profile) && !(blocked && step === PROFILE_STEP)
   const contactValid = !emailError && !(blocked && step === CONTACT_STEP)
   const documentsValid = !(blocked && step === DOCUMENTS_STEP)
 
