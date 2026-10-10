@@ -153,6 +153,23 @@ describe("PostedInvoiceActions", () => {
     expect(screen.getByDisplayValue("maya@example.test")).toBeInTheDocument()
   })
 
+  it("explains a missing saved copy in the Print / PDF dialog", async () => {
+    const user = userEvent.setup()
+    show(
+      posted({
+        render_document: undefined as unknown as RenderDocument,
+        render_document_sha256: undefined as unknown as string,
+      }),
+      { ...sender, capabilities: ["delivery_request", "document_export"] }
+    )
+    await user.click(await screen.findByRole("button", { name: "Print / PDF" }))
+    const print = await screen.findByRole("dialog", { name: "Print / PDF" })
+    expect(
+      within(print).getByText(/The saved copy is unavailable/)
+    ).toBeVisible()
+    expect(within(print).queryByText(/server snapshot/)).not.toBeInTheDocument()
+  })
+
   it("starts Print / PDF and Email with the business document defaults, even when settings arrive late", async () => {
     const user = userEvent.setup()
     let release: () => void = () => undefined

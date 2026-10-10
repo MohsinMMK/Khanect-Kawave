@@ -1109,8 +1109,8 @@ export function TradeInWorkspace({
                 warning={
                   <p dir="auto" className="text-sm text-muted-foreground">
                     Posting creates a separate purchase and sale, then links the
-                    applied on-account amount. Server confirmation governs stock
-                    and ledger.
+                    applied on-account amount. Posting is confirmed before stock
+                    and ledger change.
                   </p>
                 }
               />
@@ -1132,8 +1132,8 @@ export function TradeInWorkspace({
                 )}
               </Button>
               <p dir="auto" className="text-xs text-muted-foreground">
-                Safe retry keeps the same request identity until the server
-                confirms success.
+                Safe retry keeps the same request identity until the posted
+                result is confirmed.
               </p>
             </div>
           ) : null}

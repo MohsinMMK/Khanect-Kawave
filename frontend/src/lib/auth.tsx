@@ -167,7 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (!confirmsBusinessSwitch(user, previousUser, businessId))
         throw new ApiRequestError(
-          "The server did not confirm the selected business.",
+          "The selected business could not be confirmed.",
           409,
           "business_switch_not_confirmed"
         )

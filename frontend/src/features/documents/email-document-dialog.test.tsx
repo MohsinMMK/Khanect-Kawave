@@ -251,4 +251,50 @@ describe("DeliveryHistory", () => {
       await screen.findByRole("button", { name: "Review delivery retry" })
     ).toBeVisible()
   })
+
+  it("describes a missing saved copy in plain words", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json([]))
+    )
+    const user = userEvent.setup()
+    show({
+      ...sale(),
+      render_document: undefined as unknown as RenderDocument,
+      render_document_sha256: undefined as unknown as string,
+    })
+    await user.click(screen.getByRole("button", { name: "Email invoice" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(
+      within(dialog).getByText(/The saved copy is unavailable/)
+    ).toBeVisible()
+    expect(
+      within(dialog).queryByText(/server snapshot/)
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe("DeliveryHistory plain words", () => {
+  it("describes the retry recheck without technical wording", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json([deliveryRecord({ status: "failed", attempts: 1 })])
+      )
+    )
+    const user = userEvent.setup()
+    show()
+    await user.click(
+      await screen.findByRole("button", { name: "Review delivery retry" })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Retry this delivery",
+    })
+    expect(
+      within(dialog).getByText(/Current authority, state, limits/)
+    ).toBeVisible()
+    expect(
+      within(dialog).queryByText(/server rechecks/)
+    ).not.toBeInTheDocument()
+  })
 })

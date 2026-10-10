@@ -128,6 +128,18 @@ describe("CustomerCombobox", () => {
     expect(
       screen.getByText("Customer has overdue receivables")
     ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Warning only. The credit decision is confirmed when posting."
+      )
+    ).toBeInTheDocument()
+  })
+
+  it("names the options trigger for assistive tech", () => {
+    render(<Harness />)
+    expect(
+      screen.getByRole("button", { name: "Show customers" })
+    ).toBeInTheDocument()
   })
 
   it("adds a typed customer through the quick sheet and selects it", async () => {

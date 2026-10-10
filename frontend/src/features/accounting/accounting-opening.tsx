@@ -105,8 +105,8 @@ export function OpeningPanel({
             Opening balances posted
           </h2>
           <p className="text-sm text-muted-foreground">
-            Document {postedOpeningNumber} now governs the posted stock and
-            ledger opening.
+            Document {postedOpeningNumber} now sets the posted stock and ledger
+            opening.
           </p>
         </header>
         <Button type="button" onClick={() => setPostedOpeningNumber(null)}>
@@ -239,7 +239,7 @@ export function OpeningPanel({
           {
             title: "Review opening balances",
             description:
-              "Confirm the stock and ledger lines. The server checks the full balance before posting.",
+              "Confirm the stock and ledger lines. The full balance is checked before posting.",
           },
         ]}
       >
@@ -443,7 +443,7 @@ export function OpeningPanel({
               { label: "Transaction date", value: transactionDate.reviewDate },
               {
                 label: "Recorded time",
-                value: "Actual server time when posted",
+                value: "Time when posted",
               },
               { label: "Stock", value: stockSummary },
               {

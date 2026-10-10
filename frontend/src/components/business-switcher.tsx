@@ -140,7 +140,7 @@ export function BusinessSwitcher() {
         <ErrorAlert
           error={auth.switchError}
           title="Business switch was not confirmed"
-          recovery="Access was rechecked. The business name above reflects the current server session."
+          recovery="Access was rechecked. The business name above reflects the business you're signed in to."
         />
       ) : null}
     </div>

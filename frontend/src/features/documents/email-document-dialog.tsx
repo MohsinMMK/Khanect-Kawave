@@ -156,8 +156,8 @@ export function EmailDocumentDialog({
         ) : null}
         {!snapshotAvailable ? (
           <p className="text-sm text-muted-foreground">
-            The server snapshot is unavailable. Reload the document before
-            requesting an email.
+            The saved copy is unavailable. Reload the document before requesting
+            an email.
           </p>
         ) : null}
         <FieldGroup density="form-compact">

@@ -66,7 +66,7 @@ function createRecovery(error: unknown, uncertain: boolean) {
   if (error.code === "share_link_not_eligible")
     return "Only posted, unreversed invoices can be shared. Reload the invoice to check its state."
   if (error.status === 503)
-    return "Public links are not configured on this server (public app address missing)."
+    return "Public links are not set up for this shop (app address missing)."
   return undefined
 }
 

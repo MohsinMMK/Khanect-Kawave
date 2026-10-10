@@ -88,7 +88,7 @@ const stages = [
       {
         to: "/quotes",
         title: "Quotes",
-        text: "Prepare a quotation, sales order or held cart before fulfillment. Review its status and remaining quantities as you continue the sale.",
+        text: "Prepare a quotation, sales order or held sale before fulfillment. Review its status and remaining quantities as you continue the sale.",
       },
     ],
   },
@@ -100,7 +100,7 @@ const stages = [
       {
         to: "/money",
         title: "Money",
-        text: "Receive customer payments, pay suppliers and manage deposits. Till & clearing contains cash-session and settlement workflows. Each action guides you through selection, details and review.",
+        text: "Receive customer payments, pay suppliers and manage deposits. Till & clearing contains till and settlement workflows. Each action guides you through selection, details and review.",
       },
       {
         to: "/stock-movements",

@@ -279,8 +279,7 @@ export function SendReminderDialog({
               </p>
             ) : null}
             <p className="text-xs text-muted-foreground">
-              The server freezes the amount and due date when it queues the
-              email.
+              The amount and due date are frozen when the email is queued.
             </p>
           </section>
           {latest ? (

@@ -126,6 +126,7 @@ export function CustomerCombobox({
           showClear={Boolean(value)}
           disabled={disabled}
           className="w-full"
+          triggerLabel="Show customers"
           aria-describedby={selectedUnavailable ? hintId : undefined}
         />
         <ComboboxContent>
@@ -159,8 +160,7 @@ export function CustomerCombobox({
         <Alert variant="warning">
           <AlertTitle>Customer has overdue receivables</AlertTitle>
           <AlertDescription>
-            Warning only. Credit-limit decision is confirmed by server when
-            posting.
+            Warning only. The credit decision is confirmed when posting.
           </AlertDescription>
         </Alert>
       ) : null}

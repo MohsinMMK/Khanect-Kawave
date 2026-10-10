@@ -336,8 +336,8 @@ function PdfDownloadStatus({ download }: { download: DocumentPdfDownload }) {
       ) : null}
       {!download.snapshotAvailable ? (
         <p className="text-sm text-muted-foreground">
-          The server snapshot is unavailable. Reload the document before
-          requesting a PDF.
+          The saved copy is unavailable. Reload the document before requesting a
+          PDF.
         </p>
       ) : null}
     </div>

@@ -161,6 +161,29 @@ describe("business-scoped date admission controls", () => {
     expect(fetchTransactionDateReadiness).not.toHaveBeenCalled()
     expect(view.result.current.prepare()).toEqual({})
   })
+  it("uses plain words for the default review date and the disabled reason", async () => {
+    vi.mocked(fetchTransactionDateReadiness).mockResolvedValue({
+      ...ready,
+      historical_posting_enabled: false,
+    })
+    vi.mocked(fetchOpenPeriods).mockResolvedValue([])
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const view = renderHook(
+      () => useTransactionDate("", { workflow: "opening" }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    )
+    expect(view.result.current.reviewDate).toBe("Today in Qatar when posted")
+    await waitFor(() => expect(view.result.current.rules).not.toBeNull())
+    expect(view.result.current.rules?.historicalUnsupportedReason).toBe(
+      "Historical posting is not enabled for this shop."
+    )
+  })
 })
 
 it("keeps an already-dispatched date/reason envelope unchanged while blocking a newly selected today draft", async () => {

@@ -163,7 +163,9 @@ export function SetupChecklist() {
         aria-busy={query.isPending || undefined}
       >
         <CardHeader>
-          <CardTitle id={titleId}>Get ready to sell</CardTitle>
+          <CardTitle>
+            <h2 id={titleId}>Get ready to sell</h2>
+          </CardTitle>
         </CardHeader>
         <CardContent>
           {query.isPending ? (

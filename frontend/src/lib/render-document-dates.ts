@@ -45,7 +45,7 @@ export function documentDateFacts(document: {
     transactionDateNote: hasDate
       ? source === "explicit"
         ? "Transaction date entered by staff."
-        : "Server Qatar business date at posting."
+        : "Qatar business date chosen when posted."
       : "This snapshot does not provide a verified business date.",
     recordedAt: hasInstant
       ? formatQatarPostedOn(recorded)

@@ -166,8 +166,8 @@ export function CreditNotesPanel({
           <p className="text-sm text-muted-foreground">
             Use a linked return for returned stock. An allowance keeps the items
             with the customer, creates no stock or cost event and records no
-            cash refund. The server checks remaining entitlement and current
-            receivable before issue.
+            cash refund. Remaining entitlement and the current balance are
+            checked before issue.
           </p>
           {query.isPending ? (
             <LoadingBlock label="Loading allowance credits" />

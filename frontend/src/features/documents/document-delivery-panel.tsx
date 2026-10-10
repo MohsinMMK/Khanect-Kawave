@@ -237,7 +237,7 @@ export function DocumentDeliveryPanel({
           </div>
           {!snapshotAvailable ? (
             <p className="text-sm text-muted-foreground">
-              The server snapshot is unavailable. Reload the document before
+              The saved copy is unavailable. Reload the document before
               requesting an artifact.
             </p>
           ) : null}

@@ -29,11 +29,11 @@ export function AuthLayout({
           Khanect Kawave
         </Link>
         <div className="flex flex-col gap-6 py-12">
-          <h2 className="max-w-sm font-heading text-4xl leading-tight font-semibold tracking-tight">
+          <p className="max-w-sm font-heading text-4xl leading-tight font-semibold tracking-tight">
             Your business.
             <br />
             Your next chapter.
-          </h2>
+          </p>
           <p className="text-sm text-muted-foreground">
             Sales · Stock · Accounts
           </p>

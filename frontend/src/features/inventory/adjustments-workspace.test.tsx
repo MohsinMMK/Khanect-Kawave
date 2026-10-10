@@ -235,6 +235,12 @@ describe("AdjustmentsWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Review adjustment" }))
     expect(posts).toHaveLength(0)
     expect(screen.getByText("Posting is permanent")).toBeInTheDocument()
+    expect(
+      screen.getByText(/Availability and the open period are checked/)
+    ).toBeVisible()
+    expect(
+      screen.queryByText(/server checks availability/)
+    ).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Post adjustment" }))
 
     await waitFor(() => expect(posts).toHaveLength(1))

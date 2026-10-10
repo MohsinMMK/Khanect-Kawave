@@ -689,7 +689,7 @@ export function MoneyForm(props: MoneyFormProps) {
       {posted ? (
         <MoneyActionCompletion
           title={`Posted ${posted.doc_number}`}
-          description="Server document governs balances and allocations. Draft cleared."
+          description="The posted document sets balances and allocations. The draft is cleared."
           document={posted}
           onStartAnother={startAnother}
         />

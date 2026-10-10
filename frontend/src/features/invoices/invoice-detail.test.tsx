@@ -452,6 +452,12 @@ describe("InvoiceDetail", () => {
         screen.getByText("No allowance credits are recorded.")
       ).toBeVisible()
     )
+    expect(
+      screen.getByText(/Remaining entitlement and the current balance/)
+    ).toBeVisible()
+    expect(
+      screen.queryByText(/server checks remaining/)
+    ).not.toBeInTheDocument()
     let menu = await openActions(user)
     await user.click(
       within(menu).getByRole("menuitem", { name: "Issue allowance credit" })

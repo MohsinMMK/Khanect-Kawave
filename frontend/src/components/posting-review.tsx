@@ -9,10 +9,10 @@ export function PostingReview({
 }) {
   return (
     <section
-      aria-label="Review before post"
+      aria-label="Check before posting"
       className="flex flex-col gap-3 rounded-lg border border-border p-3"
     >
-      <p className="font-medium">Review before post</p>
+      <p className="font-medium">Check before posting</p>
       <dl className="grid gap-3 sm:grid-cols-2">
         {items.map((item) => (
           <div key={item.label} className="flex min-w-0 flex-col gap-0.5">
