@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { saleTillLabel } from "@/features/sell/sale-payments"
 import {
   buildSaleCommand,
   hasLineDiscounts,
@@ -37,7 +38,7 @@ import {
 } from "@/features/sell/sale-lines"
 import { useSalePosting } from "@/features/sell/use-sale-posting"
 import { promotionPreviewQueryRoot } from "@/features/sell/use-sale-totals"
-import { fetchOpenPeriods } from "@/lib/api"
+import { fetchCashSessions, fetchOpenPeriods } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 import { newIdempotencyKey } from "@/lib/idempotency"
@@ -136,6 +137,15 @@ export function InvoiceReviewSheet({
     queryFn: fetchOpenPeriods,
     enabled: open,
   })
+  const cashSessions = useQuery({
+    queryKey: keys.cash,
+    queryFn: fetchCashSessions,
+    enabled: open,
+  })
+  const tillSession = cashSessions.data?.find(
+    (session) => session.id === settlement.cash_session_id
+  )
+  const tillLabel = tillSession ? saleTillLabel(tillSession) : undefined
   const partyId = state.party_id ?? ""
   const hasDevice = lines.some((line) => line.kind === "device")
   const transactionDate = useTransactionDate(periodId, {
@@ -265,6 +275,7 @@ export function InvoiceReviewSheet({
         draftGross: totals.draftGross ?? "0.00",
         draftNet: totals.draftNet ?? "0.00",
         tenderTotal: tenderTotal ?? "0.00",
+        tillLabel,
       }),
       ...(lineDiscounts && totals.lineDiscount
         ? [

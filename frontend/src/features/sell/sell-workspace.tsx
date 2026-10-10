@@ -109,6 +109,7 @@ import {
 import {
   moneyAtLeast,
   addMoney,
+  formatQar,
   moneyEqual,
   moneyPositive,
   parseStaffMoney,
@@ -989,17 +990,11 @@ export function SellWorkspace({
         draftGross: draftGross!,
         draftNet: draftNet!,
         tenderTotal: tenderTotal!,
-      })
-        .filter(
-          (item) =>
-            !["Recorded time", "Saved sale", "Payment details"].includes(
-              item.label
-            )
-        )
-        .map((item) => ({
-          label: item.label,
-          value: item.money ? <MoneyText value={item.value} /> : item.value,
-        }))
+        includePaymentDetails: false,
+      }).map((item) => ({
+        label: item.label,
+        value: item.money ? <MoneyText value={item.value} /> : item.value,
+      }))
       return { command, review: [...review, ...paymentReviewItems] }
     })
   }
@@ -1227,7 +1222,7 @@ export function SellWorkspace({
             : postingSettlement.cash.trim() && cash.isFetching
               ? "Refreshing open tills before review…"
               : cashTillSelectionMissing
-                ? "Choose an open till for this cash payment."
+                ? "Choose a till above to continue."
                 : hasOnAccount && !partyId
                   ? "Choose a customer for the on-account payment."
                   : paymentForReview === null
@@ -1414,35 +1409,40 @@ export function SellWorkspace({
           </div>
         }
       >
-        <Alert>
-          <AlertTitle>{postedSale.doc_number} is posted</AlertTitle>
-          <AlertDescription>
-            The sale, stock and payment entries were saved together. You can
-            view or print the receipt, or start another sale.
-          </AlertDescription>
-        </Alert>
-        {moneyPositive(changeDue) ? (
-          <Alert className="mt-4" role="status">
-            <AlertTitle>
-              Change due <MoneyText value={changeDue} />
-            </AlertTitle>
+        <div className="flex flex-col gap-4">
+          {moneyPositive(changeDue) ? (
+            <p role="status" aria-atomic="true" className="flex flex-col gap-1">
+              <span className="text-sm font-medium">Change due </span>
+              <bdi
+                dir="ltr"
+                className="font-heading text-2xl font-semibold tracking-tight break-words tabular-nums sm:text-3xl"
+              >
+                {formatQar(changeDue)}
+              </bdi>
+            </p>
+          ) : null}
+          <Alert>
+            <AlertTitle>{postedSale.doc_number} is posted</AlertTitle>
+            <AlertDescription>
+              The sale, stock and payment entries were saved together. You can
+              view or print the receipt, or start another sale.
+            </AlertDescription>
           </Alert>
-        ) : null}
-        <Button
-          className="mt-4"
-          variant="outline"
-          nativeButton={false}
-          role="link"
-          render={
-            <Link
-              to="/documents/$documentId"
-              params={{ documentId: postedSale.id }}
-              onClick={() => changeOpen(false)}
-            />
-          }
-        >
-          View receipt
-        </Button>
+          <Button
+            variant="outline"
+            nativeButton={false}
+            role="link"
+            render={
+              <Link
+                to="/documents/$documentId"
+                params={{ documentId: postedSale.id }}
+                onClick={() => changeOpen(false)}
+              />
+            }
+          >
+            View receipt
+          </Button>
+        </div>
       </FormSheet>
     )
   if (loading && !attemptedReview)
@@ -2866,32 +2866,15 @@ export function SellWorkspace({
                     />
                   </Field>
                 </FieldGroup>
-                {cashTillSelectionMissing ? (
+                {savedTillUnavailable && cashTillSelectionMissing ? (
                   <Alert variant="warning">
                     <AlertTitle>Choose an open till</AlertTitle>
                     <AlertDescription>
-                      {savedTillUnavailable
-                        ? "The saved till is closed or unavailable. Choose an open till, or replace the cash payment."
-                        : "Choose an open till for this cash payment."}
+                      The saved till is closed or unavailable. Choose an open
+                      till, or replace the cash payment.
                     </AlertDescription>
                   </Alert>
                 ) : null}
-                {resumedTillNeedsSelection && postingSettlement.cash.trim() ? (
-                  <p className="text-sm text-foreground/80">
-                    {openSessions.length > 0
-                      ? "Cash will be recorded in the open till you select."
-                      : "No open till. Replace the cash payment to continue."}
-                  </p>
-                ) : openSessions.length > 0 ? (
-                  <p className="text-sm text-foreground/80">
-                    Cash belongs to the selected till. Only a single open till
-                    is selected automatically.
-                  </p>
-                ) : (
-                  <p className="text-sm text-foreground/80">
-                    No open till. Cash can still be recorded.
-                  </p>
-                )}
                 {zeroNet ? (
                   <p className="text-sm text-foreground/80">
                     Discount covers the full sale. No payment is needed.
