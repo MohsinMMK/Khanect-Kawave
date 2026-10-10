@@ -189,9 +189,9 @@ describe("MoneyWorkspace responsive task lifetime", () => {
 
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Bank transfer QAR"), "550")
-    await user.click(screen.getByLabelText("Open cash session"))
+    await user.click(screen.getByLabelText("Till"))
     await user.click(
-      await screen.findByRole("option", { name: /Open · 100\.00/ })
+      await screen.findByRole("option", { name: /Open · QAR 100\.00/ })
     )
     await user.click(screen.getByLabelText("Outstanding document"))
     await user.click(
@@ -199,8 +199,8 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     )
     async function expectPaymentRetained() {
       expect(screen.getByLabelText("Bank transfer QAR")).toHaveValue("550")
-      expect(screen.getByLabelText("Open cash session")).toHaveTextContent(
-        /Open · 100\.00/
+      expect(screen.getByLabelText("Till")).toHaveTextContent(
+        /Open · QAR 100\.00/
       )
       expect(screen.getByLabelText("Outstanding document")).toHaveTextContent(
         "SI-1 · open 550.00"
@@ -286,9 +286,9 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     await user.click(await screen.findByRole("option", { name: "QA Customer" }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Cash QAR"), "200")
-    await user.click(screen.getByLabelText("Open cash session"))
+    await user.click(screen.getByLabelText("Till"))
     await user.click(
-      await screen.findByRole("option", { name: /Open · 100\.00/ })
+      await screen.findByRole("option", { name: /Open · QAR 100\.00/ })
     )
     await user.type(screen.getByLabelText("Card terminal QAR"), "100")
     await user.type(screen.getByLabelText("Terminal reference"), "T-9")
@@ -438,7 +438,7 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     // visible frozen review while local Back/Close stay locked across resizes.
     function expectOriginalRecoveryFacts() {
       const review = within(
-        screen.getByRole("region", { name: "Review before post" })
+        screen.getByRole("region", { name: "Check before posting" })
       )
       expect(
         screen.getByRole("heading", { name: "Review payment" })
@@ -451,9 +451,7 @@ describe("MoneyWorkspace responsive task lifetime", () => {
       expect(screen.getByRole("button", { name: "Close" })).toBeDisabled()
       expect(review.getByText("QA Customer")).toBeVisible()
       expect(review.getByText("January 2026-01-01")).toBeVisible()
-      expect(
-        review.getByText("Today in Qatar at posting (server default)")
-      ).toBeVisible()
+      expect(review.getByText("Today in Qatar when posted")).toBeVisible()
       expect(review.getByText("550.00 to SI-1")).toBeVisible()
       expect(review.getByText("Tender").parentElement).toBeVisible()
       expect(review.getByText("Tender").parentElement).toHaveTextContent(

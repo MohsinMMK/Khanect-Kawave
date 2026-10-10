@@ -236,7 +236,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     )
     await fillPeriodParty(user)
     await user.type(screen.getByLabelText("Bank transfer QAR"), "550")
-    await user.click(screen.getByLabelText("Open cash session"))
+    await user.click(screen.getByLabelText("Till"))
     await user.click(await screen.findByRole("option", { name: till }))
     await user.click(screen.getByLabelText("Outstanding document"))
     await user.click(
@@ -254,7 +254,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     await openReceiptEntry(user)
     await fillPeriodParty(user)
     await user.type(screen.getByLabelText("Cash QAR"), "200")
-    await user.click(screen.getByLabelText("Open cash session"))
+    await user.click(screen.getByLabelText("Till"))
     await user.click(await screen.findByRole("option", { name: till }))
     await user.type(screen.getByLabelText("Card terminal QAR"), "100")
     await user.type(screen.getByLabelText("Terminal reference"), "T-9")
@@ -301,9 +301,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("")
     expect(screen.getByLabelText("Bank transfer QAR")).toHaveValue("")
     expect(screen.getByLabelText("Terminal reference")).toHaveValue("")
-    expect(screen.getByLabelText("Open cash session")).toHaveTextContent(
-      "Open till"
-    )
+    expect(screen.getByLabelText("Till")).toHaveTextContent("Open till")
     expect(screen.getByLabelText("Outstanding document")).toHaveTextContent(
       "Party-scoped open document"
     )
@@ -336,7 +334,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     await fillHistoricalToReview(user, {
       date: "2026-01-10",
       reason: "A late record",
-      till: /Open · 100\.00/,
+      till: /Open · QAR 100\.00/,
     })
     await user.click(screen.getByRole("button", { name: "Post receipt" }))
     expect(
@@ -357,9 +355,9 @@ describe("MoneyWorkspace session generation retirement", () => {
 
     await expectFreshEntry(user)
     await user.type(screen.getByLabelText("Cash QAR"), "200")
-    await user.click(screen.getByLabelText("Open cash session"))
+    await user.click(screen.getByLabelText("Till"))
     await user.click(
-      await screen.findByRole("option", { name: /Open · 250\.00/ })
+      await screen.findByRole("option", { name: /Open · QAR 250\.00/ })
     )
     await user.type(screen.getByLabelText("Card terminal QAR"), "100")
     await user.type(screen.getByLabelText("Terminal reference"), "T-9")
@@ -444,7 +442,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     const user = userEvent.setup()
     const { generationClient } = renderBoundaryMoney()
     const clientA = generationClient()
-    await fillMixedToReview(user, { till: /Open · 100\.00/ })
+    await fillMixedToReview(user, { till: /Open · QAR 100\.00/ })
     await user.click(screen.getByRole("button", { name: "Post receipt" }))
     expect(
       await screen.findByRole("button", { name: /Posting/ })
@@ -467,9 +465,9 @@ describe("MoneyWorkspace session generation retirement", () => {
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Bank transfer QAR"), "550")
-    await user.click(screen.getByLabelText("Open cash session"))
+    await user.click(screen.getByLabelText("Till"))
     await user.click(
-      await screen.findByRole("option", { name: /Open · 250\.00/ })
+      await screen.findByRole("option", { name: /Open · QAR 250\.00/ })
     )
     await user.click(screen.getByLabelText("Outstanding document"))
     await user.click(
@@ -543,11 +541,11 @@ describe("MoneyWorkspace session generation retirement", () => {
     await fillHistoricalToReview(user, {
       date: "2026-01-10",
       reason: "Exact historical bank record",
-      till: /Open · 100\.00/,
+      till: /Open · QAR 100\.00/,
     })
     function expectOriginalReviewFacts() {
       const review = within(
-        screen.getByRole("region", { name: "Review before post" })
+        screen.getByRole("region", { name: "Check before posting" })
       )
       expect(review.getByText("QA Customer")).toBeVisible()
       expect(review.getByText("550.00 to SI-1")).toBeVisible()
@@ -732,9 +730,9 @@ describe("MoneyWorkspace session generation retirement", () => {
     // this same open host, not a freshly mounted task's initial key.
     await fillPeriodParty(user)
     await user.type(screen.getByLabelText("Cash QAR"), "200")
-    await user.click(screen.getByLabelText("Open cash session"))
+    await user.click(screen.getByLabelText("Till"))
     await user.click(
-      await screen.findByRole("option", { name: /Open · 100\.00/ })
+      await screen.findByRole("option", { name: /Open · QAR 100\.00/ })
     )
     await user.type(screen.getByLabelText("Card terminal QAR"), "100")
     await user.type(screen.getByLabelText("Terminal reference"), "T-9")
@@ -798,7 +796,7 @@ describe("MoneyWorkspace session generation retirement", () => {
       act(() => sessionRuntime.adopt(sessionOwnerA, true))
       const user = userEvent.setup()
       renderBoundaryMoney()
-      await fillMixedToReview(user, { till: /Open · 100\.00/ })
+      await fillMixedToReview(user, { till: /Open · QAR 100\.00/ })
       await user.click(screen.getByRole("button", { name: "Post receipt" }))
       await waitFor(() => expect(receiptPosts).toHaveLength(1))
       gates[0].resolve(response())
@@ -856,7 +854,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     const user = userEvent.setup()
     const { generationClient } = renderBoundaryMoney()
     const clientA = generationClient()
-    await fillMixedToReview(user, { till: /Open · 100\.00/ })
+    await fillMixedToReview(user, { till: /Open · QAR 100\.00/ })
     await user.click(screen.getByRole("button", { name: "Post receipt" }))
     await waitFor(() => expect(receiptPosts).toHaveLength(1))
     gates[0].reject(new Error("connection lost"))
@@ -899,7 +897,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     await fillHistoricalToReview(user, {
       date: "2026-01-10",
       reason: "A late record",
-      till: /Open · 100\.00/,
+      till: /Open · QAR 100\.00/,
     })
     await user.click(screen.getByRole("button", { name: "Post receipt" }))
     expect(

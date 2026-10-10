@@ -1214,7 +1214,7 @@ export function MoneyWorkspace({
                         >
                           <RecordsTable
                             rows={sessions.data ?? []}
-                            emptyTitle="No cash sessions"
+                            emptyTitle="No tills"
                             emptyDescription="Open the till to start a cash shift."
                             columns={[
                               {

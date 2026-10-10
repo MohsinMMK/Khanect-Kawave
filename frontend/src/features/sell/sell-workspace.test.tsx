@@ -499,7 +499,9 @@ describe("cashier sale review", () => {
       await user.click(
         screen.getByRole("button", { name: "Continue to review" })
       )
-      const review = screen.getByRole("region", { name: "Review before post" })
+      const review = screen.getByRole("region", {
+        name: "Check before posting",
+      })
       const cardRow = () =>
         within(review).getByText("Payment 1 · Card terminal").nextElementSibling
       expect(cardRow()).toHaveTextContent("QAR 150.00 · TERM-123")
@@ -646,7 +648,9 @@ describe("cashier sale review", () => {
       await user.click(
         screen.getByRole("button", { name: "Continue to review" })
       )
-      const review = screen.getByRole("region", { name: "Review before post" })
+      const review = screen.getByRole("region", {
+        name: "Check before posting",
+      })
       expect(
         within(review).getByText("Payment 1 · Cash").nextElementSibling
       ).toHaveTextContent(
@@ -3704,7 +3708,7 @@ describe("cart line editing corrections", () => {
           screen.queryByRole("heading", { name: "Sale posted" })
         ).not.toBeInTheDocument()
         const review = screen.getByRole("region", {
-          name: "Review before post",
+          name: "Check before posting",
         })
         expect(within(review).getByText("September")).toBeInTheDocument()
         expect(within(review).getByText("1 × QAR 50.00")).toBeInTheDocument()
@@ -4184,8 +4188,12 @@ describe("Sell simplified checkout", () => {
       await user.click(
         screen.getByRole("button", { name: "Continue to review" })
       )
-      const review = screen.getByRole("region", { name: "Review before post" })
-      expect(within(review).getByText("Today (Qatar)")).toBeInTheDocument()
+      const review = screen.getByRole("region", {
+        name: "Check before posting",
+      })
+      expect(
+        within(review).getByText("Today in Qatar when posted")
+      ).toBeInTheDocument()
       expect(within(review).queryByText(/server default/)).toBeNull()
       expect(within(review).getByText("Period")).toBeInTheDocument()
       expect(within(review).getByText("September")).toBeInTheDocument()

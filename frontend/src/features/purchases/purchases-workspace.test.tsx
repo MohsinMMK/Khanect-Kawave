@@ -581,7 +581,7 @@ describe("PurchasesWorkspace", () => {
       await user.type(screen.getByLabelText("On account QAR"), "10")
       await user.click(screen.getByRole("button", { name: "Continue" }))
       expect(
-        screen.getByRole("region", { name: "Review before post" })
+        screen.getByRole("region", { name: "Check before posting" })
       ).toHaveTextContent("January")
       queryClient.setQueryData(keys.periods, [
         {
@@ -1786,7 +1786,7 @@ describe("PurchasesWorkspace", () => {
       await user.type(screen.getByLabelText("Cash QAR"), "100")
       await user.click(screen.getByRole("button", { name: "Continue" }))
       expect(
-        screen.getByRole("region", { name: "Review before post" })
+        screen.getByRole("region", { name: "Check before posting" })
       ).toHaveTextContent("January")
       await user.click(
         screen.getByRole("button", { name: "Post purchase return" })
@@ -1814,7 +1814,7 @@ describe("PurchasesWorkspace", () => {
         await screen.findByText(/Return rejected/)
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
         expect(
-          screen.getByRole("region", { name: "Review before post" })
+          screen.getByRole("region", { name: "Check before posting" })
         ).toHaveTextContent("January")
         await user.click(
           screen.getByRole("button", { name: "Retry purchase return" })

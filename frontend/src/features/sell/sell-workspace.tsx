@@ -980,7 +980,7 @@ export function SellWorkspace({
           : null,
       })
       const review = saleReviewItems(command, {
-        reviewDate: transactionDate.draft.date || "Today (Qatar)",
+        reviewDate: transactionDate.reviewDate,
         periodLabel: reviewPeriodLabel,
         customerLabel: customerOptions.find(
           (customer) => customer.value === command.party_id
@@ -2951,7 +2951,7 @@ export function SellWorkspace({
                     attemptedReview ?? [
                       {
                         label: "Transaction date",
-                        value: transactionDate.draft.date || "Today (Qatar)",
+                        value: transactionDate.reviewDate,
                       },
                       {
                         label: "Period",
