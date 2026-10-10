@@ -225,7 +225,7 @@ class ShardTests(unittest.TestCase):
         shards.validate_manifest(self.manifest, self.names)
         totals = [sum(test["estimated_seconds"] for test in shard["tests"]) for shard in self.manifest["shards"]]
         self.assertLess(max(totals) - min(totals), 3)
-        self.assertEqual(len(self.names), 276)
+        self.assertEqual(len(self.names), 277)
         shards.validate_selection(planner.classify([], trusted=True), self.manifest, self.names)
         shards.validate_selection(planner.classify([entry("backend/src/domain/catalog_media.rs")]), self.manifest, self.names)
 

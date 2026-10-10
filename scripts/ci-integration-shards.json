@@ -52,10 +52,6 @@
           "estimated_seconds": 2.598
         },
         {
-          "name": "email::live_tests::concurrent_claims_have_single_winner",
-          "estimated_seconds": 1.738
-        },
-        {
           "name": "email::live_tests::durable_pacing_spaces_sends",
           "estimated_seconds": 2.826
         },
@@ -278,6 +274,10 @@
         {
           "name": "live_tests_pos_held_carts::live_tests_pos_held_carts_scope_cas_discard",
           "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_daily_money::cash_shared_open_till_lists_preserve_cashier_handler_boundaries",
+          "estimated_seconds": 4.02
         }
       ]
     },
@@ -1132,6 +1132,10 @@
         {
           "name": "live_tests_pos_held_carts::live_tests_pos_held_carts_concurrent_consume_and_sql_guards",
           "estimated_seconds": 5.0
+        },
+        {
+          "name": "email::live_tests::concurrent_claims_have_single_winner",
+          "estimated_seconds": 1.738
         }
       ]
     }
