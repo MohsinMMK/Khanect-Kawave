@@ -1,5 +1,6 @@
-import { useRef, useState, type FormEvent } from "react"
+import { useCallback, useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useRouter } from "@tanstack/react-router"
 import {
   Field,
   FieldDescription,
@@ -27,8 +28,63 @@ import {
   type ConfigurationCommand,
 } from "@/lib/business-configuration"
 import { keys } from "@/lib/query-keys"
+import { readCurrentSession } from "@/lib/session-api"
+import type { RouterContext } from "@/routes/__root"
 import { useReportSettingsDirty } from "./settings-dirty"
-import { shopNameByteLength } from "./settings-model"
+import { SHOP_NAME_LIMIT_MESSAGE, shopNameByteLength } from "./settings-model"
+
+/**
+ * Re-read the signed-in session the way the setup wizard does after a save:
+ * a fresh `keys.me` fetch through `readCurrentSession`. That adopts the user
+ * without `beginCheck`, so a new business name updates the sidebar and a
+ * name-only change does not advance the session epoch.
+ */
+function useRefreshSidebarName() {
+  const router = useRouter()
+  const workspaceClient = useQueryClient()
+  return useCallback(async () => {
+    const context = router.options.context as Partial<RouterContext>
+    const authClient =
+      context.authQueryClient ?? context.queryClient ?? workspaceClient
+    await authClient.cancelQueries({ queryKey: keys.me })
+    const user = await authClient.fetchQuery({
+      queryKey: keys.me,
+      queryFn: readCurrentSession,
+      staleTime: 0,
+    })
+    if (!user) throw new Error("The signed-in session could not be read.")
+    return user
+  }, [router, workspaceClient])
+}
+
+/**
+ * Publish a shop name only after the session read succeeds. A failed read
+ * leaves the previous name unpublished so a later save can try again, and
+ * does not enter the checking phase.
+ */
+function usePublishShopName(initialName: string) {
+  const refreshSidebarName = useRefreshSidebarName()
+  const published = useRef(initialName)
+  const pending = useRef<string | null>(null)
+  return useCallback(
+    (name: string) => {
+      if (name === published.current || name === pending.current) return
+      pending.current = name
+      void refreshSidebarName().then(
+        () => {
+          if (pending.current !== name) return
+          published.current = name
+          pending.current = null
+        },
+        () => {
+          if (pending.current === name) pending.current = null
+        }
+      )
+    },
+    [refreshSidebarName]
+  )
+}
+
 function profile(configuration: BusinessConfiguration): BusinessProfilePatch {
   const settings = configuration.settings
   return {
@@ -147,7 +203,7 @@ function validateProfileCard(
     const trimmed = draft.shop_name.trim()
     if (!trimmed) next.shop_name = "Enter your business name."
     else if (shopNameByteLength(trimmed) > 120)
-      next.shop_name = "This business name is too long. Please shorten it."
+      next.shop_name = SHOP_NAME_LIMIT_MESSAGE
   } else if (
     draft.business_email.trim() &&
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.business_email.trim())
@@ -174,6 +230,7 @@ function SettingsProfileCards({
 }) {
   const [saved, setSaved] = useState(initial)
   const client = useQueryClient()
+  const publishShopName = usePublishShopName(initial.settings.shop_name)
 
   function handleSaved(result: BusinessConfiguration) {
     if (result.business_id !== initial.business_id)
@@ -186,11 +243,13 @@ function SettingsProfileCards({
     void client.invalidateQueries({
       queryKey: businessQueryKey(["auth", "businesses"]),
     })
+    publishShopName(result.settings.shop_name)
   }
 
   async function handleReload(): Promise<BusinessConfiguration> {
     const latest = await reload()
     setSaved(latest)
+    publishShopName(latest.settings.shop_name)
     return latest
   }
 
@@ -545,6 +604,7 @@ function SingleProfileForm({
   const form = useRef<HTMLFormElement>(null)
   const lock = useRef(false)
   const client = useQueryClient()
+  const publishShopName = usePublishShopName(initial.settings.shop_name)
   const mutation = useBusinessMutation({
     mutationFn: ({
       command,
@@ -561,7 +621,7 @@ function SingleProfileForm({
     const trimmedName = draft.shop_name.trim()
     if (!trimmedName) next.shop_name = "Enter your business name."
     else if (shopNameByteLength(trimmedName) > 120)
-      next.shop_name = "This business name is too long. Please shorten it."
+      next.shop_name = SHOP_NAME_LIMIT_MESSAGE
     if (
       draft.business_email?.trim() &&
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.business_email.trim())
@@ -599,6 +659,7 @@ function SingleProfileForm({
       setSaved(result)
       setDraft(profile(result))
       setAmbiguous(null)
+      publishShopName(result.settings.shop_name)
       setNotice(
         result.settings.onboarding_completed_at && onboarding
           ? "Business profile saved and setup marked complete. Review stock and accounting readiness before trading."
@@ -670,6 +731,7 @@ function SingleProfileForm({
             try {
               const latest = await reload()
               setSaved(latest)
+              publishShopName(latest.settings.shop_name)
               setBlocked(false)
               setError(null)
               setNotice(

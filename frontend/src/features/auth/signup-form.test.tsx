@@ -5,7 +5,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { SignupForm } from "./signup-form"
@@ -45,6 +45,49 @@ describe("verified business registration", () => {
     expect(screen.getByText("Enter your full name.")).toBeInTheDocument()
     expect(screen.getByLabelText("Full name")).toHaveFocus()
     expect(fetch).toHaveBeenCalledOnce()
+  })
+  it("rejects an Arabic business name over 120 UTF-8 bytes before signup", async () => {
+    const fetch = vi.fn(async (path: string) =>
+      String(path).endsWith("/api/auth/signup")
+        ? json({ accepted: true }, 202)
+        : json({ signup_open: true })
+    )
+    vi.stubGlobal("fetch", fetch)
+    renderSignup()
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText("Full name"), "Alex Owner")
+    await user.type(screen.getByLabelText("Email address"), "alex@example.test")
+    fireEvent.change(screen.getByLabelText("Business name"), {
+      target: { value: "م".repeat(61) },
+    })
+    await user.click(
+      screen.getByRole("button", { name: "Request business setup" })
+    )
+    expect(
+      screen.getByText(
+        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
+      )
+    ).toBeInTheDocument()
+    expect(
+      fetch.mock.calls.some(([path]) =>
+        String(path).endsWith("/api/auth/signup")
+      )
+    ).toBe(false)
+
+    fireEvent.change(screen.getByLabelText("Business name"), {
+      target: { value: "م".repeat(60) },
+    })
+    await user.click(
+      screen.getByRole("button", { name: "Request business setup" })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Check your email" })
+    ).toBeInTheDocument()
+    expect(
+      fetch.mock.calls.some(([path]) =>
+        String(path).endsWith("/api/auth/signup")
+      )
+    ).toBe(true)
   })
   it("submits only the S1 registration fields without a password or staff cookies", async () => {
     const fetch = vi.fn(async (path: string) =>

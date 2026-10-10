@@ -82,19 +82,58 @@ describe("shortcutDefs", () => {
 })
 
 describe("settingDefs", () => {
-  it("shows every section to owners", () => {
+  it("shows every section to owners even without a capability list", () => {
     const ids = settingDefs("owner", FULL_CAPABILITIES).map((item) => item.id)
-    expect(ids).toContain("settings-readiness")
-    expect(ids).toContain("settings-warranty")
-    expect(ids).toContain("settings-appearance")
+    expect(ids).toEqual([
+      "settings-appearance",
+      "settings-devices",
+      "settings-shop",
+      "settings-locations",
+      "settings-documents",
+      "settings-warranty",
+      "settings-team",
+      "settings-capabilities",
+      "settings-system",
+      "settings-readiness",
+    ])
+    expect(settingDefs("owner").map((item) => item.id)).toEqual(ids)
   })
 
-  it("hides readiness from non-owners", () => {
-    for (const role of ["accountant", "cashier"] as const) {
-      const ids = settingDefs(role, FULL_CAPABILITIES).map((item) => item.id)
-      expect(ids).not.toContain("settings-readiness")
-      expect(ids).toContain("settings-appearance")
-    }
+  it("hides view-only shop policy from staff and keeps books sections for accountants", () => {
+    expect(
+      settingDefs("cashier", FULL_CAPABILITIES, []).map((item) => item.id)
+    ).toEqual(["settings-appearance", "settings-devices", "settings-system"])
+    expect(
+      settingDefs("accountant", FULL_CAPABILITIES, []).map((item) => item.id)
+    ).toEqual([
+      "settings-appearance",
+      "settings-devices",
+      "settings-locations",
+      "settings-documents",
+      "settings-warranty",
+      "settings-system",
+    ])
+    expect(
+      settingDefs(
+        "accountant",
+        { ...FULL_CAPABILITIES, warranties: false },
+        []
+      ).map((item) => item.id)
+    ).not.toContain("settings-warranty")
+  })
+
+  it("shows team and shop policy when those capabilities are granted", () => {
+    const ids = settingDefs("cashier", FULL_CAPABILITIES, [
+      "member_manage",
+      "business_configure",
+    ]).map((item) => item.id)
+    expect(ids).toContain("settings-team")
+    expect(ids).toContain("settings-shop")
+    expect(ids).not.toContain("settings-warranty")
+    expect(ids).toContain("settings-capabilities")
+    expect(ids).not.toContain("settings-readiness")
+    expect(ids).not.toContain("settings-locations")
+    expect(ids).not.toContain("settings-documents")
   })
 
   it("hides warranty while its capability is off", () => {

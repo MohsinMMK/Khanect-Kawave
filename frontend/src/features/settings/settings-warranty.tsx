@@ -221,8 +221,8 @@ export function WarrantySection({
       </p>
       {!canEdit ? (
         <SettingsPermissionNotice>
-          Only the owner can change warranty policy. Your role can still view
-          the saved values.
+          Only the owner can change these shop defaults. You can manage warranty
+          policies.
         </SettingsPermissionNotice>
       ) : null}
     </section>

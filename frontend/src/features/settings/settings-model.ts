@@ -16,6 +16,63 @@ export type SettingsSection =
   | "devices"
   | "capabilities"
   | "readiness"
+
+/**
+ * Who is looking at Settings. `capabilities` are the session strings
+ * (`member_manage`, `business_configure`). Owners keep every section they
+ * have today even when that list is missing. `warrantiesEnabled` false hides
+ * Warranty; leave it unset until the shop settings answer arrives.
+ */
+export type SettingsAudience = {
+  role: Role
+  capabilities?: readonly string[]
+  warrantiesEnabled?: boolean
+}
+
+function allows(audience: SettingsAudience, capability: string): boolean {
+  if (audience.role === "owner") return true
+  return audience.capabilities?.includes(capability) ?? false
+}
+
+/**
+ * Sections this person can use. View-only shop policy is hidden (rule 10).
+ * Warranty is owner and accountant while that retail capability is on
+ * (accountants manage policies; shop defaults stay owner-only). Readiness
+ * stays owner-only.
+ */
+export function settingsSectionVisible(
+  section: SettingsSection,
+  audience: SettingsAudience
+): boolean {
+  if (section === "readiness") return audience.role === "owner"
+  if (section === "warranty" && audience.warrantiesEnabled === false)
+    return false
+  switch (section) {
+    case "appearance":
+    case "devices":
+    case "system":
+      return true
+    case "shop":
+    case "capabilities":
+      return allows(audience, "business_configure")
+    case "team":
+      return allows(audience, "member_manage")
+    case "warranty":
+    case "locations":
+    case "documents":
+      return audience.role === "owner" || audience.role === "accountant"
+    default:
+      return false
+  }
+}
+
+/**
+ * Plain shop-name limit. Enforcement stays UTF-8 bytes: 120 English letters
+ * fit, and Arabic letters reach the limit at about 60.
+ */
+export const SHOP_NAME_LIMIT_MESSAGE =
+  "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
+
 export type EditorStage = "edit" | "review" | "success"
 export type RoleFilter = "all" | Role
 export type StatusFilter = "all" | "active" | "inactive"
@@ -124,8 +181,7 @@ export function shopNameByteLength(value: string): number {
 export function shopNameError(value: string): string | undefined {
   const trimmed = value.trim()
   if (!trimmed) return "Shop name is required."
-  if (shopNameByteLength(trimmed) > 120)
-    return "This shop name is too long. Please shorten it."
+  if (shopNameByteLength(trimmed) > 120) return SHOP_NAME_LIMIT_MESSAGE
   return undefined
 }
 

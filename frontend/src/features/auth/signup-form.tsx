@@ -18,6 +18,10 @@ import {
 } from "@/lib/account-lifecycle"
 import { ApiRequestError } from "@/lib/http"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import {
+  SHOP_NAME_LIMIT_MESSAGE,
+  shopNameByteLength,
+} from "@/features/settings/settings-model"
 
 export function SignupForm() {
   const status = useQuery({
@@ -80,8 +84,10 @@ function RegistrationForm() {
     if (!draft.name.trim()) next.name = "Enter your full name."
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim()))
       next.email = "Enter a valid email address."
-    if (!draft.business_name.trim())
-      next.business_name = "Enter your business name."
+    const businessName = draft.business_name.trim()
+    if (!businessName) next.business_name = "Enter your business name."
+    else if (shopNameByteLength(businessName) > 120)
+      next.business_name = SHOP_NAME_LIMIT_MESSAGE
     setErrors(next)
     const invalid = Object.keys(next)[0]
     if (invalid) {
@@ -184,7 +190,6 @@ function RegistrationForm() {
               label: "Business name",
               type: "text",
               autoComplete: "organization",
-              max: 160,
             },
           ] as const
         ).map((field) => (
@@ -200,7 +205,7 @@ function RegistrationForm() {
               name={field.key}
               type={field.type}
               autoComplete={field.autoComplete}
-              maxLength={field.max}
+              maxLength={"max" in field ? field.max : undefined}
               required
               disabled={pending}
               value={draft[field.key]}

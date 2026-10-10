@@ -35,13 +35,16 @@ export function LoginForm() {
       setServerError(null)
       try {
         const user = await login(value.username.trim(), value.password)
+        const setup =
+          user.role === "owner" &&
+          user.onboarding?.managed &&
+          !user.onboarding.complete
+        // Replace so browser Back from setup step 1 does not return to
+        // /login, which would send a signed-in owner through Home and back
+        // into setup.
         await navigate({
-          to:
-            user.role === "owner" &&
-            user.onboarding?.managed &&
-            !user.onboarding.complete
-              ? "/onboarding"
-              : "/",
+          to: setup ? "/onboarding" : "/",
+          replace: setup,
         })
       } catch (error) {
         if (error instanceof ApiRequestError && error.status === 401) {

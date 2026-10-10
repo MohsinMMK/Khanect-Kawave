@@ -469,9 +469,13 @@ fn validate_signup_fields(name: &str, email: &str, business: &str) -> Result<(),
         return Err(AppError::validation("name is required"));
     }
     validate_email_address(email).map_err(|_| AppError::validation("email is invalid"))?;
-    if business.trim().is_empty() || business.trim().chars().count() > 200 {
+    let business_name = business.trim();
+    if business_name.is_empty() {
         return Err(AppError::validation("business name is required"));
     }
+    // Same 120-byte shop-name rule the books use, so signup cannot accept a
+    // name the shop cannot store (Arabic names reach the limit sooner).
+    crate::domain::settings::normalize_shop_name(business_name)?;
     Ok(())
 }
 
@@ -1461,6 +1465,25 @@ mod tests {
         assert!(valid_cap_token(
             crate::email::new_capability_token().as_str()
         ));
+    }
+
+    #[test]
+    fn signup_business_name_uses_the_shop_byte_limit() {
+        assert!(validate_signup_fields("Alex Owner", "alex@example.test", "Al Noor").is_ok());
+        assert!(validate_signup_fields("Alex Owner", "alex@example.test", "  Al Noor  ").is_ok());
+        let empty = validate_signup_fields("Alex Owner", "alex@example.test", "   ").unwrap_err();
+        assert_eq!(empty.message, "business name is required");
+        assert!(validate_signup_fields("Alex Owner", "alex@example.test", &"م".repeat(60)).is_ok());
+        let arabic =
+            validate_signup_fields("Alex Owner", "alex@example.test", &"م".repeat(61)).unwrap_err();
+        assert_eq!(
+            arabic.message,
+            crate::domain::settings::shop_name_limit_message()
+        );
+        assert!(!arabic.message.contains("character"));
+        let ascii = validate_signup_fields("Alex Owner", "alex@example.test", &"a".repeat(121))
+            .unwrap_err();
+        assert_eq!(ascii.message, arabic.message);
     }
 
     #[test]

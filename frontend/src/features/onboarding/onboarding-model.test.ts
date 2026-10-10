@@ -19,11 +19,11 @@ describe("onboarding shop name", () => {
     expect(shopNameError("  ")).toBe("Shop name is required.")
     expect(shopNameError("a".repeat(120))).toBeNull()
     expect(shopNameError("a".repeat(121))).toBe(
-      "This shop name is too long. Please shorten it."
+      "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
     )
     expect(shopNameError("🙂".repeat(30))).toBeNull()
     expect(shopNameError("🙂".repeat(31))).toBe(
-      "This shop name is too long. Please shorten it."
+      "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
     )
   })
 

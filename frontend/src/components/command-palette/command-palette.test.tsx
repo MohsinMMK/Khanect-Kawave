@@ -261,11 +261,19 @@ beforeEach(() => {
   }
 })
 
-afterEach(() => {
+afterEach(async () => {
+  endKeySequence()
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur()
+  }
+  // Let a closing dialog finish its focus hand-off before the next test
+  // mounts an editor that could receive that focus.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
   vi.unstubAllGlobals()
   window.localStorage.clear()
   document.documentElement.classList.remove("light", "dark")
-  endKeySequence()
   for (const mock of Object.values(apiMock)) mock.mockClear()
 })
 
@@ -383,10 +391,12 @@ describe("opening", () => {
   it("opens on an invoice editor without focusing item search", async () => {
     await renderPalette({ path: "/invoices/new", withEditor: true })
     const editorInput = await screen.findByLabelText("Editor item search")
+    editorInput.focus()
+    expect(editorInput).toHaveFocus()
     pressKey({ key: "k", code: "KeyK", ctrlKey: true })
     const input = await screen.findByPlaceholderText(/Search commands/)
-    expect(document.activeElement).not.toBe(editorInput)
-    expect(document.activeElement).toBe(input)
+    await waitFor(() => expect(input).toHaveFocus())
+    expect(editorInput).not.toHaveFocus()
   })
 
   it("closes on Escape and restores focus to the trigger", async () => {
@@ -427,6 +437,14 @@ describe("role filtering", () => {
       screen.queryByRole("option", { name: /New accounting period/ })
     ).toBeNull()
     expect(screen.queryByRole("option", { name: /Readiness/ })).toBeNull()
+    expect(screen.queryByRole("option", { name: /Settings · Team/ })).toBeNull()
+    expect(screen.queryByRole("option", { name: /Settings · Shop/ })).toBeNull()
+    expect(
+      screen.queryByRole("option", { name: /Settings · Warranty/ })
+    ).toBeNull()
+    expect(
+      screen.getByRole("option", { name: /Settings · Appearance/ })
+    ).toBeInTheDocument()
   })
 
   it("shows owner rows to owners", async () => {

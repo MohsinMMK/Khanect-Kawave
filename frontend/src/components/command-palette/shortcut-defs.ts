@@ -1,5 +1,8 @@
 import { MONEY_ACTIONS } from "@/features/money/money-model"
-import type { SettingsSection } from "@/features/settings/settings-model"
+import {
+  settingsSectionVisible,
+  type SettingsSection,
+} from "@/features/settings/settings-model"
 import { BOOKS_ROLES, canRole } from "@/lib/roles"
 import type { RetailCapabilities, Role } from "@/lib/types"
 
@@ -115,13 +118,15 @@ export type SettingDef = {
 }
 
 /**
- * Settings sections the role can see, mirroring the Settings rail: every
- * section except Readiness (owner only) and Warranty (hidden while its
- * capability is off).
+ * Settings rows the person can use, matching the Settings rail. Team needs
+ * `member_manage`. Shop and Capabilities need `business_configure`. Warranty
+ * is owner and accountant while that retail capability is on, and Readiness
+ * stays owner-only.
  */
 export function settingDefs(
   role: Role,
-  capabilities?: RetailCapabilities
+  capabilities?: RetailCapabilities,
+  granted?: readonly string[]
 ): SettingDef[] {
   const sections: { value: SettingsSection; label: string }[] = [
     { value: "appearance", label: "Appearance" },
@@ -135,11 +140,15 @@ export function settingDefs(
     { value: "system", label: "System" },
     { value: "readiness", label: "Readiness" },
   ]
+  const warrantiesEnabled =
+    capabilities === undefined ? undefined : capabilities.warranties !== false
   return sections
-    .filter(
-      (section) =>
-        (section.value !== "readiness" || role === "owner") &&
-        (section.value !== "warranty" || capabilities?.warranties !== false)
+    .filter((section) =>
+      settingsSectionVisible(section.value, {
+        role,
+        capabilities: granted,
+        warrantiesEnabled,
+      })
     )
     .map((section) => ({
       id: `settings-${section.value}`,

@@ -140,8 +140,7 @@ export function TeamSection({
       {!canManage ? (
         <div className="flex flex-col gap-4">
           <SettingsPermissionNotice>
-            Only the owner can list or manage staff accounts. Your role can
-            still view Shop, Warranty and System settings.
+            Only the owner can list or manage staff accounts.
           </SettingsPermissionNotice>
           <AccessExplanation role={currentRole ?? "cashier"} />
         </div>
@@ -370,14 +369,19 @@ export function AccessExplanation({ role }: { role: Role }) {
       ? [
           "Can view every Settings section.",
           "Can edit Shop and Warranty policy.",
+          "Can manage Invoices & quotes settings.",
           "Can create cashier/accountant accounts and manage non-owner staff.",
           "Cannot be disabled, and another owner cannot be created here.",
         ]
-      : [
-          "Can view Shop, Warranty and System settings.",
-          "Can open Settings but cannot edit policy.",
-          "Cannot list, create or manage staff accounts.",
-        ]
+      : role === "accountant"
+        ? [
+            "Can manage invoice and quote settings, locations and warranty policies.",
+            "Cannot change shop details, warranty defaults or manage the team.",
+          ]
+        : [
+            "Can use Appearance and printer settings.",
+            "Cannot change shop settings.",
+          ]
 
   return (
     <ul className="grid gap-2 text-sm text-foreground/80">

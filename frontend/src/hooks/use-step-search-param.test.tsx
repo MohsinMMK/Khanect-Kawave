@@ -116,3 +116,135 @@ describe("useStepSearchParam", () => {
     ).toBeInTheDocument()
   })
 })
+
+function PushFlow() {
+  const { step, setStep } = useStepSearchParam(3, { pushHistory: true })
+  return (
+    <>
+      <button onClick={() => setStep(99)}>Invalid step</button>
+      <button onClick={() => setStep(0, "replace")}>Replace to shop</button>
+      <StepFlow
+        step={step}
+        onStepChange={setStep}
+        steps={[
+          { title: "Shop", description: "Shop details" },
+          { title: "Contact", description: "Contact details" },
+          { title: "Done", description: "Finish" },
+        ]}
+      >
+        <StepPanel step={0}>Shop panel</StepPanel>
+        <StepPanel step={1}>Contact panel</StepPanel>
+        <StepPanel step={2}>Done panel</StepPanel>
+      </StepFlow>
+    </>
+  )
+}
+
+function renderPushFlow(url: string) {
+  const root = createRootRoute({ component: Outlet })
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: "/onboarding",
+    validateSearch: (search: Record<string, unknown>) => search,
+    component: PushFlow,
+  })
+  const history = createMemoryHistory({ initialEntries: [url] })
+  const router = createRouter({ routeTree: root.addChildren([route]), history })
+  const view = render(<RouterProvider router={router} />)
+  return { router, history, ...view }
+}
+
+describe("useStepSearchParam pushHistory", () => {
+  it("replaces an absent step with step 1 before later changes push", async () => {
+    const user = userEvent.setup()
+    const { router, history } = renderPushFlow("/onboarding?keep=yes")
+    expect(
+      await screen.findByRole("heading", { name: "Shop" })
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({
+        step: 1,
+        keep: "yes",
+      })
+    )
+    expect(history.length).toBe(1)
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ step: 2 })
+    )
+    expect(history.length).toBe(2)
+  })
+
+  it("pushes in-range step changes so Back and Forward move between steps", async () => {
+    const user = userEvent.setup()
+    const { router, history } = renderPushFlow("/onboarding?step=1&keep=yes")
+    expect(
+      await screen.findByRole("heading", { name: "Shop" })
+    ).toBeInTheDocument()
+    expect(history.length).toBe(1)
+
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({
+        step: 2,
+        keep: "yes",
+      })
+    )
+    expect(history.length).toBe(2)
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ step: 3 })
+    )
+    expect(history.length).toBe(3)
+
+    await act(async () => {
+      history.back()
+    })
+    expect(
+      await screen.findByRole("heading", { name: "Contact" })
+    ).toBeInTheDocument()
+    await act(async () => {
+      history.forward()
+    })
+    expect(
+      await screen.findByRole("heading", { name: "Done" })
+    ).toBeInTheDocument()
+  })
+
+  it("still replaces invalid and explicit step changes", async () => {
+    const user = userEvent.setup()
+    const invalid = renderPushFlow("/onboarding?step=nope&keep=yes")
+    expect(
+      await screen.findByRole("heading", { name: "Shop" })
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(invalid.router.state.location.search).toMatchObject({
+        step: 1,
+        keep: "yes",
+      })
+    )
+    expect(invalid.history.length).toBe(1)
+    invalid.unmount()
+
+    const { router, history } = renderPushFlow("/onboarding?step=3&keep=yes")
+    expect(
+      await screen.findByRole("heading", { name: "Done" })
+    ).toBeInTheDocument()
+    expect(history.length).toBe(1)
+    await user.click(screen.getByRole("button", { name: "Invalid step" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({
+        step: 1,
+        keep: "yes",
+      })
+    )
+    expect(history.length).toBe(1)
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(history.length).toBe(2))
+    await user.click(screen.getByRole("button", { name: "Replace to shop" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ step: 1 })
+    )
+    expect(history.length).toBe(2)
+  })
+})
