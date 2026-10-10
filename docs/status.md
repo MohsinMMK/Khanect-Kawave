@@ -1,6 +1,6 @@
 # Current project status
 
-## 10 October UX simplification program (branch `ux/simplify`, unmerged)
+## 10 October UX simplification program (released 10 October as `c7709e9`; see [release status](release.md))
 
 Evidence is scoped and dated; each claim cites a commit on `ux/simplify` or the [program progress log](ux-simplification/progress.md). Physical hardware, production deployment and owner/accountant acceptance are not claimed.
 

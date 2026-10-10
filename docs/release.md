@@ -20,6 +20,50 @@ retain exact-SHA release artifacts; version tags must reference main history.
 PR feedback uses conservative routing; PR and merge-group events exclude optimized packaging. Release
 artifacts require the separate release job to succeed; verification is not deployment.
 
+## 10 October UX simplification release
+
+The current deployed application source is
+`c7709e999386da8dacba5fcc92fd0417c864a787` (`main`, fast-forwarded from
+`ux/simplify`), built by successful [GitHub run
+38068316066](https://github.com/MohsinMMK/khanect-kawave/actions/runs/38068316066)
+(plan, security, python, backend, frontend, four integration shards, verify and
+release all passed). The first run on `929826f` (38067648974) stopped before
+packaging because a new live test was missing from the integration shard
+manifest; `c7709e9` adds it. Production selects
+`/opt/khanect-kawave/releases/20261010-main-c7709e9`; the previous
+`20261009-main-f205f6b` release remains installed. The release delivers the UX
+simplification program (setup wizard and Home checklist, inline Settings, simpler
+Sell with held sales, guided till, command palette, plain wording), the Phase 7
+review fixes D1–D20, and cashier till attribution (owner decision FU-11 option 1).
+See [the program handoff](ux-simplification/handoff.md).
+
+The downloaded artifact SHA-256 was
+`511d9bcc0ca12325057d824308a545a83ee9e6b30e09b29fcbe1a4bd823ad8e9`; all 238
+packaged file hashes passed with no extra files, locally and again on the VPS
+before installation. The running unprivileged `kawave` API executable matches
+manifest SHA-256
+`d40ce1a160aa17f769e4b0f88c1217f1f8b3e60f76cab0da035c28c8c088929a`. API startup
+applied business migration 0082 `pos_held_carts` (ledger 70 rows through 81 → 71
+rows through 82; control ledger unchanged at six rows) and added one empty table.
+No environment-variable names were added and registration/email settings were not
+changed. Health, HTTP→HTTPS redirect (308), 401 for unauthenticated Sell and
+held-sale routes, the login page and the new frontend bundle
+(`assets/index-CPg9siPk.js`, present in the artifact) passed. All 13 containers
+kept their IDs; Caddy, the API and the backup timer stayed active.
+
+Pre-release backup `20261010T165304Z` restored all 123 tables and post-release
+backup `20261010T165357Z` restored all 124 tables into owned temporary databases
+with matching per-table row counts; no temporary database remains. Rollback
+requires restoring the pre-release backup together with the previous release,
+because the migrations are forward-only. Local verification:
+`KHANECT_DOCUMENT_RENDERER_EXECUTABLE=… ./scripts/verify-local.sh full` passed on
+`929826f` (backend 344 unit + 277 Docker integration, frontend 187 files / 1759 tests
++ Sell 96, build, both audits, python 32), and the pre-push normal checks passed on
+`c7709e9`. The production login page rendered in headless Chrome with this release's copy
+("New owners finish a short setup after signing in."). Authenticated production
+workflows were not exercised (production has no shop data or accounts created by
+this release).
+
 ## 9 October invoice and quote redesign release
 
 The current deployed application source is
