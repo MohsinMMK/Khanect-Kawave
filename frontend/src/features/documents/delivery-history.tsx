@@ -143,9 +143,9 @@ function DeliveryRecord({
           <DialogHeader>
             <DialogTitle>Retry this delivery</DialogTitle>
             <DialogDescription>
-              The server rechecks current authority, state, limits and the
-              original recipient. This does not change the document or create a
-              new recipient.
+              Current authority, state, limits and the original recipient are
+              rechecked. This does not change the document or create a new
+              recipient.
             </DialogDescription>
           </DialogHeader>
           {command.error ? (

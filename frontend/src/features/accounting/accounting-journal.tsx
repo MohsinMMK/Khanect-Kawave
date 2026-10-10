@@ -345,7 +345,7 @@ export function JournalPanel({
           <h2 className="font-heading text-lg font-semibold">Journal posted</h2>
           <p className="text-sm text-muted-foreground">
             The ledger now uses journal <bdi dir="ltr">{postedJournalId}</bdi>{" "}
-            as server truth.
+            as the posted record.
           </p>
         </header>
         <Button

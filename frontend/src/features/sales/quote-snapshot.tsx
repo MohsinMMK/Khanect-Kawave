@@ -70,7 +70,7 @@ export function QuoteSnapshotView({
       <div className="min-w-0 overflow-x-auto">
         <table className="w-full text-sm">
           <caption className="sr-only">
-            Frozen quotation lines and server totals
+            Frozen quotation lines and totals
           </caption>
           <thead>
             <tr>

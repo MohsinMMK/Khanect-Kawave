@@ -60,17 +60,12 @@ export function ErrorAlert({
   )
 }
 
-export function PermissionAlert({
-  action = "this action",
-}: {
-  action?: string
-}) {
+export function PermissionAlert({ action = "do this" }: { action?: string }) {
   return (
     <Alert>
       <AlertTitle>Not permitted</AlertTitle>
       <AlertDescription>
-        Server role cannot {action}. Owner or accountant required for books
-        writes and reports.
+        Your role can&apos;t {action}. Ask the owner or an accountant.
       </AlertDescription>
     </Alert>
   )

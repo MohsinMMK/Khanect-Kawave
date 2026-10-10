@@ -28,7 +28,7 @@ function LoginPage() {
   return (
     <AuthLayout
       title="Welcome back"
-      description="Sign in to your workspace. New owners complete saved business settings before starting work."
+      description="Sign in to your workspace. New owners finish a short setup after signing in."
       navigation={
         <Button
           role="link"

@@ -95,7 +95,7 @@ export function useTransactionDate(
         "Configured promotions require today’s transaction date in this historical slice."
   }
   if (observed && !observed.historical_posting_enabled)
-    eligibilityError = "Historical posting is not enabled on this server."
+    eligibilityError = "Historical posting is not enabled for this shop."
   if (
     observed &&
     workflow &&
@@ -166,7 +166,7 @@ export function useTransactionDate(
     canPost: !workflow || retry || state.valid,
     error: readiness.error || periods.error,
     isPending: Boolean(workflow) && (readiness.isPending || periods.isPending),
-    reviewDate: draft.date || "Today in Qatar at posting (server default)",
+    reviewDate: draft.date || "Today in Qatar when posted",
     dirty: Boolean(draft.date || draft.reason),
   }
 }

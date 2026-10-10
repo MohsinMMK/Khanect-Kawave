@@ -523,8 +523,8 @@ export function AdjustmentsWorkspace({
                   <Alert>
                     <AlertTitle>Posting is permanent</AlertTitle>
                     <AlertDescription>
-                      The server checks availability and the open period, then
-                      records stock and accounting together. Final value is
+                      Availability and the open period are checked, then stock
+                      and accounting are recorded together. Final value is
                       confirmed after posting. There is no undo.
                     </AlertDescription>
                   </Alert>

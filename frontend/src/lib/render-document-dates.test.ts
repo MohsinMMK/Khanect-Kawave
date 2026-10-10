@@ -31,7 +31,7 @@ describe("immutable document transaction-date presentation v1", () => {
         },
         posted_at: recorded,
       }).transactionDateNote
-    ).toBe("Server Qatar business date at posting.")
+    ).toBe("Qatar business date chosen when posted.")
   })
   it.each([
     { snapshot_version: 1, issued_at: recorded },

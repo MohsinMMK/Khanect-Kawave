@@ -170,7 +170,9 @@ describe("MoneyForm allocation", () => {
       await user.click(screen.getByRole("button", { name: "Continue" }))
       await user.type(screen.getByLabelText("Bank transfer QAR"), "25")
       await user.click(screen.getByRole("button", { name: "Continue" }))
-      const review = screen.getByRole("region", { name: "Review before post" })
+      const review = screen.getByRole("region", {
+        name: "Check before posting",
+      })
       expect(within(review).getByText("Period")).toBeInTheDocument()
       expect(within(review).getByText("January 2026-01-01")).toBeInTheDocument()
       openPeriods = [
@@ -220,12 +222,17 @@ describe("MoneyForm allocation", () => {
       await user.click(screen.getByRole("button", { name: "Continue" }))
       await user.click(screen.getByRole("button", { name: "Continue" }))
       expect(
-        screen.getByRole("region", { name: "Review before post" })
+        screen.getByRole("region", { name: "Check before posting" })
       ).toHaveTextContent(
         changePeriod ? "Replacement January 2026-01-01" : "January 2026-01-01"
       )
       await user.click(screen.getByRole("button", { name: "Post receipt" }))
       await screen.findByText("Posted CR-1")
+      expect(
+        screen.getByText(
+          "The posted document sets balances and allocations. The draft is cleared."
+        )
+      ).toBeInTheDocument()
       expect(commands).toEqual([
         {
           idempotency_key: expect.any(String),

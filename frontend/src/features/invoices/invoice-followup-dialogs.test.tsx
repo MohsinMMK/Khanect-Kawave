@@ -155,6 +155,10 @@ describe("SendReminderDialog", () => {
     })
     const recipient = within(dialog).getByLabelText("Recipient email")
     await waitFor(() => expect(recipient).toHaveValue("maya@shop.test"))
+    expect(
+      within(dialog).getByText(/The amount and due date are frozen/)
+    ).toBeVisible()
+    expect(within(dialog).queryByText(/server freezes/)).not.toBeInTheDocument()
     await user.type(
       within(dialog).getByLabelText("Message (optional)"),
       "  Thank you!  "

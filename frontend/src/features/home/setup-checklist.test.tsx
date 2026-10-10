@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -138,6 +138,23 @@ const openSteps = [
 ]
 
 describe("SetupChecklist", () => {
+  it("titles the card with a real heading at the section level", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json(readiness(openSteps)))
+    )
+    renderChecklist()
+    const region = await screen.findByRole("region", {
+      name: "Get ready to sell",
+    })
+    expect(
+      within(region).getByRole("heading", {
+        name: "Get ready to sell",
+        level: 2,
+      })
+    ).toBeInTheDocument()
+  })
+
   it("shows a skeleton while loading and hides the card when the three facts are observed", async () => {
     let resolve: (value: Response) => void = () => undefined
     vi.stubGlobal(

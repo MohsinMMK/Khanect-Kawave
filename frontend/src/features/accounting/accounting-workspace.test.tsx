@@ -769,7 +769,7 @@ describe("Manual journal retained command recovery", () => {
     const user = userEvent.setup()
     const { queryClient } = renderAccounting()
     await prepareJournal(user)
-    const review = screen.getByRole("region", { name: "Review before post" })
+    const review = screen.getByRole("region", { name: "Check before posting" })
     expect(within(review).getByText("January")).toBeVisible()
     expect(within(review).getAllByText("Operating expense")).toHaveLength(2)
     for (const code of within(review).getAllByText("6100")) {
@@ -824,6 +824,8 @@ describe("Manual journal retained command recovery", () => {
       ledger.gates[1].resolve(json(postedJournal(ledger.posts[1].body)))
     )
     expect(await screen.findByText("Journal posted")).toBeVisible()
+    expect(screen.getByText(/as the posted record/)).toBeVisible()
+    expect(screen.queryByText(/server truth/)).not.toBeInTheDocument()
   })
 
   it.each(["removed", "failed"] as const)(
@@ -847,7 +849,9 @@ describe("Manual journal retained command recovery", () => {
           }
         }
       })
-      const review = screen.getByRole("region", { name: "Review before post" })
+      const review = screen.getByRole("region", {
+        name: "Check before posting",
+      })
       await waitFor(() => {
         expect(within(review).queryByText("January")).not.toBeInTheDocument()
         expect(

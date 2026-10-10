@@ -7,6 +7,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vite-plus/test"
 
 import { GettingStartedGuide } from "./getting-started-guide"
@@ -75,5 +76,24 @@ describe("Getting started", () => {
       screen.queryByRole("link", { name: "Get ready to sell" })
     ).not.toBeInTheDocument()
     accountant.unmount()
+  })
+
+  it("names held sales and tills in plain words", async () => {
+    const user = userEvent.setup()
+    renderGuide("owner")
+    await user.click(
+      await screen.findByRole("button", { name: /Serve a customer/ })
+    )
+    expect(
+      await screen.findByText(/held sale before fulfillment/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/held cart/)).not.toBeInTheDocument()
+    await user.click(
+      await screen.findByRole("button", { name: /Manage money and stock/ })
+    )
+    expect(
+      await screen.findByText(/contains till and settlement workflows/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/cash-session/)).not.toBeInTheDocument()
   })
 })

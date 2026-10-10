@@ -9,12 +9,5 @@ export function StatusBadge({ value }: { value: string }) {
       : value === "return_hold" || value === "sold" || value === "closed"
         ? "outline"
         : "secondary"
-  return (
-    <Badge variant={variant}>
-      {label}
-      {label !== value ? (
-        <span className="sr-only">{` (${value})`}</span>
-      ) : null}
-    </Badge>
-  )
+  return <Badge variant={variant}>{label}</Badge>
 }

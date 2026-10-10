@@ -39,7 +39,7 @@ function renderLayout(description: string) {
 describe("AuthLayout", () => {
   it("shows the page description under the heading", async () => {
     const description =
-      "Sign in to your workspace. New owners complete saved business settings before starting work."
+      "Sign in to your workspace. New owners finish a short setup after signing in."
     renderLayout(description)
     expect(
       await screen.findByRole("heading", { name: "Welcome back" })
@@ -49,5 +49,16 @@ describe("AuthLayout", () => {
     expect(
       screen.queryByRole("button", { name: "About account access" })
     ).not.toBeInTheDocument()
+  })
+
+  it("keeps the decorative aside text out of the heading order", async () => {
+    renderLayout("Description")
+    expect(
+      await screen.findByRole("heading", { name: "Welcome back" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: /Your business/ })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText(/Your business\./)).toBeInTheDocument()
   })
 })

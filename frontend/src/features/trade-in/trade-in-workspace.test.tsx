@@ -265,6 +265,12 @@ describe("TradeInWorkspace", () => {
     await chooseOutgoingDevice(user)
     await completePayments(user)
     await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(screen.getByText(/Posting is confirmed before/)).toBeVisible()
+    expect(
+      screen.getByText(/until the posted result is confirmed/)
+    ).toBeVisible()
+    expect(screen.queryByText(/Server confirmation/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/server confirms/)).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Post trade-in" }))
 
     await waitFor(() => expect(fixture.getPosts()).toBe(1))

@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser, DocumentView } from "@/lib/types"
+import { DocumentDeliveryPanel } from "./document-delivery-panel"
 import { DocumentPage } from "./document-page"
 
 vi.mock("@/lib/auth", () => ({
@@ -107,5 +108,31 @@ describe("DocumentPage plain words", () => {
     expect(sheet).toHaveTextContent("What posting does")
     expect(sheet).not.toHaveTextContent("Server truth")
     expect(sheet).not.toHaveTextContent("Idempotency")
+  })
+})
+
+describe("DocumentDeliveryPanel plain words", () => {
+  it("describes a missing saved copy without technical wording", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json([]))
+    )
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DocumentDeliveryPanel
+          document={purchase}
+          canExport
+          canSend
+          onReload={async () => purchase}
+        />
+      </QueryClientProvider>
+    )
+    expect(
+      await screen.findByText(/The saved copy is unavailable/)
+    ).toBeVisible()
+    expect(screen.queryByText(/server snapshot/)).not.toBeInTheDocument()
   })
 })
