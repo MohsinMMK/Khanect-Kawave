@@ -548,7 +548,7 @@ async fn load_view_tx(
     actor: HeldCartActor<'_>,
     id: &str,
 ) -> Result<PosHeldCartView, AppError> {
-    optional_id(Some(id), "id", MAX_ID_CHARS)?;
+    optional_id(Some(id), "held_sale_id", MAX_ID_CHARS)?;
     let row = sqlx::query(VIEW_SELECT)
         .bind(id)
         .bind(actor.scope_filter())
@@ -649,7 +649,7 @@ pub async fn get_pos_held_cart(
     actor: HeldCartActor<'_>,
     id: &str,
 ) -> Result<PosHeldCartView, AppError> {
-    optional_id(Some(id), "id", MAX_ID_CHARS)?;
+    optional_id(Some(id), "held_sale_id", MAX_ID_CHARS)?;
     let row = sqlx::query(VIEW_SELECT)
         .bind(id)
         .bind(actor.scope_filter())
@@ -667,7 +667,7 @@ async fn lock_open_held_cart_tx(
     id: &str,
     expected_version: i32,
 ) -> Result<(), AppError> {
-    optional_id(Some(id), "id", MAX_ID_CHARS)?;
+    optional_id(Some(id), "held_sale_id", MAX_ID_CHARS)?;
     let row = sqlx::query(
         "SELECT status, version FROM pos_held_carts
          WHERE id = $1 AND ($2::text IS NULL OR created_by_user_id = $2)
@@ -739,7 +739,7 @@ pub async fn discard_pos_held_cart(
         ));
     }
     let mut tx = pool.begin().await?;
-    optional_id(Some(id), "id", MAX_ID_CHARS)?;
+    optional_id(Some(id), "held_sale_id", MAX_ID_CHARS)?;
     let row = sqlx::query(
         "SELECT status, version FROM pos_held_carts
          WHERE id = $1 AND ($2::text IS NULL OR created_by_user_id = $2)
@@ -1310,6 +1310,22 @@ mod tests {
                 .unwrap_err()
                 .code,
             "pos_held_cart_link_invalid"
+        );
+    }
+
+    #[test]
+    fn invalid_identifier_messages_name_the_held_sale_and_request() {
+        assert_eq!(
+            optional_id(Some(" "), "held_sale_id", MAX_ID_CHARS)
+                .unwrap_err()
+                .message,
+            "The held sale is not valid. Reload and try again."
+        );
+        assert_eq!(
+            optional_id(Some(" "), "idempotency_key", 80)
+                .unwrap_err()
+                .message,
+            "The request is not valid. Reload and try again."
         );
     }
 }
