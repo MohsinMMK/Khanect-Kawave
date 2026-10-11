@@ -98,6 +98,10 @@ pub async fn reverse_document(
     for party in journal_parties {
         lock_subledger_party(&mut tx, &party).await?;
     }
+    // Period before `card_clearing` and the till, the order sales, payments and
+    // returns use (party, period, card clearing, till). The period is still checked
+    // when the reversal posts.
+    super::period::lock_period_row(&mut tx, &request.period_id).await?;
     let has_terminal_settlement: bool = sqlx::query_scalar(
         "SELECT EXISTS(
             SELECT 1 FROM recorded_settlements

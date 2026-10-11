@@ -222,6 +222,24 @@ pub async fn reopen_period(pool: &PgPool, actor_id: &str, id: &str) -> Result<Pe
     get_period(pool, id).await
 }
 
+/// Takes the period row lock without checking the period, so a posting can lock it
+/// before any till (`cash_sessions` row) or the `card_clearing` key while its own
+/// checks keep their usual order. Lock order for money postings: period, then
+/// `card_clearing`, then till. `lock_open_period` (directly or through
+/// `post_ledger`) still validates the same period later; locking the same row
+/// again in one transaction does not wait. An unknown id locks nothing and fails
+/// later exactly as before.
+pub async fn lock_period_row(
+    tx: &mut Transaction<'_, Postgres>,
+    period_id: &str,
+) -> Result<(), AppError> {
+    sqlx::query("SELECT 1 FROM accounting_periods WHERE id = $1 FOR UPDATE")
+        .bind(period_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 pub async fn lock_open_period(
     tx: &mut Transaction<'_, Postgres>,
     period_id: &str,
