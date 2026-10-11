@@ -11,6 +11,7 @@ pub mod catalog_units;
 pub mod commerce;
 pub mod cost;
 pub mod credit;
+pub mod csv;
 pub mod daily_money;
 pub mod devices;
 pub mod document_activity;

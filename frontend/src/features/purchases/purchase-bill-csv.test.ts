@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import type { DocumentView, Party } from "@/lib/types"
+import type { DocumentListRow, DocumentView, Party } from "@/lib/types"
 import { buildPurchaseBillsCsv } from "./purchase-bill-csv"
 
 describe("buildPurchaseBillsCsv", () => {
@@ -79,5 +79,23 @@ describe("buildPurchaseBillsCsv", () => {
     expect(csv).toContain("'222222222222222")
     expect(csv).toContain("'=unsafe")
     expect(csv).toContain('"\'-900.00"')
+  })
+
+  it("neutralizes values that start with a tab or carriage return", () => {
+    const documents = [
+      {
+        id: "p-1",
+        doc_type: "purchase",
+        doc_number: "\t=cmd",
+        party_name: "\rlead",
+        posted_at: "2026-09-12T08:42:00Z",
+        item_count: 1,
+        total: "10.00",
+      },
+    ] as unknown as DocumentListRow[]
+    const csv = buildPurchaseBillsCsv(documents, [], () => "12 Sept 2026")
+
+    expect(csv).toContain('"\'\t=cmd"')
+    expect(csv).toContain('"\'\rlead"')
   })
 })

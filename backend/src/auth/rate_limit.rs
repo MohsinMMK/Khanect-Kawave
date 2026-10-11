@@ -6,6 +6,12 @@ use sqlx::PgPool;
 use crate::config::{LOGIN_MAX_FAILURES, LOGIN_WINDOW_SECS};
 use crate::error::AppError;
 
+/// Public invoice/quote and setup/reset redemption routes: requests allowed
+/// per client IP per window. A page load makes a few requests (view, logo,
+/// PDF), so this only stops floods, not ordinary use.
+pub const PUBLIC_ROUTE_MAX_REQUESTS: i32 = 120;
+pub const PUBLIC_ROUTE_WINDOW_SECS: i64 = 60;
+
 pub fn throttle_key(ip: Option<IpAddr>, username: &str) -> String {
     let ip = ip
         .map(|addr| addr.to_string())
@@ -13,49 +19,106 @@ pub fn throttle_key(ip: Option<IpAddr>, username: &str) -> String {
     format!("{ip}\n{}", username.to_ascii_lowercase())
 }
 
-pub async fn check_login_allowed(pool: &PgPool, key: &str) -> Result<(), AppError> {
-    let blocked: Option<Option<chrono::DateTime<Utc>>> =
-        sqlx::query_scalar("SELECT blocked_until FROM login_throttle WHERE throttle_key = $1")
-            .bind(key)
-            .fetch_optional(pool)
-            .await?;
-    if let Some(Some(until)) = blocked
-        && until > Utc::now()
-    {
-        return Err(AppError::rate_limited());
-    }
-    Ok(())
-}
-
-pub async fn record_login_failure(pool: &PgPool, key: &str) -> Result<(), AppError> {
+/// Atomically count one attempt for `key` and report whether it may proceed.
+///
+/// One `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` both increments and
+/// decides, so a parallel burst cannot read the same count (the old
+/// check-then-record flow let every request in a burst through). The
+/// `max_attempts`-th attempt in a window is refused and blocks the key for
+/// `block_secs`; while blocked the row is left untouched. A finished window or
+/// an expired block starts a fresh count.
+async fn reserve_attempt(
+    pool: &PgPool,
+    key: &str,
+    max_attempts: i32,
+    window_secs: i64,
+    block_secs: i64,
+) -> Result<bool, AppError> {
     let now = Utc::now();
-    let window = Duration::seconds(LOGIN_WINDOW_SECS);
-    sqlx::query(
-        "INSERT INTO login_throttle (throttle_key, failure_count, window_started_at, blocked_until)
+    let allowed: bool = sqlx::query_scalar(
+        "INSERT INTO login_throttle AS t (throttle_key, failure_count, window_started_at, blocked_until)
          VALUES ($1, 1, $2, NULL)
          ON CONFLICT (throttle_key) DO UPDATE SET
             failure_count = CASE
-                WHEN login_throttle.window_started_at < $3 THEN 1
-                ELSE login_throttle.failure_count + 1
+                WHEN t.blocked_until > $2 THEN t.failure_count
+                WHEN t.blocked_until IS NOT NULL OR t.window_started_at < $3 THEN 1
+                ELSE t.failure_count + 1
             END,
             window_started_at = CASE
-                WHEN login_throttle.window_started_at < $3 THEN $2
-                ELSE login_throttle.window_started_at
+                WHEN t.blocked_until > $2 THEN t.window_started_at
+                WHEN t.blocked_until IS NOT NULL OR t.window_started_at < $3 THEN $2
+                ELSE t.window_started_at
             END,
             blocked_until = CASE
-                WHEN login_throttle.window_started_at < $3 THEN NULL
-                WHEN login_throttle.failure_count + 1 >= $4 THEN $5
-                ELSE login_throttle.blocked_until
-            END",
+                WHEN t.blocked_until > $2 THEN t.blocked_until
+                WHEN t.blocked_until IS NOT NULL OR t.window_started_at < $3 THEN NULL
+                WHEN t.failure_count + 1 >= $4 THEN $5
+                ELSE NULL
+            END
+         RETURNING t.blocked_until IS NULL",
     )
     .bind(key)
     .bind(now)
-    .bind(now - window)
-    .bind(LOGIN_MAX_FAILURES)
-    .bind(now + window)
-    .execute(pool)
+    .bind(now - Duration::seconds(window_secs))
+    .bind(max_attempts)
+    .bind(now + Duration::seconds(block_secs))
+    .fetch_one(pool)
     .await?;
-    check_login_allowed(pool, key).await
+    Ok(allowed)
+}
+
+/// Reserve one login attempt before any password work. Refused attempts
+/// return the generic `rate_limited` error without verifying the password.
+/// A successful login clears the key (`clear_login_failures`).
+pub async fn reserve_login_attempt(pool: &PgPool, key: &str) -> Result<(), AppError> {
+    if reserve_attempt(
+        pool,
+        key,
+        LOGIN_MAX_FAILURES,
+        LOGIN_WINDOW_SECS,
+        LOGIN_WINDOW_SECS,
+    )
+    .await?
+    {
+        Ok(())
+    } else {
+        Err(AppError::rate_limited())
+    }
+}
+
+/// Small per-IP flood guard for unauthenticated bearer routes. Shares the
+/// throttle table with login under a distinct key prefix; `pool` must be the
+/// control pool so every business shares one bucket per address.
+pub async fn check_public_route_rate(pool: &PgPool, ip: Option<IpAddr>) -> Result<(), AppError> {
+    let ip = ip
+        .map(|addr| addr.to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    if reserve_attempt(
+        pool,
+        &format!("public-route\n{ip}"),
+        PUBLIC_ROUTE_MAX_REQUESTS,
+        PUBLIC_ROUTE_WINDOW_SECS,
+        PUBLIC_ROUTE_WINDOW_SECS,
+    )
+    .await?
+    {
+        Ok(())
+    } else {
+        Err(AppError::new(
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "too many requests, try again in a minute",
+        ))
+    }
+}
+
+/// Handler convenience: throttle one public request by client IP using the
+/// control pool (all businesses share one bucket per address).
+pub async fn throttle_public_route(
+    state: &crate::AppState,
+    ip: Option<IpAddr>,
+) -> Result<(), AppError> {
+    check_public_route_rate(crate::db::require_pool(&state.control)?, ip).await
 }
 
 pub async fn clear_login_failures(pool: &PgPool, key: &str) -> Result<(), AppError> {

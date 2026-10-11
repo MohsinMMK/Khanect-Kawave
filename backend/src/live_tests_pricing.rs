@@ -370,6 +370,32 @@ async fn saved_pricing_is_resolved_enforced_and_snapshotted() {
         serde_json::Value::Null
     );
 
+    // The POS bootstrap redacts credit limits for cashiers like /api/parties,
+    // while owners still receive them.
+    for (session, redacted) in [(&cashier, true), (&owner, false)] {
+        let bootstrap =
+            json_body(get_authed(router.clone(), "/api/pos/bootstrap", session).await).await;
+        let party = bootstrap["parties"]
+            .as_array()
+            .expect("bootstrap parties")
+            .iter()
+            .find(|party| party["id"] == customer_id)
+            .expect("bootstrap customer");
+        if redacted {
+            assert_eq!(
+                party["effective_customer_credit_limit"],
+                serde_json::Value::Null
+            );
+            assert_eq!(
+                party["customer_group_credit_limit"],
+                serde_json::Value::Null
+            );
+            assert_eq!(party["customer_credit_limit"], serde_json::Value::Null);
+        } else {
+            assert_eq!(party["effective_customer_credit_limit"], "500.00");
+        }
+    }
+
     let cashier_role_removal = send(
         router.clone(),
         json_request(

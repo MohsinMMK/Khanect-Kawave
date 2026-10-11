@@ -293,20 +293,29 @@ pub fn render_document_sha256(document: &RenderDocument) -> Result<String, AppEr
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 
+/// Existing deposit/advance allocations and adjustment sources use multiple
+/// prefixes for one document type. One type gets one canonical series; keep
+/// those flows compatible rather than treating an alias as a change.
+///
+/// The series row is created once per `doc_type` and the number UPDATE matches
+/// `doc_type AND prefix`, so renaming a prefix here or at a call site would
+/// make every later post of that type fail on an existing database. The
+/// `numbering_pairs` test pins every pair.
+fn series_prefix<'a>(doc_type: &str, prefix: &'a str) -> &'a str {
+    match doc_type {
+        "customer_receipt" => "CR",
+        "supplier_payment" => "SP",
+        "inventory_adjustment" => "IA",
+        _ => prefix,
+    }
+}
+
 pub async fn allocate_document_number(
     tx: &mut Transaction<'_, Postgres>,
     doc_type: &str,
     prefix: &str,
 ) -> Result<String, AppError> {
-    // Existing deposit/advance allocations and adjustment sources use multiple
-    // prefixes for one document type. One type gets one canonical series;
-    // keep those flows compatible rather than treating an alias as a change.
-    let prefix = match doc_type {
-        "customer_receipt" => "CR",
-        "supplier_payment" => "SP",
-        "inventory_adjustment" => "IA",
-        _ => prefix,
-    };
+    let prefix = series_prefix(doc_type, prefix);
     sqlx::query(
         "INSERT INTO document_number_series (doc_type, prefix, last_value)
          VALUES ($1,$2,0) ON CONFLICT (doc_type) DO NOTHING",
@@ -478,3 +487,102 @@ pub async fn load_render_document(
 #[cfg(test)]
 #[path = "document_snapshot_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod numbering_pairs {
+    use super::series_prefix;
+
+    /// Every `(doc_type, call-site prefix)` pair that reaches
+    /// `allocate_document_number`, with the series prefix it resolves to.
+    const PAIRS: &[(&str, &str, &str)] = &[
+        ("sale", "SI", "SI"),
+        ("sale_return", "SR", "SR"),
+        ("purchase_return", "PR", "PR"),
+        ("supplier_purchase", "PO", "PO"),
+        ("customer_purchase", "BP", "BP"),
+        ("opening_balance", "OB", "OB"),
+        ("trade_in_offset", "TO", "TO"),
+        ("customer_receipt", "CR", "CR"),
+        ("customer_receipt", "CDA", "CR"),
+        ("supplier_payment", "SP", "SP"),
+        ("supplier_payment", "SAA", "SP"),
+        ("customer_deposit", "CD", "CD"),
+        ("supplier_advance", "SA", "SA"),
+        ("customer_deposit_refund", "CDR", "CDR"),
+        ("supplier_advance_refund", "SAR", "SAR"),
+        ("cash_expense", "EX", "EX"),
+        ("cash_movement", "CM", "CM"),
+        ("cash_variance", "CV", "CV"),
+        ("card_settlement", "CS", "CS"),
+        ("sale_credit_note", "CN", "CN"),
+        ("reversal", "RV", "RV"),
+        ("accountant_journal", "AJ", "AJ"),
+        ("warranty_claim", "WC", "WC"),
+        ("inventory_adjustment", "ADJ", "IA"),
+        ("inventory_adjustment", "STK", "IA"),
+        ("inventory_adjustment", "TRL", "IA"),
+        ("inventory_adjustment", "WO", "IA"),
+        ("inventory_adjustment", "ST", "IA"),
+    ];
+
+    #[test]
+    fn every_doc_type_prefix_pair_resolves_to_its_pinned_series() {
+        for (doc_type, prefix, series) in PAIRS {
+            assert_eq!(
+                series_prefix(doc_type, prefix),
+                *series,
+                "{doc_type}/{prefix}"
+            );
+        }
+        // One series prefix per doc type: a second one would hard-fail the
+        // `doc_type AND prefix` UPDATE on an existing database.
+        let mut by_type = std::collections::BTreeMap::new();
+        for (doc_type, _, series) in PAIRS {
+            assert_eq!(
+                *by_type.entry(*doc_type).or_insert(*series),
+                *series,
+                "{doc_type} has two series prefixes"
+            );
+        }
+    }
+
+    /// Source scan: every literal `doc_type: "x"` immediately followed by
+    /// `number_prefix: "Y"` in the posting modules must be in `PAIRS`, so a
+    /// renamed or newly added literal fails here instead of in production.
+    #[test]
+    fn literal_posting_pairs_are_all_pinned() {
+        let sources = [
+            include_str!("card.rs"),
+            include_str!("cash.rs"),
+            include_str!("devices.rs"),
+            include_str!("opening.rs"),
+            include_str!("payment_credits.rs"),
+            include_str!("payments.rs"),
+            include_str!("returns.rs"),
+            include_str!("reversal.rs"),
+            include_str!("sale.rs"),
+            include_str!("trade_in.rs"),
+            include_str!("transfers.rs"),
+        ];
+        let mut found = 0;
+        for source in sources {
+            let lines: Vec<&str> = source.lines().map(str::trim).collect();
+            for window in lines.windows(2) {
+                let (Some(doc_type), Some(prefix)) = (
+                    window[0].strip_prefix("doc_type: \""),
+                    window[1].strip_prefix("number_prefix: \""),
+                ) else {
+                    continue;
+                };
+                let doc_type = doc_type.split('"').next().expect("doc type");
+                let prefix = prefix.split('"').next().expect("prefix");
+                found += 1;
+                assert!(
+                    PAIRS.iter().any(|(t, p, _)| *t == doc_type && *p == prefix),
+                    "unpinned numbering pair {doc_type}/{prefix}"
+                );
+            }
+        }
+        assert!(found >= 12, "source scan found only {found} literal pairs");
+    }
+}

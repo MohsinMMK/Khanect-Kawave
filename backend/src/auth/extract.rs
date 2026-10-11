@@ -183,19 +183,46 @@ pub fn require_csrf(
 
 pub struct ClientIp(pub Option<IpAddr>);
 
+/// Client address for pre-auth throttles. The TCP peer by default. Only when
+/// the operator opted in (`trust_loopback_proxy`) AND the peer is loopback is
+/// the right-most `X-Forwarded-For` entry used: that entry is the address the
+/// local reverse proxy itself observed, so a client cannot choose it. An
+/// absent or unparseable header falls back to the peer.
+pub fn resolve_client_ip(
+    peer: Option<IpAddr>,
+    headers: &axum::http::HeaderMap,
+    trust_loopback_proxy: bool,
+) -> Option<IpAddr> {
+    let peer_ip = peer?;
+    if !trust_loopback_proxy || !peer_ip.is_loopback() {
+        return Some(peer_ip);
+    }
+    let forwarded = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.rsplit(',').next())
+        .and_then(|entry| entry.trim().parse::<IpAddr>().ok());
+    Some(forwarded.unwrap_or(peer_ip))
+}
+
 impl FromRequestParts<AppState> for ClientIp {
     type Rejection = Infallible;
 
     async fn from_request_parts(
         parts: &mut Parts,
-        _state: &AppState,
+        state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        Ok(ClientIp(
-            parts
-                .extensions
-                .get::<ConnectInfo<SocketAddr>>()
-                .map(|info| info.0.ip()),
-        ))
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|info| info.0.ip());
+        Ok(ClientIp(resolve_client_ip(
+            peer,
+            &parts.headers,
+            state.trust_loopback_proxy,
+        )))
     }
 }
 
@@ -299,4 +326,75 @@ async fn load_managed_user(state: &AppState, jar: &CookieJar) -> Result<AuthUser
         business_id: Some(managed_business),
         tenant: crate::tenancy::TenantSelection::Managed(Box::new(context)),
     })
+}
+
+#[cfg(test)]
+mod client_ip_tests {
+    use super::resolve_client_ip;
+    use axum::http::{HeaderMap, HeaderValue};
+    use std::net::IpAddr;
+
+    fn ip(raw: &str) -> IpAddr {
+        raw.parse().expect("ip")
+    }
+
+    fn forwarded(values: &[&str]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for value in values {
+            headers.append(
+                "x-forwarded-for",
+                HeaderValue::from_str(value).expect("header"),
+            );
+        }
+        headers
+    }
+
+    #[test]
+    fn default_off_ignores_forwarded_for() {
+        let headers = forwarded(&["203.0.113.9"]);
+        assert_eq!(
+            resolve_client_ip(Some(ip("127.0.0.1")), &headers, false),
+            Some(ip("127.0.0.1"))
+        );
+    }
+
+    #[test]
+    fn trusted_loopback_uses_rightmost_entry() {
+        let headers = forwarded(&["198.51.100.1, 203.0.113.9"]);
+        assert_eq!(
+            resolve_client_ip(Some(ip("127.0.0.1")), &headers, true),
+            Some(ip("203.0.113.9"))
+        );
+        let split = forwarded(&["198.51.100.1", "2001:db8::7"]);
+        assert_eq!(
+            resolve_client_ip(Some(ip("::1")), &split, true),
+            Some(ip("2001:db8::7"))
+        );
+    }
+
+    #[test]
+    fn non_loopback_peer_is_never_trusted() {
+        let headers = forwarded(&["203.0.113.9"]);
+        assert_eq!(
+            resolve_client_ip(Some(ip("192.0.2.4")), &headers, true),
+            Some(ip("192.0.2.4"))
+        );
+    }
+
+    #[test]
+    fn missing_or_bad_header_falls_back_to_peer() {
+        assert_eq!(
+            resolve_client_ip(Some(ip("127.0.0.1")), &HeaderMap::new(), true),
+            Some(ip("127.0.0.1"))
+        );
+        let bad = forwarded(&["not-an-ip"]);
+        assert_eq!(
+            resolve_client_ip(Some(ip("127.0.0.1")), &bad, true),
+            Some(ip("127.0.0.1"))
+        );
+        assert_eq!(
+            resolve_client_ip(None, &forwarded(&["203.0.113.9"]), true),
+            None
+        );
+    }
 }

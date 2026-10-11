@@ -3,6 +3,7 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 use sqlx::{PgPool, Row};
 
+use crate::domain::csv::csv_text;
 use crate::error::AppError;
 use crate::money::money_string;
 
@@ -661,23 +662,6 @@ pub async fn party_open_documents(
             })
         })
         .collect()
-}
-
-fn csv_escape(value: &str) -> String {
-    if value.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_string()
-    }
-}
-
-fn csv_text(value: &str) -> String {
-    let neutralized = if value.starts_with(['=', '+', '-', '@', '\t']) {
-        format!("'{value}")
-    } else {
-        value.to_string()
-    };
-    csv_escape(&neutralized)
 }
 
 fn csv_row(fields: &[&str]) -> String {

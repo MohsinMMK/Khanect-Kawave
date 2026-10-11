@@ -486,7 +486,7 @@ pub async fn retry(
 ) -> DeliveryResult<DeliveryView> {
     access.validate()?;
     validate_key(&request.idempotency_key)?;
-    if request.reason.trim().is_empty() || request.reason.len() > 1000 {
+    if request.reason.trim().is_empty() || request.reason.chars().count() > 1000 {
         return Err(DeliveryError::Validation("retry reason"));
     }
     let hash = request_hash(

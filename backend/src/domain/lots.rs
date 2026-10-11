@@ -195,7 +195,7 @@ pub fn normalize_lot_code(value: Option<&str>) -> Result<Option<String>, AppErro
         None => Ok(None),
         Some(raw) => {
             let code = raw.trim();
-            if code.is_empty() || code.len() > 120 {
+            if code.is_empty() || code.chars().count() > 120 {
                 return Err(AppError::validation(
                     "supplier_lot_code must be 1 to 120 characters",
                 ));
@@ -1335,7 +1335,7 @@ pub async fn attribute_legacy(
         return Err(AppError::validation("quantity must be positive"));
     }
     let reason = reason.trim();
-    if reason.is_empty() || reason.len() > 500 {
+    if reason.is_empty() || reason.chars().count() > 500 {
         return Err(AppError::validation("reason must be 1 to 500 characters"));
     }
     let lot_variant: String =

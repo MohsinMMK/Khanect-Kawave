@@ -1327,8 +1327,10 @@ pub async fn inspect_capability(
     raw_token: &str,
 ) -> Result<CapInspection, AppError> {
     // Cheap per-IP abuse gate before any cap lookup; cooling stays generic.
-    // Keyed by connection IP only (ConnectInfo): no authority is derived
-    // from untrusted X-Forwarded-* headers anywhere in this stack.
+    // Keyed by the resolved client IP (`ClientIp`): the TCP peer, or the
+    // right-most X-Forwarded-For entry only when the operator opted in to a
+    // trusted loopback proxy. Without that, behind Caddy this would be one
+    // global cooldown for every visitor.
     if !check_and_set_cooldown(
         control,
         &cooldown_key("inspect", ip, "-"),

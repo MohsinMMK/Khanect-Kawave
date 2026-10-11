@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 265.114,
+      "estimated_seconds": 268.114,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -142,6 +142,10 @@
         {
           "name": "live_tests_lifecycle::live::inspect_and_status_are_safe_and_minimal",
           "estimated_seconds": 2.403
+        },
+        {
+          "name": "live_tests_review::public_route_throttle_caps_per_ip_and_resets",
+          "estimated_seconds": 3.0
         },
         {
           "name": "live_tests_lifecycle::live::reset_revokes_sessions_and_caps_against_login",
@@ -283,7 +287,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 266.75,
+      "estimated_seconds": 270.75,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -420,6 +424,10 @@
         {
           "name": "live_tests_lifecycle::live::resend_expiry_during_intent_row_wait",
           "estimated_seconds": 6.4
+        },
+        {
+          "name": "live_tests_review::login_throttle_uses_forwarded_client_only_when_trusted",
+          "estimated_seconds": 4.0
         },
         {
           "name": "live_tests_lifecycle::live::reset_rejected_after_eligibility_loss",
@@ -855,7 +863,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 265.107,
+      "estimated_seconds": 268.607,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -996,6 +1004,10 @@
         {
           "name": "live_tests_lots_expiry::concurrent_identical_retries_attribute_once",
           "estimated_seconds": 2.97
+        },
+        {
+          "name": "live_tests_review::login_burst_cannot_exceed_attempt_cap",
+          "estimated_seconds": 3.5
         },
         {
           "name": "live_tests_lots_expiry::legacy_stock_is_quarantined_and_attribution_is_audited",

@@ -121,7 +121,7 @@ where
 
 fn validate(write: &PartyWrite) -> Result<(), AppError> {
     let name = write.display_name.trim();
-    if name.is_empty() || name.len() > 200 {
+    if name.is_empty() || name.chars().count() > 200 {
         return Err(AppError::validation(
             "display_name must be 1 to 200 characters",
         ));
@@ -699,7 +699,7 @@ pub async fn archive_party(
     request: ArchivePartyRequest,
 ) -> Result<Party, AppError> {
     let reason = request.reason.trim();
-    if !(10..=500).contains(&reason.len()) {
+    if !(10..=500).contains(&reason.chars().count()) {
         return Err(AppError::validation(
             "archive reason must be 10 to 500 characters",
         ));

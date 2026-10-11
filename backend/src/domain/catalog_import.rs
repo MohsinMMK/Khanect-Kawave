@@ -200,7 +200,7 @@ fn add_issue(
 }
 
 fn required(value: &str, field: &str, row_number: usize, issues: &mut Vec<CatalogImportIssue>) {
-    if value.trim().is_empty() || value.trim().len() > 200 {
+    if value.trim().is_empty() || value.trim().chars().count() > 200 {
         add_issue(
             issues,
             row_number,

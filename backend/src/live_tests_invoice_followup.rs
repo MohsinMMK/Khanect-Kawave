@@ -888,7 +888,8 @@ async fn invoice_followup_reminders_and_public_links() {
     let (status, listed) = get_json(&router, &links, &cashier).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(listed[0]["view_count"], 2);
-    assert_eq!(listed[0]["download_count"], 2);
+    // Two downloads in one window count once.
+    assert_eq!(listed[0]["download_count"], 1);
     // Verifying a link for a PDF counts nothing; only a served PDF is
     // counted, so a failed render (for example 503) leaves the count alone.
     let scope = crate::domain::invoice_links::InvoiceLinkScope {
@@ -899,7 +900,7 @@ async fn invoice_followup_reminders_and_public_links() {
         .await
         .unwrap();
     let (_, listed) = get_json(&router, &links, &cashier).await;
-    assert_eq!(listed[0]["download_count"], 2);
+    assert_eq!(listed[0]["download_count"], 1);
     assert!(listed[0]["first_viewed_at"].is_string());
     assert!(listed[0].get("url").is_none() && listed[0].get("token_hash").is_none());
 
@@ -1480,6 +1481,18 @@ async fn invoice_public_pdf_renders_frozen_logo_on_cache_miss() {
         "renderer HTML lacks the logo"
     );
     assert_eq!(artifact_count().await, 1);
+    // Two downloads in one window count once; a later window counts again.
+    assert_eq!(link_counts(&router, &branded.id, &owner).await, (0, 1));
+    sqlx::query(
+        "UPDATE invoice_share_links SET last_downloaded_at = clock_timestamp() - interval '2 minutes'
+         WHERE document_id = $1",
+    )
+    .bind(&branded.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let response = public_get(&router, &pdf_path, &token).await;
+    assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(link_counts(&router, &branded.id, &owner).await, (0, 2));
     pool.close().await;
 }
