@@ -295,12 +295,24 @@ describe("StockMovementsWorkspace", () => {
     expect(screen.getByText("Supplier return out")).toBeInTheDocument()
   })
 
-  it("renders a near-midnight instant in explicitly labeled UTC", async () => {
+  it("labels transfer legs by where they came from, not as adjustments", async () => {
     mockDependencies(
       json({
         rows: [
-          movement("near-midnight", false, {
-            occurred_at: "2026-02-02T23:45:00-05:00",
+          movement("out", false, {
+            event_kind: "adjustment",
+            document_type: null,
+            location_provenance: "transfer_dispatch",
+          }),
+          movement("in", false, {
+            event_kind: "adjustment",
+            document_type: null,
+            location_provenance: "transfer_receipt",
+          }),
+          movement("back", false, {
+            event_kind: "adjustment",
+            document_type: null,
+            location_provenance: "transfer_return",
           }),
         ],
         next_cursor: null,
@@ -309,7 +321,29 @@ describe("StockMovementsWorkspace", () => {
     )
     renderWorkspace()
 
-    expect(await screen.findByText(/3 Feb 2026, 04:45 UTC/)).toBeInTheDocument()
+    expect(await screen.findByText("Transfer out")).toBeInTheDocument()
+    expect(screen.getByText("Transfer in")).toBeInTheDocument()
+    expect(screen.getByText("Transfer returned")).toBeInTheDocument()
+    expect(screen.queryByText("Adjustment")).not.toBeInTheDocument()
+  })
+
+  it("renders a near-midnight instant in Qatar shop time", async () => {
+    mockDependencies(
+      json({
+        rows: [
+          movement("near-midnight", false, {
+            occurred_at: "2026-02-02T21:30:00Z",
+          }),
+        ],
+        next_cursor: null,
+        limit: 50,
+      })
+    )
+    renderWorkspace()
+
+    // 21:30 UTC is already the next business day in Qatar (UTC+3).
+    expect(await screen.findByText(/3 Feb 2026, 00:30/)).toBeInTheDocument()
+    expect(screen.queryByText(/UTC/)).not.toBeInTheDocument()
   })
 
   it("shows and recovers failed location filter options", async () => {

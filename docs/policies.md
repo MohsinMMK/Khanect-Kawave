@@ -8,7 +8,8 @@ These are binding approved rules, not a feature wish list or production certific
 - Preserve exact decimals, half-away money rounding, current tax behavior, deterministic allocation, atomic posting, open-period checks, idempotency, authorization and audit.
 - Shared party, location, variant/device, lot and reservation writes must follow the established lock order. No path bypasses credit, available-to-promise, negative-stock or identity safeguards.
 - Ordinary sales and receipts operate at the current shop. Explicit internal-transfer locations do not authorize automatic shop switching or multi-shop tenancy.
-- Use Asia/Qatar at specified input/display boundaries and UTC for persisted instants.
+- Use Asia/Qatar at specified input/display boundaries and UTC for persisted instants. Stock-movement date filters, display and CSV use the Qatar business date.
+- A sale, purchase or return holds at most 1000 lines (`MAX_DOCUMENT_LINES`), the same limit render validation applies, so every sealed document can be rendered and delivered.
 - Preserve dark mode, RTL, keyboard access and 390×844 behavior.
 - Never use or migrate protected PostgreSQL 5433, load/change `backend/.env` for newer-code testing, or disturb existing services on 5173/8080. Use owned disposable databases and alternate ports. Do not modify Git history/staging without permission.
 - Preserve business/session fencing and permission-gated costs. Client-selected business IDs never grant authority; a business switch retires the previous session generation, queries and drafts.
@@ -101,6 +102,8 @@ Owner decisions of 8 October 2026 (round 2, lane R2-BC):
 
 - Same-business transfers only; ownership continues in transit. Transit cannot be sold or reserved.
 - Drafts are cancellable. Dispatch removes source availability and carries exact source issue value into transit.
+- A device in `return_hold` cannot be dispatched: receipt and return would silently restore `available` and clear the hold. Staff release the hold first.
+- Transfer legs appear in stock movements labelled by their source (Transfer out, Transfer in, Transfer returned), not as Adjustments.
 - Partial receipt adds carried value to destination average. Undelivered remainder may return to source at carried value.
 - Received legs cannot be generically cancelled/reversed; use a new reverse-direction transfer.
 - Owner/accountant may dispatch/receive. Only owner may approve reasoned transit loss to dedicated inventory-loss expense.

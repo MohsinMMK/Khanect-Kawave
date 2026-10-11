@@ -28,10 +28,7 @@ pub fn parse_limit(value: Option<&str>, field: &str) -> Result<Option<Decimal>, 
 }
 
 pub async fn lock_credit_truth(tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('khanect.credit.policy'))")
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+    super::business_lock::lock_business_key(tx, "khanect.credit.policy").await
 }
 
 fn override_reason(value: Option<&str>) -> Result<Option<String>, AppError> {

@@ -623,6 +623,7 @@ pub async fn post_sale_tx_with_reservation_owner(
     if request.lines.is_empty() {
         return Err(AppError::validation("sale requires lines"));
     }
+    super::ledger::document_snapshot::ensure_document_line_count(request.lines.len())?;
     reject_duplicate_values(
         request.lines.iter().filter_map(|line| {
             if line.kind == "device" {

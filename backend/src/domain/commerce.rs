@@ -236,9 +236,7 @@ pub async fn record_settlements(
     items: &[ParsedSettlement],
 ) -> Result<(), AppError> {
     if items.iter().any(|item| item.method == "card_terminal") {
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('card_clearing'))")
-            .execute(&mut **tx)
-            .await?;
+        super::business_lock::lock_business_key(tx, "card_clearing").await?;
     }
     for item in items {
         if item.method == "on_account" {

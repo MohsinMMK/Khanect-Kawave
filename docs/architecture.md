@@ -96,7 +96,7 @@ Public pages: `/login`, `/signup`, `/setup`, `/invite`, `/reset`, `/forgot-passw
 1. Authenticate and authorize the actor; check Origin and CSRF for mutations.
 2. Validate exact decimal input, period, identifiers, document relationships and business rules.
 3. Resolve idempotency: same actor/key/payload replays the original result; a changed payload conflicts.
-4. Acquire the workflow's lock order and recheck stock, credit and reservations.
+4. Acquire the workflow's lock order and recheck stock, credit and reservations. Constant lock names (`card_clearing`, credit, pricing, promotion, bootstrap owner) go through `domain::business_lock::lock_business_key`, which keys the advisory lock by `current_schema()` so businesses never wait on each other. Entity-keyed locks (variant, device, party, actor and key) already embed unique ids. The location-state lock (`740017`) stays database-wide because migrations 0018/0019 triggers take that exact key; scoping it needs a trigger migration.
 5. Commit document, journal, stock effects, subledger, immutable snapshots and audit in one transaction.
 6. Return the committed result; the UI refreshes affected server state.
 

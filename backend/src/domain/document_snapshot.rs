@@ -6,6 +6,20 @@ use sqlx::{Postgres, Transaction};
 
 use crate::error::AppError;
 
+/// Most lines one sealed document can carry. Posting enforces it so a sealed
+/// document can always be rendered; render validation uses the same number.
+pub const MAX_DOCUMENT_LINES: usize = 1000;
+
+/// Reject a document that could be posted but never rendered or delivered.
+pub fn ensure_document_line_count(count: usize) -> Result<(), AppError> {
+    if count > MAX_DOCUMENT_LINES {
+        return Err(AppError::validation(format!(
+            "A document can have at most {MAX_DOCUMENT_LINES} lines. Split it into smaller ones."
+        )));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum IdentityProvenance {

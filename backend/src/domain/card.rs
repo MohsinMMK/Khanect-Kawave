@@ -51,9 +51,7 @@ pub async fn post_card_settlement(
         return Ok(view);
     }
     super::transaction_date::admit_today(&mut tx, actor_id).await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('card_clearing'))")
-        .execute(&mut *tx)
-        .await?;
+    super::business_lock::lock_business_key(&mut tx, "card_clearing").await?;
     let clearing = money_positive(&request.clearing_amount, "clearing_amount")?;
     let fee = money_positive(&request.fee_amount, "fee_amount")?;
     let bank = money_positive(&request.bank_amount, "bank_amount")?;

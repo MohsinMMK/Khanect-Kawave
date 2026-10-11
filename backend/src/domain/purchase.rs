@@ -175,6 +175,9 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
             "purchase needs devices or accessories",
         ));
     }
+    super::ledger::document_snapshot::ensure_document_line_count(
+        devices.len() + accessories.len(),
+    )?;
     reject_duplicate_values(
         accessories
             .iter()
