@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   ArrowDown01Icon,
   InformationCircleIcon,
+  Upload01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
@@ -856,16 +857,31 @@ function LogoPanel({
                 <FieldLabel htmlFor={inputId}>
                   {logo ? "Replace with another image" : "Choose an image"}
                 </FieldLabel>
-                <Input
+                {/* The native picker stays for its label and file events;
+                    staff press the Upload-style button instead. */}
+                <input
                   ref={fileInput}
                   id={inputId}
                   type="file"
+                  className="sr-only"
+                  tabIndex={-1}
                   accept={LOGO_TYPES.join(",")}
                   disabled={Boolean(pending)}
                   aria-invalid={Boolean(fileError) || undefined}
                   aria-describedby={`${inputId}-help`}
                   onChange={(event) => choose(event.target.files?.[0])}
                 />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="self-start"
+                  disabled={Boolean(pending)}
+                  aria-describedby={`${inputId}-help`}
+                  onClick={() => fileInput.current?.click()}
+                >
+                  <HugeiconsIcon icon={Upload01Icon} data-icon="inline-start" />
+                  {chosen ? "Select another file" : "Select file"}
+                </Button>
                 <FieldDescription id={`${inputId}-help`}>
                   PNG, JPEG or WebP, up to 256 KB. SVG is not accepted. A wide
                   logo on a transparent or white background prints best.

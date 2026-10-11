@@ -435,7 +435,7 @@ function PartyStatementSection({
                         Amount
                       </TableHead>
                       <TableHead variant="records" numeric>
-                        Outstanding
+                        Still owed
                       </TableHead>
                       <TableHead className="w-10">
                         <span className="sr-only">Open</span>

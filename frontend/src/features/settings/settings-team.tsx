@@ -819,7 +819,7 @@ export function CreateUserSheet({
                 requestAnimationFrame(() => reviewHeadingRef.current?.focus())
               }}
             >
-              Review user
+              Review staff member
             </Button>
           </>
         ) : stage === "review" ? (
@@ -862,10 +862,10 @@ export function CreateUserSheet({
             >
               {pending ? (
                 <>
-                  <Spinner data-icon="inline-start" /> Creating…
+                  <Spinner data-icon="inline-start" /> Adding…
                 </>
               ) : (
-                "Create user"
+                "Add staff member"
               )}
             </Button>
           </>

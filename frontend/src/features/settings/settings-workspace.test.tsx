@@ -825,7 +825,9 @@ describe("SettingsWorkspace", () => {
     await user.type(password, "safe-password-2026")
     await user.click(screen.getByLabelText("Role", { selector: "#new-role" }))
     await user.click(await screen.findByRole("option", { name: "Accountant" }))
-    await user.click(screen.getByRole("button", { name: "Review user" }))
+    await user.click(
+      screen.getByRole("button", { name: "Review staff member" })
+    )
 
     await waitFor(() =>
       expect(
@@ -852,8 +854,16 @@ describe("SettingsWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Back" }))
     expect(screen.getByLabelText("Username")).toHaveValue("mohamed")
     expect(screen.getByLabelText("Password")).toHaveValue("safe-password-2026")
-    await user.click(screen.getByRole("button", { name: "Review user" }))
-    await user.click(screen.getByRole("button", { name: "Create user" }))
+    await user.click(
+      screen.getByRole("button", { name: "Review staff member" })
+    )
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Review staff member" })
+      ).getByRole("button", {
+        name: "Add staff member",
+      })
+    )
 
     await waitFor(() =>
       expect(posts).toContainEqual({
@@ -882,7 +892,9 @@ describe("SettingsWorkspace", () => {
     expect(
       screen.getByLabelText("Role", { selector: "#new-role" })
     ).toHaveTextContent("Cashier")
-    expect(screen.getByRole("button", { name: "Review user" })).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Review staff member" })
+    ).toBeDisabled()
     expect(screen.queryByText(/mohamed can sign in/)).toBeNull()
 
     await user.type(screen.getByLabelText("Username"), "second_cashier")
@@ -890,7 +902,9 @@ describe("SettingsWorkspace", () => {
       screen.getByLabelText("Password"),
       "fictional-password-2026"
     )
-    await user.click(screen.getByRole("button", { name: "Review user" }))
+    await user.click(
+      screen.getByRole("button", { name: "Review staff member" })
+    )
     expect(
       screen.getByText("Can use Appearance and printer settings.")
     ).toBeInTheDocument()
@@ -900,7 +914,13 @@ describe("SettingsWorkspace", () => {
         "Can manage invoice and quote settings, locations and warranty terms."
       )
     ).toBeNull()
-    await user.click(screen.getByRole("button", { name: "Create user" }))
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Review staff member" })
+      ).getByRole("button", {
+        name: "Add staff member",
+      })
+    )
     await waitFor(() =>
       expect(posts).toEqual([
         {

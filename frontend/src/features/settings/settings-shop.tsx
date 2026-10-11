@@ -6,12 +6,7 @@ import { toast } from "sonner"
 
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { patchSettings } from "@/lib/api"
@@ -109,9 +104,6 @@ export function ShopSection({
             autoComplete="off"
             aria-invalid={Boolean(validationError)}
           />
-          <FieldDescription>
-            Choose the name staff see for this shop.
-          </FieldDescription>
           <FieldError>{validationError}</FieldError>
         </Field>
         {requestError ? (

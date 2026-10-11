@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
@@ -227,6 +228,7 @@ export function CapabilitiesSection({
                 <Field key={capability.key} orientation="horizontal">
                   <Checkbox
                     id={`capability-${capability.key}`}
+                    aria-describedby={`capability-${capability.key}-description`}
                     checked={checked}
                     disabled={disabled}
                     onCheckedChange={(next) => {
@@ -249,12 +251,16 @@ export function CapabilitiesSection({
                       setSaved(false)
                     }}
                   />
-                  <FieldLabel htmlFor={`capability-${capability.key}`}>
-                    <span>{capability.label}</span>
-                    <span className="font-normal text-muted-foreground">
+                  <FieldContent>
+                    <FieldLabel htmlFor={`capability-${capability.key}`}>
+                      {capability.label}
+                    </FieldLabel>
+                    <FieldDescription
+                      id={`capability-${capability.key}-description`}
+                    >
                       {capability.description}
-                    </span>
-                  </FieldLabel>
+                    </FieldDescription>
+                  </FieldContent>
                 </Field>
               )
             })}
