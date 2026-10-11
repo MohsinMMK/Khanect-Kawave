@@ -9,7 +9,8 @@ use crate::ids::new_id;
 use crate::money::round_money;
 
 use super::ledger::{
-    chart_account, credit, debit, load_purpose_chart, parse_money_field, parse_qty_field,
+    account_by_purpose, chart_account, credit, debit, load_purpose_chart, parse_money_field,
+    parse_qty_field,
 };
 use super::posting::BalancedLine;
 
@@ -229,21 +230,71 @@ pub async fn require_open_cash_session(
     }
 }
 
+/// The till to use for cash that arrived without one: the only open till, locked so
+/// it cannot close underneath the posting. With no open till, or several, cash stays
+/// unattributed as before.
+async fn sole_open_cash_session(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<Option<String>, AppError> {
+    let open: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM cash_sessions WHERE status = 'open' ORDER BY opened_at LIMIT 2 FOR UPDATE",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(if open.len() == 1 {
+        open.into_iter().next()
+    } else {
+        None
+    })
+}
+
+/// Interim guard: card money already settled to the bank cannot be refunded to the
+/// card. Runs after the journal is posted and under the `card_clearing` lock, so the
+/// card clearing balance already includes this document's lines.
+async fn refuse_card_refund_after_settlement(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: &str,
+) -> Result<(), AppError> {
+    let clearing = account_by_purpose(tx, "card_clearing").await?;
+    let row = sqlx::query(
+        "SELECT COALESCE(SUM(jl.debit_amount - jl.credit_amount), 0) AS balance,
+                COALESCE(SUM(jl.debit_amount - jl.credit_amount)
+                         FILTER (WHERE j.document_id = $2), 0) AS this_document
+         FROM journal_lines jl JOIN journals j ON j.id = jl.journal_id
+         WHERE jl.account_id = $1",
+    )
+    .bind(&clearing)
+    .bind(document_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let balance: Decimal = row.try_get("balance")?;
+    let this_document: Decimal = row.try_get("this_document")?;
+    if this_document < Decimal::ZERO && balance < Decimal::ZERO {
+        return Err(AppError::conflict(
+            "This card payment was already settled to the bank. Refund it as cash or bank transfer instead.",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn record_settlements(
     tx: &mut Transaction<'_, Postgres>,
     document_id: &str,
     actor_id: &str,
     items: &[ParsedSettlement],
 ) -> Result<(), AppError> {
-    if items.iter().any(|item| item.method == "card_terminal") {
+    let has_card = items.iter().any(|item| item.method == "card_terminal");
+    if has_card {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext('card_clearing'))")
             .execute(&mut **tx)
             .await?;
     }
+    let mut default_session: Option<Option<String>> = None;
     for item in items {
         if item.method == "on_account" {
             continue;
         }
+        let mut cash_session_id = item.cash_session_id.clone();
         if let Some(session_id) = item.cash_session_id.as_deref() {
             if item.method != "cash" {
                 return Err(AppError::validation(
@@ -251,6 +302,11 @@ pub async fn record_settlements(
                 ));
             }
             require_open_cash_session(tx, session_id).await?;
+        } else if item.method == "cash" {
+            if default_session.is_none() {
+                default_session = Some(sole_open_cash_session(tx).await?);
+            }
+            cash_session_id = default_session.clone().flatten();
         }
         sqlx::query(
             "INSERT INTO recorded_settlements (
@@ -263,10 +319,13 @@ pub async fn record_settlements(
         .bind(&item.method)
         .bind(item.amount)
         .bind(&item.terminal_reference)
-        .bind(&item.cash_session_id)
+        .bind(&cash_session_id)
         .bind(actor_id)
         .execute(&mut **tx)
         .await?;
+    }
+    if has_card {
+        refuse_card_refund_after_settlement(tx, document_id).await?;
     }
     Ok(())
 }

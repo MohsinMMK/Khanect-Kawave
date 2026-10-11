@@ -25,7 +25,7 @@ Owner decisions of 8 October 2026:
 
 ## Cash tills
 
-Only one till may be open per shop. Any staff member may record cash against that open till, whoever opened it; those cash sales count in its expected cash at close. Cashiers see the open till and their own past tills, but cannot read another person's till detail or reconciliation, move cash on it, or close it. Owners and accountants keep the shop-wide view and controls.
+Only one till may be open per shop. Any staff member may record cash against that open till, whoever opened it; those cash sales count in its expected cash at close. Cash posted without a till is attached to the open till by the server, so it is counted at close and never shows as a phantom overage; with no open till it stays unattributed. Cashiers see the open till and their own past tills, but cannot read another person's till detail or reconciliation, move cash on it, or close it. Owners and accountants keep the shop-wide view and controls.
 
 Home's "Till is closed" alert appears only when the shop has no open till, for every staff role. The Shifts report includes the currently open till for cashiers, while closed rows remain limited to tills they opened; the report's date filters and pagination still apply.
 

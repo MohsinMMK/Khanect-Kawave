@@ -339,6 +339,9 @@ pub async fn close_session(
     .await?;
     let expected = opening + moved + net_sales;
     let variance = counted - expected;
+    // A zero-variance close posts nothing, so check the period here to keep closing
+    // inside an open period like every other cash posting.
+    super::period::lock_open_period(&mut tx, &request.period_id).await?;
     let mut variance_document_id: Option<String> = None;
     if variance != Decimal::ZERO {
         let cash = account_by_purpose(&mut tx, "cash").await?;

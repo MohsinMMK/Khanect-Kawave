@@ -62,7 +62,8 @@ pub async fn create_period(
     actor_id: &str,
     write: PeriodWrite,
 ) -> Result<Period, AppError> {
-    if write.name.trim().is_empty() || write.name.len() > 80 {
+    let name = write.name.trim();
+    if name.is_empty() || name.chars().count() > 80 {
         return Err(AppError::validation("name must be 1 to 80 characters"));
     }
     if write.starts_on > write.ends_on {
@@ -70,13 +71,18 @@ pub async fn create_period(
             "starts_on must be on or before ends_on",
         ));
     }
+    let mut tx = pool.begin().await?;
+    // Serialize creates so two overlapping periods cannot both pass the check below.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('accounting_period_create'))")
+        .execute(&mut *tx)
+        .await?;
     let overlap: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM accounting_periods
          WHERE daterange(starts_on, ends_on, '[]') && daterange($1, $2, '[]')",
     )
     .bind(write.starts_on)
     .bind(write.ends_on)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
     if overlap > 0 {
         return Err(AppError::conflict("period overlaps an existing period"));
@@ -87,12 +93,13 @@ pub async fn create_period(
          VALUES ($1,$2,$3,$4,'open',$5)",
     )
     .bind(&id)
-    .bind(write.name.trim())
+    .bind(name)
     .bind(write.starts_on)
     .bind(write.ends_on)
     .bind(actor_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     get_period(pool, &id).await
 }
 
@@ -107,43 +114,107 @@ pub async fn get_period(pool: &PgPool, id: &str) -> Result<Period, AppError> {
     map_period(row)
 }
 
+/// Locks the period row and returns it with the prior closer, so close and reopen
+/// decide and write under one lock.
+async fn lock_period_for_change(
+    tx: &mut Transaction<'_, Postgres>,
+    id: &str,
+) -> Result<sqlx::postgres::PgRow, AppError> {
+    sqlx::query(
+        "SELECT id, name, starts_on, ends_on, status, closed_at, closed_by_user_id
+         FROM accounting_periods WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("period not found"))
+}
+
+async fn audit_period_change(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    action: &str,
+    id: &str,
+    payload: serde_json::Value,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+         VALUES ($1, $2, $3, 'accounting_period', $4, $5)",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .bind(action)
+    .bind(id)
+    .bind(payload)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 pub async fn close_period(pool: &PgPool, actor_id: &str, id: &str) -> Result<Period, AppError> {
-    let result = sqlx::query(
+    use sqlx::Row;
+    let mut tx = pool.begin().await?;
+    let row = lock_period_for_change(&mut tx, id).await?;
+    let status: String = row.try_get("status")?;
+    if status == "closed" {
+        return Err(AppError::conflict("period is already closed"));
+    }
+    sqlx::query(
         "UPDATE accounting_periods
          SET status = 'closed', closed_at = now(), closed_by_user_id = $2
-         WHERE id = $1 AND status = 'open'",
+         WHERE id = $1",
     )
     .bind(id)
     .bind(actor_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
-    if result.rows_affected() == 0 {
-        let existing = get_period(pool, id).await?;
-        if existing.status == "closed" {
-            return Err(AppError::conflict("period is already closed"));
-        }
-        return Err(AppError::not_found("period not found"));
-    }
+    audit_period_change(
+        &mut tx,
+        actor_id,
+        "period.close",
+        id,
+        serde_json::json!({
+            "name": row.try_get::<String, _>("name")?,
+            "starts_on": row.try_get::<NaiveDate, _>("starts_on")?,
+            "ends_on": row.try_get::<NaiveDate, _>("ends_on")?,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
     get_period(pool, id).await
 }
 
 pub async fn reopen_period(pool: &PgPool, actor_id: &str, id: &str) -> Result<Period, AppError> {
-    let _ = actor_id;
-    let result = sqlx::query(
+    use sqlx::Row;
+    let mut tx = pool.begin().await?;
+    let row = lock_period_for_change(&mut tx, id).await?;
+    let status: String = row.try_get("status")?;
+    if status == "open" {
+        return Err(AppError::conflict("period is already open"));
+    }
+    let prior_closed_at: Option<chrono::DateTime<chrono::Utc>> = row.try_get("closed_at")?;
+    let prior_closed_by: Option<String> = row.try_get("closed_by_user_id")?;
+    sqlx::query(
         "UPDATE accounting_periods
          SET status = 'open', closed_at = NULL, closed_by_user_id = NULL
-         WHERE id = $1 AND status = 'closed'",
+         WHERE id = $1",
     )
     .bind(id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
-    if result.rows_affected() == 0 {
-        let existing = get_period(pool, id).await?;
-        if existing.status == "open" {
-            return Err(AppError::conflict("period is already open"));
-        }
-        return Err(AppError::not_found("period not found"));
-    }
+    audit_period_change(
+        &mut tx,
+        actor_id,
+        "period.reopen",
+        id,
+        serde_json::json!({
+            "name": row.try_get::<String, _>("name")?,
+            "prior_closed_at": prior_closed_at.map(|value| value.to_rfc3339()),
+            "prior_closed_by_user_id": prior_closed_by,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
     get_period(pool, id).await
 }
 

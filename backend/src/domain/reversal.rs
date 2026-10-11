@@ -68,6 +68,22 @@ pub async fn reverse_document(
     if doc_type == "reversal" {
         return Err(AppError::validation("cannot reverse a reversal"));
     }
+    // Apply documents move a deposit or advance onto a bill. Reversing one would
+    // reverse the ledger but leave the allocation, so the books and the customer or
+    // supplier balance would drift apart.
+    let journal_source: Option<String> =
+        sqlx::query_scalar("SELECT source FROM journals WHERE document_id = $1")
+            .bind(document_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if matches!(
+        journal_source.as_deref(),
+        Some("deposit_apply" | "advance_apply")
+    ) {
+        return Err(AppError::conflict(
+            "this payment was made from a deposit or advance and cannot be reversed on its own",
+        ));
+    }
     // Opening/accountant journals may have no header party but still carry
     // party-linked GL lines. Guard every party copied by the compensation.
     let journal_parties: Vec<String> = sqlx::query_scalar(

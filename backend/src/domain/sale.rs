@@ -242,7 +242,8 @@ pub fn line_discount(
                     "line discount_percent must be greater than 0 and at most 100",
                 ));
             }
-            let amount = round_money(gross * percent / Decimal::ONE_HUNDRED);
+            let amount = crate::money::checked_percent_amount(gross, percent)
+                .ok_or_else(|| AppError::validation("line amount is too large"))?;
             if amount <= Decimal::ZERO {
                 return Err(AppError::validation(
                     "line discount_percent rounds to zero on this line",
@@ -894,8 +895,11 @@ pub async fn post_sale_tx_with_reservation_owner(
                     can_override_price,
                 )
                 .await?;
-                let amount = allocated_line_amount(line.line_amount_override.as_deref())?
-                    .unwrap_or_else(|| round_money(qty * unit_price));
+                let amount = match allocated_line_amount(line.line_amount_override.as_deref())? {
+                    Some(amount) => amount,
+                    None => crate::money::checked_line_amount(qty, unit_price)
+                        .ok_or_else(|| AppError::validation("line amount is too large"))?,
+                };
                 gross += amount;
                 prepared.push(PreparedSaleLine::Service {
                     service_id: service_id.to_string(),

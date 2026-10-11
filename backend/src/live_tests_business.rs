@@ -496,42 +496,43 @@ async fn purchase_sale_payment_return_tradein_and_guards() {
     .await;
     assert_eq!(release.status(), StatusCode::OK);
 
+    let trade_payload = serde_json::json!({
+        "idempotency_key": "ti-1",
+        "period_id": period_id,
+        "party_id": party_id,
+        "offset_amount": "800.00",
+        "purchase": {
+            "idempotency_key": "ti-p",
+            "period_id": period_id,
+            "party_id": party_id,
+            "source": "individual",
+            "devices": [{
+                "variant_id": used_id,
+                "condition": "used",
+                "unit_cost": "800.00",
+                "identifiers": [{"identifier_type": "imei", "value": "490154203237518"}]
+            }],
+            "settlements": [{"method": "on_account", "amount": "800.00"}]
+        },
+        "sale": {
+            "idempotency_key": "ti-s",
+            "period_id": period_id,
+            "party_id": party_id,
+            "lines": [
+                {"kind": "device", "device_id": device_id, "unit_price": "2800.00"}
+            ],
+            "settlements": [
+                {"method": "cash", "amount": "2000.00"},
+                {"method": "on_account", "amount": "800.00"}
+            ]
+        }
+    });
     let trade = send(
         router.clone(),
         json_request(
             Method::POST,
             "/api/trade-ins",
-            serde_json::json!({
-                "idempotency_key": "ti-1",
-                "period_id": period_id,
-                "party_id": party_id,
-                "offset_amount": "800.00",
-                "purchase": {
-                    "idempotency_key": "ti-p",
-                    "period_id": period_id,
-                    "party_id": party_id,
-                    "source": "individual",
-                    "devices": [{
-                        "variant_id": used_id,
-                        "condition": "used",
-                        "unit_cost": "800.00",
-                        "identifiers": [{"identifier_type": "imei", "value": "490154203237518"}]
-                    }],
-                    "settlements": [{"method": "on_account", "amount": "800.00"}]
-                },
-                "sale": {
-                    "idempotency_key": "ti-s",
-                    "period_id": period_id,
-                    "party_id": party_id,
-                    "lines": [
-                        {"kind": "device", "device_id": device_id, "unit_price": "2800.00"}
-                    ],
-                    "settlements": [
-                        {"method": "cash", "amount": "2000.00"},
-                        {"method": "on_account", "amount": "800.00"}
-                    ]
-                }
-            }),
+            trade_payload.clone(),
             Some(&cookies),
             true,
         ),
@@ -540,6 +541,22 @@ async fn purchase_sale_payment_return_tradein_and_guards() {
     assert_eq!(trade.status(), StatusCode::CREATED);
     let trade_body = json_body(trade).await;
     assert_eq!(trade_body["offset_amount"], "800.00");
+    // Replaying the same command returns the same documents and the real offset.
+    let replay = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            "/api/trade-ins",
+            trade_payload.clone(),
+            Some(&cookies),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(replay.status(), StatusCode::CREATED);
+    let replay_body = json_body(replay).await;
+    assert_eq!(replay_body["offset_amount"], "800.00");
+    assert_eq!(replay_body["sale"]["id"], trade_body["sale"]["id"]);
     assert_ne!(trade_body["purchase"]["id"], trade_body["sale"]["id"]);
     assert_eq!(trade_body["sale"]["original_on_account"], "800.00");
     assert_eq!(trade_body["purchase"]["original_on_account"], "800.00");

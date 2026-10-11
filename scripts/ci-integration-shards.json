@@ -560,6 +560,10 @@
         {
           "name": "live_tests_pos_held_carts::live_tests_pos_held_carts_no_business_effects",
           "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_ledger_money::period_changes_are_audited_and_creation_cannot_overlap",
+          "estimated_seconds": 2.0
         }
       ]
     },
@@ -1136,6 +1140,10 @@
         {
           "name": "email::live_tests::concurrent_claims_have_single_winner",
           "estimated_seconds": 1.738
+        },
+        {
+          "name": "live_tests_ledger_money::money_guards_refuse_apply_reversal_settled_card_refund_and_bad_input",
+          "estimated_seconds": 3.0
         }
       ]
     }

@@ -19,7 +19,7 @@ Ports, proxy and disposable runtime setup: [Development](development.md). Paths 
 | Role | `"owner"` \| `"accountant"` \| `"cashier"` (managed `admin` maps to `owner`) |
 | Versions | integer (`i32`); `expected_version` fields are compare-and-set guards |
 
-Rounding is half away from zero at money scale. Extra money fractional digits are rejected, not rounded. Sale/purchase totals and settlements must match exactly as decimal strings.
+Rounding is half away from zero at money scale. Extra money fractional digits are rejected, not rounded. Money must stay under 1 trillion QAR and quantities under 100 million; larger values, and amounts that overflow a stored column, are `400 validation_failed`. Sale/purchase totals and settlements must match exactly as decimal strings.
 
 Tax is not applied while `tax_status=not_configured`. Posted document responses include `tax_status` and `tax_applied` (false). Not legal guidance and not a compliance certification.
 
@@ -58,6 +58,7 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | `database_unavailable` | 503 | Database not ready, or lifecycle mail not configured |
 | `pool_saturated` | 503 | Connection pool busy; retry |
 | `statement_timeout` | 503 | Report took too long; narrow the range |
+| `try_again` | 503 | A database deadlock or serialization conflict rolled the change back; nothing was saved, resend the same request |
 | `document_delivery_unavailable` | 503 | Renderer/storage/transport unavailable |
 
 ### Authentication, cookies and CSRF
@@ -228,9 +229,9 @@ Freezing: a new sale snapshot captures payment details, footer, return policy, t
 | POST | `/api/accounts` | Owner/accountant; `{code, name, nature, report_group, account_purpose, is_control?, manual_posting_allowed?}` → 201 |
 | GET | `/api/periods` | Owner/accountant; all periods with status |
 | GET | `/api/periods/open` | Staff; open periods only `{id, name, starts_on, ends_on}` |
-| POST | `/api/periods` | Owner/accountant; `{name, starts_on, ends_on}` → 201 |
-| POST | `/api/periods/{id}/close` | Owner/accountant; closed periods reject posting (`409 period_closed`). Not a cash-shift close. |
-| POST | `/api/periods/{id}/reopen` | Owner/accountant; clears close metadata |
+| POST | `/api/periods` | Owner/accountant; `{name, starts_on, ends_on}` → 201; name 1–80 characters; creation is serialized so periods cannot overlap (`409 conflict`) |
+| POST | `/api/periods/{id}/close` | Owner/accountant; closed periods reject posting (`409 period_closed`). Not a cash-shift close. Audited as `period.close`. |
+| POST | `/api/periods/{id}/reopen` | Owner/accountant; clears close metadata. Audited as `period.reopen` with the prior closer and close time. |
 | POST | `/api/journals` | Owner/accountant; `{idempotency_key, period_id, memo?, lines}` → 201; must balance (`unbalanced_journal`); cannot post to control accounts |
 | GET | `/api/journals/{id}` | Owner/accountant |
 
@@ -604,7 +605,7 @@ Every `DocumentSummary` (page, legacy list, party activity) carries live receiva
 
 Sales summary (`sales_document_read`): `{business_date, currency: "QAR", date_from, date_to, open: {count, amount}, overdue: {count, amount}, paid: {count, amount}}`; `amount` is outstanding for open/overdue and invoice totals for paid; reversed and zero-total sales excluded; search not applied.
 
-Detail: lines, `journal_lines`, `settlements`, `original_on_account`, `tax_status`, `tax_applied`. `original_on_account` is the original posted on-account subledger amount (negative for returns/reversals; `"0.00"` when none); it is not the current open amount. `settlements` omit `on_account`. Each line's `identity` `{recorded_at_posting, product_name, variant_name, sku, imeis, serial, serial_manufacturer_scope, service_name, stock_precision_class?}` is frozen at posting; returns and reversals copy the source snapshot verbatim (`recorded_at_posting=false` means none). Never backfill identity from the current catalog. Contract: [documents spec](specs/documents.md).
+Detail: lines, `journal_lines`, `source` (journal origin, e.g. `deposit_apply`), `settlements`, `original_on_account`, `tax_status`, `tax_applied`. `original_on_account` is the original posted on-account subledger amount (negative for returns/reversals; `"0.00"` when none); it is not the current open amount. `settlements` omit `on_account`. Each line's `identity` `{recorded_at_posting, product_name, variant_name, sku, imeis, serial, serial_manufacturer_scope, service_name, stock_precision_class?}` is frozen at posting; returns and reversals copy the source snapshot verbatim (`recorded_at_posting=false` means none). Never backfill identity from the current catalog. Contract: [documents spec](specs/documents.md).
 
 Cashiers may list/get only `sale`, `sale_return`, `customer_receipt`, `customer_deposit`, `customer_deposit_refund`, `cash_movement`, `warranty_claim`; other types (and such `doc_type` filters) are `forbidden`. Cashier document JSON (including create responses and replays) has `unit_cost: null` and empty `journal_lines`.
 
@@ -693,10 +694,10 @@ One open till at a time.
 | POST | `/api/cash-sessions/{id}/close` | `{idempotency_key, period_id, counted_cash, notes?}` |
 | POST | `/api/card-settlements` | Owner/accountant; `{clearing_amount, fee_amount, bank_amount, terminal_reference}` |
 
-- Any staff member may attribute cash settlements to the open till, whoever opened it. Cashier detail, reconciliation, movements and close are limited to tills they opened.
-- Close: expected = opening + ins − outs + session cash settlements (including `purchase_return` and `supplier_advance_refund` inflows), excluding posted reversals of settlements and movements. Non-zero variance posts `cash_variance`. Cash-settled documents and movements cannot be reversed after close (`conflict`). Close and reverse lock the session.
+- Any staff member may attribute cash settlements to the open till, whoever opened it. Cash posted without `cash_session_id` is attached to the open till on the server; with no open till it stays unattributed. Cashier detail, reconciliation, movements and close are limited to tills they opened.
+- Close: expected = opening + ins − outs + session cash settlements (including `purchase_return` and `supplier_advance_refund` inflows), excluding posted reversals of settlements and movements. Non-zero variance posts `cash_variance`; a zero-variance close still requires an open period (`409 period_closed`). Cash-settled documents and movements cannot be reversed after close (`conflict`). Close and reverse lock the session.
 - Reconciliation reports card values as a separate `shop_all_posted_history` scope for owner/accountant; cashiers get `card_scope: unavailable_for_role`. Pending counts return `pending`, not zero. It never closes a period or posts.
-- Card settlement: `bank + fee = clearing`; allocates against locked inbound `card_terminal` settlements (matched by `terminal_reference`), capped by remaining sources and the card-clearing balance. Duplicate reference or over-settlement `conflict`. Card-settlement documents cannot be reversed. No PAN, no provider charge.
+- Card settlement: `bank + fee = clearing`; allocates against locked inbound `card_terminal` settlements (matched by `terminal_reference`), capped by remaining sources and the card-clearing balance. A blank `terminal_reference` settles every unsettled card payment, oldest first, across terminals; a reference settles only payments recorded with that reference, and each reference can be settled once. Duplicate reference or over-settlement `conflict`. A card refund that would take the card-clearing balance below zero (the card payment was already settled to the bank) is refused with `409 conflict`; refund it as cash or bank transfer. Card-settlement documents cannot be reversed. No PAN, no provider charge.
 
 ### Expenses, opening balances and due queue
 
@@ -705,7 +706,7 @@ One open till at a time.
 | GET/POST | `/api/expense-categories` | Owner/accountant; names case-insensitively unique, mapped to active manual-posting opex accounts |
 | PATCH | `/api/expense-categories/{id}` | Rename, account change or deactivation affects future selection only |
 | POST | `/api/expenses` | `{amount, settlements, category_id?, account_id?}`; category supplies the account (a supplied `account_id` must match); category and account snapshotted; control accounts forbidden |
-| POST | `/api/opening-balances` | Extra GL `lines` plus optional devices/accessories; AR/AP/deposit/advance lines need a matching `party_id`; must balance after inventory |
+| POST | `/api/opening-balances` | Extra GL `lines` (card-clearing lines are refused) plus optional devices/accessories; AR/AP/deposit/advance lines need a matching `party_id`; must balance after inventory |
 | GET | `/api/due-queue?entry_kind=receivable\|payable` | Staff (cashiers receivables only); positive open amounts with terms/due date and `payment_terms_snapshot_source` (`captured_at_posting`, `accepted_quote_revision`, `invoice_override`, `legacy_unknown`); read-only |
 
 Quantity opening/purchase cannot be reversed after inbound quantity was consumed, including when later negative events exist (`conflict`).
@@ -767,7 +768,7 @@ CSV uses RFC 4180 quoting and prefixes formula-like text (`=`, `+`, `-`, `@`, ta
 `POST /api/documents/{id}/reverse` `{idempotency_key, period_id}` (owner/accountant).
 
 - The original document and journal stay immutable; a new `reversal` document flips the journal and sets `reversal_of_journal_id`.
-- Rejected when: already reversed; period closed; allocations exist; dependent returns/receipts/payments exist; purchase devices no longer `available`; sale devices no longer `sold`; subledger partially settled; card settlement; or the type requires a return/refund instead (including `sale_return`, `purchase_return`, `trade_in_offset`). Accessory inbound reversal is rejected after any later negative quantity event.
+- Rejected when: already reversed; period closed; allocations exist; dependent returns/receipts/payments exist; purchase devices no longer `available`; sale devices no longer `sold`; subledger partially settled; card settlement; or the type requires a return/refund instead (including `sale_return`, `purchase_return`, `trade_in_offset`); or the document was generated by applying a deposit or advance to a bill (`409 conflict`; the document view's `source` is `deposit_apply` or `advance_apply`). Accessory inbound reversal is rejected after any later negative quantity event.
 - Allowed examples: unallocated cash expense, unallocated receipt, unused purchase (devices available, no payments).
 
 ## Public (unauthenticated) routes

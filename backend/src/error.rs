@@ -122,6 +122,16 @@ impl AppError {
         )
     }
 
+    /// A deadlock or serialization failure rolled the change back; nothing was saved
+    /// and the same request can be sent again.
+    pub fn try_again() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "try_again",
+            "another change was in progress; nothing was saved, please try again",
+        )
+    }
+
     /// True for authentication failures (401) only. Used to decide whether a
     /// legacy miss may fall through to managed-session resolution; every
     /// other error (DB outage, saturation) propagates with its own status.
@@ -216,6 +226,14 @@ impl From<sqlx::Error> for AppError {
             }
             sqlx::Error::Database(db) if db.code().as_deref() == Some("23514") => {
                 Self::validation("stored values violate a data constraint")
+            }
+            sqlx::Error::Database(db) if db.code().as_deref() == Some("22003") => {
+                Self::validation("an amount or quantity is too large")
+            }
+            sqlx::Error::Database(db)
+                if matches!(db.code().as_deref(), Some("40P01" | "40001")) =>
+            {
+                Self::try_again()
             }
             sqlx::Error::Database(db) if db.code().as_deref() == Some("57014") => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,
