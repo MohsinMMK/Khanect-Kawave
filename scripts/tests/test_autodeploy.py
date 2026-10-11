@@ -513,7 +513,17 @@ class InflightRecoveryTests(unittest.TestCase):
         self.assertIn(previous.name, outcome["detail"])
         self.assertFalse((self.state / DEPLOY.INFLIGHT_NAME).exists())
 
+    def test_manual_release_without_marker_is_left_alone(self) -> None:
+        with patch.object(DEPLOY, "wait_ready", return_value=False) as waiting, \
+                patch.object(DEPLOY, "switch_to") as switching, \
+                patch.object(DEPLOY, "log"):
+            self.assertIsNone(DEPLOY.recover_interrupted(self.current, self.manifest))
+        waiting.assert_not_called()
+        switching.assert_not_called()
+        self.assertFalse((self.state / "outcomes" / f"{CURRENT}.json").exists())
+
     def test_unhealthy_release_without_a_previous_records_failed(self) -> None:
+        DEPLOY.write_inflight(CURRENT, self.current.name, "20261001-main-missing")
         with patch.object(DEPLOY, "wait_ready", return_value=False), \
                 patch.object(DEPLOY, "switch_to") as switching, \
                 patch.object(DEPLOY, "log"):

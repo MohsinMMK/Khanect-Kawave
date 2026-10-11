@@ -46,7 +46,7 @@ CI builds; the VPS pulls. CI never receives production credentials and never mig
 
 `khanect-kawave-autodeploy.timer` runs `/usr/local/sbin/khanect-kawave-autodeploy` (source: `scripts/vps/kawave-autodeploy.py`) as root every 5 minutes. Each run:
 
-1. First finishes any interrupted switch: a leftover `inflight.json` marker, or a current release with no `deployed` outcome, is re-checked for `/api/ready` and the running binary hash, and rolled back to the previous release on failure.
+1. First finishes any interrupted switch: if an `inflight.json` marker is left over, the current release is re-checked for `/api/ready` and the running binary hash, and rolled back to the previous release on failure. A release installed by hand has no marker and is never touched.
 2. Asks GitHub, with a read-only fine-grained token in `/etc/khanect/kawave-autodeploy.token` (this repository only; Actions and Contents read), for successful push runs of "Verify and package main" on `main`, newest first across result pages. It skips runs that are already current, lack a `kawave-linux-<sha>` artifact, or are behind or diverged, and continues with the newest run strictly ahead of the current release.
 3. Downloads the artifact without forwarding the token to the storage redirect, checks GitHub's SHA-256 digest, extracts regular files only (no links or path escapes) and verifies every manifest hash with no extra files and no absolute, `..` or non-regular manifest paths. A permanently bad artifact records `failed` so it is not re-downloaded every run.
 4. Records `unchanged` and stops if the application files equal the current release (for example a docs-only commit).

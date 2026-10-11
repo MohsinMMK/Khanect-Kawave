@@ -2,9 +2,10 @@
 """Pull-based production deployer for Khanect Kawave (runs on the VPS as root).
 
 Each run (systemd timer):
-1. finishes the previous run's work first: a leftover switch marker, or a
-   current release with no `deployed` outcome, is re-checked for readiness
-   and the running binary, and rolled back on failure;
+1. finishes the previous run's work first: a leftover switch marker means a
+   switch was interrupted, so the current release is re-checked for readiness
+   and the running binary, and rolled back on failure (manual releases, which
+   have no marker, are never touched);
 2. finds the newest successful "Verify and package main" push run on main with
    a kawave-linux-<sha> artifact that is strictly ahead of the current release,
    skipping runs that are current, diverged, behind or artifact-less;
@@ -517,15 +518,15 @@ def roll_back_interrupted(current: Path, current_manifest: dict, marker: dict | 
 def recover_interrupted(current: Path, current_manifest: dict) -> int | None:
     """Finish or roll back an interrupted switch. None means continue normally."""
     marker = read_inflight()
-    outcome = read_outcome(current_manifest.get("source_commit", ""))
-    if marker is None and outcome is not None and outcome.get("outcome") == "deployed":
+    # Only a switch this script started can be finished or undone here. A
+    # release with no marker was installed by hand (or already settled), and a
+    # brief readiness blip must never roll back a deliberate manual release.
+    if marker is None:
         return None
     try:
         verify_live_release(current_manifest)
     except (DeployError, OSError) as error:
         return roll_back_interrupted(current, current_manifest, marker, str(error))
-    if marker is None:
-        return None
     if marker.get("target") == current.name:
         sha = marker.get("sha")
         if not isinstance(sha, str) or not sha:
