@@ -16,7 +16,6 @@ import {
   fetchProducts,
   fetchServices,
   fetchSettings,
-  fetchUsers,
   fetchVariants,
   fetchWarrantyPolicies,
 } from "@/lib/api"
@@ -202,11 +201,8 @@ export async function prefetchSettings(queryClient: QueryClient) {
       queryFn: fetchSettings,
       staleTime: STALE.reference,
     }),
-    queryClient.ensureQueryData({
-      queryKey: keys.users,
-      queryFn: fetchUsers,
-      staleTime: STALE.reference,
-    }),
+    // The staff list is owner-only (GET /api/users answers 403 to everyone
+    // else); the Settings Team section loads it when an owner opens it.
     queryClient.ensureQueryData({
       queryKey: keys.inventoryLocations,
       queryFn: fetchInventoryLocations,
