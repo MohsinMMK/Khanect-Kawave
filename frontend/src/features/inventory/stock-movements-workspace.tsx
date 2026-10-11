@@ -56,12 +56,14 @@ import type {
   Variant,
 } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { locationLabel } from "@/lib/location-label"
 
 import {
   EVENT_KINDS,
   formatOccurredAt,
   movementDirection,
   movementLabel,
+  movementLocation,
   movementQuantity,
 } from "./stock-movement-display"
 import { StockMovementDetails } from "./stock-movement-details"
@@ -178,7 +180,7 @@ function FilterFields({
           disabled={locationPending || Boolean(locationError)}
           options={locations.map((item) => ({
             value: item.id,
-            label: `${item.code} · ${item.name}`,
+            label: locationLabel(item),
           }))}
         />
       </Field>
@@ -287,7 +289,7 @@ function MovementRegister({
       render={<section />}
       className="min-w-0"
     >
-      <div className="hidden grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_5.5rem] gap-2 border-b px-3 py-3 text-xs font-medium text-muted-foreground xl:grid 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_5.5rem]">
+      <div className="hidden grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_7.5rem] gap-2 border-b px-3 py-3 text-xs font-medium text-muted-foreground xl:grid 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_7.5rem]">
         <span>Date (Qatar time)</span>
         <span>Type</span>
         <span>Item</span>
@@ -310,7 +312,7 @@ function MovementRegister({
                 selected && "bg-primary/5 hover:bg-primary/8"
               )}
             >
-              <div className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto_1rem] gap-x-2 gap-y-1 px-4 py-3 xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_5.5rem] xl:items-center xl:gap-2 xl:px-3 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_5.5rem]">
+              <div className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto_1rem] gap-x-2 gap-y-1 px-4 py-3 xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_7.5rem] xl:items-center xl:gap-2 xl:px-3 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_7.5rem]">
                 <button
                   type="button"
                   className="absolute inset-0 z-10 rounded-sm focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
@@ -353,7 +355,7 @@ function MovementRegister({
                   className="hidden min-w-0 truncate text-xs text-muted-foreground 2xl:block"
                   dir="auto"
                 >
-                  {row.location_name}
+                  {movementLocation(row)}
                 </p>
                 <div className="col-start-2 row-start-1 self-start text-end xl:col-auto xl:row-auto xl:self-center">
                   <p
@@ -383,7 +385,7 @@ function MovementRegister({
                     <Link
                       to="/documents/$documentId"
                       params={{ documentId: row.document_id }}
-                      className="relative z-20 inline-flex min-h-7 items-center text-primary underline underline-offset-4 hover:text-primary/80"
+                      className="relative z-20 inline-flex min-h-7 items-center whitespace-nowrap text-primary underline underline-offset-4 hover:text-primary/80"
                     >
                       {row.document_number ?? "Document"}
                     </Link>
@@ -395,7 +397,7 @@ function MovementRegister({
                     </span>
                   )}
                   <span className="ms-2 xl:hidden" dir="auto">
-                    · {row.location_name}
+                    · {movementLocation(row)}
                   </span>
                 </div>
                 <HugeiconsIcon

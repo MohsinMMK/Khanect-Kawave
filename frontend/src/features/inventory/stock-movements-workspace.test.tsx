@@ -365,6 +365,38 @@ describe("StockMovementsWorkspace", () => {
     expect(screen.queryByText(/dev-7/)).not.toBeInTheDocument()
   })
 
+  it("names purchases plainly and trims quantity zeros", async () => {
+    mockDependencies(
+      json({
+        rows: [
+          movement("purchase-in", false, {
+            event_kind: "receipt",
+            document_type: "supplier_purchase",
+            quantity: "5.0000",
+            location_id: "loc_current_shop",
+            location_code: "MAIN",
+            location_name: "Current shop",
+          }),
+          movement("bought-in", false, {
+            event_kind: "receipt",
+            document_type: "customer_purchase",
+            quantity: "1.5000",
+          }),
+        ],
+        next_cursor: null,
+        limit: 50,
+      })
+    )
+    renderWorkspace()
+
+    expect(await screen.findByText("Purchase")).toBeInTheDocument()
+    expect(screen.getByText("Bought from customer")).toBeInTheDocument()
+    expect(screen.getAllByText(/^5( |$)/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/^1\.5( |$)/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/5\.0000/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/MAIN/)).not.toBeInTheDocument()
+  })
+
   it("distinguishes transactional returns from sale and purchase reversals", async () => {
     mockDependencies(
       json({

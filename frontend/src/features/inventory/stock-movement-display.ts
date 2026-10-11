@@ -1,3 +1,5 @@
+import { displayQuantity } from "@/features/sales-documents/display-quantity"
+import { locationLabel } from "@/lib/location-label"
 import type { StockMovement } from "@/lib/types"
 
 const EVENT_KINDS = [
@@ -35,6 +37,10 @@ export function movementLabel(row: StockMovement) {
   }
   if (row.document_type === "sale_return") return "Customer return in"
   if (row.document_type === "purchase_return") return "Supplier return out"
+  if (row.event_kind === "receipt" && row.document_type === "supplier_purchase")
+    return "Purchase"
+  if (row.event_kind === "receipt" && row.document_type === "customer_purchase")
+    return "Bought from customer"
   const transferLabel = TRANSFER_LABELS[row.location_provenance]
   if (transferLabel) return transferLabel
   return (
@@ -44,10 +50,19 @@ export function movementLabel(row: StockMovement) {
 }
 
 export function movementQuantity(row: StockMovement) {
-  const stock = `${row.quantity}${row.base_unit_symbol ? ` ${row.base_unit_symbol}` : ""}`
+  const stock = `${displayQuantity(row.quantity)}${row.base_unit_symbol ? ` ${row.base_unit_symbol}` : ""}`
   return row.transaction_quantity && row.pack_symbol
-    ? `${row.transaction_quantity} ${row.pack_symbol} → ${stock}`
+    ? `${displayQuantity(row.transaction_quantity)} ${row.pack_symbol} → ${stock}`
     : stock
+}
+
+/** The movement's location by name (seeded default reads Main shop). */
+export function movementLocation(row: StockMovement) {
+  return locationLabel({
+    id: row.location_id,
+    code: row.location_code,
+    name: row.location_name,
+  })
 }
 
 export function formatOccurredAt(value: string) {

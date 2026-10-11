@@ -4,6 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
+import { CopyableId } from "@/components/copyable-id"
 import { MoneyText } from "@/components/money-text"
 import { ReadOnlyDetailDrawer } from "@/components/read-only-detail-drawer"
 import { buttonVariants } from "@/components/ui/button"
@@ -14,6 +15,7 @@ import { cn } from "@/lib/utils"
 import {
   formatOccurredAt,
   movementLabel,
+  movementLocation,
   movementQuantity,
 } from "./stock-movement-display"
 
@@ -72,9 +74,7 @@ function DetailsBody({
               {formatOccurredAt(movement.occurred_at)}
             </span>
           </DetailRow>
-          <DetailRow label="Location">
-            {movement.location_code} · {movement.location_name}
-          </DetailRow>
+          <DetailRow label="Location">{movementLocation(movement)}</DetailRow>
           <DetailRow label="Quantity">
             <span className="tabular-nums" dir="ltr">
               {movementQuantity(movement)}
@@ -103,12 +103,12 @@ function DetailsBody({
           {movement.reason ? (
             <DetailRow label="Reason">{movement.reason}</DetailRow>
           ) : null}
-          {movement.journal_id ? (
-            <DetailRow label="Accounting entry">
-              {movement.journal_id}
-            </DetailRow>
-          ) : null}
         </dl>
+        {movement.journal_id ? (
+          <div className="mt-4">
+            <CopyableId value={movement.journal_id} label="Accounting entry" />
+          </div>
+        ) : null}
         {movement.location_provenance === "legacy_current_shop_backfill" ? (
           <p className="mt-4 rounded-lg bg-warning/10 p-3 text-xs leading-relaxed text-warning-foreground">
             Added during an upgrade. The original location was not recorded.
