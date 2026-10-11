@@ -89,11 +89,16 @@ function lineItemName(line: StocktakeLine) {
     : line.product_name
 }
 
-/** Items counted above what was expected, once each, in count order. */
+/**
+ * Items counted above what was expected, once each, in count order. Only
+ * quantity lines take a cost: the server never costs an extra device, which
+ * must be received with its IMEI or serial number instead.
+ */
 function extraStockItems(session: StocktakeSession): ExtraStockItem[] {
   const items = new Map<string, ExtraStockItem>()
   for (const line of session.lines) {
     if (items.has(line.variant_id)) continue
+    if (line.tracking_mode !== "quantity" || line.device_id !== null) continue
     if (!(Number((line.variance_quantity ?? "").trim()) > 0)) continue
     items.set(line.variant_id, {
       variantId: line.variant_id,

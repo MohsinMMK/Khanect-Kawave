@@ -748,6 +748,42 @@ describe("StocktakesWorkspace", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("never asks for a cost for an extra device", async () => {
+    authMock.user = { id: "u1", username: "owner", role: "owner" }
+    const counted = detail({
+      lines: [
+        {
+          ...detail().lines[0],
+          id: "variant-phone~device-1",
+          variant_id: "variant-phone",
+          tracking_mode: "serialized",
+          device_id: "device-1",
+          device_status: "available",
+          expected_quantity: "0.0000",
+          counted_quantity: "1",
+          variance_quantity: "1",
+        },
+      ],
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(counted)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open" }))
+    expect(
+      await screen.findByRole("button", { name: "Apply count" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("region", { name: "Cost of extra stock" })
+    ).not.toBeInTheDocument()
+  })
+
   it("requires saving dirty counts and refreshed variance review before approval", async () => {
     authMock.user = { id: "u1", username: "owner", role: "owner" }
     const approvals: unknown[] = []
