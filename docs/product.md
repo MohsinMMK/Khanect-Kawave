@@ -92,8 +92,8 @@ The backend is the authority for roles, prices, stock, accounting and posting; c
 
 ### Products, items and accessories
 
-1. **Catalog** model: Brand → model or accessory → optional edition → item (unique product code, optional barcode). Services are immediate fees, not stock. IMEI/serial belongs to a received device, not the catalog item.
-2. **Add item** for one product, or **More → Add model and options** for a guided model, editions, options and prices. Choose **Device (IMEI or serial)** or **Accessory (counted by quantity)**; base units and packs govern accessory quantities.
+1. **Catalog** model: Brand → model or accessory → optional edition → item (unique item code, optional barcode). Services are fees for work, not stock. IMEI/serial belongs to a received device, not the catalog item.
+2. **Add item** for one product, or **More → Add model and items** for a guided model, editions, items and prices. Choose **Device (IMEI or serial)** or **Accessory (counted by quantity)**; base units and packs govern accessory quantities.
 3. Creating an item adds no stock. Use **New purchase** for received stock or **Purchase order** then receiving.
 4. Set prices in **More → Manage pricing** or item details.
 5. Catalog and party imports (CSV or one-sheet XLSX, up to 500 rows and 5 MB) preview, report row errors and commit atomically. Imports never create stock or balances.

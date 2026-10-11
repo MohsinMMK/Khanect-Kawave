@@ -45,6 +45,8 @@ const BANNED_PHRASES: readonly string[] = [
   "Server truth",
   "server session",
   "server",
+  "Commit import",
+  "Retry original request",
 ]
 
 /**
@@ -82,6 +84,39 @@ const STAFF_ONLY_PHRASES: readonly string[] = [
   "Issue quotation",
   "Issue revision",
   "Record acceptance",
+  // October 2026 plain-copy review.
+  "artifact",
+  "SKU",
+  "trim",
+  "Daily reconciliation",
+  "Historical reason",
+  "Cancel draft",
+  "Cancel record",
+  "Removed from stock",
+  "Device without identifier",
+  "Legacy unattributed",
+  "Billed company",
+  "Reorder policy",
+  "purchase reader",
+  "New quotations",
+  "Draft — not issued",
+  "Origin document",
+  "Item ID",
+  "Device ID",
+  "User disabled",
+  "Only saved invoices",
+  "Shop admin",
+  "Exact device ID",
+  "Live conditions",
+  "Refresh current conditions",
+  "Current catalog differs",
+  "Paid from this entry",
+  "Paid to this entry",
+  "Promotion review changed",
+  "Partly fulfilled",
+  "Add model and options",
+  "Customer PO",
+  "Stock precision",
 ]
 
 const ACCOUNTING_SCREENS = /^features[\\/]accounting[\\/]/
@@ -1188,6 +1223,28 @@ export function Panel() {
 `
     )
     expect(hits.map((hit) => hit.phrase)).toEqual(["server"])
+  })
+
+  it("flags review words on screen but not API keys and values", () => {
+    const hits = scanSource(
+      "features/catalog/fixture.tsx",
+      `const row = { sku: "A-1", trim: "pro" }
+const column = "sku"
+export function Panel() {
+  return (
+    <div>
+      <label>SKU</label>
+      <button>Cancel draft</button>
+      <p>{row.trim} {column}</p>
+    </div>
+  )
+}
+`
+    )
+    expect(hits.map((hit) => `${hit.line} [${hit.phrase}]`)).toEqual([
+      "6 [SKU]",
+      "7 [Cancel draft]",
+    ])
   })
 
   it("decodes escapes before matching", () => {
