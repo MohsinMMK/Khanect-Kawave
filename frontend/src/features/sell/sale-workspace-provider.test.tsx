@@ -188,12 +188,13 @@ async function startService(user: ReturnType<typeof userEvent.setup>) {
   )
   await user.click(screen.getByRole("button", { name: "Add service" }))
   await user.click(screen.getByRole("button", { name: "Continue to payment" }))
+  await user.click(screen.getByRole("button", { name: "More details" }))
   await user.click(screen.getByRole("combobox", { name: "Accounting period" }))
   await user.click(await screen.findByRole("option", { name: "September" }))
   await user.click(screen.getByRole("combobox", { name: "Payment method" }))
   await user.click(await screen.findByRole("option", { name: "Bank transfer" }))
-  await user.clear(screen.getByLabelText("Bank transfer QAR"))
-  await user.type(screen.getByLabelText("Bank transfer QAR"), "50")
+  await user.clear(screen.getByLabelText("Amount paid"))
+  await user.type(screen.getByLabelText("Amount paid"), "50")
 }
 
 describe("global sale workspace", () => {
@@ -219,7 +220,7 @@ describe("global sale workspace", () => {
     await user.click(
       screen.getByRole("button", { name: "Continue to payment" })
     )
-    expect(screen.getByLabelText("Bank transfer QAR")).toHaveValue("50")
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("50")
     expect(history.location.pathname).toBe("/reports")
     expect(postedKeys).toHaveLength(0)
   })

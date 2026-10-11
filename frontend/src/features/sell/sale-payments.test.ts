@@ -9,7 +9,10 @@ import {
   applySalePayment,
   remainingSaleBalance,
   saleCashChange,
+  saleTillLabel,
+  saleTillOptionLabel,
 } from "./sale-payments"
+import type { CashSessionView } from "@/lib/types"
 
 function command(draft: SettlementDraft) {
   return buildSaleCommand({
@@ -87,5 +90,28 @@ describe("Sale payment composition", () => {
     expect(saleCashChange("10", "42.35")).toBe("-32.35")
     expect(saleCashChange("42.35", "42.35")).toBe("0.00")
     expect(saleCashChange("1.234", "0.20")).toBeNull()
+  })
+})
+
+describe("Sale till labels", () => {
+  const till = {
+    id: "till-1",
+    status: "open",
+    opened_at: "2026-09-15T08:00:00Z",
+    opening_cash: "200.00",
+  } as CashSessionView
+
+  it("names a till by when it opened, never its starting cash", () => {
+    expect(saleTillLabel(till)).toBe("Till opened 15 Sept 2026, 11:00")
+    expect(saleTillOptionLabel(till, [till])).toBe(
+      "Till opened 15 Sept 2026, 11:00"
+    )
+  })
+
+  it("adds starting cash only to tell apart tills opened in the same minute", () => {
+    const twin = { ...till, id: "till-2", opening_cash: "300.00" }
+    expect(saleTillOptionLabel(twin, [till, twin])).toBe(
+      "Till opened 15 Sept 2026, 11:00 · starting cash QAR 300.00"
+    )
   })
 })

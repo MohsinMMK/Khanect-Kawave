@@ -162,6 +162,12 @@ async function openCart(
   )
 }
 
+async function openMoreDetails(user: ReturnType<typeof userEvent.setup>) {
+  const trigger = screen.getByRole("button", { name: "More details" })
+  if (trigger.getAttribute("aria-expanded") !== "true")
+    await user.click(trigger)
+}
+
 async function choosePaymentMethod(
   user: ReturnType<typeof userEvent.setup>,
   name: string
@@ -308,7 +314,7 @@ describe("cashier sale review", () => {
     const user = userEvent.setup()
     await addServiceAndPay(user)
     expect(screen.getByRole("combobox", { name: "Till" })).toHaveTextContent(
-      "Till opened 15 Sept 2026, 11:00 · QAR 200.00"
+      "Till opened 15 Sept 2026, 11:00"
     )
     const tillRule =
       "Cash goes into the selected till. If only one till is open, it is picked for you."
@@ -341,7 +347,7 @@ describe("cashier sale review", () => {
     await addServiceAndPay(user)
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Till" })).toHaveTextContent(
-        "QAR 200.00"
+        "Till opened 15 Sept 2026, 11:00"
       )
     )
     expect(
@@ -351,14 +357,19 @@ describe("cashier sale review", () => {
     ).toBeGreaterThanOrEqual(2)
     tills = [
       { ...till, status: "closed" },
-      { ...till, id: "till-2", opening_cash: "300.00" },
+      {
+        ...till,
+        id: "till-2",
+        opening_cash: "300.00",
+        opened_at: "2026-09-15T09:30:00Z",
+      },
     ]
     await act(async () => {
       await client.invalidateQueries({ queryKey: keys.cash })
     })
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Till" })).toHaveTextContent(
-        "QAR 300.00"
+        "Till opened 15 Sept 2026, 12:30"
       )
     )
   })
@@ -653,12 +664,12 @@ describe("cashier sale review", () => {
       renderSellWorkspace("owner")
       const user = userEvent.setup()
       await addServiceAndPay(user)
-      fireEvent.change(screen.getByLabelText("Cash QAR"), {
+      fireEvent.change(screen.getByLabelText("Amount paid"), {
         target: { value: "50" },
       })
       await user.click(screen.getByRole("button", { name: "QAR 100" }))
       await user.click(screen.getByRole("button", { name: "Add payment" }))
-      fireEvent.change(screen.getByLabelText("Cash QAR"), {
+      fireEvent.change(screen.getByLabelText("Amount paid"), {
         target: { value: "25" },
       })
       await user.click(screen.getByRole("button", { name: "Add payment" }))
@@ -671,9 +682,7 @@ describe("cashier sale review", () => {
       })
       expect(
         within(review).getByText("Payment 1 · Cash").nextElementSibling
-      ).toHaveTextContent(
-        "QAR 50.00 · Till opened 15 Sept 2026, 11:00 · QAR 200.00"
-      )
+      ).toHaveTextContent("QAR 50.00 · Till opened 15 Sept 2026, 11:00")
       expect(
         within(review).getByText("Payment 2 · Cash").nextElementSibling
       ).toHaveTextContent("QAR 25.00")
@@ -820,7 +829,7 @@ describe("sequential sale", () => {
 
     expect(
       await screen.findByRole("combobox", { name: "Accessory" })
-    ).toHaveTextContent("CASE-001 Clear case")
+    ).toHaveTextContent(/^Clear case.* · CASE-001$/)
     await waitFor(() =>
       expect(screen.queryByRole("textbox", { name: "Barcode" })).toBeNull()
     )
@@ -911,7 +920,7 @@ describe("sequential sale", () => {
     expect(screen.queryByText("Tax information")).not.toBeInTheDocument()
     expect(policyHelp).toHaveFocus()
     expect(screen.getByLabelText("IMEI or serial")).toBeInTheDocument()
-    expect(screen.queryByLabelText("Cash QAR")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Amount paid")).not.toBeInTheDocument()
     await user.click(screen.getByRole("tab", { name: "Service" }))
     await user.click(screen.getByRole("combobox", { name: "Service" }))
     await user.click(await screen.findByRole("option", { name: "Setup" }))
@@ -925,20 +934,21 @@ describe("sequential sale", () => {
       screen.queryByRole("tab", { name: "Service" })
     ).not.toBeInTheDocument()
     expect(screen.getByText("Amount due")).toBeInTheDocument()
+    await openMoreDetails(user)
     await user.click(screen.getByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
     await choosePaymentMethod(user, "Card terminal")
     await removePaymentIfApplied(user, "Card terminal")
-    await user.clear(screen.getByLabelText("Card terminal QAR"))
-    await user.type(screen.getByLabelText("Card terminal QAR"), "50")
+    await user.clear(screen.getByLabelText("Amount paid"))
+    await user.type(screen.getByLabelText("Amount paid"), "50")
     expect(
       screen.getByRole("button", { name: "Continue to review" })
     ).toBeDisabled()
     await removePaymentIfApplied(user, "Card terminal")
-    await user.clear(screen.getByLabelText("Card terminal QAR"))
+    await user.clear(screen.getByLabelText("Amount paid"))
     await choosePaymentMethod(user, "Card terminal")
-    await user.clear(screen.getByLabelText("Card terminal QAR"))
-    await user.type(screen.getByLabelText("Card terminal QAR"), "40")
+    await user.clear(screen.getByLabelText("Amount paid"))
+    await user.type(screen.getByLabelText("Amount paid"), "40")
     await user.type(screen.getByLabelText("Terminal reference"), "TERMINAL-1")
     expect(
       screen.getByRole("button", { name: "Continue to review" })
@@ -962,29 +972,29 @@ describe("sequential sale", () => {
       "staff replacement"
     )
     await removePaymentIfApplied(user, "Card terminal")
-    await user.clear(screen.getByLabelText("Card terminal QAR"))
-    await user.type(screen.getByLabelText("Card terminal QAR"), "45")
+    await user.clear(screen.getByLabelText("Amount paid"))
+    await user.type(screen.getByLabelText("Amount paid"), "45")
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Continue to review" })
       ).toBeEnabled()
     )
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
-    expect(screen.queryByLabelText("Card terminal QAR")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Amount paid")).not.toBeInTheDocument()
     expect(posts).toHaveLength(0)
     await user.click(screen.getByRole("button", { name: "Back" }))
     expect(screen.getByLabelText("Terminal reference")).toHaveValue(
       "TERMINAL-1"
     )
     await removePaymentIfApplied(user, "Card terminal")
-    await user.clear(screen.getByLabelText("Card terminal QAR"))
-    await user.type(screen.getByLabelText("Card terminal QAR"), "30")
+    await user.clear(screen.getByLabelText("Amount paid"))
+    await user.type(screen.getByLabelText("Amount paid"), "30")
     expect(
       screen.getByRole("button", { name: "Continue to review" })
     ).toBeDisabled()
     await removePaymentIfApplied(user, "Card terminal")
-    await user.clear(screen.getByLabelText("Card terminal QAR"))
-    await user.type(screen.getByLabelText("Card terminal QAR"), "45")
+    await user.clear(screen.getByLabelText("Amount paid"))
+    await user.type(screen.getByLabelText("Amount paid"), "45")
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await waitFor(() =>
       expect(
@@ -1085,7 +1095,8 @@ describe("sequential sale", () => {
     expect(
       screen.getByText("Discount covers the full sale. No payment is needed.")
     ).toBeInTheDocument()
-    expect(screen.queryByLabelText("Cash QAR")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Amount paid")).not.toBeInTheDocument()
+    await openMoreDetails(user)
     await user.click(screen.getByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
@@ -1408,12 +1419,16 @@ describe("sequential sale", () => {
     const unitPrice = screen.getByLabelText("Unit price (QAR)")
 
     await user.click(selector)
-    await user.click(await screen.findByRole("option", { name: "A Cable A" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Cable A .*· A$/ })
+    )
     await waitFor(() =>
       expect(pendingByItem.get("accessory-a")).toHaveLength(1)
     )
     await user.click(selector)
-    await user.click(await screen.findByRole("option", { name: "B Cable B" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Cable B .*· B$/ })
+    )
     await waitFor(() =>
       expect(pendingByItem.get("accessory-b")).toHaveLength(1)
     )
@@ -1441,7 +1456,9 @@ describe("sequential sale", () => {
     expect(unitPrice).toHaveValue("20.00")
 
     await user.click(selector)
-    await user.click(await screen.findByRole("option", { name: "A Cable A" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Cable A .*· A$/ })
+    )
     await waitFor(() =>
       expect(pendingByItem.get("accessory-a")).toHaveLength(2)
     )
@@ -1460,7 +1477,9 @@ describe("sequential sale", () => {
     expect(screen.getByText("A group: QAR 10.00")).toBeInTheDocument()
 
     await user.click(selector)
-    await user.click(await screen.findByRole("option", { name: "B Cable B" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Cable B .*· B$/ })
+    )
     await waitFor(() =>
       expect(pendingByItem.get("accessory-b")).toHaveLength(2)
     )
@@ -1483,7 +1502,9 @@ describe("sequential sale", () => {
     expect(selector).toHaveTextContent("Select accessory")
 
     await user.click(selector)
-    await user.click(await screen.findByRole("option", { name: "A Cable A" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Cable A .*· A$/ })
+    )
     await waitFor(() =>
       expect(pendingByItem.get("accessory-a")).toHaveLength(3)
     )
@@ -1663,7 +1684,9 @@ describe("sequential sale", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Case .*CASE$/ })
+    )
     await waitFor(() =>
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
     )
@@ -1728,7 +1751,9 @@ describe("sequential sale", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Case .*CASE$/ })
+    )
     const unitPrice = screen.getByLabelText("Unit price (QAR)")
     await waitFor(() => expect(unitPrice).toHaveValue("20.00"))
     const add = screen.getByRole("button", { name: "Add accessory" })
@@ -1848,7 +1873,9 @@ describe("sequential sale", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Case .*CASE$/ })
+    )
     await waitFor(() =>
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
     )
@@ -2015,7 +2042,9 @@ describe("sequential sale", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: /CAB-1 Cable/ }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Cable .*CAB-1$/ })
+    )
     await waitFor(() =>
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
     )
@@ -2119,7 +2148,9 @@ describe("sequential sale", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: /CAB-1 Cable/ }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Cable .*CAB-1$/ })
+    )
     await user.click(await screen.findByRole("combobox", { name: "Unit" }))
     await user.click(await screen.findByRole("option", { name: /Box \(box\)/ }))
     expect(
@@ -2324,7 +2355,9 @@ describe("cart line editing", () => {
   async function chooseAccessory(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: /CASE Case/ }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Case .*CASE$/ })
+    )
     await waitFor(() =>
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
     )
@@ -2355,8 +2388,8 @@ describe("cart line editing", () => {
       screen.getByRole("button", { name: "Open cart, 1 item" })
     ).toBeInTheDocument()
     await openCart(user, 1)
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    expect(screen.getByLabelText("Quantity for CASE Case")).toHaveValue("2")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    expect(screen.getByLabelText("Quantity for Case")).toHaveValue("2")
   })
 
   it("joins a repeated accessory to the quantity saved in the cart meanwhile", async () => {
@@ -2370,8 +2403,8 @@ describe("cart line editing", () => {
     await chooseAccessory(user)
     await openCart(user, 1)
     // Save a new quantity in the cart while its price check is slow.
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const quantity = screen.getByLabelText("Quantity for Case")
     await user.clear(quantity)
     await user.type(quantity, "5")
     const slowPrice = deferred<void>()
@@ -2395,13 +2428,9 @@ describe("cart line editing", () => {
     gate = slowAdd.promise
     await user.click(screen.getByRole("button", { name: "Add accessory" }))
     await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Edit CASE Case" })
-      ).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Edit Case" })).toBeDisabled()
     )
-    expect(
-      screen.getByRole("button", { name: "Remove CASE Case" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Remove Case" })).toBeDisabled()
     gate = undefined
     slowAdd.resolve()
     await waitFor(() =>
@@ -2413,10 +2442,8 @@ describe("cart line editing", () => {
         })
       )
     )
-    await user.click(
-      await screen.findByRole("button", { name: "Edit CASE Case" })
-    )
-    expect(screen.getByLabelText("Quantity for CASE Case")).toHaveValue("6")
+    await user.click(await screen.findByRole("button", { name: "Edit Case" }))
+    expect(screen.getByLabelText("Quantity for Case")).toHaveValue("6")
   })
 
   it("refuses a repeated accessory at a different price with a plain message", async () => {
@@ -2433,7 +2460,7 @@ describe("cart line editing", () => {
     await user.click(screen.getByRole("button", { name: "Add accessory" }))
     expect(
       await screen.findByText(
-        "CASE Case is already in the cart. Change its quantity or price in the cart."
+        "Case is already in the cart. Change its quantity or price in the cart."
       )
     ).toBeInTheDocument()
     expect(
@@ -2504,7 +2531,7 @@ describe("cart line editing", () => {
     )
     renderSellWorkspace()
     const user = userEvent.setup()
-    await addPricedAccessory(user, /CASE Case/)
+    await addPricedAccessory(user, /^Case .*CASE$/)
     await waitFor(() =>
       expect(vi.mocked(previewPromotions)).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2515,8 +2542,8 @@ describe("cart line editing", () => {
         })
       )
     )
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const quantity = screen.getByLabelText("Quantity for Case")
     await user.clear(quantity)
     await user.type(quantity, "2")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -2584,9 +2611,9 @@ describe("cart line editing", () => {
     )
     renderSellWorkspace()
     const user = userEvent.setup()
-    await addPricedAccessory(user, /CASE Case/)
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await addPricedAccessory(user, /^Case .*CASE$/)
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const quantity = screen.getByLabelText("Quantity for Case")
     await user.clear(quantity)
     await user.type(quantity, "1.5")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -2665,15 +2692,17 @@ describe("cart line editing", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: /CAB-1 Cable/ }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Cable .*CAB-1$/ })
+    )
     await user.click(await screen.findByRole("combobox", { name: "Unit" }))
     await user.click(await screen.findByRole("option", { name: /Box \(box\)/ }))
     await user.type(screen.getByLabelText("Unit price (QAR) per box"), "100")
     await user.click(screen.getByRole("button", { name: "Add accessory" }))
     await openCart(user, 1)
     expect(screen.getByText("1.0000 box → 12.0000 ea")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: /Edit CAB-1 Cable/ }))
-    const quantity = screen.getByLabelText(/Quantity for CAB-1 Cable/)
+    await user.click(screen.getByRole("button", { name: /Edit Cable/ }))
+    const quantity = screen.getByLabelText(/Quantity for Cable/)
     await user.clear(quantity)
     await user.type(quantity, "2")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -2724,9 +2753,9 @@ describe("cart line editing", () => {
     )
     renderSellWorkspace()
     const user = userEvent.setup()
-    await addPricedAccessory(user, /CASE Case/)
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const price = screen.getByLabelText("Unit price for CASE Case")
+    await addPricedAccessory(user, /^Case .*CASE$/)
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const price = screen.getByLabelText("Unit price for Case")
     await user.clear(price)
     await user.type(price, "25")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -2775,10 +2804,10 @@ describe("cart line editing", () => {
     )
     renderSellWorkspace()
     const user = userEvent.setup()
-    await addPricedAccessory(user, /CASE Case/)
+    await addPricedAccessory(user, /^Case .*CASE$/)
     priceMoved = true
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const quantity = screen.getByLabelText("Quantity for Case")
     await user.clear(quantity)
     await user.type(quantity, "2")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -2870,16 +2899,16 @@ describe("cart line editing", () => {
     )
     renderSellWorkspace()
     const user = userEvent.setup()
-    await addPricedAccessory(user, /CASE Case/)
+    await addPricedAccessory(user, /^Case .*CASE$/)
     // The preview is debounced; settle the added line's call first.
     await waitFor(() => expect(vi.mocked(previewPromotions)).toHaveBeenCalled())
     const callsBefore = vi.mocked(previewPromotions).mock.calls.length
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const quantity = screen.getByLabelText("Quantity for Case")
     await user.clear(quantity)
     await user.type(quantity, "5")
     await user.click(screen.getByRole("button", { name: "Cancel" }))
-    expect(screen.queryByLabelText("Quantity for CASE Case")).toBeNull()
+    expect(screen.queryByLabelText("Quantity for Case")).toBeNull()
     expect(screen.getAllByText("QAR 20.00").length).toBeGreaterThan(0)
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 400))
@@ -2949,11 +2978,12 @@ describe("cart line editing", () => {
     await user.click(
       screen.getByRole("button", { name: "Continue to payment" })
     )
+    await openMoreDetails(user)
     await user.click(screen.getByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
     await choosePaymentMethod(user, "Card terminal")
-    await user.clear(screen.getByLabelText("Card terminal QAR"))
-    await user.type(screen.getByLabelText("Card terminal QAR"), "40")
+    await user.clear(screen.getByLabelText("Amount paid"))
+    await user.type(screen.getByLabelText("Amount paid"), "40")
     await user.type(screen.getByLabelText("Terminal reference"), "TERMINAL-1")
     await waitFor(() =>
       expect(
@@ -3055,7 +3085,9 @@ describe("cart line editing corrections", () => {
   async function addPackLine(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: /CAB-1 Cable/ }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Cable .*CAB-1$/ })
+    )
     await user.click(await screen.findByRole("combobox", { name: "Unit" }))
     await user.click(await screen.findByRole("option", { name: /Box \(box\)/ }))
     await user.type(screen.getByLabelText("Unit price (QAR) per box"), "100")
@@ -3070,8 +3102,8 @@ describe("cart line editing corrections", () => {
     const user = userEvent.setup()
     await addPackLine(user)
     expect(screen.getByText("1.0000 box → 12.0000 ea")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: /Edit CAB-1 Cable/ }))
-    const quantity = screen.getByLabelText(/Quantity for CAB-1 Cable/)
+    await user.click(screen.getByRole("button", { name: /Edit Cable/ }))
+    const quantity = screen.getByLabelText(/Quantity for Cable/)
     await user.clear(quantity)
     await user.type(quantity, "0.5")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -3092,8 +3124,8 @@ describe("cart line editing corrections", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     await addPackLine(user)
-    await user.click(screen.getByRole("button", { name: /Edit CAB-1 Cable/ }))
-    const quantity = screen.getByLabelText(/Quantity for CAB-1 Cable/)
+    await user.click(screen.getByRole("button", { name: /Edit Cable/ }))
+    const quantity = screen.getByLabelText(/Quantity for Cable/)
     await user.clear(quantity)
     await user.type(quantity, "0.33")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -3140,14 +3172,16 @@ describe("cart line editing corrections", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Case .*CASE$/ })
+    )
     await waitFor(() =>
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
     )
     await user.click(screen.getByRole("button", { name: "Add accessory" }))
     await openCart(user, 1)
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const price = screen.getByLabelText("Unit price for CASE Case")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const price = screen.getByLabelText("Unit price for Case")
     await user.clear(price)
     await user.type(price, "25")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -3166,8 +3200,8 @@ describe("cart line editing corrections", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     await addPackLine(user)
-    await user.click(screen.getByRole("button", { name: /Edit CAB-1 Cable/ }))
-    const price = screen.getByLabelText(/Unit price for CAB-1 Cable/)
+    await user.click(screen.getByRole("button", { name: /Edit Cable/ }))
+    const price = screen.getByLabelText(/Unit price for Cable/)
     await user.clear(price)
     await user.type(price, "120")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -3213,26 +3247,28 @@ describe("cart line editing corrections", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Case .*CASE$/ })
+    )
     await user.type(screen.getByLabelText("Unit price (QAR)"), "20")
     await user.click(screen.getByRole("button", { name: "Add accessory" }))
     await openCart(user, 1)
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const price = screen.getByLabelText("Unit price for CASE Case")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const price = screen.getByLabelText("Unit price for Case")
     await user.clear(price)
     await user.type(price, "21")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
     expect(
       await screen.findByRole("button", { name: "Confirm QAR 21.00" })
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const quantity = screen.getByLabelText("Quantity for Case")
     await user.clear(quantity)
     await user.type(quantity, "2")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Edit CASE Case" })
+        screen.getByRole("button", { name: "Edit Case" })
       ).toBeInTheDocument()
     )
     expect(
@@ -3340,14 +3376,16 @@ describe("cart line editing corrections", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Case .*CASE$/ })
+    )
     await waitFor(() =>
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
     )
     await user.click(screen.getByRole("button", { name: "Add accessory" }))
     await openCart(user, 1)
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const quantity = screen.getByLabelText("Quantity for Case")
     await user.clear(quantity)
     await user.type(quantity, "2")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -3444,14 +3482,16 @@ describe("cart line editing corrections", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Case .*CASE$/ })
+    )
     await waitFor(() =>
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
     )
     await user.click(screen.getByRole("button", { name: "Add accessory" }))
     await openCart(user, 1)
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const price = screen.getByLabelText("Unit price for CASE Case")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const price = screen.getByLabelText("Unit price for Case")
     await user.clear(price)
     await user.type(price, "25")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -3461,6 +3501,7 @@ describe("cart line editing corrections", () => {
     await user.click(
       screen.getByRole("button", { name: "Continue to payment" })
     )
+    await openMoreDetails(user)
     await user.click(screen.getByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
     await user.click(screen.getByRole("combobox", { name: "Customer" }))
@@ -3478,17 +3519,17 @@ describe("cart line editing corrections", () => {
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", {
-        name: "Confirm CASE Case at QAR 25.00",
+        name: "Confirm Case at QAR 25.00",
       })
     ).toBeInTheDocument()
-    await user.clear(screen.getByLabelText("Cash QAR"))
-    await user.type(screen.getByLabelText("Cash QAR"), "25")
+    await user.clear(screen.getByLabelText("Amount paid"))
+    await user.type(screen.getByLabelText("Amount paid"), "25")
     expect(
       screen.getByRole("button", { name: "Continue to review" })
     ).toBeDisabled()
     await user.click(
       screen.getByRole("button", {
-        name: "Confirm CASE Case at QAR 25.00",
+        name: "Confirm Case at QAR 25.00",
       })
     )
     await waitFor(() =>
@@ -3558,14 +3599,16 @@ describe("cart line editing corrections", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Case .*CASE$/ })
+    )
     await waitFor(() =>
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
     )
     await user.click(screen.getByRole("button", { name: "Add accessory" }))
     await openCart(user, 1)
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const quantity = screen.getByLabelText("Quantity for Case")
     await user.clear(quantity)
     await user.type(quantity, "2")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -3591,9 +3634,7 @@ describe("cart line editing corrections", () => {
     await waitFor(() =>
       expect(screen.getAllByText("QAR 40.00").length).toBeGreaterThan(0)
     )
-    expect(
-      screen.getByRole("button", { name: "Edit CASE Case" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Edit Case" })).toBeDisabled()
     await act(async () => {
       deviceLookup.resolve(
         json([
@@ -3607,14 +3648,10 @@ describe("cart line editing corrections", () => {
       )
     })
     await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Edit CASE Case" })
-      ).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Edit Case" })).toBeEnabled()
     )
     await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Edit CASE Case" })
-      ).toHaveFocus()
+      expect(screen.getByRole("button", { name: "Edit Case" })).toHaveFocus()
     )
   })
 
@@ -3686,14 +3723,16 @@ describe("cart line editing corrections", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
     await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: "CASE Case" }))
+    await user.click(
+      await screen.findByRole("option", { name: /^Case .*CASE$/ })
+    )
     await waitFor(() =>
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
     )
     await user.click(screen.getByRole("button", { name: "Add accessory" }))
     await openCart(user, 1)
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    const price = screen.getByLabelText("Unit price for CASE Case")
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const price = screen.getByLabelText("Unit price for Case")
     await user.clear(price)
     await user.type(price, "25")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
@@ -3703,6 +3742,7 @@ describe("cart line editing corrections", () => {
     await user.click(
       screen.getByRole("button", { name: "Continue to payment" })
     )
+    await openMoreDetails(user)
     await user.click(screen.getByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
     const customer = screen.getByRole("combobox", { name: "Customer" })
@@ -3716,7 +3756,7 @@ describe("cart line editing corrections", () => {
     )
     expect(
       screen.getByRole("button", {
-        name: "Confirm CASE Case at QAR 25.00",
+        name: "Confirm Case at QAR 25.00",
       })
     ).toBeInTheDocument()
     await user.click(customer)
@@ -3729,17 +3769,17 @@ describe("cart line editing corrections", () => {
     )
     expect(
       screen.getByRole("button", {
-        name: "Confirm CASE Case at QAR 25.00",
+        name: "Confirm Case at QAR 25.00",
       })
     ).toBeInTheDocument()
-    await user.clear(screen.getByLabelText("Cash QAR"))
-    await user.type(screen.getByLabelText("Cash QAR"), "25")
+    await user.clear(screen.getByLabelText("Amount paid"))
+    await user.type(screen.getByLabelText("Amount paid"), "25")
     expect(
       screen.getByRole("button", { name: "Continue to review" })
     ).toBeDisabled()
     await user.click(
       screen.getByRole("button", {
-        name: "Confirm CASE Case at QAR 25.00",
+        name: "Confirm Case at QAR 25.00",
       })
     )
     await waitFor(() =>
@@ -3832,7 +3872,7 @@ describe("cart line editing corrections", () => {
       )
       await user.click(
         await screen.findByRole("option", {
-          name: accessory ? "CASE Case" : "Setup",
+          name: accessory ? /^Case .*CASE$/ : "Setup",
         })
       )
       await waitFor(() =>
@@ -3848,13 +3888,14 @@ describe("cart line editing corrections", () => {
       await user.click(
         screen.getByRole("button", { name: "Continue to payment" })
       )
+      await openMoreDetails(user)
       await user.click(
         screen.getByRole("combobox", { name: "Accounting period" })
       )
       await user.click(await screen.findByRole("option", { name: "September" }))
       await choosePaymentMethod(user, "Bank transfer")
-      await user.clear(screen.getByLabelText("Bank transfer QAR"))
-      await user.type(screen.getByLabelText("Bank transfer QAR"), "50")
+      await user.clear(screen.getByLabelText("Amount paid"))
+      await user.type(screen.getByLabelText("Amount paid"), "50")
       await waitFor(() =>
         expect(
           screen.getByRole("button", { name: "Continue to review" })
@@ -4042,10 +4083,10 @@ describe("cart line editing corrections", () => {
           screen.getByRole("button", { name: /^Remove Bank transfer payment/ })
         ).toBeEnabled()
         await user.click(screen.getByRole("button", { name: "Back" }))
-        const edit = screen.getByRole("button", { name: "Edit CASE Case" })
+        const edit = screen.getByRole("button", { name: "Edit Case" })
         expect(edit).toBeEnabled()
         await user.click(edit)
-        const price = screen.getByLabelText("Unit price for CASE Case")
+        const price = screen.getByLabelText("Unit price for Case")
         expect(price).toBeEnabled()
         await user.clear(price)
         await user.type(price, "49")
@@ -4079,8 +4120,8 @@ describe("cart line editing corrections", () => {
         screen.getByRole("button", { name: /^Remove Bank transfer payment/ })
       ).toBeEnabled()
       await removePaymentIfApplied(user, "Bank transfer")
-      await user.clear(screen.getByLabelText("Bank transfer QAR"))
-      await user.type(screen.getByLabelText("Bank transfer QAR"), "49")
+      await user.clear(screen.getByLabelText("Amount paid"))
+      await user.type(screen.getByLabelText("Amount paid"), "49")
       expect(
         screen.getByRole("button", { name: "Continue to review" })
       ).toBeDisabled()
@@ -4377,7 +4418,7 @@ async function a3Payment(user: ReturnType<typeof userEvent.setup>) {
   await scanA3Item(user)
   await user.click(screen.getByRole("button", { name: "Continue to payment" }))
   await waitFor(() =>
-    expect(screen.getByLabelText("Cash QAR")).toHaveValue("42.35")
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("42.35")
   )
 }
 
@@ -4393,8 +4434,11 @@ describe("Sell simplified checkout", () => {
       const user = userEvent.setup()
       await a3Payment(user)
       expect(
-        screen.getByRole("combobox", { name: "Accounting period" })
-      ).toHaveTextContent("September")
+        screen.getByRole("button", { name: "More details" })
+      ).toHaveAttribute("aria-expanded", "false")
+      expect(
+        screen.getByText("Today (Qatar time) · September")
+      ).toBeInTheDocument()
       await user.click(
         screen.getByRole("button", { name: "Continue to review" })
       )
@@ -4503,9 +4547,12 @@ describe("Sell simplified checkout", () => {
         ).toBeEnabled()
       )
       expect(
-        screen.getByRole("combobox", { name: "Accounting period" })
-      ).toHaveTextContent("September")
-      expect(screen.getByLabelText("Cash QAR")).toHaveValue("42.35")
+        screen.getByText("Today (Qatar time) · September")
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("combobox", { name: "Accounting period" })
+      ).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Amount paid")).toHaveValue("42.35")
       await user.click(
         screen.getByRole("button", { name: "Continue to review" })
       )
@@ -4613,7 +4660,7 @@ describe("Sell simplified checkout", () => {
     await a3Payment(user)
     for (const note of [10, 50, 100, 200, 500]) {
       await user.click(screen.getByRole("button", { name: `QAR ${note}` }))
-      expect(screen.getByLabelText("Cash received QAR")).toHaveValue(
+      expect(screen.getByLabelText("Cash handed over")).toHaveValue(
         `${note}.00`
       )
     }
@@ -4644,22 +4691,22 @@ describe("Sell simplified checkout", () => {
     a3Fixture()
     const user = userEvent.setup()
     await a3Payment(user)
-    await user.clear(screen.getByLabelText("Cash QAR"))
-    await user.type(screen.getByLabelText("Cash QAR"), "10")
+    await user.clear(screen.getByLabelText("Amount paid"))
+    await user.type(screen.getByLabelText("Amount paid"), "10")
     await user.click(screen.getByRole("button", { name: "Add payment" }))
     expect(
       screen.getByRole("button", { name: /^Remove Cash payment/ })
     ).toBeEnabled()
-    expect(screen.getByLabelText("Cash QAR")).toHaveValue("32.35")
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("32.35")
     await choosePaymentMethod(user, "Card terminal")
-    expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("32.35")
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("32.35")
     await user.type(screen.getByLabelText("Terminal reference"), "CARD-1")
     await user.click(screen.getByRole("button", { name: "Add payment" }))
-    expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("0.00")
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("0.00")
     await user.click(
       screen.getByRole("button", { name: /^Remove Cash payment/ })
     )
-    expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("10.00")
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("10.00")
     expect(screen.getByLabelText("Terminal reference")).toHaveValue("CARD-1")
   })
 
@@ -4668,8 +4715,8 @@ describe("Sell simplified checkout", () => {
     const user = userEvent.setup()
     await a3Payment(user)
     for (const amount of ["10", "5"]) {
-      await user.clear(screen.getByLabelText("Cash QAR"))
-      await user.type(screen.getByLabelText("Cash QAR"), amount)
+      await user.clear(screen.getByLabelText("Amount paid"))
+      await user.type(screen.getByLabelText("Amount paid"), amount)
       await user.click(screen.getByRole("button", { name: "Add payment" }))
     }
     expect(
@@ -4678,7 +4725,7 @@ describe("Sell simplified checkout", () => {
     await user.click(
       screen.getAllByRole("button", { name: /^Remove Cash payment/ })[0]
     )
-    expect(screen.getByLabelText("Cash QAR")).toHaveValue("37.35")
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("37.35")
     expect(
       screen.getAllByRole("button", { name: /^Remove Cash payment/ })
     ).toHaveLength(1)
@@ -4719,7 +4766,7 @@ describe("Sell simplified checkout", () => {
         screen.getByRole("button", { name: "Continue to review" })
       ).toBeEnabled()
     )
-    expect(screen.queryByLabelText("Cash QAR")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Amount paid")).not.toBeInTheDocument()
   })
 
   it("drives payment, customer, discount, help and completion from the keyboard", async () => {
@@ -4962,9 +5009,7 @@ describe("persisted held sales", () => {
       ).toBe(warning)
       const till = screen.getByRole("combobox", { name: "Till" })
       if (!savedTillId && openCount === 1) {
-        expect(till).toHaveTextContent(
-          "Till opened 15 Sept 2026, 01:50 · QAR 100.00"
-        )
+        expect(till).toHaveTextContent("Till opened 15 Sept 2026, 01:50")
         await waitFor(() =>
           expect(
             screen.getByRole("button", { name: "Continue to review" })
@@ -4978,7 +5023,7 @@ describe("persisted held sales", () => {
         await user.click(till)
         await user.click(
           await screen.findByRole("option", {
-            name: /Till opened .*QAR 100.00/,
+            name: /^Till opened 15 Sept 2026, 01:50( · starting cash QAR 100\.00)?$/,
           })
         )
         await waitFor(() =>

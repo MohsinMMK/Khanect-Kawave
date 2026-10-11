@@ -1,5 +1,6 @@
 import {
   addMoney,
+  formatQar,
   moneyAtLeast,
   moneyPositive,
   parseStaffMoney,
@@ -19,8 +20,24 @@ export type SaleAppliedPayment = {
   change?: string
 }
 
+/** Which till cash goes to. The till's starting cash is not part of a payment. */
 export function saleTillLabel(session: CashSessionView): string {
-  return `Till opened ${formatQatarPostedOn(session.opened_at)} · QAR ${session.opening_cash}`
+  return `Till opened ${formatQatarPostedOn(session.opened_at)}`
+}
+
+/**
+ * A till choice: when it opened, plus its starting cash only when two open
+ * tills opened in the same minute and would otherwise read the same.
+ */
+export function saleTillOptionLabel(
+  session: CashSessionView,
+  openSessions: readonly CashSessionView[]
+): string {
+  const label = saleTillLabel(session)
+  const twins = openSessions.filter((item) => saleTillLabel(item) === label)
+  return twins.length > 1
+    ? `${label} · starting cash ${formatQar(session.opening_cash)}`
+    : label
 }
 
 export function saleDiscountError(

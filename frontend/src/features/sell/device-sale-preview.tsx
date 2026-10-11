@@ -1,4 +1,5 @@
 import { businessQueryKey } from "@/lib/session-runtime"
+import { locationLabel } from "@/lib/location-label"
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { StatusBadge } from "@/components/staff-status"
@@ -153,7 +154,16 @@ export function DeviceSalePreview({
             value: staffLabel(device.condition_at_acquisition),
           },
           ...(device.location_name
-            ? [{ name: "Location", value: device.location_name }]
+            ? [
+                {
+                  name: "Location",
+                  value: locationLabel({
+                    id: device.location_id,
+                    code: device.location_code,
+                    name: device.location_name,
+                  }),
+                },
+              ]
             : []),
           ...(device.notes ? [{ name: "Notes", value: device.notes }] : []),
         ].map((fact, index) => (

@@ -1,5 +1,5 @@
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
-import { useDefaultPeriod } from "@/lib/use-default-period"
+import { defaultPeriodId, useDefaultPeriod } from "@/lib/use-default-period"
 import {
   PostingDateFields,
   PostingDateNotice,
@@ -8,6 +8,11 @@ import { useTransactionDate } from "@/lib/use-transaction-date"
 import type { TransactionDateInput } from "@/lib/transaction-date"
 import { cn } from "@/lib/utils"
 import { RecordPanel } from "@/components/ui/record-panel"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import {
   InputGroup,
   InputGroupInput,
@@ -96,6 +101,7 @@ import {
   fetchServices,
   fetchSettings,
   fetchVariantUnitProfiles,
+  fetchProducts,
   fetchVariants,
   fetchWarrantyPolicies,
   resolvePrice,
@@ -172,6 +178,7 @@ import {
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
 import { DeviceSalePreview } from "./device-sale-preview"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
+import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { SaleCustomerBalance } from "./sale-customer-balance"
 import { SalePaymentFields } from "./sale-payment-fields"
@@ -182,7 +189,7 @@ import {
   saleCashChange,
   saleDiscountError,
   salePaymentLabels,
-  saleTillLabel,
+  saleTillOptionLabel,
   type SalePaymentMethod,
   type SaleAppliedPayment,
 } from "./sale-payments"
@@ -252,6 +259,30 @@ export function SellWorkspace({
     queryKey: keys.sellVariants,
     queryFn: () => fetchVariants(),
   })
+  // Product names only enrich item titles; a failed read leaves item names.
+  const catalogVariants = useQuery({
+    queryKey: keys.variants,
+    queryFn: () => fetchVariants(),
+    enabled: open,
+    staleTime: STALE.reference,
+  })
+  const products = useQuery({
+    queryKey: keys.products,
+    queryFn: fetchProducts,
+    enabled: open,
+    staleTime: STALE.reference,
+  })
+  const itemTitles = useMemo<ReadonlyMap<string, string>>(() => {
+    const productNames = new Map(
+      (products.data ?? []).map((product) => [product.id, product.name])
+    )
+    return new Map(
+      (catalogVariants.data ?? []).map((variant) => [
+        variant.id,
+        variantTitle(variant, productNames),
+      ])
+    )
+  }, [catalogVariants.data, products.data])
   const unitProfiles = useQuery({
     queryKey: keys.catalogUnitProfiles,
     queryFn: fetchVariantUnitProfiles,
@@ -413,9 +444,9 @@ export function SellWorkspace({
         )
         .map((variant) => ({
           value: variant.id,
-          label: `${variant.sku} ${variant.name}${variant.base_unit_symbol ? ` · per ${variant.base_unit_symbol}` : ""}`,
+          label: `${itemTitles.get(variant.id) ?? variant.name}${variant.base_unit_symbol ? ` · per ${variant.base_unit_symbol}` : ""} · ${variant.sku}`,
         })),
-    [variants.data]
+    [variants.data, itemTitles]
   )
   const selectedAccessoryProfile = (unitProfiles.data ?? []).find(
     (profile) => profile.variant_id === accessoryId
@@ -818,8 +849,9 @@ export function SellWorkspace({
         deviceCartLine(
           device,
           priced,
-          variants.data?.find((variant) => variant.id === device.variant_id)
-            ?.name
+          itemTitles.get(device.variant_id) ??
+            variants.data?.find((variant) => variant.id === device.variant_id)
+              ?.name
         ),
       ])
       setLookup("")
@@ -873,7 +905,7 @@ export function SellWorkspace({
       quantity: checked.value.quantity,
       unitPrice: checked.value.unitPrice,
       title: selectedVariant
-        ? `${selectedVariant.sku} ${selectedVariant.name}`
+        ? (itemTitles.get(selectedVariant.id) ?? selectedVariant.name)
         : "This accessory",
     })
     if (repeat.kind === "refused") {
@@ -924,6 +956,7 @@ export function SellWorkspace({
         customerId: partyId,
         canOverridePrice,
         variant: variants.data?.find((item) => item.id === accessoryId),
+        title: itemTitles.get(accessoryId),
         stockPrecisionClass:
           selectedAccessoryProfile?.stock_precision_class ?? null,
         packSymbol: selectedAccessoryPack?.symbol,
@@ -1214,6 +1247,40 @@ export function SellWorkspace({
       onChange: setPeriodId,
       locked: checkoutPending || !open || checkoutStep === 2,
     })
+  // Date, accounting period and memo sit behind "More details" (calm-flow
+  // rule 5). The section opens itself when something there needs attention:
+  // no period can be preselected, the chosen one became unavailable, the date
+  // rules failed or reject the date, an earlier date is set, or a memo is
+  // kept. Once opened it stays open so choosing a period never collapses it.
+  const periodNeedsChoice =
+    periods.isSuccess &&
+    !periodId &&
+    (!transactionDate.state.effectiveDate ||
+      !defaultPeriodId(periods.data, transactionDate.state.effectiveDate))
+  const moreDetailsNeedAttention =
+    periodNeedsChoice ||
+    reviewedPeriodUnavailable ||
+    Boolean(transactionDate.error) ||
+    Boolean(transactionDate.state.dateError) ||
+    Boolean(transactionDate.state.reasonError) ||
+    transactionDate.dirty ||
+    memo.trim() !== ""
+  const [moreDetailsOpen, setMoreDetailsOpen] = useState(false)
+  /* oxlint-disable react/set-state-in-effect -- latch More details open once something there needs attention */
+  useEffect(() => {
+    if (moreDetailsNeedAttention && checkoutStep === 1) setMoreDetailsOpen(true)
+  }, [moreDetailsNeedAttention, checkoutStep])
+  /* oxlint-enable react/set-state-in-effect */
+  const moreDetailsExpanded =
+    moreDetailsOpen || (moreDetailsNeedAttention && checkoutStep === 1)
+  const moreDetailsSummary = [
+    transactionDate.reviewDate,
+    reviewedPeriodUnavailable
+      ? undefined
+      : openPeriodOptions.find((period) => period.value === periodId)?.label,
+  ]
+    .filter(Boolean)
+    .join(" · ")
   const loading =
     periods.isPending ||
     parties.isPending ||
@@ -1301,7 +1368,7 @@ export function SellWorkspace({
                 : hasOnAccount && !partyId
                   ? "Choose a customer for the on-account payment."
                   : paymentForReview === null
-                    ? "Check the next payment amount, cash received and card reference."
+                    ? "Check the amount paid, cash handed over and card reference."
                     : promotionPreview.isPending || !cartSettled
                       ? "Checking the sale total…"
                       : "Check the items and match payments to the amount due before continuing."
@@ -1315,7 +1382,7 @@ export function SellWorkspace({
         <>
           <MoneyText value={payment.amount} />
           {payment.method === "cash"
-            ? ` · ${selectedTill ? saleTillLabel(selectedTill) : settlement.cash_session_id ? "Selected till unavailable" : "No till selected"}`
+            ? ` · ${selectedTill ? saleTillOptionLabel(selectedTill, openSessions) : settlement.cash_session_id ? "Selected till unavailable" : "No till selected"}`
             : payment.method === "card" && settlement.terminal_reference.trim()
               ? ` · ${settlement.terminal_reference.trim()}`
               : ""}
@@ -2021,6 +2088,9 @@ export function SellWorkspace({
         contentSizing={checkoutStep === 0 ? "content" : "fill"}
         desktopContentSizing="fill"
         showMobileClose={checkoutStep !== 0}
+        // Payment and review already fill the footer; a header close avoids
+        // a second full-width footer row on phones.
+        mobileClosePlacement="header"
         pending={checkoutPending}
         size={checkoutStep === 0 && lines.length === 0 ? "lg" : "xl"}
         returnFocusRef={returnFocusRef}
@@ -2143,7 +2213,10 @@ export function SellWorkspace({
                     </Button>
                   </div>
                 </div>
-                <p role="status" className="text-xs font-medium text-primary">
+                <p
+                  role="status"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   {addedItemMessage}
                 </p>
                 <Tabs
@@ -2762,34 +2835,7 @@ export function SellWorkspace({
                   )}
                 </div>
 
-                <PostingDateFields
-                  date={transactionDate}
-                  idPrefix="sell"
-                  pending={checkoutPending}
-                />
                 <FieldGroup density="form-compact">
-                  <Field>
-                    <FieldLabel htmlFor="sell-period">
-                      Accounting period
-                    </FieldLabel>
-                    <AppSelect
-                      id="sell-period"
-                      value={reviewedPeriodUnavailable ? "" : periodId}
-                      onChange={(value) => {
-                        markPeriodTouched()
-                        setReviewPeriodLabel(undefined)
-                        setPeriodId(value)
-                      }}
-                      placeholder="Open period"
-                      options={openPeriodOptions}
-                    />
-                    {reviewedPeriodUnavailable ? (
-                      <FieldDescription>
-                        Chosen accounting period: {reviewPeriodLabel}. It is
-                        unavailable; choose another period to continue.
-                      </FieldDescription>
-                    ) : null}
-                  </Field>
                   <div className="flex min-w-0 flex-col gap-2">
                     <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
                       <div className="min-w-0 flex-1">
@@ -2928,16 +2974,66 @@ export function SellWorkspace({
                       </FieldDescription>
                     </Field>
                   ) : null}
-                  <Field>
-                    <FieldLabel htmlFor="sale-memo">Memo</FieldLabel>
-                    <Input
-                      id="sale-memo"
-                      value={memo}
-                      onChange={(event) => setMemo(event.target.value)}
-                      autoComplete="off"
-                    />
-                  </Field>
                 </FieldGroup>
+                <Collapsible
+                  open={moreDetailsExpanded}
+                  onOpenChange={setMoreDetailsOpen}
+                >
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <CollapsibleTrigger
+                      render={
+                        <Button type="button" variant="ghost" size="sm" />
+                      }
+                    >
+                      More details
+                    </CollapsibleTrigger>
+                    {!moreDetailsExpanded ? (
+                      <span className="text-sm text-muted-foreground">
+                        {moreDetailsSummary}
+                      </span>
+                    ) : null}
+                  </div>
+                  <CollapsibleContent className="mt-3">
+                    <PostingDateFields
+                      date={transactionDate}
+                      idPrefix="sell"
+                      pending={checkoutPending}
+                    />
+                    <FieldGroup density="form-compact" className="mt-5">
+                      <Field>
+                        <FieldLabel htmlFor="sell-period">
+                          Accounting period
+                        </FieldLabel>
+                        <AppSelect
+                          id="sell-period"
+                          value={reviewedPeriodUnavailable ? "" : periodId}
+                          onChange={(value) => {
+                            markPeriodTouched()
+                            setReviewPeriodLabel(undefined)
+                            setPeriodId(value)
+                          }}
+                          placeholder="Open period"
+                          options={openPeriodOptions}
+                        />
+                        {reviewedPeriodUnavailable ? (
+                          <FieldDescription>
+                            Chosen accounting period: {reviewPeriodLabel}. It is
+                            unavailable; choose another period to continue.
+                          </FieldDescription>
+                        ) : null}
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="sale-memo">Memo</FieldLabel>
+                        <Input
+                          id="sale-memo"
+                          value={memo}
+                          onChange={(event) => setMemo(event.target.value)}
+                          autoComplete="off"
+                        />
+                      </Field>
+                    </FieldGroup>
+                  </CollapsibleContent>
+                </Collapsible>
                 {savedTillUnavailable && cashTillSelectionMissing ? (
                   <Alert variant="warning">
                     <AlertTitle>Choose an open till</AlertTitle>

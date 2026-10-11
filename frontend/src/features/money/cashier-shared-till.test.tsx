@@ -278,7 +278,7 @@ describe("cashier cash attribution to the shop till", () => {
       screen.getByRole("button", { name: "Continue to payment" })
     )
     expect(screen.getByRole("combobox", { name: "Till" })).toHaveTextContent(
-      `Till opened ${formatQatar(ownerTill.opened_at)} · QAR 200.00`
+      `Till opened ${formatQatar(ownerTill.opened_at)}`
     )
     await waitFor(() =>
       expect(

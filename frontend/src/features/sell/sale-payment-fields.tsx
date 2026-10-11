@@ -20,7 +20,7 @@ import type { CashSessionView } from "@/lib/types"
 import {
   saleCashChange,
   salePaymentLabels,
-  saleTillLabel,
+  saleTillOptionLabel,
   type SalePaymentMethod,
   type SaleAppliedPayment,
 } from "./sale-payments"
@@ -134,9 +134,7 @@ export function SalePaymentFields({
           />
         </Field>
         <Field data-invalid={invalidAmount || undefined}>
-          <FieldLabel htmlFor="sell-next-payment">
-            {salePaymentLabels[method]} QAR
-          </FieldLabel>
+          <FieldLabel htmlFor="sell-next-payment">Amount paid</FieldLabel>
           <Input
             id="sell-next-payment"
             aria-invalid={invalidAmount}
@@ -146,8 +144,8 @@ export function SalePaymentFields({
             autoComplete="off"
           />
           <FieldDescription>
-            Next payment starts with the balance due. Add it here, or continue
-            to review to apply it.
+            In QAR, by {salePaymentLabels[method].toLowerCase()}. Starts with
+            the balance due; add it here, or continue to review to apply it.
           </FieldDescription>
           {invalidAmount ? (
             <FieldError>
@@ -179,7 +177,7 @@ export function SalePaymentFields({
           <>
             <Field>
               <FieldLabel htmlFor="sell-cash-received">
-                Cash received QAR
+                Cash handed over
               </FieldLabel>
               <Input
                 id="sell-cash-received"
@@ -188,7 +186,8 @@ export function SalePaymentFields({
                 onChange={(event) => onReceivedChange(event.target.value)}
                 inputMode="decimal"
                 autoComplete="off"
-                placeholder="Amount received"
+                placeholder="Optional"
+                aria-describedby="sell-cash-received-hint"
               />
               <div className="flex flex-wrap gap-2" aria-label="Quick cash">
                 {[10, 50, 100, 200, 500].map((note) => (
@@ -204,21 +203,21 @@ export function SalePaymentFields({
                   </Button>
                 ))}
               </div>
-              {received ? (
-                <FieldDescription aria-live="polite">
-                  {change === null ? (
-                    "Enter cash received with up to 2 decimals."
-                  ) : change.startsWith("-") ? (
-                    <>
-                      Still needed · <MoneyText value={change.slice(1)} />
-                    </>
-                  ) : (
-                    <>
-                      Change · <MoneyText value={change} />
-                    </>
-                  )}
-                </FieldDescription>
-              ) : null}
+              <FieldDescription id="sell-cash-received-hint" aria-live="polite">
+                {!received ? (
+                  "Optional, in QAR. Enter it to see the change to give back."
+                ) : change === null ? (
+                  "Enter the cash handed over with up to 2 decimals."
+                ) : change.startsWith("-") ? (
+                  <>
+                    Still needed · <MoneyText value={change.slice(1)} />
+                  </>
+                ) : (
+                  <>
+                    Change · <MoneyText value={change} />
+                  </>
+                )}
+              </FieldDescription>
             </Field>
           </>
         ) : null}
@@ -236,7 +235,7 @@ export function SalePaymentFields({
               placeholder="Open till"
               options={openSessions.map((session) => ({
                 value: session.id,
-                label: saleTillLabel(session),
+                label: saleTillOptionLabel(session, openSessions),
               }))}
             />
             <FieldDescription>
