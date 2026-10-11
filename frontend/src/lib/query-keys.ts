@@ -1,3 +1,4 @@
+import type { QueryClient, QueryKey } from "@tanstack/react-query"
 import { businessQueryKey } from "./session-runtime"
 
 export type WarrantyPagesFilter = {
@@ -39,6 +40,10 @@ export const keys = {
   get readiness() {
     return businessQueryKey(["readiness"] as const)
   },
+  /** Prefix of every inventory query: locations, movements, stocktakes, adjustments, transfers and lots. */
+  get inventory() {
+    return businessQueryKey(["inventory"] as const)
+  },
   get inventoryLocations() {
     return businessQueryKey(["inventory", "locations"] as const)
   },
@@ -57,6 +62,13 @@ export const keys = {
   },
   get lots() {
     return businessQueryKey(["inventory", "lots"] as const)
+  },
+  lotSettings: (variantId: string | null) =>
+    businessQueryKey(["inventory", "lots", "settings", variantId] as const),
+  lotBalances: (variantId: string | null) =>
+    businessQueryKey(["inventory", "lots", "balances", variantId] as const),
+  get lotAlerts() {
+    return businessQueryKey(["inventory", "lots", "alerts"] as const)
   },
   transfer: (id: string) =>
     businessQueryKey(["inventory", "transfers", id] as const),
@@ -202,4 +214,51 @@ export const keys = {
       return businessQueryKey(["reports", "ap"] as const)
     },
   },
+}
+
+/**
+ * Registers, stock, lots, till, balances and Home totals to refresh after any
+ * posting (sale, return, purchase, journal, opening balances, stocktake
+ * approval, transfer movement). Read at call time so each key belongs to the
+ * current business. TanStack Query matches keys by prefix, so each entry
+ * covers every cached query beneath it (`inventory` includes lots and
+ * transfers, `cash` includes the Sell till list, `documents` includes the
+ * invoice summary cards); the entries do not overlap, so no query is
+ * refetched twice.
+ */
+export function postingRefreshKeys(): QueryKey[] {
+  return [
+    businessQueryKey(["documents"]),
+    businessQueryKey(["devices"]),
+    keys.variants,
+    keys.sellVariants,
+    keys.inventory,
+    keys.cash,
+    keys.posHeldCarts,
+    keys.parties,
+    keys.sellCustomers,
+    keys.homeSummary,
+    keys.operationalAlerts,
+    businessQueryKey(["reports"]),
+    businessQueryKey(["due-queue"]),
+    keys.deviceWarranties,
+    keys.purchaseOrders,
+    keys.reorderPlanning,
+  ]
+}
+
+/**
+ * Invalidates every `postingRefreshKeys()` entry. Settles all of them even if
+ * some fail, and resolves true only when every refresh succeeded so the
+ * caller can say that some displayed data could not refresh.
+ */
+export async function refreshAfterPosting(
+  queryClient: QueryClient
+): Promise<boolean> {
+  const results = await Promise.allSettled(
+    postingRefreshKeys().map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey })
+    )
+  )
+  return results.every((result) => result.status === "fulfilled")
 }

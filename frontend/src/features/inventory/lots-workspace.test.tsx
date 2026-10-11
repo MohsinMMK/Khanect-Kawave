@@ -174,6 +174,38 @@ describe("lots workspace", () => {
       })
     )
   }
+  it("refetches lot settings, balances and alerts after saving settings", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup()
+    const requests: { url: string; method: string }[] = []
+    stubCatalog(requests)
+    render(
+      <QueryClientProvider client={client()}>
+        <SidebarProvider>
+          <LotsWorkspace />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Cable · CABLE" })
+    )
+    await user.click(screen.getByRole("button", { name: "Load" }))
+    const reads = (part: string) =>
+      requests.filter(
+        (request) => request.method === "GET" && request.url.includes(part)
+      ).length
+    await waitFor(() => expect(reads("/lot-settings")).toBe(1))
+    await waitFor(() => expect(reads("/lot-balances")).toBe(1))
+    await waitFor(() => expect(reads("/lot-alerts")).toBe(1))
+    await user.click(
+      await screen.findByRole("button", { name: "Save settings" })
+    )
+    // The screen's own invalidation reaches its queries (keys are not
+    // double-prefixed), so each is read again.
+    await waitFor(() => expect(reads("/lot-settings")).toBe(2))
+    await waitFor(() => expect(reads("/lot-balances")).toBe(2))
+    await waitFor(() => expect(reads("/lot-alerts")).toBe(2))
+  })
   it("filters quantity choices by name/SKU and recovers on clear", async () => {
     const user = (await import("@testing-library/user-event")).default.setup()
     const requests: { url: string; method: string }[] = []

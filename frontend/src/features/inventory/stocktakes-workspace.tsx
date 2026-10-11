@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
 import { Add01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
@@ -53,8 +54,8 @@ import {
   rebaseStocktake,
   recordStocktakeCounts,
 } from "@/lib/api"
-import { ApiRequestError } from "@/lib/http"
-import { keys } from "@/lib/query-keys"
+import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import type { StocktakeSession } from "@/lib/types"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
 import { StocktakeBrowser } from "./stocktake-browser"
@@ -269,6 +270,12 @@ export function StocktakesWorkspace({
       }
     },
   })
+  const approveAttempt = useRef<{
+    sessionId: string
+    version: number
+    fingerprint: string
+    key: string
+  } | null>(null)
   const approve = useMutation({
     mutationFn: (session: StocktakeSession) => {
       if (approvalBlocked) {
@@ -358,30 +365,58 @@ export function StocktakesWorkspace({
           })
         }
       }
-      return approveStocktake(session.id, {
+      const body = {
         expected_version: session.version,
         period_id: approvePeriod,
         reason_code: approveReason,
         note: approveNote.trim() || undefined,
-        idempotency_key: newIdempotencyKey("stk-approve"),
         surplus_costs: surplus_costs.length > 0 ? surplus_costs : undefined,
         shortage_lots: shortagePayload.length > 0 ? shortagePayload : undefined,
-      })
+      }
+      // A lost response must be retried with the same key so the server
+      // replays the approval instead of reporting a stale version. The key
+      // belongs to this session, version and request; it changes only when
+      // one of them does.
+      const fingerprint = JSON.stringify(body)
+      const held = approveAttempt.current
+      const idempotency_key =
+        held &&
+        held.sessionId === session.id &&
+        held.version === session.version &&
+        held.fingerprint === fingerprint
+          ? held.key
+          : newIdempotencyKey("stk-approve")
+      approveAttempt.current = {
+        sessionId: session.id,
+        version: session.version,
+        fingerprint,
+        key: idempotency_key,
+      }
+      return approveStocktake(session.id, { ...body, idempotency_key })
     },
     onSuccess: async (session) => {
-      if (selectedIdRef.current !== session.id) {
-        await invalidate(session.id)
-        return
-      }
+      approveAttempt.current = null
+      // Stock, ledger and reports changed, not only the stocktake itself.
+      const refreshed = await refreshAfterPosting(queryClient)
+      if (!refreshed)
+        toast.error(
+          "Stocktake approved. Some displayed data could not refresh."
+        )
+      if (selectedIdRef.current !== session.id) return
       setFormError(null)
       setCounts({})
       setRecountConfirmed(false)
       setSurplusInput("")
       setShortageLots({})
       setEditVersion(null)
-      await invalidate(session.id)
     },
     onError: (error, session) => {
+      // Only a definite rejection proves nothing was posted, so only it
+      // releases the key. After an unknown outcome the next attempt resends it.
+      if (isDefiniteRejection(error)) approveAttempt.current = null
+      // Another approval, or the lost one, may already have changed the
+      // session; show its current state.
+      void invalidate(session.id)
       if (selectedIdRef.current === session.id) {
         setFormError(requestErrorMessage(error, "Could not approve stocktake."))
       }

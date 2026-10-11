@@ -1,4 +1,3 @@
-import { businessQueryKey } from "@/lib/session-runtime"
 import { AppSelect } from "@/components/app-select"
 import { SearchField } from "@/components/search-field"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -108,7 +107,7 @@ export function LotsWorkspace() {
     enabled: activeVariant !== null,
   })
   const settings = useQuery({
-    queryKey: businessQueryKey([...keys.lots, "settings", activeVariant]),
+    queryKey: keys.lotSettings(activeVariant),
     queryFn: () => fetchLotSettings(activeVariant as string),
     enabled: activeVariant !== null,
   })
@@ -140,12 +139,12 @@ export function LotsWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeVariant, settings.data])
   const balances = useQuery({
-    queryKey: businessQueryKey([...keys.lots, "balances", activeVariant]),
+    queryKey: keys.lotBalances(activeVariant),
     queryFn: () => fetchLotBalances(activeVariant as string),
     enabled: activeVariant !== null,
   })
   const alerts = useQuery({
-    queryKey: businessQueryKey([...keys.lots, "alerts"]),
+    queryKey: keys.lotAlerts,
     queryFn: () => fetchLotAlerts(),
   })
 

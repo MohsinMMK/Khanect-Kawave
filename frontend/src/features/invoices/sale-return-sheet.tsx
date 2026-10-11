@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
+import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
 import { MoneyText } from "@/components/money-text"
@@ -50,7 +51,8 @@ import {
   quantityPositive,
 } from "@/lib/money"
 import { formatPostedOn } from "@/lib/posted-on"
-import { keys } from "@/lib/query-keys"
+import { isDefiniteRejection } from "@/lib/http"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import {
   saleReturnNetPreview,
   selectedSaleReturnGross,
@@ -72,6 +74,16 @@ import {
 } from "@/lib/settlement"
 import type { LineIdentityView } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+
+type SaleReturnCommand = {
+  idempotency_key: string
+  period_id: string
+  original_sale_id: string
+  devices: { device_id: string }[]
+  accessories: { variant_id: string; quantity: string }[]
+  services: { service_id: string; quantity: string | undefined }[]
+  settlements: ReturnType<typeof buildSettlements>
+}
 
 function accessoryQuantityError(
   line: RemainingSaleAccessory,
@@ -230,16 +242,34 @@ export function SaleReturnSheet({
     return options
   }, [sales.data, parties.data, original.data])
 
+  // The exact command of the current attempt. After an unknown outcome
+  // (lost response, malformed or unrecognised error) it stays frozen and
+  // Retry resends it unchanged with the same key, so edits made meanwhile
+  // can never post as a second return.
+  const attemptedCommand = useRef<SaleReturnCommand | null>(null)
+  const outcomeUnknown = useRef(false)
+  const [uncertain, setUncertain] = useState(false)
+  useRetainedPostingGuard(() => attemptedCommand.current !== null)
+
   const mutation = useMutation({
     mutationFn: postSaleReturn,
+    onError: (error) => {
+      const keepCommand = outcomeUnknown.current || !isDefiniteRejection(error)
+      outcomeUnknown.current = keepCommand
+      setUncertain(keepCommand)
+      // A definite rejection committed nothing, so the command is released
+      // for editing and the same key stays valid for the next attempt.
+      if (!keepCommand) attemptedCommand.current = null
+    },
     onSuccess: async (document) => {
+      attemptedCommand.current = null
+      outcomeUnknown.current = false
+      setUncertain(false)
       toast.success(`Posted ${document.doc_number}`)
       setIdempotencyKey(newIdempotencyKey("sr"))
-      void queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["documents"]),
-      })
-      void queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["devices"]),
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (!refreshed)
+          toast.error("Return posted. Some displayed data could not refresh.")
       })
       await navigate({
         to: "/documents/$documentId",
@@ -247,6 +277,7 @@ export function SaleReturnSheet({
       })
     },
   })
+  const postingLocked = mutation.isPending || uncertain
 
   function clearDependent(nextOriginalId: string) {
     setOriginalId(nextOriginalId)
@@ -258,6 +289,11 @@ export function SaleReturnSheet({
   }
 
   function submitReturn() {
+    if (mutation.isPending) return
+    if (attemptedCommand.current) {
+      mutation.mutate(attemptedCommand.current)
+      return
+    }
     if (!canPostReturn) {
       setCapError(
         "Open period, original, returned line, and positive tender required"
@@ -297,7 +333,7 @@ export function SaleReturnSheet({
         return
       }
     }
-    mutation.mutate({
+    const command: SaleReturnCommand = {
       idempotency_key: idempotencyKey,
       period_id: periodId,
       original_sale_id: originalId,
@@ -313,7 +349,9 @@ export function SaleReturnSheet({
         return [{ service_id, quantity: line.remaining }]
       }),
       settlements: buildSettlements(settlement, true),
-    })
+    }
+    attemptedCommand.current = command
+    mutation.mutate(command)
   }
 
   const tenderTotal = settlementsDraftTotal(settlement, true)
@@ -437,7 +475,7 @@ export function SaleReturnSheet({
       title={`Return for ${original.data?.doc_number ?? "invoice"}`}
       description="Choose items, refund, and review before posting."
       size="lg"
-      pending={mutation.isPending}
+      pending={postingLocked}
       footer={null}
       showMobileClose={false}
     >
@@ -456,13 +494,13 @@ export function SaleReturnSheet({
           ) : null
         ) : null}
         <StepFlow
-          pending={mutation.isPending}
+          pending={postingLocked}
           fill
           onClose={onClose}
           finalAction={
             <Button
               type="button"
-              disabled={mutation.isPending || !canPostReturn}
+              disabled={mutation.isPending || (!uncertain && !canPostReturn)}
               onClick={submitReturn}
             >
               {mutation.isPending ? (
@@ -470,6 +508,8 @@ export function SaleReturnSheet({
                   <Spinner data-icon="inline-start" />
                   Posting…
                 </>
+              ) : uncertain ? (
+                "Retry return"
               ) : (
                 "Post return"
               )}
@@ -795,6 +835,12 @@ export function SaleReturnSheet({
                   </p>
                 ) : null}
               </div>
+              {uncertain ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  We could not confirm this return. Retry the same return before
+                  leaving; it will not be posted twice.
+                </p>
+              ) : null}
               {mutation.error ? <ErrorAlert error={mutation.error} /> : null}
               <p className="text-xs text-muted-foreground">
                 If posting fails, you can safely retry.

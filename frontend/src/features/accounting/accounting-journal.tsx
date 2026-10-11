@@ -2,7 +2,7 @@ import { useBusinessAction } from "@/lib/use-business-action"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { AccountField } from "@/components/account-field"
 import { MoneyText } from "@/components/money-text"
@@ -20,7 +20,7 @@ import {
   fetchPeriods,
   postJournal,
 } from "@/lib/api"
-import { keys } from "@/lib/query-keys"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { isDefiniteRejection } from "@/lib/http"
 import { BusinessScopeChangedError } from "@/lib/business-scope"
@@ -127,6 +127,7 @@ export function JournalPanel({
   onBusyChange,
 }: { onBusyChange?: (busy: boolean) => void } = {}) {
   const businessAction = useBusinessAction()
+  const queryClient = useQueryClient()
   // Observe the directories already loaded by the fields without issuing GETs.
   const periods = useQuery({
     queryKey: keys.periods,
@@ -308,6 +309,11 @@ export function JournalPanel({
       journalKey.rotate()
       setPostedJournalId(journal.id)
       toast.success(`Journal ${journal.id}`)
+      // Reports, statements and Home totals now include the journal.
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (!refreshed)
+          toast.error("Journal posted. Some displayed data could not refresh.")
+      })
     } catch (error) {
       if (!isCurrent() || attemptRef.current !== activeAttempt) return
       if (

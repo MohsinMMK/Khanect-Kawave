@@ -18,6 +18,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { businessQueryKey } from "@/lib/session-runtime"
 import type { AuthUser, InventoryTransfer } from "@/lib/types"
 import { TransfersWorkspace } from "./transfers-workspace"
 
@@ -484,6 +485,45 @@ describe("TransfersWorkspace", () => {
     expect(JSON.parse(attempts[1]).idempotency_key).not.toBe(
       JSON.parse(attempts[0]).idempotency_key
     )
+  })
+
+  it("refreshes the device picker, stock and reports after a receive", async () => {
+    let deviceReads = 0
+    const current = { ...draftTransfer(), status: "dispatched" }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/devices")) {
+          deviceReads += 1
+          return json([])
+        }
+        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+        if (input.endsWith("/api/inventory/transfers")) return json([current])
+        if (input.endsWith("/api/inventory/transfers/tr-1"))
+          return json(current)
+        if (input.endsWith("/api/inventory/transfers/tr-1/receive"))
+          return json(current)
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderWorkspace()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await waitFor(() => expect(deviceReads).toBe(1))
+    await user.type(
+      await screen.findByLabelText("Move quantity for variant-q"),
+      "1"
+    )
+    await user.click(screen.getByRole("button", { name: "Receive" }))
+    // The picker would otherwise keep showing a received device at its old
+    // location.
+    await waitFor(() => expect(deviceReads).toBe(2))
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+    expect(keys).toContainEqual(businessQueryKey(["devices"]))
+    expect(keys).toContainEqual(businessQueryKey(["inventory"]))
+    expect(keys).toContainEqual(businessQueryKey(["reports"]))
   })
 
   it("rejects a partially completed draft row without sending any request", async () => {

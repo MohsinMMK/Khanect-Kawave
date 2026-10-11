@@ -9,7 +9,6 @@ import {
   PostingDateNotice,
 } from "@/components/posting-date-fields"
 import { useTransactionDate } from "@/lib/use-transaction-date"
-import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
 import { StepFlow, StepPanel } from "@/components/step-flow"
@@ -114,7 +113,7 @@ import { useAuth } from "@/lib/auth"
 import { QuickPartySheet } from "@/features/parties/quick-party-sheet"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { useOriginReturnDocuments } from "@/lib/document-list"
-import { keys } from "@/lib/query-keys"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
@@ -681,12 +680,9 @@ function PurchaseForm() {
       transactionDate.reset()
       void transactionDate.refresh()
       purchaseKey.rotate()
-      void queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["documents"]),
-      })
-      void queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["devices"]),
-      })
+      // Stock, balances, payables and reports changed, not only the registers.
+      if (!(await refreshAfterPosting(queryClient)))
+        toast.error("Purchase posted. Some displayed data could not refresh.")
     },
   })
 
@@ -1782,8 +1778,9 @@ function PurchaseReturnForm({
       setUncertain(false)
       toast.success(`Posted ${document.doc_number}`)
       returnKey.rotate()
-      void queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["documents"]),
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (!refreshed)
+          toast.error("Return posted. Some displayed data could not refresh.")
       })
       await navigate({
         to: "/documents/$documentId",

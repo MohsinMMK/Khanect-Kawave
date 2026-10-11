@@ -2,6 +2,7 @@ import { useRetainedPostingGuard } from "@/components/command-palette/retained-p
 import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useRef, useState } from "react"
+import { toast } from "sonner"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
@@ -38,7 +39,7 @@ import {
 } from "@/lib/api"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { keys } from "@/lib/query-keys"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import type { InventoryTransfer } from "@/lib/types"
 
 function requestErrorMessage(error: unknown, fallback: string) {
@@ -160,6 +161,16 @@ export function TransfersWorkspace() {
     if (id) await queryClient.invalidateQueries({ queryKey: keys.transfer(id) })
   }
 
+  // Dispatch, receive, return and loss move stock, so refresh everything stock
+  // touches (including the device picker, which would otherwise show a
+  // received device at its old location), not only the transfer registers.
+  // The inventory prefix already covers the transfer list and detail.
+  const refreshAfterMovement = async (what: string) => {
+    const refreshed = await refreshAfterPosting(queryClient)
+    if (!refreshed)
+      toast.error(`${what} Some displayed data could not refresh.`)
+  }
+
   const fail = (error: unknown, fallback: string) =>
     setFormError(requestErrorMessage(error, fallback))
 
@@ -256,7 +267,7 @@ export function TransfersWorkspace() {
     onSuccess: async (transfer) => {
       setFormError(null)
       clearOpKey(transfer.id, "dispatch")
-      await invalidate(transfer.id)
+      await refreshAfterMovement("Transfer sent.")
     },
     onError: (error) => fail(error, "Could not dispatch transfer."),
   })
@@ -274,13 +285,13 @@ export function TransfersWorkspace() {
         )
       return transfer
     },
-    onSuccess: async (transfer) => {
+    onSuccess: async () => {
       movementCommand.current = null
       setMovementUncertain(false)
       setRetainedAction(null)
       setFormError(null)
       setLegQty({})
-      await invalidate(transfer.id)
+      await refreshAfterMovement("Transfer updated.")
     },
     onError: (error) => {
       const command = movementCommand.current

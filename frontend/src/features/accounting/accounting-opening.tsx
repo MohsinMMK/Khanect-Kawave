@@ -4,9 +4,10 @@ import {
 } from "@/components/posting-date-fields"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import { useBusinessAction } from "@/lib/use-business-action"
+import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { StepFlow, StepPanel } from "@/components/step-flow"
-import { useEffect, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useEffect, useRef, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { AccountField } from "@/components/account-field"
@@ -26,14 +27,22 @@ import {
   validateCatalogConversion,
 } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { keys } from "@/lib/query-keys"
+import { isDefiniteRejection } from "@/lib/http"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { parseStaffMoney } from "@/lib/money"
 import { positiveAmount, validJournalSide } from "./accounting-model"
+
+type OpeningAttempt = Readonly<{
+  command: Readonly<Record<string, unknown>>
+  uncertain: boolean
+  posted?: boolean
+}>
 
 export function OpeningPanel({
   onBusyChange,
 }: { onBusyChange?: (busy: boolean) => void } = {}) {
   const businessAction = useBusinessAction()
+  const queryClient = useQueryClient()
 
   const variants = useQuery({
     queryKey: keys.variants,
@@ -67,9 +76,14 @@ export function OpeningPanel({
     variantIds: [deviceVariant, accVariant].filter(Boolean),
   })
   const [pending, setPending] = useState(false)
+  const attempt = useRef<OpeningAttempt | null>(null)
+  const [uncertain, setUncertain] = useState(false)
+  useRetainedPostingGuard(
+    () => attempt.current !== null && attempt.current.posted !== true
+  )
   useEffect(() => {
-    onBusyChange?.(pending)
-  }, [pending, onBusyChange])
+    onBusyChange?.(pending || uncertain)
+  }, [pending, uncertain, onBusyChange])
   const [postedOpeningNumber, setPostedOpeningNumber] = useState<string | null>(
     null
   )
@@ -97,6 +111,100 @@ export function OpeningPanel({
       ?.base_unit_symbol ?? selectedAccessoryProfile?.base_unit_symbol
   const glCount = [a1, a2].filter(Boolean).length
 
+  /**
+   * Posts the opening. The first attempt freezes the exact command, key
+   * included. After an unknown outcome Retry resends that command unchanged
+   * and the fields stay locked, so edits or a remount can never post a second
+   * opening under a new key. A definite rejection releases it for editing.
+   */
+  async function submitOpening() {
+    if (pending || attempt.current?.posted) return
+    let current = attempt.current
+    setPostError(null)
+    if (!current && !transactionDate.canPost) return
+    setPending(true)
+    try {
+      if (!current) {
+        if (accVariant && accQty && accCost && accPackId) {
+          await validateCatalogConversion({
+            pack_version_id: accPackId,
+            quantity: accQty,
+          })
+        }
+        current = {
+          uncertain: false,
+          command: Object.freeze({
+            ...transactionDate.prepare(),
+            idempotency_key: openingKey.key,
+            period_id: periodId,
+            devices:
+              deviceVariant && imei && deviceCost
+                ? [
+                    {
+                      variant_id: deviceVariant,
+                      condition: "new",
+                      unit_cost: parseStaffMoney(deviceCost) ?? deviceCost,
+                      identifiers: [{ identifier_type: "imei", value: imei }],
+                    },
+                  ]
+                : [],
+            accessories:
+              accVariant && accQty && accCost
+                ? [
+                    {
+                      variant_id: accVariant,
+                      quantity: accQty,
+                      unit_cost: parseStaffMoney(accCost) ?? accCost,
+                      ...(accPackId ? { pack_version_id: accPackId } : {}),
+                    },
+                  ]
+                : [],
+            lines: [
+              {
+                account_id: a1,
+                debit: parseStaffMoney(d1) ?? d1,
+                credit: parseStaffMoney(c1) ?? c1,
+                party_id: p1 || null,
+              },
+              {
+                account_id: a2,
+                debit: parseStaffMoney(d2) ?? d2,
+                credit: parseStaffMoney(c2) ?? c2,
+                party_id: p2 || null,
+              },
+            ].filter((line) => line.account_id),
+          }),
+        }
+        attempt.current = current
+      }
+      const sent = current
+      const document = await businessAction(() => postOpening(sent.command))
+      attempt.current = { ...sent, posted: true }
+      setUncertain(false)
+      transactionDate.reset()
+      void transactionDate.refresh()
+      openingKey.rotate()
+      setPostedOpeningNumber(document.doc_number)
+      toast.success(`Opening ${document.doc_number}`)
+      // Opening stock and balances change inventory, reports and Home totals.
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (!refreshed)
+          toast.error("Opening posted. Some displayed data could not refresh.")
+      })
+    } catch (error) {
+      if (current) {
+        const keep = current.uncertain || !isDefiniteRejection(error)
+        attempt.current = keep ? { ...current, uncertain: true } : null
+        setUncertain(keep)
+      }
+      setPostError(errorMessage(error))
+      void transactionDate.refresh()
+      toast.error(errorMessage(error))
+    } finally {
+      setPending(false)
+    }
+  }
+
   if (postedOpeningNumber) {
     return (
       <section className="flex flex-col gap-5">
@@ -109,7 +217,13 @@ export function OpeningPanel({
             opening.
           </p>
         </header>
-        <Button type="button" onClick={() => setPostedOpeningNumber(null)}>
+        <Button
+          type="button"
+          onClick={() => {
+            attempt.current = null
+            setPostedOpeningNumber(null)
+          }}
+        >
           Post another opening
         </Button>
       </section>
@@ -122,92 +236,23 @@ export function OpeningPanel({
         finalAction={
           <Button
             type="button"
-            disabled={pending || !transactionDate.canPost}
-            onClick={async () => {
-              if (!transactionDate.canPost) return
-              setPostError(null)
-              setPending(true)
-              try {
-                if (accVariant && accQty && accCost && accPackId) {
-                  await validateCatalogConversion({
-                    pack_version_id: accPackId,
-                    quantity: accQty,
-                  })
-                }
-                const document = await businessAction(() =>
-                  postOpening({
-                    ...transactionDate.prepare(),
-                    idempotency_key: openingKey.key,
-                    period_id: periodId,
-                    devices:
-                      deviceVariant && imei && deviceCost
-                        ? [
-                            {
-                              variant_id: deviceVariant,
-                              condition: "new",
-                              unit_cost:
-                                parseStaffMoney(deviceCost) ?? deviceCost,
-                              identifiers: [
-                                { identifier_type: "imei", value: imei },
-                              ],
-                            },
-                          ]
-                        : [],
-                    accessories:
-                      accVariant && accQty && accCost
-                        ? [
-                            {
-                              variant_id: accVariant,
-                              quantity: accQty,
-                              unit_cost: parseStaffMoney(accCost) ?? accCost,
-                              ...(accPackId
-                                ? { pack_version_id: accPackId }
-                                : {}),
-                            },
-                          ]
-                        : [],
-                    lines: [
-                      {
-                        account_id: a1,
-                        debit: parseStaffMoney(d1) ?? d1,
-                        credit: parseStaffMoney(c1) ?? c1,
-                        party_id: p1 || null,
-                      },
-                      {
-                        account_id: a2,
-                        debit: parseStaffMoney(d2) ?? d2,
-                        credit: parseStaffMoney(c2) ?? c2,
-                        party_id: p2 || null,
-                      },
-                    ].filter((line) => line.account_id),
-                  })
-                )
-                transactionDate.reset()
-                void transactionDate.refresh()
-                openingKey.rotate()
-                setPostedOpeningNumber(document.doc_number)
-                toast.success(`Opening ${document.doc_number}`)
-              } catch (error) {
-                setPostError(errorMessage(error))
-                void transactionDate.refresh()
-                toast.error(errorMessage(error))
-              } finally {
-                setPending(false)
-              }
-            }}
+            disabled={pending || (!uncertain && !transactionDate.canPost)}
+            onClick={submitOpening}
           >
             {pending ? (
               <>
                 <Spinner data-icon="inline-start" />
                 Posting…
               </>
+            ) : uncertain ? (
+              "Retry opening"
             ) : (
               "Post opening"
             )}
           </Button>
         }
         key={openingKey.key}
-        pending={pending}
+        pending={pending || uncertain}
         steps={[
           {
             title: "Opening stock",
@@ -248,7 +293,7 @@ export function OpeningPanel({
           <PostingDateFields
             date={transactionDate}
             idPrefix="opening"
-            pending={pending}
+            pending={pending || uncertain}
           />
           <FieldGroup density="compact" layout="responsive-two-column">
             <Field>
@@ -435,6 +480,12 @@ export function OpeningPanel({
           {postError ? (
             <p role="alert" className="text-sm text-destructive">
               {postError}
+            </p>
+          ) : null}
+          {uncertain ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              We could not confirm this opening. Retry the same opening before
+              leaving; it will not be posted twice.
             </p>
           ) : null}
           <PostingDateNotice date={transactionDate} />

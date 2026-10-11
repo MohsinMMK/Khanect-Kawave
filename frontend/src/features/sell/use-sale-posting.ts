@@ -1,10 +1,10 @@
 import { useRef, useState, type ReactNode } from "react"
-import { useQueryClient, type QueryKey } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { postSale } from "@/lib/api"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
-import { keys } from "@/lib/query-keys"
-import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
+import { sessionRuntime } from "@/lib/session-runtime"
 import type { DocumentView } from "@/lib/types"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
 import type { SaleCommand } from "./sale-lines"
@@ -17,31 +17,6 @@ type DefiniteRejectionCodes = Parameters<typeof isDefiniteRejection>[1]
 const SALE_REJECTION_CODES: DefiniteRejectionCodes = {
   400: ["unbalanced_journal"],
   409: ["pos_held_cart_changed", "pos_held_cart_closed"],
-}
-
-/**
- * Registers, stock, till, balances and Home totals refreshed after a posted
- * sale. Read at call time so each key belongs to the current business; every
- * prefix is business-scoped so it matches the cached queries (including the
- * invoice summary cards and follow-up under `documents`).
- */
-export function salePostedQueryKeys(): QueryKey[] {
-  return [
-    businessQueryKey(["documents"]),
-    businessQueryKey(["devices"]),
-    keys.variants,
-    keys.sellVariants,
-    keys.cash,
-    keys.sellCash,
-    keys.posHeldCarts,
-    keys.parties,
-    keys.sellCustomers,
-    keys.homeSummary,
-    keys.operationalAlerts,
-    businessQueryKey(["reports"]),
-    businessQueryKey(["due-queue"]),
-    keys.deviceWarranties,
-  ]
 }
 
 async function postSaleDocument(command: SaleCommand): Promise<DocumentView> {
@@ -141,14 +116,10 @@ export function useSalePosting({
       queryClient.setQueryData(keys.document(document.id), document)
       onPosted(document)
       // Refresh the page beneath the panel as well as stock, till and balances.
-      const refreshResults = await Promise.allSettled(
-        salePostedQueryKeys().map((queryKey) =>
-          queryClient.invalidateQueries({ queryKey })
-        )
-      )
+      const refreshed = await refreshAfterPosting(queryClient)
       if (
         sessionRuntime.getSnapshot().epoch === taskEpoch.current &&
-        refreshResults.some((result) => result.status === "rejected")
+        !refreshed
       )
         toast.error("Sale posted. Some displayed data could not refresh.")
     },

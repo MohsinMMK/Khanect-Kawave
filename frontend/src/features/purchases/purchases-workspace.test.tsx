@@ -23,6 +23,7 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { PurchasesWorkspace } from "./purchases-workspace"
 import type { AuthUser, DocumentListRow, Variant } from "@/lib/types"
 import { keys } from "@/lib/query-keys"
+import { businessQueryKey } from "@/lib/session-runtime"
 
 // jsdom has no panel geometry; browser checks exercise the actual resize handle.
 vi.mock("@/components/ui/resizable", () => ({
@@ -686,7 +687,8 @@ describe("PurchasesWorkspace", () => {
       })
     )
     const user = userEvent.setup()
-    renderPurchases()
+    const { queryClient } = renderPurchases()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     await user.click(
       await screen.findByRole("button", { name: "New purchase" })
     )
@@ -742,6 +744,16 @@ describe("PurchasesWorkspace", () => {
           ],
         },
       ],
+    })
+    // Stock, payables and reports are refreshed, not only the registers.
+    await waitFor(() => {
+      const refreshed = invalidate.mock.calls.map(
+        ([filters]) => filters?.queryKey
+      )
+      expect(refreshed).toContainEqual(businessQueryKey(["inventory"]))
+      expect(refreshed).toContainEqual(businessQueryKey(["reports"]))
+      expect(refreshed).toContainEqual(businessQueryKey(["due-queue"]))
+      expect(refreshed).toContainEqual(keys.parties)
     })
   })
 
@@ -1054,7 +1066,8 @@ describe("PurchasesWorkspace", () => {
       })
     )
     const user = userEvent.setup()
-    renderPurchases()
+    const { queryClient } = renderPurchases()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     await user.click(await screen.findByRole("button", { name: "View PO-1" }))
     await user.click(
       await screen.findByRole("button", { name: "Start supplier return" })
@@ -1100,6 +1113,14 @@ describe("PurchasesWorkspace", () => {
     expect(posts[0]).toMatchObject({
       original_purchase_id: "po1",
       accessories: [{ variant_id: "v-acc", quantity: "1" }],
+    })
+    // The return changes stock and payables, so those refresh too.
+    await waitFor(() => {
+      const refreshed = invalidate.mock.calls.map(
+        ([filters]) => filters?.queryKey
+      )
+      expect(refreshed).toContainEqual(businessQueryKey(["inventory"]))
+      expect(refreshed).toContainEqual(businessQueryKey(["reports"]))
     })
   })
 

@@ -4,12 +4,12 @@ import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { postSale, previewPromotions } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
-import { keys } from "@/lib/query-keys"
+import { keys, postingRefreshKeys } from "@/lib/query-keys"
 import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import type { AuthUser, DocumentView } from "@/lib/types"
 import { salesSummaryQueryKey } from "@/features/invoices/invoice-followup-keys"
 import type { CartLine, SaleCommand } from "./sale-lines"
-import { salePostedQueryKeys, useSalePosting } from "./use-sale-posting"
+import { useSalePosting } from "./use-sale-posting"
 import { useSaleTotals } from "./use-sale-totals"
 
 vi.mock("@/lib/api", () => ({
@@ -248,7 +248,7 @@ describe("useSalePosting", () => {
     act(() => hook.result.current.submit(() => ({ command, review: [] })))
     await waitFor(() => expect(callbacks.onPosted).toHaveBeenCalled())
     await waitFor(() =>
-      expect(invalidate).toHaveBeenCalledTimes(salePostedQueryKeys().length)
+      expect(invalidate).toHaveBeenCalledTimes(postingRefreshKeys().length)
     )
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: businessQueryKey(["documents"]),
