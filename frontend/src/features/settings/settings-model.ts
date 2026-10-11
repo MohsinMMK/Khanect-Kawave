@@ -109,7 +109,7 @@ export function requireSettings(value: ShopSettings): ShopSettings {
     !isRetailCapabilities(candidate.capabilities)
   ) {
     throw new Error(
-      "Required shop policy fields are missing. No setting was assumed or changed."
+      "Some shop settings did not load. Reload and try again; nothing was changed."
     )
   }
   return value
@@ -157,7 +157,7 @@ export function requireUsers(value: UserRecord[]): UserRecord[] {
     )
   ) {
     throw new Error(
-      "Required staff account fields are missing. No account was assumed or changed."
+      "Some staff details did not load. Reload and try again; nothing was changed."
     )
   }
   return value
@@ -166,7 +166,7 @@ export function requireUsers(value: UserRecord[]): UserRecord[] {
 export function errorMessage(error: unknown): string {
   return error instanceof Error
     ? error.message
-    : "The request could not be completed. Retry when the service is available."
+    : "Something went wrong. Try again."
 }
 
 /**

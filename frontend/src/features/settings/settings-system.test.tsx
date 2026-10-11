@@ -36,7 +36,7 @@ async function renderSystem(shop: ShopSettings) {
     history: createMemoryHistory({ initialEntries: ["/"] }),
   })
   render(<RouterProvider router={router} />)
-  await screen.findByText("Inventory valuation")
+  await screen.findByText("Stock cost method")
 }
 
 describe("System information valuation", () => {

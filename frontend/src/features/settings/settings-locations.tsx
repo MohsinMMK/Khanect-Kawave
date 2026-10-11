@@ -165,14 +165,14 @@ export function LocationsSection({
               },
               {
                 id: "context",
-                header: "Inventory context",
+                header: "Type",
                 cell: (row) =>
                   row.is_current ? (
-                    <Badge>Current shop</Badge>
+                    <Badge>Main location</Badge>
                   ) : (
                     <span className="text-muted-foreground">
                       {row.id === "loc_transit"
-                        ? "In transit"
+                        ? "In transit (on the way)"
                         : "Stock location"}
                     </span>
                   ),
@@ -200,12 +200,12 @@ export function LocationsSection({
                             void updateLocation(
                               row,
                               { is_current: true },
-                              "Current shop location updated"
+                              "Main location updated"
                             )
                           }
                         >
                           {actionId === row.id ? <Spinner /> : null}
-                          Make current
+                          Make main location
                         </Button>
                       ) : null}
                       <Button

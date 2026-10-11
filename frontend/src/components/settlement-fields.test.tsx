@@ -178,7 +178,7 @@ describe("SettlementFields cash session default", () => {
     await screen.findByText(/choose which open till/i)
     expect(draft().cash_session_id).toBe("")
     expect(draft().cash).toBe("25")
-    expect(screen.getByText(/can post without a till/)).toBeInTheDocument()
+    expect(screen.getByText(/can be saved without a till/)).toBeInTheDocument()
   })
 
   it("allows legacy cash with no open tills and no session error", async () => {
@@ -398,7 +398,7 @@ describe("SettlementFields cash session default", () => {
     )
 
     await screen.findByText(
-      "One open till is available. Cash can post without a till."
+      "One open till is available. Cash can be saved without a till."
     )
     expect(
       screen.queryByText(
@@ -484,7 +484,7 @@ describe("SettlementFields cash session default", () => {
     expect(screen.getByLabelText("Card terminal QAR")).toBeInTheDocument()
     expect(screen.getByLabelText("Terminal reference")).toBeInTheDocument()
     expect(
-      await screen.findByText(/can post without a till/)
+      await screen.findByText(/can be saved without a till/)
     ).toBeInTheDocument()
   })
 })

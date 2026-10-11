@@ -207,7 +207,7 @@ describe("AccountField prerequisite recovery", () => {
       filter: (candidate) => candidate.nature === "asset",
     })
     expect(
-      await screen.findByText(/No accounts allow manual posting/)
+      await screen.findByText(/No accounts can be used for manual entries/)
     ).toBeInTheDocument()
     await act(async () =>
       queryClient.setQueryData(keys.accounts, [account("expense-a")])
@@ -216,7 +216,7 @@ describe("AccountField prerequisite recovery", () => {
       await screen.findByText(/No accounts match this field's requirements/)
     ).toBeInTheDocument()
     expect(
-      screen.queryByText(/No accounts allow manual posting/)
+      screen.queryByText(/No accounts can be used for manual entries/)
     ).not.toBeInTheDocument()
   })
 

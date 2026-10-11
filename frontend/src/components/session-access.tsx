@@ -21,8 +21,8 @@ export function SessionAccessGate({
         {isLoading
           ? "Checking access"
           : isError
-            ? "Cannot check your session"
-            : "Session ended"}
+            ? "We can’t check your sign-in"
+            : "You were signed out"}
       </AlertTitle>
       <AlertDescription>
         {isLoading

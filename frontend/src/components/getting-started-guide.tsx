@@ -22,46 +22,46 @@ const stages = [
         to: "/",
         title: "Get ready to sell",
         ownerOnly: true,
-        text: "On Home, add a sellable item, open a period, and record opening stock or a purchase. The card disappears when those are recorded.",
+        text: "On Home, add your first product, open an accounting period, and add your starting stock or record a purchase. The card disappears when those are done.",
       },
       {
         to: "/settings",
         title: "Settings",
-        text: "Owner: review shop details, staff access, locations, receipt settings and readiness. Appearance is available to all staff.",
+        text: "Owner: review shop details, staff access, locations, receipt settings and the setup checklist. Appearance is available to all staff.",
       },
       {
         to: "/accounting",
         title: "Accounting",
-        text: "Review the chart of accounts, opening balances and open periods. Financial reports show the effect of posted transactions.",
+        text: "Review the chart of accounts, opening balances and open periods. Financial reports show the effect of saved transactions.",
       },
     ],
   },
   {
     title: "Add customers and suppliers",
     roles: ["owner", "accountant", "cashier"],
-    text: "A party can be a customer, a supplier, or both. Search first and use one record for the same person or business.",
+    text: "One record can be a customer, a supplier, or both. Search first and use one record for the same person or business.",
     links: [
       {
         to: "/parties",
         title: "Customers & suppliers",
-        text: "Choose Add party, enter the name, roles and any known contact details, then save. Open the profile for posted transaction history and account statements. An owner can archive and later restore a record; records are never permanently deleted. Owners and accountants can import CSV or Excel from More.",
+        text: "Choose Add customer or supplier, enter the name, roles and any known contact details, then save. Open the profile for transaction history and account statements. An owner can archive and later restore a record; records are never permanently deleted. Owners and accountants can import CSV or Excel from More.",
       },
     ],
   },
   {
     title: "Build your catalog",
     roles: ["owner", "accountant"],
-    text: "A product groups variants. Each variant is a sellable SKU; an accessory uses quantity tracking and a device uses serialized tracking.",
+    text: "A product is a brand and model. Each item is what you sell: a device has an IMEI or serial number, and an accessory is counted by quantity.",
     links: [
       {
         to: "/catalog",
         title: "Catalog",
-        text: "Add a product, then its variants. Choose serialized tracking for devices or quantity tracking for accessories, and set a selling price. Import CSV or Excel from More, preview issues and save. Catalog creation and import do not add stock.",
+        text: "Add a product, then its items. Choose device (IMEI or serial number) or accessory (counted by quantity), and set a selling price. Import CSV or Excel from More, check the preview and save. Adding or importing products does not add stock.",
       },
       {
         to: "/purchases",
         title: "Purchases",
-        text: "Choose or add a supplier and record goods already received, with their costs, quantities or identifiers. Add a missing SKU in Catalog, then refresh item choices without losing this draft. Review before posting; receiving updates inventory and the supplier balance.",
+        text: "Choose or add a supplier and record goods already received, with their costs, quantities or IMEI and serial numbers. Add a missing item in Catalog, then refresh the item choices without losing this draft. Check before saving; receiving updates stock and what you owe the supplier.",
       },
       {
         to: "/purchase-orders",
@@ -78,7 +78,7 @@ const stages = [
       {
         to: "/sell",
         title: "New sale",
-        text: "Choose or add the customer when needed, add items, review quantities and prices, then select payment. Review the final sale before posting and printing the receipt; it appears on the customer profile after posting.",
+        text: "Choose or add the customer when needed, add items, check quantities and prices, then choose payment. Check the final sale before completing it and printing the receipt; it appears on the customer profile afterwards.",
       },
       {
         to: "/invoices",
@@ -88,76 +88,76 @@ const stages = [
       {
         to: "/quotes",
         title: "Quotes",
-        text: "Prepare a quotation, sales order or held sale before fulfillment. Review its status and remaining quantities as you continue the sale.",
+        text: "Prepare a quote or sales order before the customer buys. Check its status and remaining quantities as you continue the sale.",
       },
     ],
   },
   {
     title: "Manage money and stock",
     roles: ["owner", "accountant"],
-    text: "Use the original document and party when following up a transaction so balances and stock stay connected.",
+    text: "Use the original document and the customer or supplier when following up a transaction so balances and stock stay connected.",
     links: [
       {
         to: "/money",
-        title: "Money",
-        text: "Receive customer payments, pay suppliers and manage deposits. Till & clearing contains till and settlement workflows. Each action guides you through selection, details and review.",
+        title: "Cash & payments",
+        text: "Take customer payments, pay suppliers and manage deposits. Till & card payouts covers opening and closing the till, cash in and out, and card payouts. Each action guides you through choosing, filling in details and checking.",
       },
       {
         to: "/stock-movements",
-        title: "Stock movements",
-        text: "Trace receipts, sales, returns and adjustments back to their source documents.",
+        title: "Stock history",
+        text: "Trace purchases, sales, returns and stock corrections back to their documents.",
       },
       {
         to: "/stocktakes",
-        title: "Stocktakes",
-        text: "Count stock at a location, review differences, then complete the count using the permitted approval flow.",
+        title: "Stock counts",
+        text: "Count stock at a location, check the differences, then apply the count.",
       },
       {
         to: "/transfers",
         title: "Transfers",
-        text: "Move available stock between locations and review the quantities before posting.",
+        text: "Move available stock between locations and check the quantities before saving.",
       },
       {
         to: "/lots",
-        title: "Lots & expiry",
-        text: "Review batch quantities and expiry dates. Open a lot to trace the related stock.",
+        title: "Batches & expiry",
+        text: "Check batch quantities and expiry dates. Open a batch to trace its stock.",
       },
       {
         to: "/reports",
         title: "Reports",
-        text: "Select a report, dates and location. Review the results or export them. Accounting financial statements are available from Accounting.",
+        text: "Choose a report, dates and location. Read the results or export them. Financial statements are available from Accounting.",
       },
     ],
   },
   {
     title: "Handle exceptions and device support",
     roles: ["owner", "accountant", "cashier"],
-    text: "Use these workflows when the shop enables them. Always review the original item and document first.",
+    text: "Use these when the shop has turned them on in Settings → Features. Always check the original item and document first.",
     links: [
       {
         to: "/devices",
         title: "Devices",
         capability: "device_identity",
-        text: "Search by IMEI or serial number. Open a device to review its status, location, identifiers and purchase or sale history.",
+        text: "Search by IMEI or serial number. Open a device to see its status, location and purchase or sale history.",
       },
       {
         to: "/trade-ins",
-        title: "Trade-in",
+        title: "Trade-ins",
         capability: "trade_ins",
         booksOnly: true,
-        text: "Record the customer’s device and identifiers, agree the buyback value, then review the connected purchase and sale before posting.",
+        text: "Record the customer’s device and its IMEI or serial number, agree its value, then check the linked purchase and sale before saving.",
       },
       {
         to: "/warranties",
         title: "Warranties",
         capability: "warranties",
-        text: "Find the original device or sale, check coverage, then record and follow up a claim. Review the claim status and next action.",
+        text: "Find the original device or sale, check coverage, then record and follow up a claim. Check the claim status and next step.",
       },
       {
         to: "/adjustments",
-        title: "Adjustments",
+        title: "Stock corrections",
         ownerOnly: true,
-        text: "Owner: select the location and stock, record the reason and quantity difference, then review before posting. Use receiving for new serialized stock.",
+        text: "Owner: choose the location and stock, record the reason and the difference in quantity, then check before saving. Use Purchases for new stock.",
       },
     ],
   },
@@ -254,14 +254,14 @@ export function GettingStartedGuide({
               <span dir="ltr">
                 <Kbd>{usesCommandKey() ? "⌘K" : "Ctrl K"}</Kbd>
               </span>
-              Open the command palette to start a task or find a record.
+              Open Search & actions to start a task or find a record.
             </li>
             <li className="flex items-center gap-2">
               <span dir="ltr">
                 <Kbd>g</Kbd> then <Kbd>h i q p c m r s</Kbd>
               </span>
-              Go to Home, Invoices, Quotes, Purchases, Catalog, Money, Reports
-              or Settings — only pages your role can open.
+              Go to Home, Invoices, Quotes, Purchases, Catalog, Cash & payments,
+              Reports or Settings — only pages your role can open.
             </li>
             <li className="flex items-center gap-2">
               <span dir="ltr">

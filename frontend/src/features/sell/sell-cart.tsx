@@ -441,8 +441,8 @@ export const SellCart = memo(function SellCart({
                 </Field>
                 {line.kind === "accessory" && line.pack_version_id ? (
                   <p className="text-xs text-foreground/65">
-                    Pack unit stays {line.transaction_unit_symbol ?? "pack"};
-                    stock conversion is rechecked before saving.
+                    The unit stays {line.transaction_unit_symbol ?? "pack"}; the
+                    stock quantity is checked again before saving.
                   </p>
                 ) : null}
                 {editingKey === line.key && editError ? (

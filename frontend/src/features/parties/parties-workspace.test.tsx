@@ -1662,7 +1662,7 @@ describe("Party statement document lookup", () => {
     focusManager.setFocused(true)
     expect(
       await screen.findByText(
-        "Account activity could not be loaded. Check the connection and try again. (service_unavailable)"
+        "Account activity could not be loaded. Check the connection and try again."
       )
     ).toBeInTheDocument()
     expect(screen.queryByLabelText("Search customer documents")).toBeNull()

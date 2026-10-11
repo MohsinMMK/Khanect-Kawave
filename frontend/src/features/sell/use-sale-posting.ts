@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { postSale } from "@/lib/api"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { DocumentView } from "@/lib/types"
@@ -28,10 +29,7 @@ async function postSaleDocument(command: SaleCommand): Promise<DocumentView> {
     typeof document.doc_number !== "string" ||
     !document.doc_number
   ) {
-    throw new ApiRequestError(
-      "Posted sale response is unavailable. Retry the same sale.",
-      502
-    )
+    throw new ApiRequestError(UNCERTAIN_OUTCOME_MESSAGE, 502)
   }
   return document
 }
@@ -112,7 +110,7 @@ export function useSalePosting({
       outcomeUnknown.current = false
       setUncertain(false)
       setAttemptedReview(null)
-      toast.success(`Posted ${document.doc_number}`)
+      toast.success(`Sale ${document.doc_number} complete`)
       queryClient.setQueryData(keys.document(document.id), document)
       onPosted(document)
       // Refresh the page beneath the panel as well as stock, till and balances.
@@ -121,7 +119,7 @@ export function useSalePosting({
         sessionRuntime.getSnapshot().epoch === taskEpoch.current &&
         !refreshed
       )
-        toast.error("Sale posted. Some displayed data could not refresh.")
+        toast.warning("Sale saved. Reload the page to see the latest totals.")
     },
   })
 

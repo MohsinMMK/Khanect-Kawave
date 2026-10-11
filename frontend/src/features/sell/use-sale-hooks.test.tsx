@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, renderHook, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import { toast } from "sonner"
 import { postSale, previewPromotions } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { keys, postingRefreshKeys } from "@/lib/query-keys"
@@ -15,6 +16,10 @@ import { useSaleTotals } from "./use-sale-totals"
 vi.mock("@/lib/api", () => ({
   postSale: vi.fn(),
   previewPromotions: vi.fn(),
+}))
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }))
 
 const owner: AuthUser = {
@@ -253,6 +258,25 @@ describe("useSalePosting", () => {
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: businessQueryKey(["documents"]),
     })
+  })
+
+  it("reports a posted sale as a success, never an error, when the refresh fails", async () => {
+    vi.mocked(postSale).mockResolvedValueOnce(posted)
+    const { client, callbacks, hook } = renderPosting()
+    vi.mocked(toast.success).mockClear()
+    vi.mocked(toast.warning).mockClear()
+    vi.mocked(toast.error).mockClear()
+    vi.spyOn(client, "invalidateQueries").mockRejectedValue(
+      new Error("refresh failed")
+    )
+    act(() => hook.result.current.submit(() => ({ command, review: [] })))
+    await waitFor(() => expect(callbacks.onPosted).toHaveBeenCalledWith(posted))
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledOnce())
+    expect(toast.success).toHaveBeenCalledWith("Sale INV-1 complete")
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Sale saved. Reload the page to see the latest totals."
+    )
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it("marks the business-scoped invoice totals, registers and reports stale", async () => {

@@ -96,7 +96,7 @@ export function DocumentDetail({
               <dt className="text-muted-foreground">
                 {document.doc_type === "supplier_purchase"
                   ? "Supplier"
-                  : "Party"}
+                  : "Customer or supplier"}
               </dt>
               <dd className="font-medium break-words">
                 {document.party_id ? (
@@ -107,12 +107,12 @@ export function DocumentDetail({
                     <bdi>{partyName ?? document.party_id}</bdi>
                   </a>
                 ) : (
-                  "No party"
+                  "No customer or supplier"
                 )}
               </dd>
             </div>
             <div className="col-start-1 flex min-w-0 flex-col items-start gap-1 print:flex-row print:flex-wrap print:items-baseline print:justify-between print:gap-2">
-              <dt className="text-muted-foreground">Transaction date</dt>
+              <dt className="text-muted-foreground">Date</dt>
               <dd>
                 <bdi>{dates.transactionDate}</bdi>
               </dd>
@@ -121,7 +121,7 @@ export function DocumentDetail({
               </dd>
             </div>
             <div className="col-start-1 flex min-w-0 flex-col items-start gap-1 print:flex-row print:flex-wrap print:items-baseline print:justify-between print:gap-2">
-              <dt className="text-muted-foreground">Recorded at (Qatar)</dt>
+              <dt className="text-muted-foreground">Saved at (Qatar time)</dt>
               <dd>
                 <bdi>{dates.recordedAt}</bdi>
               </dd>
@@ -152,18 +152,18 @@ export function DocumentDetail({
                         />
                       </TooltipTrigger>
                       <TooltipContent printHidden>
-                        Posted means recorded, not paid. Click for receipt help.
+                        Saved means recorded, not paid. Click for receipt help.
                       </TooltipContent>
                     </Tooltip>
                     <PopoverContent align="start" printHidden>
                       <PopoverTitle>About this receipt</PopoverTitle>
                       <p>
-                        Posted means this bill has been recorded. It does not
+                        Saved means this purchase has been recorded. It does not
                         mean it has been paid.
                       </p>
                       <p>
-                        Print creates a receipt copy. Payments and reversals are
-                        separate actions.
+                        Print creates a receipt copy. Payments and cancellations
+                        are separate actions.
                       </p>
                     </PopoverContent>
                   </Popover>
@@ -242,7 +242,7 @@ export function DocumentDetail({
               </dd>
             </div>
             <div className="flex items-baseline justify-between gap-4 py-3">
-              <dt>Recorded tender</dt>
+              <dt>Payment received</dt>
               <dd className="shrink-0">
                 <MoneyText value={tenderTotal} />
               </dd>
@@ -258,14 +258,14 @@ export function DocumentDetail({
           </dl>
           {showOnAccount ? (
             <p className="text-sm text-muted-foreground">
-              Recorded at posting; not a current outstanding balance.
+              Recorded when saved; not what is still owed now.
             </p>
           ) : null}
         </section>
       </div>
       <div className="overflow-x-auto">
         <Table className="min-w-2xl" density="compact-mobile">
-          <TableCaption className="sr-only">Posted invoice lines</TableCaption>
+          <TableCaption className="sr-only">Invoice lines</TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead>#</TableHead>
@@ -300,7 +300,7 @@ export function DocumentDetail({
                       </EmptyMedia>
                       <EmptyTitle>No lines</EmptyTitle>
                       <EmptyDescription>
-                        This posted document carries no item lines.
+                        This document has no item lines.
                       </EmptyDescription>
                     </EmptyHeader>
                   </Empty>
@@ -394,10 +394,10 @@ export function DocumentDetail({
                         <EmptyMedia variant="icon">
                           <HugeiconsIcon icon={Package01Icon} />
                         </EmptyMedia>
-                        <EmptyTitle>No recorded settlements</EmptyTitle>
+                        <EmptyTitle>No payments recorded</EmptyTitle>
                         <EmptyDescription>
-                          Cash, terminal, bank, or on-account rows appear after
-                          posting.
+                          Cash, card, bank transfer or on-account rows appear
+                          after saving.
                         </EmptyDescription>
                       </EmptyHeader>
                     </Empty>
@@ -425,15 +425,17 @@ export function DocumentDetail({
       {showJournal ? (
         <section className="no-print flex flex-col gap-3">
           <header className="flex flex-col gap-1">
-            <h2 className="font-heading text-lg font-semibold">Journal</h2>
+            <h2 className="font-heading text-lg font-semibold">
+              Accounting entries
+            </h2>
             <p className="text-sm text-muted-foreground">
-              Staff only. Posted ledger lines.
+              Staff only. Accounting entries for this document.
             </p>
           </header>
           <div className="overflow-x-auto">
             <Table>
               <TableCaption className="sr-only">
-                Posted journal lines
+                Accounting entries
               </TableCaption>
               <TableHeader>
                 <TableRow>

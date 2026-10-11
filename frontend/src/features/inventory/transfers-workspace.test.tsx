@@ -304,7 +304,9 @@ describe("TransfersWorkspace", () => {
         "1"
       )
       if (action === "loss") {
-        await user.click(screen.getByRole("combobox", { name: "Period" }))
+        await user.click(
+          screen.getByRole("combobox", { name: "Accounting period" })
+        )
         await user.click(
           await screen.findByRole("option", { name: /September/ })
         )
@@ -331,7 +333,9 @@ describe("TransfersWorkspace", () => {
       expect(
         screen.getByRole("button", { name: "Write off lost stock" })
       ).toBeDisabled()
-      expect(screen.getByRole("combobox", { name: "Period" })).toBeDisabled()
+      expect(
+        screen.getByRole("combobox", { name: "Accounting period" })
+      ).toBeDisabled()
       expect(hasRetainedPosting()).toBe(true)
       void router.navigate({ to: "/reports" })
       expect(router.state.location.pathname).toBe("/transfers")

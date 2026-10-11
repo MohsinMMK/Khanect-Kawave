@@ -20,6 +20,7 @@ import { businessQueryKey } from "@/lib/session-runtime"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import {
   fetchBusinessConfiguration,
   saveBusinessConfiguration,
@@ -119,18 +120,18 @@ export function BusinessProfileSection({
   if (!canConfigure)
     return (
       <Alert>
-        <AlertTitle>Business admin required</AlertTitle>
+        <AlertTitle>Shop admin required</AlertTitle>
         <AlertDescription>
-          Only an active business admin can save the business profile.
+          Only an active shop admin can save the shop details.
         </AlertDescription>
       </Alert>
     )
-  if (query.isPending) return <LoadingBlock label="Loading business profile" />
+  if (query.isPending) return <LoadingBlock label="Loading shop details" />
   if (query.isError)
     return (
       <ErrorAlert
         error={query.error}
-        title="Business profile unavailable"
+        title="Shop details unavailable"
         onRetry={() => void query.refetch()}
       />
     )
@@ -142,7 +143,7 @@ export function BusinessProfileSection({
       reload={async () => {
         const result = await query.refetch()
         if (!result.data || result.error)
-          throw result.error ?? new Error("Business profile unavailable.")
+          throw result.error ?? new Error("Shop details unavailable.")
         return result.data
       }}
     />
@@ -201,7 +202,7 @@ function validateProfileCard(
   const next: Record<string, string> = {}
   if (card === "name") {
     const trimmed = draft.shop_name.trim()
-    if (!trimmed) next.shop_name = "Enter your business name."
+    if (!trimmed) next.shop_name = "Enter your shop name."
     else if (shopNameByteLength(trimmed) > 120)
       next.shop_name = SHOP_NAME_LIMIT_MESSAGE
   } else if (
@@ -235,7 +236,7 @@ function SettingsProfileCards({
   function handleSaved(result: BusinessConfiguration) {
     if (result.business_id !== initial.business_id)
       throw new Error(
-        "The saved profile belongs to another business. Recheck access."
+        "These saved details belong to another shop. Check which shop you are signed in to."
       )
     setSaved(result)
     client.setQueryData(businessQueryKey(["business", "configuration"]), result)
@@ -256,7 +257,7 @@ function SettingsProfileCards({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div>
-        <h2 className="font-heading text-lg font-semibold">Business profile</h2>
+        <h2 className="font-heading text-lg font-semibold">Shop details</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Current contact details and defaults for future documents. QAR · not a
           tax invoice.
@@ -265,8 +266,8 @@ function SettingsProfileCards({
       <ProfileSettingsCard
         card="name"
         dirtyId="business-name"
-        title="Business name"
-        saveLabel="Save business name"
+        title="Shop name"
+        saveLabel="Save shop name"
         saved={saved}
         onSaved={handleSaved}
         onReload={handleReload}
@@ -390,7 +391,7 @@ function ProfileSettingsCard({
       setDraft(pickCardFields(result.settings))
       setAmbiguous(null)
       setNotice(
-        "Business profile saved. Previously issued documents keep their original snapshots."
+        "Shop details saved. Documents already issued keep their old details."
       )
     } catch (failure) {
       setError(failure)
@@ -416,21 +417,21 @@ function ProfileSettingsCard({
     type: "text" | "textarea" | "tel" | "email"
   }> =
     card === "name"
-      ? [{ key: "shop_name", label: "Business name", type: "text" }]
+      ? [{ key: "shop_name", label: "Shop name", type: "text" }]
       : [
           {
             key: "business_address",
-            label: "Business address (optional)",
+            label: "Shop address (optional)",
             type: "textarea",
           },
           {
             key: "business_phone",
-            label: "Business phone (optional)",
+            label: "Shop phone (optional)",
             type: "tel",
           },
           {
             key: "business_email",
-            label: "Business email (optional)",
+            label: "Shop email (optional)",
             type: "email",
           },
         ]
@@ -448,9 +449,9 @@ function ProfileSettingsCard({
             error={error}
             recovery={
               blocked
-                ? "Your proposed fields are retained. Load the current saved version and review before trying again."
+                ? "Your changes are kept. Reload the latest details, check them, then save again."
                 : ambiguous
-                  ? "The result is uncertain. Retry keeps the original request and fields."
+                  ? UNCERTAIN_OUTCOME_MESSAGE
                   : undefined
             }
           />
@@ -472,7 +473,7 @@ function ProfileSettingsCard({
                 setBlocked(false)
                 setError(null)
                 setNotice(
-                  "Latest saved profile loaded. Your proposed fields remain; compare them before saving."
+                  "Latest saved details loaded. Your changes are kept; compare them before saving."
                 )
               } catch (failure) {
                 setError(failure)
@@ -552,7 +553,7 @@ function ProfileSettingsCard({
                   <Spinner data-icon="inline-start" /> Saving…
                 </>
               ) : ambiguous ? (
-                "Retry the same profile request"
+                "Try again"
               ) : (
                 saveLabel
               )}
@@ -619,7 +620,7 @@ function SingleProfileForm({
     if (lock.current || blocked || reloading) return
     const next: Record<string, string> = {}
     const trimmedName = draft.shop_name.trim()
-    if (!trimmedName) next.shop_name = "Enter your business name."
+    if (!trimmedName) next.shop_name = "Enter your shop name."
     else if (shopNameByteLength(trimmedName) > 120)
       next.shop_name = SHOP_NAME_LIMIT_MESSAGE
     if (
@@ -654,7 +655,7 @@ function SingleProfileForm({
       const result = await mutation.mutateAsync(operation)
       if (result.business_id !== initial.business_id)
         throw new Error(
-          "The saved profile belongs to another business. Recheck access."
+          "These saved details belong to another shop. Check which shop you are signed in to."
         )
       setSaved(result)
       setDraft(profile(result))
@@ -662,8 +663,8 @@ function SingleProfileForm({
       publishShopName(result.settings.shop_name)
       setNotice(
         result.settings.onboarding_completed_at && onboarding
-          ? "Business profile saved and setup marked complete. Review stock and accounting readiness before trading."
-          : "Business profile saved. Previously issued documents keep their original snapshots."
+          ? "Shop details saved and setup marked complete. Check your stock and accounting setup before you start selling."
+          : "Shop details saved. Documents already issued keep their old details."
       )
       client.setQueryData(
         businessQueryKey(["business", "configuration"]),
@@ -698,7 +699,7 @@ function SingleProfileForm({
       className="flex min-w-0 flex-col gap-4"
     >
       <div>
-        <h2 className="font-heading text-lg font-semibold">Business profile</h2>
+        <h2 className="font-heading text-lg font-semibold">Shop details</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Current contact details and defaults for future documents. QAR · not a
           tax invoice.
@@ -709,9 +710,9 @@ function SingleProfileForm({
           error={error}
           recovery={
             blocked
-              ? "Your proposed fields are retained. Load the current saved version and review before trying again."
+              ? "Your changes are kept. Reload the latest details, check them, then save again."
               : ambiguous
-                ? "The result is uncertain. Retry keeps the original request and fields."
+                ? UNCERTAIN_OUTCOME_MESSAGE
                 : undefined
           }
         />
@@ -735,7 +736,7 @@ function SingleProfileForm({
               setBlocked(false)
               setError(null)
               setNotice(
-                "Latest saved profile loaded. Your proposed fields remain; compare them before saving."
+                "Latest saved details loaded. Your changes are kept; compare them before saving."
               )
             } catch (failure) {
               setError(failure)
@@ -752,24 +753,24 @@ function SingleProfileForm({
           [
             {
               key: "shop_name",
-              label: "Business name",
+              label: "Shop name",
               type: "text",
             },
             {
               key: "business_address",
-              label: "Business address",
+              label: "Shop address",
               max: 2000,
               type: "textarea",
             },
             {
               key: "business_phone",
-              label: "Business phone",
+              label: "Shop phone",
               max: 80,
               type: "tel",
             },
             {
               key: "business_email",
-              label: "Business email",
+              label: "Shop email",
               max: 254,
               type: "email",
             },
@@ -878,10 +879,10 @@ function SingleProfileForm({
           {mutation.isPending
             ? "Saving…"
             : ambiguous
-              ? "Retry the same profile request"
+              ? "Try again"
               : onboarding
-                ? "Save and complete business setup"
-                : "Save business profile"}
+                ? "Save and finish shop setup"
+                : "Save shop details"}
         </Button>
       </FieldGroup>
     </form>

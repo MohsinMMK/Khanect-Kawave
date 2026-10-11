@@ -229,7 +229,7 @@ const NAV_ENTRIES: NavEntry[] = [
       },
       {
         to: "/trade-ins",
-        label: "Trade-in",
+        label: "Trade-ins",
         icon: CardExchange01Icon,
         roles: BOOKS_ROLES,
         capability: "trade_ins",
@@ -257,19 +257,19 @@ const NAV_ENTRIES: NavEntry[] = [
       },
       {
         to: "/stock-movements",
-        label: "Stock movements",
+        label: "Stock history",
         icon: PackageReceive01Icon,
         roles: BOOKS_ROLES,
       },
       {
         to: "/stocktakes",
-        label: "Stocktakes",
+        label: "Stock counts",
         icon: Task01Icon,
         roles: BOOKS_ROLES,
       },
       {
         to: "/adjustments",
-        label: "Adjustments",
+        label: "Stock corrections",
         icon: Settings02Icon,
         roles: ["owner"],
       },
@@ -281,7 +281,7 @@ const NAV_ENTRIES: NavEntry[] = [
       },
       {
         to: "/lots",
-        label: "Lots & expiry",
+        label: "Batches & expiry",
         icon: Tag01Icon,
         roles: BOOKS_ROLES,
       },
@@ -290,12 +290,12 @@ const NAV_ENTRIES: NavEntry[] = [
   {
     kind: "section",
     id: "finance",
-    label: "Finance",
+    label: "Money",
     icon: Money01Icon,
     items: [
       {
         to: "/money",
-        label: "Money",
+        label: "Cash & payments",
         icon: Money01Icon,
         roles: ALL_ROLES,
       },
@@ -731,7 +731,7 @@ function AppSidebar({
         <Button
           variant="secondary"
           className="w-full justify-start group-data-[collapsible=icon]:justify-center"
-          aria-label={`Search or command (${usesCommandKey() ? "⌘K" : "Ctrl K"})`}
+          aria-label={`Search & actions (${usesCommandKey() ? "⌘K" : "Ctrl K"})`}
           onClick={() => {
             // Commit dismissal before opening another focus-trapping overlay.
             const returnFocus = isMobile
@@ -747,7 +747,7 @@ function AppSidebar({
         >
           <HugeiconsIcon icon={SearchIcon} data-icon="inline-start" />
           <span className="group-data-[collapsible=icon]:sr-only">
-            Search or command
+            Search & actions
           </span>
           <span
             dir="ltr"
@@ -933,7 +933,7 @@ function AppSidebar({
                     aria-hidden="true"
                   />
                 ),
-                label: "Command palette",
+                label: "Search & actions",
                 shortcut: (
                   <span dir="ltr">{usesCommandKey() ? "⌘K" : "Ctrl K"}</span>
                 ),
@@ -1034,7 +1034,7 @@ function MobileSectionDock({
   const sectionLabel = isSales
     ? "Sales"
     : isFinance
-      ? "Finance"
+      ? "Money"
       : isInventory
         ? "Inventory"
         : "Purchasing"
@@ -1212,7 +1212,7 @@ function MobileSectionDock({
             render={
               <button
                 type="button"
-                aria-label="Create in Finance"
+                aria-label="Create in Money"
                 className="mobile-section-dock__create mobile-section-dock__glass"
               />
             }
@@ -1312,7 +1312,7 @@ function MobileSectionDock({
                   }
                 >
                   <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
-                  Start stocktake
+                  Start stock count
                 </DropdownMenuItem>
                 {role === "owner" ? (
                   <DropdownMenuItem
@@ -1324,7 +1324,7 @@ function MobileSectionDock({
                     }
                   >
                     <HugeiconsIcon icon={Settings02Icon} aria-hidden="true" />
-                    New adjustment
+                    New stock correction
                   </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuItem
@@ -1334,7 +1334,7 @@ function MobileSectionDock({
                     icon={DeliveryReturn01Icon}
                     aria-hidden="true"
                   />
-                  New draft transfer
+                  New transfer
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </DropdownMenuContent>

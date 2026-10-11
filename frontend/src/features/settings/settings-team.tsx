@@ -132,7 +132,7 @@ export function TeamSection({
                 data-icon="inline-start"
                 aria-hidden="true"
               />
-              Add user
+              Add staff member
             </Button>
           ) : undefined
         }
@@ -228,7 +228,7 @@ export function TeamSection({
                 rows={filteredUsers}
                 caption="Staff accounts"
                 emptyTitle={
-                  filtersActive ? "No matching staff" : "No staff users"
+                  filtersActive ? "No matching staff" : "No staff members"
                 }
                 emptyDescription={
                   filtersActive
@@ -246,7 +246,7 @@ export function TeamSection({
                     </Button>
                   ) : (
                     <Button type="button" onClick={() => setCreateOpen(true)}>
-                      Add user
+                      Add staff member
                     </Button>
                   )
                 }
@@ -319,8 +319,8 @@ export function TeamSection({
               className="mt-0.5 size-4 shrink-0"
               aria-hidden="true"
             />
-            Owner account is protected. Password resets and disabling an account
-            revoke that staff member’s existing sessions.
+            Owner account is protected. Resetting a password or disabling an
+            account logs that staff member out everywhere.
           </p>
           {accessUser ? (
             <RecordPanel
@@ -368,14 +368,14 @@ export function AccessExplanation({ role }: { role: Role }) {
     role === "owner"
       ? [
           "Can view every Settings section.",
-          "Can edit Shop and Warranty policy.",
+          "Can edit Shop and Warranty terms.",
           "Can manage Invoices & quotes settings.",
           "Can create cashier/accountant accounts and manage non-owner staff.",
           "Cannot be disabled, and another owner cannot be created here.",
         ]
       : role === "accountant"
         ? [
-            "Can manage invoice and quote settings, locations and warranty policies.",
+            "Can manage invoice and quote settings, locations and warranty terms.",
             "Cannot change shop details, warranty defaults or manage the team.",
           ]
         : [
@@ -483,7 +483,7 @@ export function UserActions({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {row.is_active
-                ? "This prevents sign-in and revokes existing sessions. You can enable the account later."
+                ? "This stops sign-in and logs them out now. You can enable the account later."
                 : "This restores sign-in with the account’s current password."}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -599,7 +599,7 @@ export function ResetPasswordSheet({
       }
       description={
         stage === "success"
-          ? "Existing sessions have been revoked."
+          ? "They have been logged out."
           : "Step " + (stage === "edit" ? 1 : 2) + " of 2"
       }
       dirty={stage !== "success" && password !== ""}
@@ -650,7 +650,7 @@ export function ResetPasswordSheet({
                   await businessAction(() => patchUser(row.id, { password }))
                   setPassword("")
                   setStage("success")
-                  toast.success("Password reset. Sessions revoked.")
+                  toast.success("Password reset. They have been logged out.")
                 } catch (error) {
                   setRequestError(errorMessage(error))
                 } finally {
@@ -687,7 +687,7 @@ export function ResetPasswordSheet({
             inputRef={inputRef}
           />
           <FieldDescription>
-            Use 12 to 200 characters. Resetting revokes existing sessions.
+            Use 12 to 200 characters. Resetting logs them out everywhere.
           </FieldDescription>
           <FieldError>{validationError}</FieldError>
         </Field>
@@ -782,10 +782,10 @@ export function CreateUserSheet({
       }}
       title={
         stage === "edit"
-          ? "Create staff user"
+          ? "Add staff member"
           : stage === "review"
-            ? "Review staff user"
-            : "Staff user created"
+            ? "Review staff member"
+            : "Staff member added"
       }
       description={
         stage === "success"
@@ -850,7 +850,7 @@ export function CreateUserSheet({
                   void queryClient.invalidateQueries({ queryKey: keys.users })
                   setPassword("")
                   setStage("success")
-                  toast.success("Staff user created")
+                  toast.success("Staff member added")
                 } catch (error) {
                   setRequestError(errorMessage(error))
                 } finally {
@@ -961,13 +961,13 @@ export function CreateUserSheet({
           {requestError ? (
             <ErrorAlert
               error={new Error(requestError)}
-              title="Staff user was not created"
+              title="Staff member was not added"
             />
           ) : null}
         </div>
       ) : (
         <SuccessMessage
-          title="Staff user created"
+          title="Staff member added"
           description={
             username.trim() +
             " can sign in with the new credentials. The password is not shown again."

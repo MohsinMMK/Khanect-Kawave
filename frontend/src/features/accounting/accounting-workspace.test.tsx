@@ -462,7 +462,7 @@ describe("AccountingWorkspace", () => {
       await screen.findByRole("button", { name: "Manual journal" })
     )
     expect(await screen.findByLabelText("Debit 1")).toBeInTheDocument()
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     for (const label of ["Account 1", "Account 2"]) {
       await user.click(screen.getByLabelText(label))
@@ -575,7 +575,7 @@ describe("AccountingWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "Opening balances" })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByLabelText("Opening accessory"))
     await user.click(await screen.findByRole("option", { name: /QA-ACC/ }))
@@ -765,7 +765,7 @@ async function prepareJournal(
   await user.click(
     await screen.findByRole("button", { name: "Manual journal" })
   )
-  await user.click(await screen.findByLabelText("Period"))
+  await user.click(await screen.findByLabelText("Accounting period"))
   await user.click(await screen.findByRole("option", { name: /January/ }))
   for (const label of ["Account 1", "Account 2"]) {
     await user.click(screen.getByLabelText(label))
@@ -824,7 +824,7 @@ describe("Manual journal retained command recovery", () => {
     const user = userEvent.setup()
     const { queryClient } = renderAccounting()
     await prepareJournal(user)
-    const review = screen.getByRole("region", { name: "Check before posting" })
+    const review = screen.getByRole("region", { name: "Check before saving" })
     expect(within(review).getByText("January")).toBeVisible()
     expect(within(review).getAllByText("Operating expense")).toHaveLength(2)
     for (const code of within(review).getAllByText("6100")) {
@@ -905,7 +905,7 @@ describe("Manual journal retained command recovery", () => {
         }
       })
       const review = screen.getByRole("region", {
-        name: "Check before posting",
+        name: "Check before saving",
       })
       await waitFor(() => {
         expect(within(review).queryByText("January")).not.toBeInTheDocument()

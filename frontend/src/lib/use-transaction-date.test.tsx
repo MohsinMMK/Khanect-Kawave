@@ -110,7 +110,7 @@ describe("business-scoped date admission controls", () => {
       expect(view.result.current.rules?.canBackdate).toBe(false)
     )
     expect(view.result.current.canPost).toBe(false)
-    expect(view.result.current.state.dateError).toMatch(/not enabled/)
+    expect(view.result.current.state.dateError).toMatch(/not turned on/)
   })
   it("checks enabled lot configuration instead of trusting missing payload lot fields", async () => {
     const view = setup({ workflow: "purchase", variantIds: ["v"] })
@@ -122,7 +122,7 @@ describe("business-scoped date admission controls", () => {
     })
     await earlier(view)
     await waitFor(() =>
-      expect(view.result.current.state.dateError).toMatch(/Lot or expiry/)
+      expect(view.result.current.state.dateError).toMatch(/batch or expiry/)
     )
     expect(view.result.current.canPost).toBe(false)
   })
@@ -133,9 +133,7 @@ describe("business-scoped date admission controls", () => {
     >)
     await earlier(view)
     await waitFor(() =>
-      expect(view.result.current.state.dateError).toMatch(
-        /Configured promotions/
-      )
+      expect(view.result.current.state.dateError).toMatch(/promotion/)
     )
     expect(view.result.current.canPost).toBe(false)
   })
@@ -151,7 +149,7 @@ describe("business-scoped date admission controls", () => {
       view.result.current.setDraft({ date: "2026-06-15", reason: "Late" })
     )
     await waitFor(() =>
-      expect(view.result.current.state.dateError).toMatch(/money operation/)
+      expect(view.result.current.state.dateError).toMatch(/kind of payment/)
     )
     expect(view.result.current.canPost).toBe(false)
   })
@@ -178,10 +176,10 @@ describe("business-scoped date admission controls", () => {
         ),
       }
     )
-    expect(view.result.current.reviewDate).toBe("Today in Qatar when posted")
+    expect(view.result.current.reviewDate).toBe("Today (Qatar time)")
     await waitFor(() => expect(view.result.current.rules).not.toBeNull())
     expect(view.result.current.rules?.historicalUnsupportedReason).toBe(
-      "Historical posting is not enabled for this shop."
+      "Past-dated entries are not turned on for this shop."
     )
   })
 })
@@ -209,9 +207,7 @@ it("keeps an already-dispatched date/reason envelope unchanged while blocking a 
     })
   )
   expect(view.result.current.canPost).toBe(false)
-  expect(view.result.current.state.reasonError).toMatch(
-    /Clear this retained reason/
-  )
+  expect(view.result.current.state.reasonError).toMatch(/Clear the reason/)
   act(() => view.result.current.setDraft({ date: ready.today, reason: "" }))
   expect(view.result.current.canPost).toBe(true)
   expect(view.result.current.prepare()).toEqual({

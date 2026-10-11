@@ -149,35 +149,35 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     const user = userEvent.setup()
     renderMoney()
     await user.click(
-      await screen.findByRole("button", { name: /Receive customer payment/ })
+      await screen.findByRole("button", { name: /Take customer payment/ })
     )
     expect(
-      screen.getByRole("dialog", { name: "Receive customer payment" })
+      screen.getByRole("dialog", { name: "Take customer payment" })
     ).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText("Transaction date"), {
+    fireEvent.change(screen.getByLabelText("Date"), {
       target: { value: "2026-01-10" },
     })
     await user.type(
       await screen.findByLabelText("Reason for earlier date"),
       "Late counter record"
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByLabelText(/^(Customer|Supplier)$/))
     await user.click(await screen.findByRole("option", { name: "QA Customer" }))
 
     async function expectEntryRetained() {
       expect(
-        screen.getByRole("dialog", { name: "Receive customer payment" })
+        screen.getByRole("dialog", { name: "Take customer payment" })
       ).toBeInTheDocument()
-      expect(screen.getByLabelText("Transaction date")).toHaveValue(
-        "2026-01-10"
-      )
+      expect(screen.getByLabelText("Date")).toHaveValue("2026-01-10")
       expect(screen.getByLabelText("Reason for earlier date")).toHaveValue(
         "Late counter record"
       )
-      expect(screen.getByLabelText("Period")).toHaveTextContent("January")
+      expect(screen.getByLabelText("Accounting period")).toHaveTextContent(
+        "January"
+      )
       expect(screen.getByLabelText(/^(Customer|Supplier)$/)).toHaveTextContent(
         "QA Customer"
       )
@@ -193,19 +193,19 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     await user.click(
       await screen.findByRole("option", { name: /Open · QAR 100\.00/ })
     )
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     async function expectPaymentRetained() {
       expect(screen.getByLabelText("Bank transfer QAR")).toHaveValue("550")
       expect(screen.getByLabelText("Till")).toHaveTextContent(
         /Open · QAR 100\.00/
       )
-      expect(screen.getByLabelText("Outstanding document")).toHaveTextContent(
-        "SI-1 · open 550.00"
-      )
-      expect(screen.getByLabelText("Allocation amount")).toHaveValue("550.00")
+      expect(
+        screen.getByLabelText("Unpaid invoice or purchase")
+      ).toHaveTextContent("SI-1 · still owed 550.00")
+      expect(screen.getByLabelText("Amount to apply")).toHaveValue("550.00")
     }
     await resizeViewport(390)
     await expectPaymentRetained()
@@ -226,16 +226,16 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     await resizeViewport(1440)
     await expectReviewRetained()
 
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     async function expectPendingLocked() {
       const pendingButton = await screen.findByRole("button", {
-        name: /Posting/,
+        name: /Saving/,
       })
       expect(pendingButton).toBeDisabled()
       await user.click(screen.getByRole("button", { name: "Close" }))
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
       expect(
-        screen.getByRole("dialog", { name: "Receive customer payment" })
+        screen.getByRole("dialog", { name: "Take customer payment" })
       ).toBeInTheDocument()
       await user.click(pendingButton)
       expect(receiptPosts).toHaveLength(1)
@@ -250,9 +250,9 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     await expectPendingLocked()
 
     receiptGates[0].resolve(json(receiptDoc("cr-1", "CR-1", "cust1")))
-    expect(await screen.findByText("Posted CR-1")).toBeInTheDocument()
+    expect(await screen.findByText("Saved CR-1")).toBeInTheDocument()
     expect(
-      await screen.findByRole("link", { name: "View posted document" })
+      await screen.findByRole("link", { name: "View saved record" })
     ).toHaveAttribute("href", "/documents/cr-1")
     expect(receiptPosts).toHaveLength(1)
     expect(receiptPosts[0]).toEqual({
@@ -265,22 +265,22 @@ describe("MoneyWorkspace responsive task lifetime", () => {
       idempotency_key: firstKey,
     })
     await resizeViewport(390)
-    expect(await screen.findByText("Posted CR-1")).toBeInTheDocument()
+    expect(await screen.findByText("Saved CR-1")).toBeInTheDocument()
     await resizeViewport(1440)
-    expect(await screen.findByText("Posted CR-1")).toBeInTheDocument()
+    expect(await screen.findByText("Saved CR-1")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Start another" }))
     expect(
       await screen.findByRole("heading", { name: "Choose customer" })
     ).toBeInTheDocument()
-    expect(screen.getByLabelText("Transaction date")).toHaveValue("2026-01-15")
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-01-15")
     expect(
       screen.queryByLabelText("Reason for earlier date")
     ).not.toBeInTheDocument()
     expect(
       screen.getByLabelText(/^(Customer|Supplier)$/)
     ).not.toHaveTextContent("QA Customer")
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByLabelText(/^(Customer|Supplier)$/))
     await user.click(await screen.findByRole("option", { name: "QA Customer" }))
@@ -293,9 +293,9 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     await user.type(screen.getByLabelText("Card terminal QAR"), "100")
     await user.type(screen.getByLabelText("Terminal reference"), "T-9")
     await user.type(screen.getByLabelText("Bank transfer QAR"), "250")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
@@ -305,7 +305,7 @@ describe("MoneyWorkspace responsive task lifetime", () => {
       await screen.findByRole("heading", { name: "Review payment" })
     ).toBeInTheDocument()
     await resizeViewport(1440)
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(receiptPosts).toHaveLength(2))
     const secondKey = receiptPosts[1].idempotency_key
     expect(secondKey).toMatch(/^mo-/)
@@ -326,7 +326,7 @@ describe("MoneyWorkspace responsive task lifetime", () => {
       idempotency_key: secondKey,
     })
     receiptGates[1].resolve(json(receiptDoc("cr-2", "CR-2", "cust1")))
-    expect(await screen.findByText("Posted CR-2")).toBeInTheDocument()
+    expect(await screen.findByText("Saved CR-2")).toBeInTheDocument()
   })
 
   it("rejects a resized receipt late and retries the identical command", async () => {
@@ -396,35 +396,31 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     const user = userEvent.setup()
     renderMoney()
     await user.click(
-      await screen.findByRole("button", { name: /Receive customer payment/ })
+      await screen.findByRole("button", { name: /Take customer payment/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByLabelText(/^(Customer|Supplier)$/))
     await user.click(await screen.findByRole("option", { name: "QA Customer" }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Cash QAR"), "550")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
 
     await resizeViewport(390)
     expect(
-      screen.getByRole("dialog", { name: "Receive customer payment" })
+      screen.getByRole("dialog", { name: "Take customer payment" })
     ).toBeInTheDocument()
     expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(receiptPosts).toHaveLength(1))
     await resizeViewport(1440)
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
 
     receiptGates[0].reject(new Error("write failed"))
     // The real HTTP layer normalizes transport errors, not raw fetch messages.
@@ -433,28 +429,32 @@ describe("MoneyWorkspace responsive task lifetime", () => {
         "Service unavailable. Check connection and retry."
       )
     ).toBeInTheDocument()
-    expect(await screen.findByText("Payment outcome unknown")).toBeVisible()
+    expect(
+      await screen.findByText("We couldn’t confirm the payment was saved")
+    ).toBeVisible()
     // Transport failure does not authorize editing. Retain owner values and
     // visible frozen review while local Back/Close stay locked across resizes.
     function expectOriginalRecoveryFacts() {
       const review = within(
-        screen.getByRole("region", { name: "Check before posting" })
+        screen.getByRole("region", { name: "Check before saving" })
       )
       expect(
         screen.getByRole("heading", { name: "Review payment" })
       ).toBeVisible()
       expect(
-        screen.getByRole("dialog", { name: "Receive customer payment" })
+        screen.getByRole("dialog", { name: "Take customer payment" })
       ).toBeVisible()
-      expect(screen.getByText("Payment outcome unknown")).toBeVisible()
+      expect(
+        screen.getByText("We couldn’t confirm the payment was saved")
+      ).toBeVisible()
       expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
       expect(screen.getByRole("button", { name: "Close" })).toBeDisabled()
       expect(review.getByText("QA Customer")).toBeVisible()
       expect(review.getByText("January 2026-01-01")).toBeVisible()
-      expect(review.getByText("Today in Qatar when posted")).toBeVisible()
+      expect(review.getByText("Today (Qatar time)")).toBeVisible()
       expect(review.getByText("550.00 to SI-1")).toBeVisible()
-      expect(review.getByText("Tender").parentElement).toBeVisible()
-      expect(review.getByText("Tender").parentElement).toHaveTextContent(
+      expect(review.getByText("Payment").parentElement).toBeVisible()
+      expect(review.getByText("Payment").parentElement).toHaveTextContent(
         "550.00"
       )
       // Existing transparent observer reads committed public child props;
@@ -482,35 +482,33 @@ describe("MoneyWorkspace responsive task lifetime", () => {
       idempotency_key: expect.stringMatching(/^mo-/),
     })
     expectOriginalRecoveryFacts()
-    expect(screen.getByRole("button", { name: "Post receipt" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Save payment" })).toBeEnabled()
     await user.click(screen.getByRole("button", { name: "Back" }))
     await user.click(screen.getByRole("button", { name: "Close" }))
     expectOriginalRecoveryFacts()
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Cash QAR")).not.toBeInTheDocument()
-    expect(screen.queryByLabelText("Allocation amount")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Amount to apply")).not.toBeInTheDocument()
     for (const width of [390, 1440]) {
       await resizeViewport(width)
       expectOriginalRecoveryFacts()
-      expect(screen.getByRole("button", { name: "Post receipt" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Save payment" })).toBeEnabled()
       expect(receiptPosts).toHaveLength(1)
     }
 
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     expectOriginalRecoveryFacts()
     await waitFor(() => expect(receiptPosts).toHaveLength(2))
     expect(receiptPosts[1]).toEqual(receiptPosts[0])
     expect(receiptPosts[1].idempotency_key).toMatch(/^mo-/)
     receiptGates[1].resolve(json(receiptDoc("cr-1", "CR-1", "cust1")))
-    expect(await screen.findByText("Posted CR-1")).toBeInTheDocument()
+    expect(await screen.findByText("Saved CR-1")).toBeInTheDocument()
     expect(
-      screen.queryByText("Payment outcome unknown")
+      screen.queryByText("We couldn’t confirm the payment was saved")
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Post receipt" })
+      screen.queryByRole("button", { name: "Save payment" })
     ).not.toBeInTheDocument()
     expect(receiptPosts).toHaveLength(2)
   })
@@ -573,15 +571,15 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     await user.click(
       await screen.findByRole("button", { name: /Pay supplier/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByLabelText("Supplier"))
     await user.click(await screen.findByRole("option", { name: "QA Supplier" }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Cash QAR"), "300")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /BILL-1 · open 300\.00/ })
+      await screen.findByRole("option", { name: /BILL-1 · still owed 300\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
@@ -598,16 +596,12 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     ).toBeInTheDocument()
     expect(screen.getByText("300.00 to BILL-1")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Post payment" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(paymentPosts).toHaveLength(1))
     expect(paymentPosts[0].idempotency_key).toMatch(/^mo-/)
     await resizeViewport(1440)
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Close" }))
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(paymentPosts).toHaveLength(1)
@@ -618,7 +612,7 @@ describe("MoneyWorkspace responsive task lifetime", () => {
         doc_type: "supplier_payment",
       })
     )
-    expect(await screen.findByText("Posted SP-1")).toBeInTheDocument()
+    expect(await screen.findByText("Saved SP-1")).toBeInTheDocument()
     expect(paymentPosts).toHaveLength(1)
   })
 
@@ -661,7 +655,7 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     await user.click(
       await screen.findByRole("button", { name: /Record expense/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.type(screen.getByLabelText("Amount"), "100")
     await user.click(screen.getByLabelText("Expense account"))
@@ -691,16 +685,14 @@ describe("MoneyWorkspace responsive task lifetime", () => {
       await screen.findByRole("heading", { name: "Review expense" })
     ).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Post expense" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save expense" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(expensePosts).toHaveLength(1))
     expect(expensePosts[0].idempotency_key).toMatch(/^ex-/)
     expenseGates[0].resolve(
       json({ ...receiptDoc("ex-1", "EX-1", "cust1"), doc_type: "expense" })
     )
-    expect(await screen.findByText("Expense posted")).toBeInTheDocument()
+    expect(await screen.findByText("Expense saved")).toBeInTheDocument()
     expect(expensePosts).toHaveLength(1)
   })
 
@@ -729,33 +721,33 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     const user = userEvent.setup()
     renderMoney()
     await user.click(
-      await screen.findByRole("button", { name: /Settle card receipts/ })
+      await screen.findByRole("button", { name: /Record card payout/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
-    await user.type(screen.getByLabelText("Clearing amount"), "100")
-    await user.clear(screen.getByLabelText("Fee amount"))
-    await user.type(screen.getByLabelText("Fee amount"), "2.50")
-    await user.type(screen.getByLabelText("Bank amount"), "97.50")
+    await user.type(screen.getByLabelText("Card total"), "100")
+    await user.clear(screen.getByLabelText("Fees"))
+    await user.type(screen.getByLabelText("Fees"), "2.50")
+    await user.type(screen.getByLabelText("Amount in bank"), "97.50")
     await user.type(screen.getByLabelText("Terminal reference"), "T-1")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("heading", { name: "Review card settlement" })
+      await screen.findByRole("heading", { name: "Review card payout" })
     ).toBeInTheDocument()
     await resizeViewport(1440)
     expect(
-      screen.getByRole("dialog", { name: "Settle card receipts" })
+      screen.getByRole("dialog", { name: "Record card payout" })
     ).toBeInTheDocument()
     expect(
-      await screen.findByRole("heading", { name: "Review card settlement" })
+      await screen.findByRole("heading", { name: "Review card payout" })
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Back" }))
-    expect(screen.getByLabelText("Clearing amount")).toHaveValue("100")
-    expect(screen.getByLabelText("Fee amount")).toHaveValue("2.50")
-    expect(screen.getByLabelText("Bank amount")).toHaveValue("97.50")
+    expect(screen.getByLabelText("Card total")).toHaveValue("100")
+    expect(screen.getByLabelText("Fees")).toHaveValue("2.50")
+    expect(screen.getByLabelText("Amount in bank")).toHaveValue("97.50")
     expect(screen.getByLabelText("Terminal reference")).toHaveValue("T-1")
     await resizeViewport(390)
-    expect(screen.getByLabelText("Clearing amount")).toHaveValue("100")
+    expect(screen.getByLabelText("Card total")).toHaveValue("100")
     expect(screen.getByLabelText("Terminal reference")).toHaveValue("T-1")
   })
 })

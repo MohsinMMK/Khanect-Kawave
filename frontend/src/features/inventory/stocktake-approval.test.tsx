@@ -256,7 +256,7 @@ describe("Stocktake approval", () => {
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
     await screen.findByText("Draft at MAIN · Current location")
-    await user.click(await screen.findByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("combobox", { name: "Accounting period" }))
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Apply count" }))
     await waitFor(() => expect(posts).toHaveLength(1))
@@ -307,8 +307,8 @@ describe("Stocktake approval", () => {
 
   async function openAndChoosePeriod(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at MAIN · Current shop")
-    await user.click(await screen.findByRole("combobox", { name: "Period" }))
+    await screen.findByText("Draft at MAIN · Current location")
+    await user.click(await screen.findByRole("combobox", { name: "Accounting period" }))
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
   }
 

@@ -442,13 +442,13 @@ describe("AppShell role nav", () => {
     await user.click(pageToggle)
     const sidebar = await screen.findByRole("dialog", { name: "Sidebar" })
     await user.click(
-      within(sidebar).getByRole("button", { name: /Search or command/ })
+      within(sidebar).getByRole("button", { name: /Search & actions/ })
     )
     // No animation-complete timer: the same click closes the sheet and opens the palette.
     expect(sidebar).not.toHaveAttribute("data-open")
     const input = screen.getByPlaceholderText("Search…")
     expect(
-      screen.getByRole("dialog", { name: "Command palette" })
+      screen.getByRole("dialog", { name: "Search & actions" })
     ).toHaveAttribute("data-open")
     await waitFor(() => expect(input).toHaveFocus())
     await user.keyboard("{Escape}")
@@ -477,7 +477,7 @@ describe("AppShell role nav", () => {
 
     await user.click(screen.getByRole("button", { name: "Purchasing" }))
     expect(
-      screen.queryByRole("link", { name: "Trade-in" })
+      screen.queryByRole("link", { name: "Trade-ins" })
     ).not.toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Sales" }))
@@ -518,11 +518,13 @@ describe("AppShell role nav", () => {
     await user.click(screen.getByRole("button", { name: "Inventory" }))
     expect(screen.getByRole("link", { name: "Catalog" })).toBeInTheDocument()
     expect(
-      screen.queryByRole("link", { name: "Stock movements" })
+      screen.queryByRole("link", { name: "Stock history" })
     ).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Finance" }))
-    expect(screen.getByRole("link", { name: "Money" })).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Money" }))
+    expect(
+      screen.getByRole("link", { name: "Cash & payments" })
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("link", { name: "Accounting" })
     ).not.toBeInTheDocument()
@@ -547,7 +549,7 @@ describe("AppShell role nav", () => {
 
     const topLevelItems = [
       within(navigation).getByRole("link", { name: "Home" }),
-      ...["Sales", "Purchasing", "Inventory", "Finance"].map((name) =>
+      ...["Sales", "Purchasing", "Inventory", "Money"].map((name) =>
         within(navigation).getByRole("button", { name })
       ),
       within(navigation).getByRole("link", {
@@ -576,7 +578,7 @@ describe("AppShell role nav", () => {
         links: [
           ["Purchases", "/purchases"],
           ["Purchase orders", "/purchase-orders"],
-          ["Trade-in", "/trade-ins"],
+          ["Trade-ins", "/trade-ins"],
         ],
       },
       {
@@ -584,17 +586,17 @@ describe("AppShell role nav", () => {
         links: [
           ["Catalog", "/catalog"],
           ["Devices", "/devices"],
-          ["Stock movements", "/stock-movements"],
-          ["Stocktakes", "/stocktakes"],
-          ["Adjustments", "/adjustments"],
+          ["Stock history", "/stock-movements"],
+          ["Stock counts", "/stocktakes"],
+          ["Stock corrections", "/adjustments"],
           ["Transfers", "/transfers"],
-          ["Lots & expiry", "/lots"],
+          ["Batches & expiry", "/lots"],
         ],
       },
       {
-        name: "Finance",
+        name: "Money",
         links: [
-          ["Money", "/money"],
+          ["Cash & payments", "/money"],
           ["Accounting", "/accounting"],
         ],
       },
@@ -640,7 +642,7 @@ describe("AppShell role nav", () => {
     renderShell({ role: "accountant" })
     await user.click(await screen.findByRole("button", { name: "Purchasing" }))
     expect(screen.getByRole("link", { name: "Purchases" })).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Finance" }))
+    await user.click(screen.getByRole("button", { name: "Money" }))
     expect(screen.getByRole("link", { name: "Accounting" })).toBeInTheDocument()
   })
 })
@@ -1242,7 +1244,7 @@ describe("AppShell Purchasing mobile dock", () => {
       within(dock).getByRole("link", { name: "Purchase orders" })
     ).toHaveAttribute("href", "/purchase-orders")
     expect(
-      within(dock).getByRole("link", { name: "Trade-in" })
+      within(dock).getByRole("link", { name: "Trade-ins" })
     ).toHaveAttribute("href", "/trade-ins")
 
     await user.click(
@@ -1279,7 +1281,7 @@ describe("AppShell Purchasing mobile dock", () => {
       name: "Purchasing pages",
     })
     await waitFor(() => {
-      expect(within(dock).queryByRole("link", { name: "Trade-in" })).toBeNull()
+      expect(within(dock).queryByRole("link", { name: "Trade-ins" })).toBeNull()
     })
   })
 })
@@ -1402,19 +1404,18 @@ describe("AppShell Sales mobile dock", () => {
   })
 })
 
-describe("AppShell Finance mobile dock", () => {
-  it("navigates between Finance pages and opens supported quick actions", async () => {
+describe("AppShell Money mobile dock", () => {
+  it("navigates between Money pages and opens supported quick actions", async () => {
     setViewport(390)
     const user = userEvent.setup()
     const { history } = renderShell({ role: "owner", path: "/money" })
     const dock = await screen.findByRole("navigation", {
-      name: "Finance pages",
+      name: "Money pages",
     })
     expect(within(dock).getAllByRole("link")).toHaveLength(2)
-    expect(within(dock).getByRole("link", { name: "Money" })).toHaveAttribute(
-      "aria-current",
-      "page"
-    )
+    expect(
+      within(dock).getByRole("link", { name: "Cash & payments" })
+    ).toHaveAttribute("aria-current", "page")
 
     await user.click(within(dock).getByRole("link", { name: "Accounting" }))
     expect(await screen.findByText("Accounting body")).toBeInTheDocument()
@@ -1422,16 +1423,16 @@ describe("AppShell Finance mobile dock", () => {
       within(dock).getByRole("link", { name: "Accounting" })
     ).toHaveAttribute("aria-current", "page")
 
-    await user.click(screen.getByRole("button", { name: "Create in Finance" }))
+    await user.click(screen.getByRole("button", { name: "Create in Money" }))
     await user.click(
       await screen.findByRole("menuitem", {
-        name: "Receive customer payment",
+        name: "Take customer payment",
       })
     )
     expect(history.location.pathname).toBe("/money")
     expect(history.location.search).toBe("?task=customer-payment")
 
-    await user.click(screen.getByRole("button", { name: "Create in Finance" }))
+    await user.click(screen.getByRole("button", { name: "Create in Money" }))
     await user.click(
       await screen.findByRole("menuitem", { name: "New accounting period" })
     )
@@ -1439,17 +1440,17 @@ describe("AppShell Finance mobile dock", () => {
     expect(history.location.search).toBe("?task=new-period")
   })
 
-  it("limits cashier options to Money and hides the dock on desktop", async () => {
+  it("limits cashier options to Cash & payments and hides the dock on desktop", async () => {
     setViewport(320)
     const user = userEvent.setup()
     const mobileView = renderShell({ role: "cashier", path: "/money" })
     const dock = await screen.findByRole("navigation", {
-      name: "Finance pages",
+      name: "Money pages",
     })
     expect(within(dock).getAllByRole("link")).toHaveLength(1)
     expect(within(dock).queryByRole("link", { name: "Accounting" })).toBeNull()
 
-    await user.click(screen.getByRole("button", { name: "Create in Finance" }))
+    await user.click(screen.getByRole("button", { name: "Create in Money" }))
     expect(
       await screen.findByRole("menuitem", { name: "Take customer deposit" })
     ).toBeInTheDocument()
@@ -1461,10 +1462,8 @@ describe("AppShell Finance mobile dock", () => {
 
     setViewport(1024)
     renderShell({ role: "owner", path: "/money" })
-    await screen.findByRole("button", { name: "Finance" })
-    expect(
-      screen.queryByRole("navigation", { name: "Finance pages" })
-    ).toBeNull()
+    await screen.findByRole("button", { name: "Money" })
+    expect(screen.queryByRole("navigation", { name: "Money pages" })).toBeNull()
   })
 })
 
@@ -1489,7 +1488,7 @@ describe("AppShell Inventory mobile dock", () => {
       "/devices"
     )
     expect(
-      within(dock).getByRole("link", { name: "Stocktakes" })
+      within(dock).getByRole("link", { name: "Stock counts" })
     ).toHaveAttribute("href", "/stocktakes")
     expect(
       within(dock).getByRole("button", { name: "More Inventory pages" })
@@ -1499,20 +1498,22 @@ describe("AppShell Inventory mobile dock", () => {
       within(dock).getByRole("button", { name: "More Inventory pages" })
     )
     expect(
-      await screen.findByRole("menuitem", { name: "Stock movements" })
+      await screen.findByRole("menuitem", { name: "Stock history" })
     ).toHaveAttribute("aria-current", "page")
     expect(screen.getAllByRole("menuitem")).toHaveLength(4)
-    await user.click(screen.getByRole("menuitem", { name: "Adjustments" }))
+    await user.click(
+      screen.getByRole("menuitem", { name: "Stock corrections" })
+    )
     expect(await screen.findByText("Adjustments body")).toBeInTheDocument()
     expect(history.location.pathname).toBe("/adjustments")
     expect(
       within(dock).getByRole("button", { name: "More Inventory pages" })
     ).toHaveAttribute("data-active")
 
-    await user.click(within(dock).getByRole("link", { name: "Stocktakes" }))
+    await user.click(within(dock).getByRole("link", { name: "Stock counts" }))
     expect(await screen.findByText("Stocktakes body")).toBeInTheDocument()
     expect(
-      within(dock).getByRole("link", { name: "Stocktakes" })
+      within(dock).getByRole("link", { name: "Stock counts" })
     ).toHaveAttribute("aria-current", "page")
     expect(
       within(dock).getByRole("button", { name: "More Inventory pages" })
@@ -1529,7 +1530,7 @@ describe("AppShell Inventory mobile dock", () => {
       screen.getByRole("button", { name: "Create in Inventory" })
     )
     await user.click(
-      await screen.findByRole("menuitem", { name: "Start stocktake" })
+      await screen.findByRole("menuitem", { name: "Start stock count" })
     )
     expect(history.location.pathname).toBe("/stocktakes")
     expect(history.location.search).toBe("?create=true")
@@ -1538,7 +1539,7 @@ describe("AppShell Inventory mobile dock", () => {
       screen.getByRole("button", { name: "Create in Inventory" })
     )
     await user.click(
-      await screen.findByRole("menuitem", { name: "New adjustment" })
+      await screen.findByRole("menuitem", { name: "New stock correction" })
     )
     expect(history.location.pathname).toBe("/adjustments")
     expect(history.location.search).toBe("?create=true")
@@ -1556,7 +1557,7 @@ describe("AppShell Inventory mobile dock", () => {
       screen.getByRole("button", { name: "Create in Inventory" })
     )
     await user.click(
-      await screen.findByRole("menuitem", { name: "New draft transfer" })
+      await screen.findByRole("menuitem", { name: "New transfer" })
     )
     expect(history.location.pathname).toBe("/transfers")
   })
@@ -1668,7 +1669,7 @@ describe("AppShell unauth layout", () => {
     expect(
       screen.queryByRole("button", { name: "Private sale control" })
     ).toBeNull()
-    expect(screen.getByText("Session ended")).toBeInTheDocument()
+    expect(screen.getByText("You were signed out")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
       "href",
       "/login"
@@ -1676,7 +1677,7 @@ describe("AppShell unauth layout", () => {
 
     await act(async () => resolveLogin())
     expect(await screen.findByText("Login body")).toBeInTheDocument()
-    expect(screen.queryByText("Session ended")).toBeNull()
+    expect(screen.queryByText("You were signed out")).toBeNull()
     expect(document.querySelector('[data-slot="sidebar-wrapper"]')).toBeNull()
   })
 

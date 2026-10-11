@@ -66,7 +66,7 @@ export function useHeldCart(onGuardChange: (guarded: boolean) => void) {
         !["open", "consumed", "discarded"].includes(result.status)
       )
         throw new ApiRequestError(
-          "This held sale is no longer available. Reload held sales.",
+          "This held sale is no longer available. Reload the held sales.",
           409,
           "pos_held_cart_closed"
         )

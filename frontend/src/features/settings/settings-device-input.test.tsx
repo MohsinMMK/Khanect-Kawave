@@ -84,7 +84,7 @@ describe("DeviceInputSection", () => {
     await user.click(screen.getByRole("button", { name: "Verify scanner" }))
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Barcode did not resolve"
+      "Barcode not found"
     )
   })
 })

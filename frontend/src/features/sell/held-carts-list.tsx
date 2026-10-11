@@ -87,7 +87,7 @@ export function HeldCartsList({
           <EmptyHeader>
             <EmptyTitle>No held sales yet</EmptyTitle>
             <EmptyDescription>
-              Hold a cart to save it here and return to it later.
+              Hold a sale to save it here and come back to it later.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -165,10 +165,10 @@ export function HeldCartsList({
           <AlertDialogHeader>
             <AlertDialogTitle>Discard this held sale?</AlertDialogTitle>
             <AlertDialogDescription>
-              Remove it from Held. Its history stays saved. Nothing will be
-              posted.{" "}
+              It will no longer appear under Held sales. Nothing is sold or
+              charged.{" "}
               {discard?.id === activeId
-                ? "This also clears the current resumed sale."
+                ? "This also clears the sale on screen."
                 : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>

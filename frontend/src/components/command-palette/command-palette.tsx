@@ -575,21 +575,19 @@ export function CommandPalette({
         finalFocus={lastFocused}
       >
         <DialogHeader className="sr-only">
-          <DialogTitle>Command palette</DialogTitle>
+          <DialogTitle>Search & actions</DialogTitle>
           <DialogDescription>
             Start a task or find an invoice, quote, customer, product or device.
           </DialogDescription>
         </DialogHeader>
-        <Command label="Command palette" shouldFilter={false} loop>
+        <Command label="Search & actions" shouldFilter={false} loop>
           <CommandInput
             // Automatic direction keeps English placeholders readable in RTL.
             dir="auto"
             value={query}
             onValueChange={setQuery}
             placeholder={
-              phone
-                ? "Search…"
-                : "Search commands, invoices, quotes, customers…"
+              phone ? "Search…" : "Search actions, invoices, quotes, customers…"
             }
           />
           <CommandList>

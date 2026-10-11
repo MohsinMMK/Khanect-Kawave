@@ -242,7 +242,7 @@ export async function fetchCustomerQuoteLogo(
   const type = response.headers.get("Content-Type") ?? ""
   if (!response.ok || !/^image\/(png|jpeg|webp)$/.test(type)) {
     throw new ApiRequestError(
-      "The quotation logo is unavailable.",
+      "The quote logo is unavailable.",
       response.status,
       "quote_logo_unavailable"
     )

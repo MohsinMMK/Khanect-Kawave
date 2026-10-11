@@ -314,7 +314,7 @@ function stubReturnFlow(
 }
 
 async function openReturn(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByLabelText("Period"))
+  await user.click(await screen.findByLabelText("Accounting period"))
   await user.click(await screen.findByRole("option", { name: /QA September/ }))
 }
 
@@ -855,7 +855,7 @@ describe("SaleReturnSheet", () => {
     )
     expect(origin).toHaveTextContent("SI-1 · QA Customer")
     expect(origin).not.toHaveTextContent(sale.id)
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(
       await screen.findByRole("option", { name: /QA September/ })
     )
@@ -961,7 +961,7 @@ describe("SaleReturnSheet", () => {
     await user.click(
       await screen.findByRole("option", { name: /SI-1 · QA Customer/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(
       await screen.findByRole("option", { name: /QA September/ })
     )
@@ -1028,7 +1028,7 @@ describe("SaleReturnSheet", () => {
     await user.click(
       await screen.findByRole("option", { name: /SI-1 · QA Customer/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(
       await screen.findByRole("option", { name: /QA September/ })
     )
@@ -1143,7 +1143,7 @@ describe("SaleReturnSheet", () => {
     await user.click(
       await screen.findByRole("option", { name: /SI-ACC · QA Customer/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(
       await screen.findByRole("option", { name: /QA September/ })
     )
@@ -1308,7 +1308,7 @@ describe("SaleReturnSheet", () => {
     await user.click(
       await screen.findByRole("option", { name: /SI-ACC2 · QA Customer/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(
       await screen.findByRole("option", { name: /QA September/ })
     )
@@ -1435,7 +1435,7 @@ describe("SaleReturnSheet", () => {
     await user.click(
       await screen.findByRole("option", { name: /SI-ACC3 · QA Customer/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(
       await screen.findByRole("option", { name: /QA September/ })
     )

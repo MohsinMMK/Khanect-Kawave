@@ -38,10 +38,10 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
       ? formatStatusLabel(settings.tax_status)
       : "Not applied"
   const taxDescription = settings.tax_applied
-    ? "Sales currently post using the configured tax treatment."
+    ? "Sales currently use the tax setting."
     : settings.tax_configured
-      ? "Tax is configured, but sales currently post without applied tax."
-      : "Tax is not configured. Sales currently post without tax."
+      ? "Tax is set up, but sales are currently saved without tax."
+      : "Tax is not set up. Sales are currently saved without tax."
   const valuation = accessoryValuation(settings)
 
   return (
@@ -51,13 +51,13 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
     >
       <SectionHeader
         id="system-heading"
-        title="System information"
-        description="Current operating status and technical checks."
+        title="About & checks"
+        description="Tax, stock cost method and technical checks."
       />
       <RecordPanel>
         <section className="px-4 py-3" aria-labelledby="tax-heading">
           <h3 id="tax-heading" className="font-medium">
-            Tax treatment
+            Tax
           </h3>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Badge variant="outline">{taxLabel}</Badge>
@@ -84,7 +84,7 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
           aria-labelledby="valuation-heading"
         >
           <h3 id="valuation-heading" className="font-medium">
-            Inventory valuation
+            Stock cost method
           </h3>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Badge variant="secondary" className="whitespace-normal">
@@ -104,7 +104,7 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
               Technical checks
             </h3>
             <p dir="ltr" className="mt-1 text-sm text-muted-foreground">
-              Open diagnostic checks for troubleshooting.
+              Open the checks that help find problems.
             </p>
           </div>
           <Button
@@ -117,7 +117,7 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
               data-icon="inline-start"
               aria-hidden="true"
             />
-            Open developer checks
+            Open technical checks
           </Button>
         </section>
       </RecordPanel>

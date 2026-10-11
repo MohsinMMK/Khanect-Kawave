@@ -46,6 +46,7 @@ import {
 import { formatQatar } from "@/lib/qatar"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 
@@ -271,7 +272,7 @@ export function BusinessTeamSection({
       <SectionHeader
         id="business-team-heading"
         title="Team"
-        description="Members and invitations for this business."
+        description="Staff and invitations for this shop."
         action={
           canManage ? (
             <>
@@ -294,7 +295,7 @@ export function BusinessTeamSection({
                     openReview({ kind: "invite" }, event.currentTarget)
                   }
                 >
-                  Invite member
+                  Invite staff member
                 </Button>
               ) : null}
             </>
@@ -303,7 +304,7 @@ export function BusinessTeamSection({
       />
       {!canManage ? (
         <SettingsPermissionNotice>
-          Only a business admin can view and manage this team.
+          Only a shop admin can view and manage this team.
         </SettingsPermissionNotice>
       ) : (
         <>
@@ -325,7 +326,7 @@ export function BusinessTeamSection({
                 if (result.error) throw result.error
                 if (!result.data)
                   throw new Error(
-                    "The current team was not returned. Retry reload."
+                    "The current team could not be loaded. Reload and try again."
                   )
                 return result.data
               }}
@@ -338,10 +339,10 @@ export function BusinessTeamSection({
                 setSelection(null)
                 setMessage(
                   kind === "invite" || kind === "resend"
-                    ? "Invitation request saved. Email delivery is separate."
+                    ? "Invitation saved. The email is sent separately."
                     : kind === "leave"
-                      ? "You left this business. Sign in again to continue."
-                      : "Access change saved. Affected sessions are revoked."
+                      ? "You left this shop. Sign in again to continue."
+                      : "Access updated. That person is logged out everywhere."
                 )
                 await team.refetch()
                 if (isCurrent()) restoreFocus()
@@ -361,7 +362,7 @@ export function BusinessTeamSection({
                   <ul className="divide-y" aria-label="Business members">
                     {team.data.members.length === 0 ? (
                       <li className="p-4 text-sm text-muted-foreground">
-                        No members were returned.
+                        No staff were returned.
                       </li>
                     ) : (
                       team.data.members.map((member) => (
@@ -409,7 +410,7 @@ export function BusinessTeamSection({
                                   )
                                 }
                               >
-                                Leave business
+                                Leave shop
                               </Button>
                             ) : null}
                           </div>
@@ -423,7 +424,8 @@ export function BusinessTeamSection({
                   <ul className="divide-y" aria-label="Business invitations">
                     {team.data.invitations.length === 0 ? (
                       <li className="p-4 text-sm text-muted-foreground">
-                        No invitations yet. Invite a member to grant access.
+                        No invitations yet. Invite a staff member to give them
+                        access.
                       </li>
                     ) : (
                       team.data.invitations.map((invitation) => (
@@ -567,7 +569,9 @@ function TeamChangeForm({
         !Array.isArray(fresh.members) ||
         !Array.isArray(fresh.invitations)
       )
-        throw new Error("The current team response is invalid. Retry reload.")
+        throw new Error(
+          "The team could not be loaded properly. Reload and try again."
+        )
       let next: Selection = currentSelection
       if (
         currentSelection.kind === "member" ||
@@ -583,7 +587,7 @@ function TeamChangeForm({
           (currentSelection.kind === "leave" && member.status !== "active")
         )
           throw new Error(
-            "This member is unavailable for the proposed change. Reload again or close this review."
+            "This staff member is unavailable for this change. Reload and try again, or close this review."
           )
         next = { kind: currentSelection.kind, member }
       } else if (
@@ -597,7 +601,7 @@ function TeamChangeForm({
         )
         if (!invitation || invitation.status !== "pending")
           throw new Error(
-            "This invitation is missing or is no longer pending. Reload again or close this review."
+            "This invitation is missing or is no longer pending. Reload and try again, or close this review."
           )
         next = { kind: currentSelection.kind, invitation }
       }
@@ -607,7 +611,7 @@ function TeamChangeForm({
       setRefreshFailed(false)
       setError(null)
       setReviewMessage(
-        "Current access loaded. Review your retained proposal and confirm explicitly; no change has been sent."
+        "Current access loaded. Check your change and confirm it; nothing has been sent yet."
       )
     } catch (failure) {
       if (isCurrent()) {
@@ -630,11 +634,11 @@ function TeamChangeForm({
   }, [refreshReview, registerReload])
   const name =
     selection.kind === "invite"
-      ? "Invite member"
+      ? "Invite staff member"
       : selection.kind === "member"
         ? `Change access for ${selection.member.email}`
         : selection.kind === "leave"
-          ? "Leave business"
+          ? "Leave shop"
           : `${selection.kind === "resend" ? "Resend" : "Revoke"} invitation to ${selection.invitation.email}`
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -695,9 +699,7 @@ function TeamChangeForm({
       const result: unknown = await change(command, password)
       if (!isCurrent()) return
       if (!confirmedOutcome(result, command, currentSelection))
-        throw new Error(
-          "The response did not confirm this team change. Retry the original request."
-        )
+        throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
       uncertain.current = false
       dirty.current = false
       await onSaved(command.kind)
@@ -765,7 +767,7 @@ function TeamChangeForm({
             : "Resending invalidates the previous link. The recipient must accept the new invitation before joining."
           : selection.kind === "revoke"
             ? "The invitation link will stop working."
-            : "Role and access changes revoke affected sessions. The last active admin cannot be removed, suspended or demoted."}
+            : "Changing a role or access logs that person out. The shop must keep at least one active admin."}
       </p>
       <FieldGroup density="form-compact">
         {selection.kind === "invite" ? (
@@ -809,7 +811,7 @@ function TeamChangeForm({
               ))}
             </NativeSelect>
             <FieldDescription>
-              Admins are coequal and can manage business settings and team
+              Admins have equal rights and can manage shop settings and team
               access.
             </FieldDescription>
           </Field>
@@ -867,20 +869,21 @@ function TeamChangeForm({
       {error ? (
         <ErrorAlert
           error={error}
-          title="Team change was not confirmed"
+          title="We couldn’t confirm the team change"
           onRetry={refreshFailed ? () => void refreshReview() : undefined}
           isRetrying={refreshing}
-          retryLabel="Retry reload"
+          retryLabel="Reload"
           recovery={
             reviewRequired && !refreshFailed
-              ? "Access changed or this operation conflicts with the current team. Reload the team and review the change again; your proposed fields remain here."
+              ? "Someone else changed the team. Reload to see the latest, then check your change."
               : undefined
           }
         />
       ) : null}
       {attempt && error ? (
         <p role="status" className="text-sm">
-          Retry uses the same request. Re-enter your password to confirm.
+          Trying again sends the same change once. Enter your password to
+          confirm.
         </p>
       ) : null}
       {reviewMessage ? (
@@ -909,7 +912,7 @@ function TeamChangeForm({
             : pending
               ? "Saving"
               : attempt && error
-                ? "Retry change"
+                ? "Try again"
                 : selection.kind === "invite"
                   ? "Send invitation"
                   : "Confirm change"}

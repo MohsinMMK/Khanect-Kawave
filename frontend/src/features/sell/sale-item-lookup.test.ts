@@ -164,9 +164,9 @@ describe("lookupSellableDevice", () => {
     [
       [device(), device({ id: "device-2" })],
       [],
-      "Multiple devices match this serial. Use a unique identifier.",
+      "More than one device has this serial number. Use its IMEI.",
     ],
-    [[], [], "No device for that identifier"],
+    [[], [], "No device found with that IMEI or serial number"],
     [[device({ status: "sold" })], [], "Device is sold, not available"],
     [[device()], ["device-1"], "Device already in cart"],
   ])("rejects %#", async (matches, existing, message) => {
@@ -217,12 +217,12 @@ describe("lookupVariantByBarcode", () => {
     } as Variant)
     await expect(lookupVariantByBarcode("456")).resolves.toMatchObject({
       status: "rejected",
-      message: expect.stringContaining("serialized item"),
+      message: expect.stringContaining("This barcode is a device"),
     })
     vi.mocked(fetchVariantByBarcode).mockRejectedValueOnce(new Error("404"))
     await expect(lookupVariantByBarcode("789")).resolves.toMatchObject({
       status: "rejected",
-      message: expect.stringContaining("Barcode was not found"),
+      message: expect.stringContaining("Barcode not found"),
     })
   })
 })

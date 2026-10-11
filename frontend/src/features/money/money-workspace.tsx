@@ -88,6 +88,10 @@ import {
 import { useAuth } from "@/lib/auth"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { isDefiniteRejection } from "@/lib/http"
+import {
+  GENERIC_FAILURE_MESSAGE,
+  UNCERTAIN_OUTCOME_MESSAGE,
+} from "@/lib/plain-messages"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { keys } from "@/lib/query-keys"
 import type { OpenPeriod } from "@/lib/types"
@@ -301,9 +305,9 @@ export function MoneyWorkspace({
   const reviewHint = !selectedSessionVerified
     ? "Choose the open till first."
     : reconciliation.isPending
-      ? "Loading expected cash."
+      ? "Loading the cash that should be in the till."
       : !expectedCash || !countedDifference
-        ? "Expected cash could not be loaded."
+        ? "Could not load the cash that should be in the till."
         : !closePeriod
           ? "Choose an open accounting period."
           : undefined
@@ -390,9 +394,7 @@ export function MoneyWorkspace({
           ? !result?.id || !("doc_number" in result && result.doc_number)
           : !closedSummary
       )
-        throw new Error(
-          "The till did not confirm the result. Retry the same action."
-        )
+        throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
       succeeded = true
       attemptedTillCommand.current = null
       setLifecycleLocked(false)
@@ -400,11 +402,11 @@ export function MoneyWorkspace({
         moveKey.rotate()
         setCompletion({
           actionId: "cash-movement",
-          title: "Cash movement posted",
+          title: "Cash in or out saved",
           description: `${command.body.kind === "out" ? "Cash out" : "Cash in"} of ${formatQar(command.body.amount)} is recorded.`,
           document: result as Awaited<ReturnType<typeof moveCash>>,
         })
-        toast.success("Cash movement recorded")
+        toast.success("Cash in or out saved")
       } else if (closedSummary) {
         closeKey.rotate()
         closeConfirmationRef.current = false
@@ -440,10 +442,10 @@ export function MoneyWorkspace({
       }
       setLifecycleLocked(keepCommand)
       const message = succeeded
-        ? "The till action is saved. Some details could not refresh."
+        ? "The till action is saved. Reload the page to see the latest details."
         : error instanceof Error
           ? error.message
-          : "Till action failed"
+          : GENERIC_FAILURE_MESSAGE
       setLifecycleError(message)
       toast.error(message)
     } finally {
@@ -484,7 +486,7 @@ export function MoneyWorkspace({
       const openingCash = nonnegativeMoney(opening)
       if (!openingCash) {
         return Promise.reject(
-          new Error("Enter an opening float in QAR, 0 or more.")
+          new Error("Enter the starting cash in QAR, 0 or more.")
         )
       }
       return openCashSession({ opening_cash: openingCash })
@@ -715,13 +717,13 @@ export function MoneyWorkspace({
     if (selectedAction.tab === "receipt") {
       return {
         ...hosted,
-        title: "Customer receipt",
+        title: "Customer payment",
         historicalOperation: "customer_receipt" as const,
-        description: "Credits AR. Does not create revenue.",
+        description: "Money received for unpaid invoices. Not a sale.",
         partyMode: "customer" as const,
         allowAllocations: true,
         allocateKind: "receivable" as const,
-        submitLabel: "Post receipt",
+        submitLabel: "Save payment",
         onSubmit: (payload: MoneyFormPayload) =>
           businessAction(() => postReceipt(payload)),
       }
@@ -732,12 +734,11 @@ export function MoneyWorkspace({
           ...hosted,
           title: "Customer deposit",
           historicalOperation: "customer_deposit" as const,
-          description:
-            "Liability, not revenue. Optional apply to a receivable.",
+          description: "Money taken before a sale. Not income yet.",
           partyMode: "customer" as const,
           allowAllocations: true,
           allocateKind: "receivable" as const,
-          submitLabel: "Post deposit",
+          submitLabel: "Save deposit",
           onSubmit: (payload: MoneyFormPayload) =>
             businessAction(() => postDeposit(payload)),
         }
@@ -745,7 +746,7 @@ export function MoneyWorkspace({
       return {
         ...hosted,
         title: "Deposit refund",
-        description: "Refund unallocated deposit.",
+        description: "Refund a deposit that has not been used.",
         partyMode: "customer" as const,
         allowAllocations: false,
         submitLabel: "Refund deposit",
@@ -756,13 +757,13 @@ export function MoneyWorkspace({
     if (books && selectedAction.tab === "payment") {
       return {
         ...hosted,
-        title: "Supplier payment",
+        title: "Pay supplier",
         historicalOperation: "supplier_payment" as const,
-        description: "Settles AP. Does not recost stock.",
+        description: "Pays what you owe the supplier. Stock cost is unchanged.",
         partyMode: "supplier" as const,
         allowAllocations: true,
         allocateKind: "payable" as const,
-        submitLabel: "Post payment",
+        submitLabel: "Save payment",
         onSubmit: (payload: MoneyFormPayload) =>
           businessAction(() => postPayment(payload)),
       }
@@ -773,11 +774,11 @@ export function MoneyWorkspace({
           ...hosted,
           title: "Supplier advance",
           historicalOperation: "supplier_advance" as const,
-          description: "Asset until allocated to a payable.",
+          description: "Money paid before their purchase. Used later.",
           partyMode: "supplier" as const,
           allowAllocations: true,
           allocateKind: "payable" as const,
-          submitLabel: "Post advance",
+          submitLabel: "Save advance",
           onSubmit: (payload: MoneyFormPayload) =>
             businessAction(() => postAdvance(payload)),
         }
@@ -785,7 +786,7 @@ export function MoneyWorkspace({
       return {
         ...hosted,
         title: "Advance refund",
-        description: "Refund unallocated advance.",
+        description: "Refund an advance that has not been used.",
         partyMode: "supplier" as const,
         allowAllocations: false,
         submitLabel: "Refund advance",
@@ -800,7 +801,9 @@ export function MoneyWorkspace({
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceHeader>
         <SidebarTrigger className="size-11 shrink-0 md:hidden" />
-        <WorkspaceTitle className="flex-1 text-start">Money</WorkspaceTitle>
+        <WorkspaceTitle className="flex-1 text-start">
+          Cash &amp; payments
+        </WorkspaceTitle>
         <span aria-hidden="true" className="size-11 shrink-0 md:hidden" />
       </WorkspaceHeader>
       {!selectedAction || useActionSheet ? (
@@ -992,8 +995,8 @@ export function MoneyWorkspace({
                   }
                   nextLabel={
                     completion.shift === "opened" && newSale
-                      ? "Start a sale"
-                      : "Back to Money"
+                      ? "New sale"
+                      : "Back to Cash & payments"
                   }
                   onNext={() => {
                     if (completion.shift === "opened" && newSale)
@@ -1015,13 +1018,13 @@ export function MoneyWorkspace({
                 {selectedAction.tab === "receipt" ? (
                   <MoneyForm
                     initialPartyId={initialPartyId}
-                    title="Customer receipt"
+                    title="Customer payment"
                     historicalOperation="customer_receipt"
-                    description="Credits AR. Does not create revenue."
+                    description="Money received for unpaid invoices. Not a sale."
                     partyMode="customer"
                     allowAllocations
                     allocateKind="receivable"
-                    submitLabel="Post receipt"
+                    submitLabel="Save payment"
                     onSubmit={(payload) =>
                       businessAction(() => postReceipt(payload))
                     }
@@ -1035,11 +1038,11 @@ export function MoneyWorkspace({
                       initialPartyId={initialPartyId}
                       title="Customer deposit"
                       historicalOperation="customer_deposit"
-                      description="Liability, not revenue. Optional apply to a receivable."
+                      description="Money taken before a sale. Not income yet."
                       partyMode="customer"
                       allowAllocations
                       allocateKind="receivable"
-                      submitLabel="Post deposit"
+                      submitLabel="Save deposit"
                       onSubmit={(payload) =>
                         businessAction(() => postDeposit(payload))
                       }
@@ -1050,7 +1053,7 @@ export function MoneyWorkspace({
                     <MoneyForm
                       initialPartyId={initialPartyId}
                       title="Deposit refund"
-                      description="Refund unallocated deposit."
+                      description="Refund a deposit that has not been used."
                       partyMode="customer"
                       allowAllocations={false}
                       submitLabel="Refund deposit"
@@ -1065,13 +1068,13 @@ export function MoneyWorkspace({
                 {books && selectedAction.tab === "payment" ? (
                   <MoneyForm
                     initialPartyId={initialPartyId}
-                    title="Supplier payment"
+                    title="Pay supplier"
                     historicalOperation="supplier_payment"
-                    description="Settles AP. Does not recost stock."
+                    description="Pays what you owe the supplier. Stock cost is unchanged."
                     partyMode="supplier"
                     allowAllocations
                     allocateKind="payable"
-                    submitLabel="Post payment"
+                    submitLabel="Save payment"
                     onSubmit={(payload) =>
                       businessAction(() => postPayment(payload))
                     }
@@ -1085,11 +1088,11 @@ export function MoneyWorkspace({
                       initialPartyId={initialPartyId}
                       title="Supplier advance"
                       historicalOperation="supplier_advance"
-                      description="Asset until allocated to a payable."
+                      description="Money paid before their purchase. Used later."
                       partyMode="supplier"
                       allowAllocations
                       allocateKind="payable"
-                      submitLabel="Post advance"
+                      submitLabel="Save advance"
                       onSubmit={(payload) =>
                         businessAction(() => postAdvance(payload))
                       }
@@ -1100,7 +1103,7 @@ export function MoneyWorkspace({
                     <MoneyForm
                       initialPartyId={initialPartyId}
                       title="Advance refund"
-                      description="Refund unallocated advance."
+                      description="Refund an advance that has not been used."
                       partyMode="supplier"
                       allowAllocations={false}
                       submitLabel="Refund advance"
@@ -1123,7 +1126,7 @@ export function MoneyWorkspace({
                       >
                         <>
                           <Alert role="status" layout="stacked">
-                            <AlertTitle>Till open</AlertTitle>
+                            <AlertTitle>Till is open</AlertTitle>
                             <AlertDescription>
                               Till open since{" "}
                               {formatQatar(sharedOpenSession.opened_at)}{" "}
@@ -1135,13 +1138,13 @@ export function MoneyWorkspace({
                               onClick={() => newSale?.openSale()}
                               disabled={!newSale}
                             >
-                              Start a sale
+                              New sale
                             </Button>
                           </Alert>
                           {selectedAction.id === "cash-movement" ? (
                             <p className="text-sm text-muted-foreground">
-                              Cash in and out on this till is handled by the
-                              owner or an accountant.
+                              Cash in and cash out on this till is handled by
+                              the owner or an accountant.
                             </p>
                           ) : null}
                         </>
@@ -1151,7 +1154,7 @@ export function MoneyWorkspace({
                     (openSessions.length > 0 || selectedSessionId) ? (
                       <Field>
                         <FieldLabel htmlFor="lifecycle-session">
-                          Till for reconciliation and cash actions
+                          Which till
                         </FieldLabel>
                         <NativeSelect
                           id="lifecycle-session"
@@ -1214,16 +1217,16 @@ export function MoneyWorkspace({
                           className="text-sm text-muted-foreground"
                         >
                           {lifecycleLocked
-                            ? "This cash action stays on the till you chose. Retry sends the same amount and period."
+                            ? "This action stays on the till you chose. Trying again sends the same amount and period."
                             : sessions.isFetching
-                              ? "Loading open tills. The selected till is kept; wait before a new cash action."
+                              ? "Loading open tills. Your chosen till is kept; wait before the next cash action."
                               : !sessions.isSuccess
-                                ? "Till list unavailable. The selected till is kept; retry before a new cash action."
+                                ? "The till list is unavailable. Your chosen till is kept; try again before the next cash action."
                                 : selectedSessionId && !openSession
-                                  ? "This till is no longer open. Choose another till before a new cash action."
+                                  ? "This till is no longer open. Choose another till before the next cash action."
                                   : !selectedSessionId
-                                    ? "Choose the till to reconcile, move cash or close."
-                                    : "Reconciliation, cash in and out, and closing all use this till."}
+                                    ? "Choose the till to check, add or remove cash, or close."
+                                    : "Checking the count, cash in or out, and closing all use this till."}
                         </p>
                       </Field>
                     ) : null}
@@ -1231,13 +1234,13 @@ export function MoneyWorkspace({
                       <Alert variant="destructive">
                         <AlertTitle>
                           {lifecycleLocked
-                            ? "Till outcome unknown"
-                            : "Till action rejected"}
+                            ? "We couldn’t confirm the till action"
+                            : "Till action not done"}
                         </AlertTitle>
                         <AlertDescription>
                           {lifecycleError}
                           {lifecycleLocked
-                            ? " The till, amount and period stay as submitted. Retry sends that same action."
+                            ? " Try again — it won’t be saved twice."
                             : " Review the details, then try again."}
                         </AlertDescription>
                       </Alert>
@@ -1263,8 +1266,8 @@ export function MoneyWorkspace({
                         >
                           <RecordsTable
                             rows={visibleCashSessions}
-                            emptyTitle="No tills"
-                            emptyDescription="Open the till to start a cash shift."
+                            emptyTitle="No tills yet"
+                            emptyDescription="Open the till to start taking cash."
                             columns={[
                               {
                                 id: "status",
@@ -1276,14 +1279,14 @@ export function MoneyWorkspace({
                               },
                               {
                                 id: "open",
-                                header: "Opening",
+                                header: "Start cash",
                                 cell: (row) => (
                                   <MoneyText value={row.opening_cash} />
                                 ),
                               },
                               {
                                 id: "exp",
-                                header: "Expected",
+                                header: "Should be",
                                 hideOnMobile: true,
                                 cell: (row) =>
                                   row.expected_cash ? (
@@ -1294,7 +1297,7 @@ export function MoneyWorkspace({
                               },
                               {
                                 id: "var",
-                                header: "Variance",
+                                header: "Difference",
                                 hideOnMobile: true,
                                 cell: (row) =>
                                   row.variance_amount ? (
@@ -1329,34 +1332,34 @@ export function MoneyWorkspace({
                                 Daily reconciliation
                               </h3>
                               <p className="text-sm text-muted-foreground">
-                                Till close is operational and does not close the
-                                accounting period.
+                                Closing the till does not close the accounting
+                                period.
                               </p>
                             </div>
                             <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                               {[
                                 [
-                                  "Opening cash",
+                                  "Starting cash",
                                   reconciliation.data.opening_cash,
                                 ],
                                 [
-                                  "Manual cash in",
+                                  "Cash in",
                                   reconciliation.data.cash_movements_in,
                                 ],
                                 [
-                                  "Manual cash out",
+                                  "Cash out",
                                   reconciliation.data.cash_movements_out,
                                 ],
                                 [
-                                  "Settlement cash in",
+                                  "Cash in from sales and payments",
                                   reconciliation.data.cash_settlements_in,
                                 ],
                                 [
-                                  "Settlement cash out",
+                                  "Cash out for refunds and payments",
                                   reconciliation.data.cash_settlements_out,
                                 ],
                                 [
-                                  "Expected cash",
+                                  "Should be in the till",
                                   reconciliation.data.expected_cash,
                                 ],
                               ].map(([label, value]) => (
@@ -1399,7 +1402,7 @@ export function MoneyWorkspace({
                             </div>
                             <section
                               className="mt-4 border-t pt-4"
-                              aria-label="Shop card clearing"
+                              aria-label="Card money waiting for the bank"
                             >
                               <div>
                                 <h4 className="text-sm font-medium">
@@ -1417,9 +1420,12 @@ export function MoneyWorkspace({
                                     "Collected",
                                     reconciliation.data.card_collected,
                                   ],
-                                  ["Settled", reconciliation.data.card_settled],
                                   [
-                                    "Outstanding",
+                                    "Paid out",
+                                    reconciliation.data.card_settled,
+                                  ],
+                                  [
+                                    "Waiting for the bank",
                                     reconciliation.data.card_outstanding,
                                   ],
                                 ].map(([label, amount]) => (
@@ -1458,7 +1464,7 @@ export function MoneyWorkspace({
                             {reconciliation.data.sources.length > 0 ? (
                               <div className="mt-4 border-t pt-4">
                                 <h4 className="mb-2 text-sm font-medium">
-                                  Source documents
+                                  Records in this till
                                 </h4>
                                 <RecordsTable
                                   rows={reconciliation.data.sources.map(
@@ -1467,8 +1473,8 @@ export function MoneyWorkspace({
                                       id: `${row.document_id}-${row.method}-${row.direction}-${index}`,
                                     })
                                   )}
-                                  emptyTitle="No source documents"
-                                  emptyDescription="No posted settlements are linked to this session."
+                                  emptyTitle="Nothing recorded yet"
+                                  emptyDescription="Nothing has been recorded in this till yet."
                                   columns={[
                                     {
                                       id: "document",
@@ -1507,7 +1513,7 @@ export function MoneyWorkspace({
                             {reconciliation.data.card_sources.length > 0 ? (
                               <div className="mt-4 border-t pt-4">
                                 <h4 className="mb-2 text-sm font-medium">
-                                  Shop-wide card documents
+                                  Card payments, whole shop
                                 </h4>
                                 <RecordsTable
                                   rows={reconciliation.data.card_sources.map(
@@ -1516,8 +1522,8 @@ export function MoneyWorkspace({
                                       id: `${row.document_id}-${row.direction}-${index}`,
                                     })
                                   )}
-                                  emptyTitle="No card source documents"
-                                  emptyDescription="No posted terminal settlements are available."
+                                  emptyTitle="No card payments yet"
+                                  emptyDescription="No card payouts have been recorded yet."
                                   columns={[
                                     {
                                       id: "document",
@@ -1562,15 +1568,14 @@ export function MoneyWorkspace({
                           <Alert>
                             <AlertTitle>Open the till first</AlertTitle>
                             <AlertDescription>
-                              Cash movements must belong to the current open
-                              cash shift.
+                              Cash in and cash out must go through an open till.
                             </AlertDescription>
                             <Button
                               type="button"
                               size="sm"
                               onClick={() => setSelectedActionId("cash-shift")}
                             >
-                              Go to cash shift
+                              Go to till
                             </Button>
                           </Alert>
                         ) : (
@@ -1591,7 +1596,7 @@ export function MoneyWorkspace({
                               }
                             >
                               <FieldLabel htmlFor="till-open">
-                                Opening float
+                                Starting cash
                               </FieldLabel>
                               <Input
                                 id="till-open"
@@ -1608,7 +1613,7 @@ export function MoneyWorkspace({
                               </FieldDescription>
                               {opening.trim() && !validOpening ? (
                                 <FieldError>
-                                  Enter an opening float in QAR, 0 or more.
+                                  Enter the starting cash in QAR, 0 or more.
                                 </FieldError>
                               ) : null}
                             </Field>
@@ -1636,7 +1641,7 @@ export function MoneyWorkspace({
                               >
                                 {openMut.error instanceof Error
                                   ? openMut.error.message
-                                  : "Failed"}
+                                  : GENERIC_FAILURE_MESSAGE}
                               </p>
                             ) : null}
                           </section>
@@ -1645,7 +1650,7 @@ export function MoneyWorkspace({
                         <section className="flex max-w-[40rem] flex-1 flex-col gap-5">
                           <header className="flex flex-col gap-1">
                             <h2 className="font-heading text-lg font-semibold">
-                              Cash movement
+                              Cash in or out
                             </h2>
                             <p className="text-sm text-muted-foreground">
                               Put cash into the till or take cash out. Add a
@@ -1710,7 +1715,7 @@ export function MoneyWorkspace({
                                 autoComplete="off"
                               />
                               <FieldDescription>
-                                Optional. Saved with this cash movement.
+                                Optional. Saved with this entry.
                               </FieldDescription>
                             </Field>
                             <fieldset disabled={lifecycleLocked}>
@@ -1726,7 +1731,7 @@ export function MoneyWorkspace({
                           <PostingReview
                             items={[
                               {
-                                label: "Movement",
+                                label: "Type",
                                 value:
                                   moveKind === "in" ? "Cash in" : "Cash out",
                               },
@@ -1752,10 +1757,10 @@ export function MoneyWorkspace({
                               !parseStaffMoney(moveAmount.trim() || "") ? (
                                 <p className="text-sm text-muted-foreground">
                                   {!movePeriod
-                                    ? "Open period required before post. "
+                                    ? "Choose an open accounting period before saving. "
                                     : null}
                                   {!parseStaffMoney(moveAmount.trim() || "")
-                                    ? "Valid QAR amount required."
+                                    ? "Enter a valid amount in QAR."
                                     : null}
                                 </p>
                               ) : undefined
@@ -1772,10 +1777,10 @@ export function MoneyWorkspace({
                             {movePending ? (
                               <>
                                 <Spinner data-icon="inline-start" />
-                                Posting…
+                                Saving…
                               </>
                             ) : (
-                              "Post movement"
+                              "Save cash in or out"
                             )}
                           </Button>
                         </section>
@@ -1871,7 +1876,7 @@ export function MoneyWorkspace({
                           id: row.document_id,
                         }))}
                         emptyTitle="Nothing due"
-                        emptyDescription="There are no open documents in this queue."
+                        emptyDescription="There are no unpaid invoices or purchases in this list."
                         columns={[
                           {
                             id: "document",
@@ -1887,7 +1892,7 @@ export function MoneyWorkspace({
                           },
                           {
                             id: "open",
-                            header: "Open amount",
+                            header: "Still owed",
                             width: "money",
                             numeric: true,
                             cell: (row) => (
@@ -1945,7 +1950,7 @@ export function MoneyWorkspace({
                         </Field>
                         <AccountField
                           id="category-account"
-                          label="Operating expense account"
+                          label="Expense account"
                           value={categoryAccount}
                           onChange={setCategoryAccount}
                           manualOnly
@@ -2033,7 +2038,7 @@ export function MoneyWorkspace({
                       </div>
                     </div>
                     <p className="text-sm text-muted-foreground">
-                      Changes apply to future expenses. Posted expenses stay
+                      Changes apply to future expenses. Saved expenses stay
                       unchanged.
                     </p>
                     <QueryGate
@@ -2162,21 +2167,19 @@ export function MoneyWorkspace({
                                 postExpense(command)
                               )
                               if (!document?.id || !document.doc_number)
-                                throw new Error(
-                                  "Posting result is unavailable. Retry the same command."
-                                )
+                                throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
                               expenseCommand.current = null
                               setExpenseUncertain(false)
                               expenseKey.rotate()
                               setExpenseStep(0)
                               setCompletion({
                                 actionId: "expense",
-                                title: "Expense posted",
+                                title: "Expense saved",
                                 description:
-                                  "The posted expense now governs the ledger.",
+                                  "The expense is saved and counted in your books.",
                                 document,
                               })
-                              toast.success("Expense posted")
+                              toast.success("Expense saved")
                             } catch (error) {
                               const keepCommand =
                                 retrying || !isDefiniteRejection(error)
@@ -2188,7 +2191,7 @@ export function MoneyWorkspace({
                               toast.error(
                                 error instanceof Error
                                   ? error.message
-                                  : "Failed"
+                                  : GENERIC_FAILURE_MESSAGE
                               )
                             } finally {
                               setExpensePending(false)
@@ -2198,12 +2201,12 @@ export function MoneyWorkspace({
                           {expensePending ? (
                             <>
                               <Spinner data-icon="inline-start" />
-                              Posting…
+                              Saving…
                             </>
                           ) : expenseUncertain ? (
-                            "Retry expense"
+                            "Try again"
                           ) : (
-                            "Post expense"
+                            "Save expense"
                           )}
                         </Button>
                       }
@@ -2212,7 +2215,7 @@ export function MoneyWorkspace({
                         {
                           title: "Expense details",
                           description:
-                            "Choose the period, expense account, and amount.",
+                            "Choose the accounting period, expense account and amount.",
                           valid:
                             expenseUncertain ||
                             Boolean(
@@ -2222,7 +2225,7 @@ export function MoneyWorkspace({
                               expenseMoney !== "0.00" &&
                               !expenseMoney.startsWith("-")
                             ),
-                          hint: "Choose a period and expense account, and enter a positive amount.",
+                          hint: "Choose an accounting period and expense account, and enter an amount above zero.",
                         },
                         {
                           title: "Expense payment",
@@ -2238,7 +2241,7 @@ export function MoneyWorkspace({
                         {
                           title: "Review expense",
                           description:
-                            "Check the expense and payment before posting.",
+                            "Check the expense and payment before saving.",
                         },
                       ]}
                     >
@@ -2298,8 +2301,8 @@ export function MoneyWorkspace({
                               ))}
                           </NativeSelect>
                           <p className="text-xs text-muted-foreground">
-                            Posted expenses keep the category and account
-                            snapshot even after later edits.
+                            Saved expenses keep their category and account even
+                            if you change them later.
                           </p>
                         </Field>
                         <AccountField
@@ -2347,7 +2350,7 @@ export function MoneyWorkspace({
                               ),
                             },
                             {
-                              label: "Tender",
+                              label: "Payment",
                               value: expenseTender ? (
                                 <MoneyText value={expenseTender} />
                               ) : (
@@ -2355,29 +2358,29 @@ export function MoneyWorkspace({
                               ),
                             },
                             {
-                              label: "Tender match",
+                              label: "Payment matches amount",
                               value:
                                 expenseMoney &&
                                 expenseTender &&
                                 expenseMoney === expenseTender ? (
-                                  <Badge variant="secondary">Match</Badge>
+                                  <Badge variant="secondary">Yes</Badge>
                                 ) : (
-                                  <Badge variant="outline">Must match</Badge>
+                                  <Badge variant="outline">Not yet</Badge>
                                 ),
                             },
                             {
-                              label: "Posted record",
-                              value: "Posted expense governs ledger.",
+                              label: "Saved record",
+                              value: "The saved expense updates your books.",
                             },
                           ]}
                           warning={
                             !expensePeriod || !expenseMoney ? (
                               <p className="text-sm text-muted-foreground">
                                 {!expensePeriod
-                                  ? "Open period required before post. "
+                                  ? "Choose an open accounting period before saving. "
                                   : null}
                                 {!expenseMoney
-                                  ? "Valid QAR amount required."
+                                  ? "Enter a valid amount in QAR."
                                   : null}
                               </p>
                             ) : undefined
@@ -2385,7 +2388,7 @@ export function MoneyWorkspace({
                         />
 
                         <p className="text-xs text-muted-foreground">
-                          Safe to retry. A retry will not post twice.
+                          Safe to try again. It won’t be saved twice.
                         </p>
                       </StepPanel>
                     </StepFlow>
@@ -2425,21 +2428,19 @@ export function MoneyWorkspace({
                                 !settlement.document?.id ||
                                 !settlement.document.doc_number
                               )
-                                throw new Error(
-                                  "Posting result is unavailable. Retry the same command."
-                                )
+                                throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
                               cardCommand.current = null
                               setCardUncertain(false)
                               cardKey.rotate()
                               setCardStep(0)
                               setCompletion({
                                 actionId: "card-settlement",
-                                title: "Card settlement posted",
+                                title: "Card payout saved",
                                 description:
-                                  "The posted settlement now governs card clearing.",
+                                  "The card payout is saved and your card balance is updated.",
                                 document: settlement.document,
                               })
-                              toast.success("Card settlement posted")
+                              toast.success("Card payout saved")
                             } catch (error) {
                               const keepCommand =
                                 retrying || !isDefiniteRejection(error)
@@ -2451,7 +2452,7 @@ export function MoneyWorkspace({
                               toast.error(
                                 error instanceof Error
                                   ? error.message
-                                  : "Failed"
+                                  : GENERIC_FAILURE_MESSAGE
                               )
                             } finally {
                               setCardPending(false)
@@ -2461,28 +2462,28 @@ export function MoneyWorkspace({
                           {cardPending ? (
                             <>
                               <Spinner data-icon="inline-start" />
-                              Posting…
+                              Saving…
                             </>
                           ) : cardUncertain ? (
-                            "Retry settlement"
+                            "Try again"
                           ) : (
-                            "Post settlement"
+                            "Save card payout"
                           )}
                         </Button>
                       }
                       pending={cardPending || cardUncertain}
                       steps={[
                         {
-                          title: "Card settlement details",
+                          title: "Card payout details",
                           description:
-                            "Choose the period, then enter the settlement and fee.",
+                            "Choose the accounting period, then enter the card total, fees and what reached the bank.",
                           valid: cardUncertain || validCardSettlement,
-                          hint: "Choose a period. Enter positive clearing and bank amounts, with bank plus fee equal to clearing.",
+                          hint: "Enter the card total and what reached the bank. Bank plus fees must equal the card total.",
                         },
                         {
-                          title: "Review card settlement",
+                          title: "Review card payout",
                           description:
-                            "Check the amounts before posting the bank settlement.",
+                            "Check the amounts before saving the card payout.",
                         },
                       ]}
                     >
@@ -2498,7 +2499,7 @@ export function MoneyWorkspace({
                           />
                           <Field>
                             <FieldLabel htmlFor="cd-clear">
-                              Clearing amount
+                              Card total
                             </FieldLabel>
                             <Input
                               id="cd-clear"
@@ -2510,7 +2511,7 @@ export function MoneyWorkspace({
                             />
                           </Field>
                           <Field>
-                            <FieldLabel htmlFor="cd-fee">Fee amount</FieldLabel>
+                            <FieldLabel htmlFor="cd-fee">Fees</FieldLabel>
                             <Input
                               id="cd-fee"
                               value={cardFee}
@@ -2522,7 +2523,7 @@ export function MoneyWorkspace({
                           </Field>
                           <Field>
                             <FieldLabel htmlFor="cd-bank">
-                              Bank amount
+                              Amount in bank
                             </FieldLabel>
                             <Input
                               id="cd-bank"
@@ -2552,7 +2553,7 @@ export function MoneyWorkspace({
                         <PostingReview
                           items={[
                             {
-                              label: "Clearing",
+                              label: "Card total",
                               value: parseStaffMoney(
                                 cardClear.trim() || "0.00"
                               ) ? (
@@ -2566,26 +2567,27 @@ export function MoneyWorkspace({
                               ),
                             },
                             {
-                              label: "Bank + fee",
+                              label: "Bank + fees",
                               value:
-                                "Must equal clearing. Checked when you post.",
+                                "Must equal the card total. Checked when you save.",
                             },
                             {
-                              label: "Posted record",
-                              value: "Posted settlement governs clearing.",
+                              label: "Saved record",
+                              value:
+                                "The saved payout updates your card balance.",
                             },
                           ]}
                           warning={
                             !cardPeriod ? (
                               <p className="text-sm text-muted-foreground">
-                                Open period required before post.
+                                Choose an open accounting period before saving.
                               </p>
                             ) : undefined
                           }
                         />
 
                         <p className="text-xs text-muted-foreground">
-                          Safe to retry. A retry will not post twice.
+                          Safe to try again. It won’t be saved twice.
                         </p>
                       </StepPanel>
                     </StepFlow>

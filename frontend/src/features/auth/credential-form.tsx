@@ -135,7 +135,7 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
               result.signed_out
       if (!confirmed)
         throw new Error(
-          "This operation could not be confirmed. Reopen the email link to check its state."
+          "We couldn’t confirm this. Open the email link again to check."
         )
       clearFragmentToken(purpose)
       setToken(null)
@@ -175,7 +175,7 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
             ? "Invitation accepted"
             : purpose === "reset"
               ? "Password updated"
-              : "Business account ready"}
+              : "Shop account ready"}
         </h2>
         <p className="text-sm text-muted-foreground">
           Sign in with your email and password to continue.
@@ -230,14 +230,14 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
               : ""}
             .{" "}
             {existing
-              ? "Confirm the existing account password to join this business."
+              ? "Confirm the existing account password to join this shop."
               : "Choose your password to continue."}
           </AlertDescription>
         </Alert>
         {error ? (
           <ErrorAlert
             error={error}
-            recovery="A lost response may mean the link was used. Reopen it to check before requesting another link."
+            recovery="The link may already be used. Open it again to check before asking for a new one."
           />
         ) : null}
         {purpose === "invite" && !existing ? (
@@ -297,7 +297,7 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
           ) : null}
           <FieldDescription id="credential-password-hint">
             {existing
-              ? "Your invitation controls the business and role."
+              ? "Your invitation sets the shop and role."
               : "Use 15–256 characters without control characters."}
           </FieldDescription>
         </Field>
@@ -308,7 +308,7 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
               ? "Accept invitation"
               : purpose === "reset"
                 ? "Update password"
-                : "Confirm business setup"}
+                : "Confirm shop setup"}
         </Button>
       </FieldGroup>
     </form>

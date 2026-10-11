@@ -66,7 +66,7 @@ describe("date-only validation", () => {
   })
   it.each([
     ["2026-10-03", "future"],
-    ["2026-05-31", "within the selected period"],
+    ["2026-05-31", "within the accounting period"],
     ["2026-06-09", "earlier than 2026-06-10"],
   ])("rejects %s without substituting today", (date, message) => {
     const result = transactionDateState(
@@ -128,7 +128,7 @@ describe("date-only validation", () => {
         ...testDateRules,
         period: null,
       }).dateError
-    ).toMatch(/Choose an open period/)
+    ).toMatch(/Choose an open accounting period/)
   })
 })
 
@@ -174,7 +174,7 @@ describe("HIST-P2-001 retained reason", () => {
       const state = transactionDateState(draft, testDateRules)
       expect(state.historical).toBe(false)
       expect(state.valid).toBe(false)
-      expect(state.reasonError).toMatch(/Clear this retained reason/)
+      expect(state.reasonError).toMatch(/Clear the reason/)
       expect(draft.reason).toBe("  Retained earlier-date explanation  ")
       expect(
         transactionDateState({ ...draft, reason: "" }, testDateRules).valid

@@ -65,7 +65,7 @@ describe("Getting started", () => {
       await screen.findByRole("link", { name: "Get ready to sell" })
     ).toHaveAttribute("href", "/")
     expect(
-      screen.getByText(/The card disappears when those are recorded/)
+      screen.getByText(/The card disappears when those are done/)
     ).toBeInTheDocument()
     owner.unmount()
     const accountant = renderGuide("accountant")
@@ -85,14 +85,14 @@ describe("Getting started", () => {
       await screen.findByRole("button", { name: /Serve a customer/ })
     )
     expect(
-      await screen.findByText(/held sale before fulfillment/)
+      await screen.findByText(/sales order before the customer buys/)
     ).toBeInTheDocument()
     expect(screen.queryByText(/held cart/)).not.toBeInTheDocument()
     await user.click(
       await screen.findByRole("button", { name: /Manage money and stock/ })
     )
     expect(
-      await screen.findByText(/contains till and settlement workflows/)
+      await screen.findByText(/covers opening and closing the till/)
     ).toBeInTheDocument()
     expect(screen.queryByText(/cash-session/)).not.toBeInTheDocument()
   })

@@ -80,12 +80,12 @@ export function shortcutDefs(
         label: "Add catalog item",
         kind: "catalog-create",
       },
-      { id: "start-stocktake", label: "Start stocktake", kind: "stocktake" }
+      { id: "start-stocktake", label: "Start stock count", kind: "stocktake" }
     )
     if (role === "owner") {
       defs.push({
         id: "new-adjustment",
-        label: "New adjustment",
+        label: "New stock correction",
         kind: "adjustment",
       })
     }
@@ -119,9 +119,9 @@ export type SettingDef = {
 
 /**
  * Settings rows the person can use, matching the Settings rail. Team needs
- * `member_manage`. Shop and Capabilities need `business_configure`. Warranty
- * is owner and accountant while that retail capability is on, and Readiness
- * stays owner-only.
+ * `member_manage`. Shop and Features need `business_configure`. Warranty
+ * is owner and accountant while that retail capability is on, and the Setup
+ * checklist stays owner-only.
  */
 export function settingDefs(
   role: Role,
@@ -136,9 +136,9 @@ export function settingDefs(
     { value: "documents", label: "Invoices & quotes" },
     { value: "warranty", label: "Warranty" },
     { value: "team", label: "Team" },
-    { value: "capabilities", label: "Capabilities" },
-    { value: "system", label: "System" },
-    { value: "readiness", label: "Readiness" },
+    { value: "capabilities", label: "Features" },
+    { value: "system", label: "About & checks" },
+    { value: "readiness", label: "Setup checklist" },
   ]
   const warrantiesEnabled =
     capabilities === undefined ? undefined : capabilities.warranties !== false
@@ -173,7 +173,7 @@ export const GO_TARGETS: GoTarget[] = [
   { letter: "q", to: "/quotes", label: "Quotes" },
   { letter: "p", to: "/purchases", label: "Purchases" },
   { letter: "c", to: "/catalog", label: "Catalog" },
-  { letter: "m", to: "/money", label: "Money" },
+  { letter: "m", to: "/money", label: "Cash & payments" },
   { letter: "r", to: "/reports", label: "Reports" },
   { letter: "s", to: "/settings", label: "Settings" },
 ]

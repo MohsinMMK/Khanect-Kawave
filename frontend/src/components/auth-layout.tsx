@@ -30,7 +30,7 @@ export function AuthLayout({
         </Link>
         <div className="flex flex-col gap-6 py-12">
           <p className="max-w-sm font-heading text-4xl leading-tight font-semibold tracking-tight">
-            Your business.
+            Your shop.
             <br />
             Your next chapter.
           </p>

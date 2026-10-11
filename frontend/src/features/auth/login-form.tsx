@@ -58,7 +58,7 @@ export function LoginForm() {
         setServerError({
           title: "Service unavailable",
           message:
-            "We could not reach sign-in service. Check connection and retry.",
+            "We couldn’t reach the sign-in service. Check your connection and try again.",
           retryable: true,
         })
       }
@@ -109,12 +109,12 @@ export function LoginForm() {
                   </FieldLabel>
                   <AccountHelp label="About email or username">
                     Use your verified account email or the username supplied by
-                    your business owner. For access or a password reset, contact
+                    your shop owner. For access or a password reset, contact
                     your owner.
                   </AccountHelp>
                   <span id="username-hint" className="sr-only">
                     Use your verified account email or the username supplied by
-                    your business owner. For access or a password reset, contact
+                    your shop owner. For access or a password reset, contact
                     your owner.
                   </span>
                 </div>

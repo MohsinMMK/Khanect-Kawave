@@ -178,7 +178,7 @@ describe("CustomerInvoice", () => {
     expect(screen.getByText("Walk-in customer")).toBeInTheDocument()
     expect(screen.getByText("Shop name unavailable")).toBeInTheDocument()
     expect(
-      screen.getByText("Identity not recorded at posting")
+      screen.getByText("IMEI or serial number not recorded")
     ).toBeInTheDocument()
     expect(screen.getByText("No payment recorded.")).toBeInTheDocument()
     expect(screen.queryByText("Posted phone")).not.toBeInTheDocument()

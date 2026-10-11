@@ -55,30 +55,30 @@ export function BusinessSwitcher() {
           render={<Button variant="outline" className="w-full justify-start" />}
         >
           <span className="truncate">
-            {business.display_name || "Current business"}
+            {business.display_name || "Current shop"}
           </span>
-          <span className="sr-only"> · Switch business</span>
+          <span className="sr-only"> · Switch shop</span>
         </DialogTrigger>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Switch business</DialogTitle>
+            <DialogTitle>Switch shop</DialogTitle>
             <DialogDescription>
               Open drafts close when you switch. Saved documents stay with their
-              business. Confirm the business before continuing.
+              shop. Confirm the shop before continuing.
             </DialogDescription>
           </DialogHeader>
           {choices.isPending ? (
-            <LoadingBlock label="Loading available businesses" />
+            <LoadingBlock label="Loading available shops" />
           ) : choices.isError ? (
             <ErrorAlert
               error={choices.error}
               onRetry={() => void choices.refetch()}
             />
           ) : choices.data.businesses.length === 0 ? (
-            <p className="text-sm">No active businesses are available.</p>
+            <p className="text-sm">No active shops are available.</p>
           ) : (
             <Field>
-              <FieldLabel htmlFor="business-choice">Business</FieldLabel>
+              <FieldLabel htmlFor="business-choice">Shop</FieldLabel>
               <NativeSelect
                 id="business-choice"
                 value={selected}
@@ -90,9 +90,9 @@ export function BusinessSwitcher() {
                     key={choice.business_id}
                     value={choice.business_id}
                   >
-                    {choice.display_name || "Unnamed business"} ·{" "}
+                    {choice.display_name || "Unnamed shop"} ·{" "}
                     {choice.role === "admin"
-                      ? "Business admin"
+                      ? "Shop admin"
                       : choice.role === "accountant"
                         ? "Accountant"
                         : "Cashier"}
@@ -131,7 +131,7 @@ export function BusinessSwitcher() {
                 }
               }}
             >
-              {pending ? "Switching…" : "Open selected business"}
+              {pending ? "Switching…" : "Open selected shop"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -139,8 +139,8 @@ export function BusinessSwitcher() {
       {auth.switchError ? (
         <ErrorAlert
           error={auth.switchError}
-          title="Business switch was not confirmed"
-          recovery="Access was rechecked. The business name above reflects the business you're signed in to."
+          title="We couldn’t confirm the switch"
+          recovery="Access was checked again. The shop name above is the shop you are signed in to."
         />
       ) : null}
     </div>

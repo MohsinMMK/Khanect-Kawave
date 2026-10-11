@@ -4,6 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiRequestError } from "@/lib/http"
+import { GENERIC_FAILURE_MESSAGE } from "@/lib/plain-messages"
 
 export function LoadingBlock({ label = "Loading" }: { label?: string }) {
   return (
@@ -34,16 +35,13 @@ export function ErrorAlert({
       ? error.message
       : error instanceof Error
         ? error.message
-        : "Unknown error"
+        : GENERIC_FAILURE_MESSAGE
   const code = error instanceof ApiRequestError ? error.code : undefined
   return (
     <Alert variant="destructive">
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription layout="inline-action">
-        <span>
-          {recovery ?? message}
-          {code ? ` (${code})` : ""}
-        </span>
+        <span data-error-code={code}>{recovery ?? message}</span>
         {onRetry ? (
           <Button
             type="button"

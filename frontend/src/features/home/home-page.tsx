@@ -175,17 +175,17 @@ export function HomePage() {
   const periodLabel = periods.isPending
     ? "Checking period"
     : periods.isError
-      ? "Period status unavailable"
+      ? "Accounting period status unavailable"
       : openPeriod
-        ? `Period open · ${openPeriod.name}`
-        : "No open period"
+        ? `Accounting period open · ${openPeriod.name}`
+        : "Accounting period not open"
   const tillLabel = cash.isPending
     ? "Checking till"
     : cash.isError
       ? "Till status unavailable"
       : openTill
-        ? "Till open"
-        : "Till closed"
+        ? "Till is open"
+        : "Till is closed"
   const periodDotClass = periods.isError
     ? "bg-destructive"
     : periods.isPending
@@ -206,14 +206,14 @@ export function HomePage() {
       ? "Period unavailable"
       : openPeriod
         ? "Period open"
-        : "No period"
+        : "Period not open"
   const compactTillLabel = cash.isPending
     ? "Checking till"
     : cash.isError
       ? "Till unavailable"
       : openTill
-        ? "Till open"
-        : "Till closed"
+        ? "Till is open"
+        : "Till is closed"
   const statusDotClass =
     periods.isError || cash.isError
       ? "bg-destructive"
@@ -310,7 +310,7 @@ export function HomePage() {
                 sideOffset={8}
                 className="w-72 max-w-[calc(100vw-2rem)]"
               >
-                <PopoverTitle variant="compact">Shop readiness</PopoverTitle>
+                <PopoverTitle variant="compact">Shop status</PopoverTitle>
                 <dl className="mt-3 flex flex-col gap-3 text-sm">
                   <div className="flex items-start justify-between gap-3">
                     <dt className="text-muted-foreground">Accounting period</dt>
@@ -419,10 +419,10 @@ export function HomePage() {
             ) : openTill ? (
               <Button
                 size="header-action"
-                aria-label="Start sale"
+                aria-label="New sale"
                 onClick={() => openSale()}
               >
-                <HeaderActionContent label="Start sale" shortLabel="Sale" />
+                <HeaderActionContent label="New sale" shortLabel="Sale" />
               </Button>
             ) : (
               <Button
@@ -469,7 +469,7 @@ export function HomePage() {
                   : formatQar(homeSummary.data.sales_total)}
             </p>
             <p className="mt-3 hidden text-sm text-muted-foreground md:block">
-              Posted sales before returns · Qatar business day
+              Sales before returns · Qatar time
             </p>
             {summaryUnavailable ? (
               <Button
@@ -498,10 +498,10 @@ export function HomePage() {
             />
             <div className="min-w-0 flex-1">
               <h3 className="font-heading text-base font-semibold">
-                Transactions
+                Number of sales
               </h3>
               <p className="mt-1 text-sm text-muted-foreground">
-                Posted sales today
+                Sales made today
               </p>
             </div>
             <strong className="max-w-36 text-end font-heading text-2xl font-semibold break-words tabular-nums sm:text-3xl">
@@ -547,7 +547,7 @@ export function HomePage() {
             />
             <div className="min-w-0 flex-1">
               <h3 className="font-heading text-base font-semibold">
-                Actionable alerts
+                Things to do
               </h3>
               <p className="mt-1 text-sm text-muted-foreground">
                 Items needing attention
@@ -576,14 +576,14 @@ export function HomePage() {
               onAction={() => openSale()}
             />
             <TaskLink
-              title="Receipts and returns"
+              title="Invoices and returns"
               description="View, print or return a sale"
               icon={Invoice01Icon}
               to="/invoices"
             />
             <TaskLink
-              title="Receive payment"
-              description="Take a payment on an existing balance"
+              title="Take customer payment"
+              description="Take money for unpaid invoices"
               icon={Money01Icon}
               to="/money"
               search={{ task: "receipt", party: undefined }}
@@ -598,9 +598,9 @@ export function HomePage() {
               }
               description={
                 partiesEmpty
-                  ? "Create a party for sales and purchases"
+                  ? "Add a customer or supplier for sales and purchases"
                   : books
-                    ? "View customer accounts and outstanding amounts"
+                    ? "See what customers still owe"
                     : "Find or update customer details"
               }
               icon={UserGroupIcon}
@@ -622,15 +622,15 @@ export function HomePage() {
                   title={catalogEmpty ? "Add items" : "Receive stock"}
                   description={
                     catalogEmpty
-                      ? "Create your first catalog item"
+                      ? "Add your first product"
                       : "Add new stock to your inventory"
                   }
                   icon={ShoppingBag01Icon}
                   to={catalogEmpty ? "/catalog" : "/purchases"}
                 />
                 <TaskLink
-                  title="Record a supplier delivery"
-                  description="Record devices, accessories and supplier payment"
+                  title="Record stock from a supplier"
+                  description="Record devices and accessories you bought, and what you paid"
                   icon={Package01Icon}
                   to="/purchases"
                 />
@@ -662,22 +662,22 @@ export function HomePage() {
       <FormSheet
         open={alertsOpen}
         onOpenChange={setAlertsOpen}
-        title="Actionable alerts"
-        description="Current shop actions"
+        title="Things to do"
+        description="What needs attention now"
         footer={null}
       >
         {operationalAlerts.isPending ? (
           <p className="text-sm text-muted-foreground">
-            Checking shop actions.
+            Checking what needs attention.
           </p>
         ) : operationalAlerts.isError ? (
           <div role="alert" className="flex flex-col gap-3 text-sm">
-            <p>Alerts are unavailable right now.</p>
+            <p>Could not load this list. Try again.</p>
             <Button
               variant="outline"
               onClick={() => void operationalAlerts.refetch()}
             >
-              Retry alerts
+              Try again
             </Button>
           </div>
         ) : operationalAlerts.data.length ? (

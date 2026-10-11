@@ -23,7 +23,7 @@ export function hasRetainedPosting(): boolean {
 export function blockRetainedPosting(): boolean {
   if (!hasRetainedPosting()) return false
   toast.error(
-    "Finish the current posting attempt here. If its outcome is unknown, retry it before leaving."
+    "Finish the current save here. If we couldn’t confirm it, try again before leaving."
   )
   return true
 }

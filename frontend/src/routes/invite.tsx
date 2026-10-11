@@ -5,7 +5,7 @@ export const Route = createFileRoute("/invite")({ component: Entry })
 function Entry() {
   return (
     <AuthLayout
-      title="Join your business team"
+      title="Join your shop team"
       description="Confirm the email link, then sign in to continue."
     >
       <CredentialForm purpose="invite" />

@@ -80,14 +80,14 @@ Signed-in sidebar (role and capability restrictions apply):
 | --- | --- |
 | Home | `/` |
 | Sales | Invoices `/invoices` (`/invoices/new`, `/invoices/drafts/$draftId`), Quotes `/quotes` (`/quotes/new`, `/quotes/$workId`), Warranties `/warranties`. `/sales` and `/sales-planning` redirect. New sale is a global action (Alt+N); `/sell` stays for direct links |
-| Purchasing | Purchases `/purchases`, Purchase orders `/purchase-orders`, Trade-in `/trade-ins` |
-| Inventory | Catalog `/catalog`, Devices `/devices` (`/devices/$deviceId`), Stock movements `/stock-movements`, Stocktakes `/stocktakes`, Adjustments `/adjustments`, Transfers `/transfers`, Lots & expiry `/lots` |
+| Purchasing | Purchases `/purchases`, Purchase orders `/purchase-orders`, Trade-ins `/trade-ins` |
+| Inventory | Catalog `/catalog`, Devices `/devices` (`/devices/$deviceId`), Stock history `/stock-movements`, Stock counts `/stocktakes`, Stock corrections `/adjustments`, Transfers `/transfers`, Batches & expiry `/lots` |
 | Customers & suppliers | `/parties` (`/parties/$partyId`) |
-| Finance | Money `/money`, Accounting `/accounting` |
+| Money | Cash & payments `/money`, Accounting `/accounting` |
 | Reports | `/reports` |
 | Settings | `/settings?section=…` (shop, locations, warranty, documents, team, system, appearance, devices, capabilities, readiness) |
 
-Other signed-in pages: `/documents/$documentId` (shared document detail, opened from Sales, Purchasing, Money and Reports) and `/check` (Developer checks).
+Other signed-in pages: `/documents/$documentId` (shared document detail, opened from Sales, Purchasing, Money and Reports) and `/check` (Technical checks).
 
 Public pages: `/login`, `/signup`, `/setup`, `/invite`, `/reset`, `/forgot-password`, `/onboarding` (owner setup wizard), `/i/$businessId/$invoiceId` (public invoice link), `/quotes/$businessId/$quoteId` (public quote approve/decline).
 

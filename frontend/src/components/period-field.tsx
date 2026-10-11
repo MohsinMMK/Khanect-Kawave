@@ -25,8 +25,8 @@ export function PeriodField({
     return (
       <ErrorAlert
         error={periods.error}
-        title="Period status unavailable"
-        recovery="Cannot load posting periods. Retry before posting."
+        title="Accounting period status unavailable"
+        recovery="Cannot load the accounting periods. Try again before saving."
         onRetry={() => void periods.refetch()}
         isRetrying={periods.isFetching}
       />
@@ -34,12 +34,12 @@ export function PeriodField({
   }
   return (
     <Field>
-      <FieldLabel htmlFor={id}>Period</FieldLabel>
+      <FieldLabel htmlFor={id}>Accounting period</FieldLabel>
       <AppSelect
         id={id}
         value={value}
         onChange={onChange}
-        placeholder={openOnly ? "Open period" : "Period"}
+        placeholder={openOnly ? "Open period" : "Accounting period"}
         options={(periods.data ?? [])
           .filter(
             (period) =>

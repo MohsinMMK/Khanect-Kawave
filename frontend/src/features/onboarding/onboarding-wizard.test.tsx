@@ -416,7 +416,7 @@ describe("OnboardingWizard", () => {
       .setup()
       .click(screen.getByRole("button", { name: "Skip for now" }))
     expect(
-      await screen.findByRole("heading", { name: "Documents look" })
+      await screen.findByRole("heading", { name: "Invoice style" })
     ).toBeInTheDocument()
     expect(savedBodies(api.calls)).toEqual([])
   })
@@ -425,7 +425,7 @@ describe("OnboardingWizard", () => {
     const api = installFetch({ business_phone: "555" })
     const { router } = renderWizard("?step=3")
     expect(
-      await screen.findByRole("heading", { name: "Documents look" })
+      await screen.findByRole("heading", { name: "Invoice style" })
     ).toBeInTheDocument()
     expect(savedBodies(api.calls)).toEqual([])
     expect(router.state.location.search).toEqual({ step: 4 })
@@ -433,9 +433,7 @@ describe("OnboardingWizard", () => {
     expect(
       await screen.findByRole("heading", { name: "Contact details" })
     ).toBeInTheDocument()
-    expect(screen.getByLabelText("Business phone (optional)")).toHaveValue(
-      "555"
-    )
+    expect(screen.getByLabelText("Shop phone (optional)")).toHaveValue("555")
   })
 
   it("sends complete only from the documents step and only that step's fields", async () => {
@@ -454,13 +452,10 @@ describe("OnboardingWizard", () => {
     expect(
       await screen.findByRole("heading", { name: "Contact details" })
     ).toBeInTheDocument()
-    await user.type(
-      screen.getByLabelText("Business phone (optional)"),
-      "5550100"
-    )
+    await user.type(screen.getByLabelText("Shop phone (optional)"), "5550100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("heading", { name: "Documents look" })
+      await screen.findByRole("heading", { name: "Invoice style" })
     ).toBeInTheDocument()
     expect(screen.getByRole("radio", { name: "Simple receipt" })).toBeChecked()
     expect(screen.getByRole("radio", { name: "A4" })).toBeChecked()
@@ -725,10 +720,7 @@ describe("OnboardingWizard", () => {
     expect(
       await screen.findByRole("heading", { name: "Contact details" })
     ).toBeInTheDocument()
-    await user.type(
-      screen.getByLabelText("Business phone (optional)"),
-      "5550100"
-    )
+    await user.type(screen.getByLabelText("Shop phone (optional)"), "5550100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
       await screen.findByRole("button", { name: "Reload latest" })
@@ -738,7 +730,7 @@ describe("OnboardingWizard", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(router.state.location.search).toEqual({ step: 3 })
     expect(savedBodies(api.calls)).toHaveLength(1)
-    expect(screen.getByLabelText("Business phone (optional)")).toHaveValue(
+    expect(screen.getByLabelText("Shop phone (optional)")).toHaveValue(
       "5550100"
     )
   })
@@ -759,7 +751,7 @@ describe("OnboardingWizard", () => {
     })
     const user = userEvent.setup()
     expect(
-      await screen.findByRole("heading", { name: "Documents look" })
+      await screen.findByRole("heading", { name: "Invoice style" })
     ).toBeInTheDocument()
     const release = api.holdNextSession()
     await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -818,7 +810,7 @@ describe("OnboardingWizard", () => {
     installFetch()
     renderWizard("?step=5")
     expect(
-      await screen.findByRole("heading", { name: "Documents look" })
+      await screen.findByRole("heading", { name: "Invoice style" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("heading", { name: "Done" })
@@ -838,7 +830,7 @@ describe("OnboardingWizard", () => {
     const api = installFetch()
     const { router } = renderWizard("?step=5")
     expect(
-      await screen.findByRole("heading", { name: "Documents look" })
+      await screen.findByRole("heading", { name: "Invoice style" })
     ).toBeInTheDocument()
     expect(savedBodies(api.calls)).toEqual([])
     expect(router.state.location.search).toEqual({ step: 4 })

@@ -37,7 +37,7 @@ export function DeviceSalePreview({
         : await fetchDevices({ serial: settledCode })
       if (matches.length > 1)
         throw new Error(
-          "Multiple devices match this serial. Use an IMEI or another unique identifier."
+          "More than one device has this serial number. Use its IMEI."
         )
       return matches[0] ?? null
     },
@@ -92,7 +92,7 @@ export function DeviceSalePreview({
   if (!device)
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        No device found for this identifier.
+        No device found with that IMEI or serial number.
       </p>
     )
   const image =

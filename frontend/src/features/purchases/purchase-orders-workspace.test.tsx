@@ -291,7 +291,7 @@ function mockReceiptOrder(receiptOrder: PurchaseOrder) {
 
 async function reviewReceipt(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Continue" }))
-  await user.click(screen.getByRole("combobox", { name: "Period" }))
+  await user.click(screen.getByRole("combobox", { name: "Accounting period" }))
   await user.click(
     await screen.findByRole("option", { name: "September 2026 2026-09-01" })
   )
@@ -1140,7 +1140,9 @@ describe("PurchaseOrdersWorkspace", () => {
         await user.type(screen.getByLabelText("IMEI 2"), "003456789012345")
       }
       await user.click(screen.getByRole("button", { name: "Continue" }))
-      await user.click(screen.getByRole("combobox", { name: "Period" }))
+      await user.click(
+        screen.getByRole("combobox", { name: "Accounting period" })
+      )
       await user.click(
         await screen.findByRole("option", { name: "September 2026 2026-09-01" })
       )

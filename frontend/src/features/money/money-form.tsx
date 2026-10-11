@@ -44,6 +44,7 @@ import {
 } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { isDefiniteRejection } from "@/lib/http"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
 import { moneyAtLeast, parseStaffMoney } from "@/lib/money"
 import type { OpenPartyDocument, Party } from "@/lib/types"
@@ -82,7 +83,7 @@ export function MoneyActionCompletion({
               className={buttonVariants({ size: "sm" })}
               href={`/documents/${document.id}`}
             >
-              View posted document
+              View saved record
             </a>
           ) : null}
           <Button
@@ -226,7 +227,7 @@ function useMoneyFormTask({
     unsupportedReason: buildSettlements(settlement, false).some(
       (entry) => entry.method !== "bank_transfer"
     )
-      ? "Historical money operations require bank transfer only."
+      ? "Past-dated payments must be made by bank transfer."
       : null,
   })
   const [error, setError] = useState<string | null>(null)
@@ -270,7 +271,7 @@ function useMoneyFormTask({
     reviewPeriodLabel ??
     (selectedPeriod
       ? `${selectedPeriod.name} ${selectedPeriod.starts_on}`
-      : "Selected accounting period")
+      : "Accounting period")
   const reviewedPeriodUnavailable = Boolean(
     reviewPeriodLabel && periods.isSuccess && !selectedPeriod
   )
@@ -316,33 +317,30 @@ function useMoneyFormTask({
   const allocTrimmed = allocAmt.trim()
   const allocParsed = parseStaffMoney(allocAmt)
   const docUnavailable =
-    "Outstanding document is no longer available. Choose another document."
+    "That invoice or purchase is no longer available. Choose another one."
   const allocationError = (() => {
     if (!allowAllocations) return null
     if (allocTrimmed && !allocDoc)
-      return "Choose an outstanding document for the allocation amount."
+      return "Choose the invoice or purchase this amount is for."
     if (!allocDoc) return null
     if (openDocs.isError)
-      return "Outstanding documents could not be loaded. Retry outstanding documents to check this allocation."
+      return "Unpaid invoices and purchases could not be loaded. Try again to check this amount."
     if (openDocs.isPending)
-      return "Loading outstanding documents to check this allocation."
+      return "Loading unpaid invoices and purchases to check this amount."
     if (!allocTrimmed)
       return selectedOpenDoc
-        ? `Enter an allocation amount for ${selectedOpenDoc.doc_number}.`
+        ? `Enter the amount to apply to ${selectedOpenDoc.doc_number}.`
         : docUnavailable
-    if (allocParsed === null)
-      return "Allocation amount must be a number with up to 2 decimals."
-    if (allocParsed === "0.00")
-      return "Allocation amount must be greater than zero."
-    if (allocParsed.startsWith("-"))
-      return "Allocation amount must be positive."
+    if (allocParsed === null) return "Enter an amount with up to 2 decimals."
+    if (allocParsed === "0.00") return "The amount must be more than zero."
+    if (allocParsed.startsWith("-")) return "The amount cannot be negative."
     if (tenderTotal == null)
-      return "Enter valid payment amounts before allocating."
+      return "Enter valid payment amounts before applying them."
     if (!moneyAtLeast(tenderTotal, allocParsed))
-      return `Allocation amount exceeds payment tender ${tenderTotal}.`
+      return `The amount is more than the payment of ${tenderTotal}.`
     if (allocationOpenAmount == null) return docUnavailable
     if (!moneyAtLeast(allocationOpenAmount, allocParsed))
-      return `Allocation amount exceeds open ${allocationOpenAmount} on ${selectedDocNumber}.`
+      return `The amount is more than the ${allocationOpenAmount} still owed on ${selectedDocNumber}.`
     return null
   })()
   const allocationValid =
@@ -366,13 +364,13 @@ function useMoneyFormTask({
       ? selectedOpenDoc
         ? `${allocAmt.trim()} to ${selectedOpenDoc.doc_number}`
         : openDocs.isError
-          ? "Allocation not checked — outstanding documents could not be loaded"
+          ? "Not checked — unpaid invoices and purchases could not be loaded"
           : openDocs.isPending
-            ? "Allocation not checked — loading outstanding documents"
-            : "Allocation unavailable — reselect the document"
+            ? "Not checked — loading unpaid invoices and purchases"
+            : "Unavailable — choose the invoice or purchase again"
       : allowAllocations
-        ? "No allocation"
-        : "No allocation needed"
+        ? "Not applied to an invoice"
+        : "Nothing to apply"
 
   const chooseParty = (next: string) => {
     if (editsLocked() || (!next && (parties.isError || parties.isFetching)))
@@ -399,7 +397,7 @@ function useMoneyFormTask({
       return
     if (!attemptedCommand.current && !canPost) {
       setError(
-        "Open period, party, positive tender, and complete allocation required."
+        "Choose an open accounting period and a customer or supplier, enter a payment above zero, and finish the amount to apply."
       )
       return
     }
@@ -416,7 +414,7 @@ function useMoneyFormTask({
         refreshOwnerId !== null &&
         postedDocumentId.current === refreshOwnerId
       )
-        setError("Payment posted. Some displayed data could not refresh.")
+        setError("Payment saved. Reload the page to see the latest details.")
     }
     let dispatched = false
     let succeeded = false
@@ -456,7 +454,7 @@ function useMoneyFormTask({
             backdateReason: command.backdate_reason ?? null,
             tenderTotal: tenderTotal!,
             allocationSummary: command.allocations.length
-              ? `${command.allocations[0].amount} to ${selectedOpenDoc?.doc_number ?? "selected outstanding document"}`
+              ? `${command.allocations[0].amount} to ${selectedOpenDoc?.doc_number ?? "the chosen invoice or purchase"}`
               : allocationSummary,
           })
         )
@@ -468,7 +466,7 @@ function useMoneyFormTask({
       if (sessionRuntime.getSnapshot().epoch !== dispatchEpoch) return
       // Missing success bodies are uncertain too (including HTTP 204).
       if (!document?.id || !document.doc_number)
-        throw new Error("Posted document response is unavailable.")
+        throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
       succeeded = true
       attemptedCommand.current = null
       setAttemptedReview(null)
@@ -501,14 +499,14 @@ function useMoneyFormTask({
           .invalidateQueries({ queryKey })
           .catch(reportRefreshFailure)
       }
-      toast.success(`Posted ${document.doc_number}`)
+      toast.success(`Saved ${document.doc_number}`)
     } catch (err) {
       if (sessionRuntime.getSnapshot().epoch !== dispatchEpoch) return
       // UI/cache failure after authoritative success is not another attempt.
       // Current rejection cannot erase an older unknown; mismatch may itself
       // follow a prior commit. No reviewed-release or replacement-key escape.
       if (succeeded) {
-        setError("Payment posted. Some displayed data could not refresh.")
+        setError("Payment saved. Reload the page to see the latest details.")
       } else {
         const keepCommand =
           dispatched &&
@@ -677,19 +675,18 @@ export function MoneyForm(props: MoneyFormProps) {
       ) : null}
       {uncertain ? (
         <Alert variant="warning">
-          <AlertTitle>Payment outcome unknown</AlertTitle>
+          <AlertTitle>We couldn’t confirm the payment was saved</AlertTitle>
           <AlertDescription>
-            The payment may already be posted. Editing and closing this task are
-            locked. Use {submitLabel} to retry only the exact original payment
-            with the same key. A later rejection does not resolve the earlier
-            unknown outcome.
+            The payment may already be saved. Editing and closing are locked.
+            Use {submitLabel} to try the same payment again — it won’t be saved
+            twice.
           </AlertDescription>
         </Alert>
       ) : null}
       {posted ? (
         <MoneyActionCompletion
-          title={`Posted ${posted.doc_number}`}
-          description="The posted document sets balances and allocations. The draft is cleared."
+          title={`Saved ${posted.doc_number}`}
+          description="Saved. The balance is updated and the form is cleared."
           document={posted}
           onStartAnother={startAnother}
         />
@@ -709,7 +706,7 @@ export function MoneyForm(props: MoneyFormProps) {
               {pending ? (
                 <>
                   <Spinner data-icon="inline-start" />
-                  Posting…
+                  Saving…
                 </>
               ) : (
                 submitLabel
@@ -740,15 +737,15 @@ export function MoneyForm(props: MoneyFormProps) {
               hint: `Choose an open period and an active ${partyMode}.`,
             },
             {
-              title: "Payment and allocation",
+              title: "Payment and which invoices it covers",
               description:
-                "Record the payment and optionally apply it to an outstanding document.",
+                "Record the payment and, if you want, apply it to an unpaid invoice or purchase.",
               valid: uncertain || pending || Boolean(canPost),
-              hint: "Enter a positive payment, card reference if needed, and an allocation within the outstanding amount.",
+              hint: "Enter a payment above zero, a card reference if needed, and an amount that covers no more than what is owed.",
             },
             {
               title: "Review payment",
-              description: "Check the amount and allocation before posting.",
+              description: "Check the amount and what it covers before saving.",
             },
           ]}
         >
@@ -769,8 +766,8 @@ export function MoneyForm(props: MoneyFormProps) {
                 />
                 {reviewedPeriodUnavailable ? (
                   <p className="text-sm text-muted-foreground">
-                    Selected period: {periodLabel}. It is unavailable; choose
-                    another period to continue.
+                    Chosen accounting period: {periodLabel}. It is unavailable;
+                    choose another one to continue.
                   </p>
                 ) : null}
               </FieldGroup>
@@ -806,7 +803,7 @@ export function MoneyForm(props: MoneyFormProps) {
                     <Alert variant="destructive">
                       <AlertTitle>{partyLabel}s could not be loaded</AlertTitle>
                       <AlertDescription layout="inline-action">
-                        Existing selection is retained. Retry to check available{" "}
+                        Your choice is kept. Try again to check the available{" "}
                         {partyMode}s.
                         <Button
                           type="button"
@@ -850,16 +847,16 @@ export function MoneyForm(props: MoneyFormProps) {
               <FieldGroup density="compact" layout="responsive-two-column">
                 <Field>
                   <FieldLabel htmlFor={`${fieldId}-adoc`}>
-                    Outstanding document
+                    Unpaid invoice or purchase
                   </FieldLabel>
                   <AppSelect
                     id={`${fieldId}-adoc`}
                     value={allocDoc}
                     onChange={chooseAllocDoc}
-                    placeholder="Party-scoped open document"
+                    placeholder="Invoice or purchase"
                     options={(openDocs.data ?? []).map((row) => ({
                       value: row.document_id,
-                      label: `${row.doc_number} · open ${row.open_amount}`,
+                      label: `${row.doc_number} · still owed ${row.open_amount}`,
                     }))}
                     aria-describedby={`${fieldId}-adoc-state`}
                   />
@@ -869,16 +866,16 @@ export function MoneyForm(props: MoneyFormProps) {
                         role="status"
                         className="text-sm text-muted-foreground"
                       >
-                        Loading outstanding documents…
+                        Loading unpaid invoices and purchases…
                       </p>
                     ) : openDocs.isError ? (
                       <Alert variant="destructive">
                         <AlertTitle>
-                          Outstanding documents could not be loaded
+                          Unpaid invoices and purchases could not be loaded
                         </AlertTitle>
                         <AlertDescription layout="inline-action">
-                          Allocation is optional. Existing selection is
-                          retained; availability has not been checked.
+                          This step is optional. Your choice is kept; the amount
+                          owed has not been checked.
                           <Button
                             type="button"
                             variant="outline"
@@ -887,7 +884,7 @@ export function MoneyForm(props: MoneyFormProps) {
                               void openDocs.refetch()
                             }}
                           >
-                            Retry outstanding documents
+                            Try again
                           </Button>
                         </AlertDescription>
                       </Alert>
@@ -896,14 +893,14 @@ export function MoneyForm(props: MoneyFormProps) {
                         role="status"
                         className="text-sm text-muted-foreground"
                       >
-                        No outstanding documents. Allocation is optional.
+                        Nothing is owed here. Applying the payment is optional.
                       </p>
                     ) : null}
                   </div>
                 </Field>
                 <Field data-invalid={allocationError != null}>
                   <FieldLabel htmlFor={`${fieldId}-aamt`}>
-                    Allocation amount
+                    Amount to apply
                   </FieldLabel>
                   <Input
                     id={`${fieldId}-aamt`}
@@ -934,22 +931,25 @@ export function MoneyForm(props: MoneyFormProps) {
                 ...(historicalOperation || frozenReview
                   ? [
                       {
-                        label: "Transaction date",
+                        label: "Date",
                         value:
                           frozenReview?.transactionDate ??
                           transactionDate.reviewDate,
                       },
                       {
-                        label: "Recorded time",
-                        value: "Actual time when posted",
+                        label: "Saved at",
+                        value: "The time you save it",
                       },
                     ]
                   : []),
-                { label: "Period", value: frozenReview?.period ?? periodLabel },
+                {
+                  label: "Accounting period",
+                  value: frozenReview?.period ?? periodLabel,
+                },
                 ...(frozenReview?.backdateReason
                   ? [
                       {
-                        label: "Earlier date reason",
+                        label: "Reason for earlier date",
                         value: frozenReview.backdateReason,
                       },
                     ]
@@ -960,10 +960,10 @@ export function MoneyForm(props: MoneyFormProps) {
                     frozenReview?.partyName ??
                     parties.data?.find((party) => party.id === partyId)
                       ?.display_name ??
-                    "No party",
+                    "No customer or supplier",
                 },
                 {
-                  label: "Tender",
+                  label: "Payment",
                   value: reviewTender ? (
                     <MoneyText value={reviewTender} />
                   ) : (
@@ -971,27 +971,31 @@ export function MoneyForm(props: MoneyFormProps) {
                   ),
                 },
                 {
-                  label: "Allocation",
+                  label: "Applied to",
                   value: frozenReview?.allocationSummary ?? allocationSummary,
                 },
                 {
-                  label: "Posted record",
-                  value: "Posted receipt governs AR/AP and ledger.",
+                  label: "Saved record",
+                  value: "The saved record updates what is owed.",
                 },
               ]}
               warning={
                 !frozenReview && (!periodId || !partyId) ? (
                   <p className="text-sm text-muted-foreground">
-                    {!periodId ? "Open period required before post. " : null}
-                    {!partyId ? "Party required before post." : null}
+                    {!periodId
+                      ? "Choose an open accounting period before saving. "
+                      : null}
+                    {!partyId
+                      ? "Choose a customer or supplier before saving."
+                      : null}
                   </p>
                 ) : undefined
               }
             />
             <p className="text-sm text-muted-foreground">
               {frozenReview
-                ? `Original payment details are locked. If the outcome is unknown, use ${submitLabel} to retry this exact payment, even if current date or period availability changes.`
-                : "Posting creates the final financial record. Check the details before you confirm."}
+                ? `The payment details are locked. If we couldn’t confirm it was saved, use ${submitLabel} to try the same payment again, even if the date or period has changed.`
+                : "Saving makes this a final record. Check the details before you confirm."}
             </p>
           </StepPanel>
         </StepFlow>

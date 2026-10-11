@@ -379,18 +379,14 @@ describe("SettingsWorkspace", () => {
     const user = userEvent.setup()
     renderSettings()
 
-    await user.click(
-      await screen.findByRole("button", { name: "Capabilities" })
-    )
-    expect(
-      screen.getByRole("heading", { name: "Business capabilities" })
-    ).toBeVisible()
+    await user.click(await screen.findByRole("button", { name: "Features" }))
+    expect(screen.getByRole("heading", { name: "Features" })).toBeVisible()
     expect(
       screen.queryByRole("button", { name: "Edit capabilities" })
     ).toBeNull()
     await user.click(screen.getByRole("radio", { name: /general retail/i }))
     expect(screen.getByText("Unsaved changes.")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Save capabilities" }))
+    await user.click(screen.getByRole("button", { name: "Save features" }))
 
     await waitFor(() =>
       expect(patches).toContainEqual({
@@ -412,15 +408,13 @@ describe("SettingsWorkspace", () => {
     const user = userEvent.setup()
     renderSettings()
 
-    await user.click(
-      await screen.findByRole("button", { name: "Capabilities" })
-    )
+    await user.click(await screen.findByRole("button", { name: "Features" }))
     await user.click(screen.getByRole("radio", { name: /general retail/i }))
     expect(
       screen.getByRole("checkbox", { name: /trade-ins/i })
     ).not.toBeChecked()
     expect(
-      screen.getByRole("checkbox", { name: /warranty tracking/i })
+      screen.getByRole("checkbox", { name: /warranties/i })
     ).not.toBeChecked()
   })
 
@@ -491,7 +485,7 @@ describe("SettingsWorkspace", () => {
       await screen.findByText("Settings data is unavailable")
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/Required shop policy fields are missing/i)
+      screen.getByText(/Some shop settings did not load/i)
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
   })
@@ -525,11 +519,11 @@ describe("SettingsWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Reset filters" }))
     expect(screen.getByText("4 of 4 staff shown")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "System" }))
+    await user.click(screen.getByRole("button", { name: "About & checks" }))
     expect(
-      await screen.findByRole("heading", { name: "System information" })
+      await screen.findByRole("heading", { name: "About & checks" })
     ).toBeVisible()
-    expect(screen.getByText("Tax treatment")).toBeInTheDocument()
+    expect(screen.getByText("Tax")).toBeInTheDocument()
     expect(screen.queryByText("4 of 4 staff shown")).not.toBeInTheDocument()
   })
 
@@ -544,14 +538,16 @@ describe("SettingsWorkspace", () => {
     })
     const user = userEvent.setup()
     renderSettings()
-    await screen.findByText("Business admin required")
+    await screen.findByText("Shop admin required")
     await user.click(screen.getByRole("button", { name: "Team" }))
-    await screen.findByText("No members were returned.")
-    expect(screen.getByRole("button", { name: "Invite member" })).toBeEnabled()
+    await screen.findByText("No staff were returned.")
+    expect(
+      screen.getByRole("button", { name: "Invite staff member" })
+    ).toBeEnabled()
     expect(urls.some((url) => url.endsWith("/api/business/team"))).toBe(true)
     expect(urls.some((url) => url.endsWith("/api/users"))).toBe(false)
     expect(
-      screen.queryByRole("button", { name: "Add user" })
+      screen.queryByRole("button", { name: "Add staff member" })
     ).not.toBeInTheDocument()
   })
 
@@ -651,7 +647,7 @@ describe("SettingsWorkspace", () => {
 
     await user.click(await screen.findByRole("button", { name: "Locations" }))
     await user.click(
-      await screen.findByRole("button", { name: "Make current" })
+      await screen.findByRole("button", { name: "Make main location" })
     )
 
     await waitFor(() =>
@@ -720,10 +716,10 @@ describe("SettingsWorkspace", () => {
     const days = screen.getByLabelText("Default duration in days")
     await user.clear(days)
     await user.type(days, "060")
-    await user.click(screen.getByRole("button", { name: "Save policy" }))
+    await user.click(screen.getByRole("button", { name: "Save terms" }))
 
     expect(
-      await screen.findByText(/Warranty policy saved. New warranty snapshots/)
+      await screen.findByText(/Warranty terms saved. New sales will use/)
     ).toBeInTheDocument()
     // The draft adopts the canonical numeric value ("60", not "060").
     expect(screen.getByLabelText("Default duration in days")).toHaveValue("60")
@@ -780,13 +776,13 @@ describe("SettingsWorkspace", () => {
 
     await user.clear(days)
     await user.type(days, "60")
-    await user.click(screen.getByRole("button", { name: "Save policy" }))
+    await user.click(screen.getByRole("button", { name: "Save terms" }))
 
     await waitFor(() =>
       expect(patches).toContainEqual({ warranty_duration_days: 60 })
     )
     expect(
-      await screen.findByText(/Warranty policy saved. New warranty snapshots/)
+      await screen.findByText(/Warranty terms saved. New sales will use/)
     ).toBeInTheDocument()
   })
 
@@ -797,10 +793,12 @@ describe("SettingsWorkspace", () => {
 
     await user.click(await screen.findByRole("button", { name: "Warranty" }))
     const link = await screen.findByRole("link", {
-      name: "Manage warranty policies",
+      name: "Manage warranty terms",
     })
     expect(link).toHaveAttribute("href", "/warranties?tab=policies")
-    expect(screen.getByText(/holds the shop default terms/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Default warranty terms for new sales/)
+    ).toBeInTheDocument()
   })
 
   it("creates staff through review without echoing the password", async () => {
@@ -816,7 +814,7 @@ describe("SettingsWorkspace", () => {
 
     await user.click(await screen.findByRole("button", { name: "Team" }))
     await screen.findByText("sara")
-    await user.click(screen.getByRole("button", { name: "Add user" }))
+    await user.click(screen.getByRole("button", { name: "Add staff member" }))
     await user.type(screen.getByLabelText("Username"), "mohamed")
     const password = screen.getByLabelText("Password")
     fireEvent.change(password, { target: { value: "safe-password\u0001" } })
@@ -836,7 +834,7 @@ describe("SettingsWorkspace", () => {
     )
     expect(
       screen.getByText(
-        "Can manage invoice and quote settings, locations and warranty policies."
+        "Can manage invoice and quote settings, locations and warranty terms."
       )
     ).toBeInTheDocument()
     expect(
@@ -865,19 +863,19 @@ describe("SettingsWorkspace", () => {
       })
     )
     expect(
-      await screen.findByRole("heading", { name: "Staff user created" })
+      await screen.findByRole("heading", { name: "Staff member added" })
     ).toBeInTheDocument()
     expect(screen.queryByText("safe-password-2026")).toBeNull()
 
     await user.click(screen.getByRole("button", { name: "Done" }))
     await waitFor(() =>
       expect(
-        screen.queryByRole("heading", { name: "Staff user created" })
+        screen.queryByRole("heading", { name: "Staff member added" })
       ).toBeNull()
     )
-    await user.click(screen.getByRole("button", { name: "Add user" }))
+    await user.click(screen.getByRole("button", { name: "Add staff member" }))
     expect(
-      await screen.findByRole("heading", { name: "Create staff user" })
+      await screen.findByRole("heading", { name: "Add staff member" })
     ).toBeInTheDocument()
     expect(screen.getByLabelText("Username")).toHaveValue("")
     expect(screen.getByLabelText("Password")).toHaveValue("")
@@ -899,7 +897,7 @@ describe("SettingsWorkspace", () => {
     expect(screen.getByText("Cannot change shop settings.")).toBeInTheDocument()
     expect(
       screen.queryByText(
-        "Can manage invoice and quote settings, locations and warranty policies."
+        "Can manage invoice and quote settings, locations and warranty terms."
       )
     ).toBeNull()
     await user.click(screen.getByRole("button", { name: "Create user" }))
@@ -918,7 +916,7 @@ describe("SettingsWorkspace", () => {
       ])
     )
     expect(
-      await screen.findByRole("heading", { name: "Staff user created" })
+      await screen.findByRole("heading", { name: "Staff member added" })
     ).toBeInTheDocument()
   })
 
@@ -967,7 +965,7 @@ describe("SettingsWorkspace", () => {
       await screen.findByRole("menuitem", { name: "Disable account" })
     )
     expect(
-      screen.getByText(/prevents sign-in and revokes existing sessions/i)
+      screen.getByText(/stops sign-in and logs them out now/i)
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Disable account" }))
     await waitFor(() => expect(patches).toContainEqual({ is_active: false }))
@@ -995,16 +993,16 @@ describe("SettingsWorkspace", () => {
         within(rail).queryByRole("button", { name: "Warranty" })
       ).toBeNull()
       expect(
-        within(rail).queryByRole("button", { name: "Capabilities" })
+        within(rail).queryByRole("button", { name: "Features" })
       ).toBeNull()
       expect(
-        within(rail).queryByRole("button", { name: "Readiness" })
+        within(rail).queryByRole("button", { name: "Setup checklist" })
       ).toBeNull()
       expect(
         within(rail).getByRole("button", { name: "Printer and scanner" })
       ).toBeInTheDocument()
       expect(
-        within(rail).getByRole("button", { name: "System" })
+        within(rail).getByRole("button", { name: "About & checks" })
       ).toBeInTheDocument()
       expect(screen.getByLabelText("Section")).toHaveValue("appearance")
       expect(
@@ -1021,13 +1019,15 @@ describe("SettingsWorkspace", () => {
     const user = userEvent.setup()
     renderSettings()
 
-    await user.click(await screen.findByRole("button", { name: "Readiness" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Setup checklist" })
+    )
     expect(
-      await screen.findByRole("heading", { name: "Readiness" })
+      await screen.findByRole("heading", { name: "Setup checklist" })
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        /5 of 9 required facts observed for the electronics profile; 1 manual review step\(s\) remain/i
+        /5 of 9 required steps are done for a electronics shop; 1 still need your check/i
       )
     ).toBeInTheDocument()
     expect(
@@ -1063,14 +1063,14 @@ describe("Settings simplified rail and guards", () => {
       expect(buttons.map((button) => button.textContent)).toEqual([
         "Appearance",
         "Printer and scanner",
-        "Readiness",
+        "Setup checklist",
         "Shop",
         "Locations",
         "Invoices & quotes",
         "Warranty",
         "Team",
-        "Capabilities",
-        "System",
+        "Features",
+        "About & checks",
       ])
     })
 
@@ -1107,22 +1107,22 @@ describe("Settings simplified rail and guards", () => {
         "Locations",
         "Invoices & quotes",
         "Warranty",
-        "System",
+        "About & checks",
       ])
     })
     await user.click(within(rail).getByRole("button", { name: "Warranty" }))
     expect(
-      await screen.findByRole("heading", { name: "Warranty policy" })
+      await screen.findByRole("heading", { name: "Warranty terms" })
     ).toBeVisible()
     expect(screen.getByLabelText("Default duration in days")).toBeDisabled()
-    expect(screen.getByLabelText("Warranty terms")).toBeDisabled()
-    expect(screen.queryByRole("button", { name: "Save policy" })).toBeNull()
+    expect(screen.getByLabelText("Default terms")).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Save terms" })).toBeNull()
     expect(
-      screen.getByRole("link", { name: "Manage warranty policies" })
+      screen.getByRole("link", { name: "Manage warranty terms" })
     ).toHaveAttribute("href", "/warranties?tab=policies")
     expect(
       screen.getByText(
-        "Only the owner can change these shop defaults. You can manage warranty policies."
+        "Only the owner can change these shop defaults. You can manage warranty terms."
       )
     ).toBeInTheDocument()
     await user.click(within(rail).getByRole("button", { name: "Locations" }))
@@ -1188,7 +1188,7 @@ describe("Settings simplified rail and guards", () => {
         await screen.findByRole("heading", { name: "Appearance" })
       ).toBeVisible()
       expect(
-        screen.queryByRole("heading", { name: "Warranty policy" })
+        screen.queryByRole("heading", { name: "Warranty terms" })
       ).toBeNull()
       const selector = screen.getByLabelText("Section")
       expect(selector).toHaveValue("appearance")
@@ -1255,7 +1255,7 @@ describe("Settings simplified rail and guards", () => {
     })
     await waitFor(() => {
       const buttons = within(rail).getAllByRole("button")
-      expect(buttons[buttons.length - 1]).toHaveTextContent("Readiness")
+      expect(buttons[buttons.length - 1]).toHaveTextContent("Setup checklist")
     })
   })
 
@@ -1304,7 +1304,7 @@ describe("Settings simplified rail and guards", () => {
 
     const name = await screen.findByLabelText("Shop name")
     await user.type(name, " (Doha)")
-    await user.click(screen.getByRole("button", { name: "Capabilities" }))
+    await user.click(screen.getByRole("button", { name: "Features" }))
 
     const dialog = await screen.findByRole("alertdialog", {
       name: "Discard unsaved changes?",
@@ -1321,7 +1321,7 @@ describe("Settings simplified rail and guards", () => {
       screen.getByRole("button", { name: "Save shop name" })
     ).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Capabilities" }))
+    await user.click(screen.getByRole("button", { name: "Features" }))
     await user.click(
       within(
         await screen.findByRole("alertdialog", {
@@ -1330,7 +1330,7 @@ describe("Settings simplified rail and guards", () => {
       ).getByRole("button", { name: "Discard changes" })
     )
     expect(
-      await screen.findByRole("heading", { name: "Business capabilities" })
+      await screen.findByRole("heading", { name: "Features" })
     ).toBeVisible()
     expect(screen.getByLabelText("Section")).toHaveValue("capabilities")
   })
@@ -1372,7 +1372,7 @@ describe("Settings simplified rail and guards", () => {
     )
     expect(await screen.findByAltText("New logo preview")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Capabilities" }))
+    await user.click(screen.getByRole("button", { name: "Features" }))
     const dialog = await screen.findByRole("alertdialog", {
       name: "Discard unsaved changes?",
     })
@@ -1383,7 +1383,7 @@ describe("Settings simplified rail and guards", () => {
       within(dialog).getByRole("button", { name: "Discard changes" })
     )
     expect(
-      await screen.findByRole("heading", { name: "Business capabilities" })
+      await screen.findByRole("heading", { name: "Features" })
     ).toBeVisible()
     vi.restoreAllMocks()
   })
@@ -1700,9 +1700,9 @@ describe("Settings managed Team task ownership", () => {
       ).getByRole("button", { name: "Discard changes" })
     )
     expect(
-      await screen.findByRole("heading", { name: "System information" })
+      await screen.findByRole("heading", { name: "About & checks" })
     ).toBeVisible()
-    expect(screen.getByLabelText("Section")).toHaveTextContent("System")
+    expect(screen.getByLabelText("Section")).toHaveTextContent("About & checks")
     expect(
       screen.queryByRole("form", {
         name: "Change access for member@example.test",
@@ -1737,7 +1737,7 @@ describe("Settings managed Team task ownership", () => {
         await act(async () =>
           state.gates[0].reject(new TypeError("lost after dispatch"))
         )
-        await screen.findByText(/Retry uses the same request/)
+        await screen.findByText(/Trying again sends the same change once/)
       }
       await act(async () => {
         void router.navigate({ to: "/" })
@@ -1782,7 +1782,7 @@ describe("Settings managed Team task ownership", () => {
           screen.getByLabelText("Your current password"),
           "new-step-up"
         )
-        await user.click(screen.getByRole("button", { name: "Retry change" }))
+        await user.click(screen.getByRole("button", { name: "Try again" }))
         expect(state.writes[1]).toEqual({
           ...state.writes[0],
           body: { ...state.writes[0].body, current_password: "new-step-up" },
@@ -1810,7 +1810,7 @@ describe("Settings managed Team task ownership", () => {
         )
       expect(
         await screen.findByText(
-          "Access change saved. Affected sessions are revoked."
+          "Access updated. That person is logged out everywhere."
         )
       ).toBeVisible()
       expect(screen.getByLabelText("Section")).toHaveTextContent("Team")
@@ -1841,7 +1841,7 @@ describe("Settings managed Team task ownership", () => {
           state.gates[0].reject(new TypeError("lost after dispatch"))
         )
         expect(
-          await screen.findByText(/Retry uses the same request/)
+          await screen.findByText(/Trying again sends the same change once/)
         ).toBeVisible()
       }
       expect(
@@ -1874,7 +1874,7 @@ describe("Settings managed Team task ownership", () => {
           screen.getByLabelText("Your current password"),
           "new-step-up"
         )
-        await user.click(screen.getByRole("button", { name: "Retry change" }))
+        await user.click(screen.getByRole("button", { name: "Try again" }))
         expect(state.writes[1]).toEqual({
           ...state.writes[0],
           body: { ...state.writes[0].body, current_password: "new-step-up" },
@@ -1902,7 +1902,7 @@ describe("Settings managed Team task ownership", () => {
         )
       expect(
         await screen.findByText(
-          "Access change saved. Affected sessions are revoked."
+          "Access updated. That person is logged out everywhere."
         )
       ).toBeVisible()
       expect(
@@ -1973,7 +1973,7 @@ describe("Settings managed Team task ownership", () => {
       )
       expect(
         await screen.findByText(
-          "Access change saved. Affected sessions are revoked."
+          "Access updated. That person is logged out everywhere."
         )
       ).toBeVisible()
       expect(
@@ -2105,12 +2105,12 @@ describe("Settings managed Team task ownership", () => {
         await act(async () =>
           state.gates[0].reject(new TypeError("lost A response"))
         )
-        await screen.findByText(/Retry uses the same request/)
+        await screen.findByText(/Trying again sends the same change once/)
         await user.type(
           screen.getByLabelText("Your current password"),
           "retry-a-step-up"
         )
-        await user.click(screen.getByRole("button", { name: "Retry change" }))
+        await user.click(screen.getByRole("button", { name: "Try again" }))
         await waitFor(() => expect(state.writes).toHaveLength(2))
       }
       const lateIndex = state.writes.length - 1
@@ -2119,7 +2119,7 @@ describe("Settings managed Team task ownership", () => {
       const clientB = generationClient()
       expect(clientB).not.toBe(clientA)
       expect(
-        screen.queryByText(/Retry uses the same request/)
+        screen.queryByText(/Trying again sends the same change once/)
       ).not.toBeInTheDocument()
       await editManagedMember(user, "business-b-step-up")
       expect(screen.getByLabelText("Your current password")).toHaveValue(
@@ -2160,7 +2160,7 @@ describe("Settings managed Team task ownership", () => {
       )
       expect(
         screen.queryByText(
-          "Access change saved. Affected sessions are revoked."
+          "Access updated. That person is logged out everywhere."
         )
       ).not.toBeInTheDocument()
       expect(screen.queryByText("Retired A rejection")).not.toBeInTheDocument()
@@ -2194,7 +2194,7 @@ describe("Settings managed Team task ownership", () => {
       )
       expect(
         await screen.findByText(
-          "Access change saved. Affected sessions are revoked."
+          "Access updated. That person is logged out everywhere."
         )
       ).toBeVisible()
       expect(
@@ -2307,7 +2307,7 @@ describe("Settings Team same-business authority retirement", () => {
       await screen.findByRole("heading", { name: "Appearance" })
     ).toBeVisible()
     expect(
-      screen.queryByText("Only a business admin can view and manage this team.")
+      screen.queryByText("Only a shop admin can view and manage this team.")
     ).not.toBeInTheDocument()
     expect(activeClient).not.toBe(clientA)
     expect(clientA.getQueryCache().getAll()).toHaveLength(0)

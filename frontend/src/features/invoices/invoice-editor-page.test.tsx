@@ -749,18 +749,18 @@ describe("InvoiceEditorPage", () => {
     expect(
       within(sheet).getByRole("button", { name: "Continue" })
     ).toBeDisabled()
-    await user.click(within(sheet).getByRole("combobox", { name: "Period" }))
+    await user.click(
+      within(sheet).getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /October/ }))
-    expect(within(sheet).getByLabelText("Transaction date")).toBeInTheDocument()
+    expect(within(sheet).getByLabelText("Date")).toBeInTheDocument()
     await user.type(within(sheet).getByLabelText("On account QAR"), "24.00")
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     expect(within(sheet).getByText("PO-77")).toBeInTheDocument()
     expect(within(sheet).getByText("Gate 2")).toBeInTheDocument()
-    expect(
-      within(sheet).getByText("Today in Qatar when posted")
-    ).toBeInTheDocument()
+    expect(within(sheet).getByText("Today (Qatar time)")).toBeInTheDocument()
     const check = within(sheet).getByRole("region", {
-      name: "Check before posting",
+      name: "Check before saving",
     })
     expect(check).not.toHaveTextContent(/server/i)
     expect(within(check).queryByText("Recorded time")).toBeNull()
@@ -799,15 +799,15 @@ describe("InvoiceEditorPage", () => {
     const sheet = await screen.findByRole("dialog", { name: "Review invoice" })
     await waitFor(() =>
       expect(
-        within(sheet).getByRole("combobox", { name: "Period" })
+        within(sheet).getByRole("combobox", { name: "Accounting period" })
       ).toHaveTextContent("October")
     )
     await user.type(within(sheet).getByLabelText("On account QAR"), "24.00")
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     let review = within(sheet).getByRole("region", {
-      name: "Check before posting",
+      name: "Check before saving",
     })
-    expect(within(review).getByText("Period")).toBeInTheDocument()
+    expect(within(review).getByText("Accounting period")).toBeInTheDocument()
     expect(within(review).getByText("October")).toBeInTheDocument()
     openPeriods = [
       { ...october, id: "replacement", name: "Replacement October" },
@@ -815,12 +815,12 @@ describe("InvoiceEditorPage", () => {
     await act(async () => {
       await queryClient.refetchQueries({ queryKey: keys.openPeriods })
     })
-    await within(sheet).findByRole("combobox", { name: "Period" })
+    await within(sheet).findByRole("combobox", { name: "Accounting period" })
     expect(
       within(sheet).getByText(/Selected accounting period: October\./)
     ).toBeInTheDocument()
     expect(
-      within(sheet).getByRole("combobox", { name: "Period" })
+      within(sheet).getByRole("combobox", { name: "Accounting period" })
     ).toHaveTextContent("Open period")
     expect(
       within(sheet).getByRole("button", { name: "Continue" })
@@ -836,7 +836,7 @@ describe("InvoiceEditorPage", () => {
       ).toBeEnabled()
     )
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    review = within(sheet).getByRole("region", { name: "Check before posting" })
+    review = within(sheet).getByRole("region", { name: "Check before saving" })
     expect(within(review).getByText("October")).toBeInTheDocument()
     await user.click(within(sheet).getByRole("button", { name: "Back" }))
     openPeriods = [
@@ -847,7 +847,7 @@ describe("InvoiceEditorPage", () => {
       await queryClient.refetchQueries({ queryKey: keys.openPeriods })
     })
     expect(
-      within(sheet).getByRole("combobox", { name: "Period" })
+      within(sheet).getByRole("combobox", { name: "Accounting period" })
     ).toHaveTextContent("October")
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     await user.click(
@@ -1478,7 +1478,9 @@ async function openReviewOnAccount(
   await waitFor(() => expect(review).toBeEnabled())
   await user.click(review)
   const sheet = await screen.findByRole("dialog", { name: "Review invoice" })
-  await user.click(within(sheet).getByRole("combobox", { name: "Period" }))
+  await user.click(
+    within(sheet).getByRole("combobox", { name: "Accounting period" })
+  )
   await user.click(await screen.findByRole("option", { name: /October/ }))
   await user.type(within(sheet).getByLabelText("On account QAR"), amount)
   return sheet
@@ -1671,7 +1673,7 @@ describe("InvoiceEditorPage payment terms (0081)", () => {
       )
     ).toBeInTheDocument()
     // Days-based terms follow the transaction date chosen here.
-    const date = within(sheet).getByLabelText("Transaction date")
+    const date = within(sheet).getByLabelText("Date")
     fireEvent.change(date, { target: { value: "2026-10-05" } })
     expect(
       within(sheet).getByText(
@@ -1709,7 +1711,7 @@ describe("InvoiceEditorPage payment terms (0081)", () => {
     expect(
       within(sheet).getByRole("button", { name: "Continue" })
     ).toBeEnabled()
-    fireEvent.change(within(sheet).getByLabelText("Transaction date"), {
+    fireEvent.change(within(sheet).getByLabelText("Date"), {
       target: { value: "2026-10-07" },
     })
     expect(

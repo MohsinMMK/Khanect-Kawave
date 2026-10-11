@@ -574,7 +574,7 @@ describe("PurchasesWorkspace", () => {
       await user.type(screen.getByLabelText("On account QAR"), "10")
       await user.click(screen.getByRole("button", { name: "Continue" }))
       expect(
-        screen.getByRole("region", { name: "Check before posting" })
+        screen.getByRole("region", { name: "Check before saving" })
       ).toHaveTextContent("January")
       queryClient.setQueryData(keys.periods, [
         {
@@ -1519,7 +1519,7 @@ describe("PurchasesWorkspace", () => {
       target: { value: "2026-03-01" },
     })
     expect(
-      await screen.findByText("The transaction date cannot be in the future.")
+      await screen.findByText("The date cannot be in the future.")
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     fireEvent.change(screen.getByLabelText(/^(Transaction date|Date)$/), {
@@ -1800,7 +1800,7 @@ describe("PurchasesWorkspace", () => {
       await user.type(screen.getByLabelText("Cash QAR"), "100")
       await user.click(screen.getByRole("button", { name: "Continue" }))
       expect(
-        screen.getByRole("region", { name: "Check before posting" })
+        screen.getByRole("region", { name: "Check before saving" })
       ).toHaveTextContent("January")
       await user.click(
         screen.getByRole("button", { name: "Save return to supplier" })
@@ -1828,7 +1828,7 @@ describe("PurchasesWorkspace", () => {
         await screen.findByText(/Return rejected/)
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
         expect(
-          screen.getByRole("region", { name: "Check before posting" })
+          screen.getByRole("region", { name: "Check before saving" })
         ).toHaveTextContent("January")
         await user.click(screen.getByRole("button", { name: "Try again" }))
         await screen.findByText("Document page")
@@ -1981,7 +1981,7 @@ describe("PurchasesWorkspace", () => {
     expect(print).toHaveBeenCalledOnce()
     const printableReceipt = document.querySelector(".purchase-print-receipt")
     expect(printableReceipt).toHaveTextContent("Line total")
-    expect(printableReceipt).toHaveTextContent("Recorded tender")
+    expect(printableReceipt).toHaveTextContent("Payment received")
     expect(printableReceipt).toHaveTextContent("Original on-account amount")
     expect(printableReceipt).toHaveTextContent("351234567890123")
     expect(printableReceipt).toHaveTextContent("351234567890124")

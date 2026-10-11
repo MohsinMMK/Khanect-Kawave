@@ -188,17 +188,17 @@ export function SetupChecklist() {
           ) : (
             <ItemGroup>
               <SetupRow
-                title="Create the first sellable item"
+                title="Add your first product"
                 done={isObserved(catalog)}
                 href={catalog?.action_href ?? CATALOG_HREF}
               />
               <SetupRow
-                title="Open an accounting period"
+                title="Open an accounting period (needed before sales)"
                 done={isObserved(period)}
                 href={period?.action_href ?? PERIOD_HREF}
               />
               <SetupRow
-                title="Record opening stock or a purchase"
+                title="Add your starting stock or record a purchase"
                 done={stock.done}
                 href={stock.href}
               />

@@ -197,7 +197,7 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
             <AlertDialogTitle>Start a replacement sale?</AlertDialogTitle>
             <AlertDialogDescription>
               Discard the current sale draft and start a separate replacement
-              sale. Nothing has been posted.
+              sale. Nothing has been sold yet.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

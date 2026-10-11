@@ -102,6 +102,7 @@ import {
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import {
   readKeyboardWedgeConfig,
   shouldSubmitKeyboardWedge,
@@ -362,14 +363,14 @@ export function SellWorkspace({
       line.kind === "accessory" ? [line.variant_id] : []
     ),
     unsupportedReason: initialReplacementFor
-      ? "Replacement sales support today’s transaction date only."
+      ? "Replacement sales can only use today’s date."
       : lines.some((line) => line.kind === "device") || warrantyId
-        ? "Warranty-creating device sales support today’s transaction date only."
+        ? "Device sales with a warranty can only use today’s date."
         : buildSettlements(settlement, true).some(
               (entry) =>
                 entry.method === "cash" || entry.method === "card_terminal"
             )
-          ? "Historical sales require bank transfer or on-account settlement."
+          ? "Past-dated sales must be paid by bank transfer or put on account."
           : null,
   })
 
@@ -999,7 +1000,7 @@ export function SellWorkspace({
     salePosting.submit(() => {
       if (!canPost) {
         toast.error(
-          "Choose a period, add items, match the payment to the total, and choose a customer for an on-account sale"
+          "Choose an accounting period, add items, make the payment match the total, and pick a customer for an on-account sale"
         )
         return null
       }
@@ -1015,7 +1016,7 @@ export function SellWorkspace({
         toast.error(
           error instanceof Error
             ? error.message
-            : "Could not prepare transaction date"
+            : "Could not prepare the sale date"
         )
         return null
       }
@@ -1274,9 +1275,9 @@ export function SellWorkspace({
       : canPost
         ? null
         : !periodId
-          ? "Choose an open accounting period to continue."
+          ? "Choose an open period to continue."
           : !transactionDate.canPost
-            ? "Check the transaction date before continuing."
+            ? "Check the date before continuing."
             : postingSettlement.cash.trim() && cash.isFetching
               ? "Refreshing open tills before review…"
               : cashTillSelectionMissing
@@ -1445,7 +1446,7 @@ export function SellWorkspace({
       <FormSheet
         open={open}
         onOpenChange={changeOpen}
-        title="Sale posted"
+        title="Sale complete"
         description={postedSale.doc_number}
         presentation="sale"
         size="xl"
@@ -1480,10 +1481,10 @@ export function SellWorkspace({
             </p>
           ) : null}
           <Alert>
-            <AlertTitle>{postedSale.doc_number} is posted</AlertTitle>
+            <AlertTitle>{postedSale.doc_number} is saved</AlertTitle>
             <AlertDescription>
-              The sale, stock and payment entries were saved together. You can
-              view or print the receipt, or start another sale.
+              The sale, stock and payment were saved together. You can view or
+              print the receipt, or start a new sale.
             </AlertDescription>
           </Alert>
           <Button
@@ -1504,7 +1505,7 @@ export function SellWorkspace({
       </FormSheet>
     )
   if (loading && !attemptedReview)
-    return statusPanel(<LoadingBlock label="Loading sell workspace" />)
+    return statusPanel(<LoadingBlock label="Loading new sale" />)
   const loadError =
     periods.error ||
     parties.error ||
@@ -1516,7 +1517,7 @@ export function SellWorkspace({
     return statusPanel(
       <ErrorAlert
         error={loadError}
-        title="Sell status unavailable"
+        title="Sale details unavailable"
         recovery="Sale details could not load. Try again; your draft is kept."
         onRetry={() =>
           void Promise.all([
@@ -1703,7 +1704,7 @@ export function SellWorkspace({
         onClick={() => void holdSale()}
       >
         {held.pending ? <Spinner data-icon="inline-start" /> : null}
-        {held.uncertain ? "Retry hold" : "Hold"}
+        {held.uncertain ? "Try again" : "Hold sale"}
       </Button>
     ) : null
   const checkoutFooter =
@@ -1811,12 +1812,12 @@ export function SellWorkspace({
           {salePosting.isPending ? (
             <>
               <Spinner data-icon="inline-start" />
-              Posting…
+              Completing…
             </>
           ) : uncertain ? (
-            "Retry this sale"
+            "Try again"
           ) : (
-            "Post sale"
+            "Complete sale"
           )}
         </Button>
       </div>
@@ -1889,8 +1890,8 @@ export function SellWorkspace({
         ) : null}
       </Field>
       <p className="text-xs text-muted-foreground">
-        Keyboard-wedge scanning uses the suffix configured in Settings → Printer
-        and scanner.
+        A scanner that types the code for you ends with the key chosen in
+        Settings → Printer and scanner.
       </p>
     </>
   )
@@ -1915,8 +1916,8 @@ export function SellWorkspace({
         <AlertDialogHeader>
           <AlertDialogTitle>Replace the current sale?</AlertDialogTitle>
           <AlertDialogDescription>
-            The current local items and payment details will be replaced by the
-            saved held sale. Nothing will be posted.
+            The items and payment on screen will be replaced by the held sale.
+            Nothing is sold yet.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -2051,19 +2052,19 @@ export function SellWorkspace({
                 {heldPostingConflict || heldCartConflict(held.error)
                   ? "This held sale changed or is no longer open."
                   : held.uncertain
-                    ? "Hold outcome unknown"
+                    ? "We couldn't confirm this sale was held"
                     : "Held sale needs attention"}
               </AlertTitle>
               <AlertDescription>
                 {held.uncertain
-                  ? "Your cart stays here. Retry hold to confirm the same saved sale."
+                  ? UNCERTAIN_OUTCOME_MESSAGE
                   : held.reloadRequired
-                    ? "Your local changes are still here. Reload the saved sale before reviewing payment."
+                    ? "Your changes are still here. Reload the held sale before checking payment."
                     : resumeError instanceof Error
                       ? resumeError.message
                       : held.error instanceof Error
                         ? held.error.message
-                        : "Reload the saved sale before continuing."}
+                        : "Reload the held sale before continuing."}
               </AlertDescription>
               {held.active && (held.reloadRequired || heldPostingConflict) ? (
                 <Button
@@ -2159,7 +2160,7 @@ export function SellWorkspace({
                         <InputGroup>
                           <InputGroupInput
                             id="imei-lookup"
-                            placeholder="Scan or type identifier"
+                            placeholder="Scan or type IMEI or serial number"
                             value={lookup}
                             onChange={(event) => {
                               setLookup(event.target.value)
@@ -2317,8 +2318,7 @@ export function SellWorkspace({
                             <DrawerHeader>
                               <DrawerTitle>Scan accessory barcode</DrawerTitle>
                               <DrawerDescription>
-                                Scan a saved quantity-item barcode or type it
-                                here.
+                                Scan an accessory barcode or type it here.
                               </DrawerDescription>
                             </DrawerHeader>
                             <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4">
@@ -2338,8 +2338,7 @@ export function SellWorkspace({
                             <DialogHeader>
                               <DialogTitle>Scan accessory barcode</DialogTitle>
                               <DialogDescription>
-                                Scan a saved quantity-item barcode or type it
-                                here.
+                                Scan an accessory barcode or type it here.
                               </DialogDescription>
                             </DialogHeader>
                             {accessoryBarcodeFields}
@@ -2352,7 +2351,7 @@ export function SellWorkspace({
                       {accessoryId && selectedAccessoryPacks.length > 0 ? (
                         <Field>
                           <FieldLabel htmlFor="sell-accessory-unit">
-                            Transaction unit
+                            Unit
                           </FieldLabel>
                           <AppSelect
                             id="sell-accessory-unit"
@@ -2360,8 +2359,8 @@ export function SellWorkspace({
                             onChange={selectAccessoryUnit}
                             placeholder={
                               selectedAccessoryProfile?.base_unit_symbol
-                                ? `Stock unit (${selectedAccessoryProfile.base_unit_symbol})`
-                                : "Stock unit"
+                                ? `Single unit (${selectedAccessoryProfile.base_unit_symbol})`
+                                : "Single unit"
                             }
                             disabled={accessoryAddPending}
 
@@ -2370,8 +2369,8 @@ export function SellWorkspace({
                                 value: "",
                                 label:
                                   selectedAccessoryProfile?.base_unit_symbol
-                                    ? `Stock unit (${selectedAccessoryProfile.base_unit_symbol})`
-                                    : "Stock unit",
+                                    ? `Single unit (${selectedAccessoryProfile.base_unit_symbol})`
+                                    : "Single unit",
                               },
                               ...selectedAccessoryPacks.map((pack) => ({
                                 value: pack.id,
@@ -2388,8 +2387,8 @@ export function SellWorkspace({
                                 {selectedAccessoryProfile?.base_unit_symbol ??
                                   "stock"}
                               </bdi>
-                              . Exact stock quantity is checked before adding
-                              line.
+                              . The stock quantity is checked before the item is
+                              added.
                               {accessoryConversion ? (
                                 <span className="block pt-1">
                                   {
@@ -2735,8 +2734,8 @@ export function SellWorkspace({
                     Payment
                   </h2>
                   <p className="text-sm text-muted-foreground">
-                    Payments must match the total after discounts. Card payments
-                    record a terminal reference; never enter a card number.
+                    Payments must add up to the total. For card payments enter
+                    the terminal reference, never the card number.
                   </p>
                 </header>
                 <div className="flex items-center justify-between gap-4 border-b pb-3 text-base font-medium">
@@ -2757,7 +2756,9 @@ export function SellWorkspace({
                 />
                 <FieldGroup density="form-compact">
                   <Field>
-                    <FieldLabel htmlFor="sell-period">Period</FieldLabel>
+                    <FieldLabel htmlFor="sell-period">
+                      Accounting period
+                    </FieldLabel>
                     <AppSelect
                       id="sell-period"
                       value={reviewedPeriodUnavailable ? "" : periodId}
@@ -2771,8 +2772,8 @@ export function SellWorkspace({
                     />
                     {reviewedPeriodUnavailable ? (
                       <FieldDescription>
-                        Selected period: {reviewPeriodLabel}. It is unavailable;
-                        choose another period to continue.
+                        Chosen accounting period: {reviewPeriodLabel}. It is
+                        unavailable; choose another period to continue.
                       </FieldDescription>
                     ) : null}
                   </Field>
@@ -2839,13 +2840,13 @@ export function SellWorkspace({
                   </div>
                   <Field>
                     <FieldLabel htmlFor="sell-warranty">
-                      Warranty policy
+                      Warranty terms
                     </FieldLabel>
                     <AppSelect
                       id="sell-warranty"
                       value={warrantyId}
                       onChange={setWarrantyId}
-                      placeholder="Shop default terms"
+                      placeholder="Default warranty terms"
                       options={(warranties.data ?? []).map((policy) => ({
                         value: policy.id,
                         label: policy.name,
@@ -2909,8 +2910,8 @@ export function SellWorkspace({
                         autoComplete="off"
                       />
                       <FieldDescription>
-                        Leave blank normally. Required only when owner
-                        authorizes an over-limit on-account sale.
+                        Leave blank normally. Needed only when the owner allows
+                        an on-account sale above the customer’s limit.
                       </FieldDescription>
                     </Field>
                   ) : null}
@@ -2978,11 +2979,13 @@ export function SellWorkspace({
                 ) : null}
                 {uncertain ? (
                   <Alert variant="warning">
-                    <AlertTitle>Sale outcome unknown</AlertTitle>
+                    <AlertTitle>
+                      We couldn’t confirm the sale was saved
+                    </AlertTitle>
                     <AlertDescription>
                       The sale may already be saved. Keep this review open and
-                      retry this sale to get its receipt; it is never saved
-                      twice. Items and payment stay locked until the result is
+                      try again to get its receipt — it won’t be saved twice.
+                      Items and payment stay locked until the result is
                       confirmed.
                     </AlertDescription>
                   </Alert>
@@ -2991,13 +2994,12 @@ export function SellWorkspace({
                   items={
                     attemptedReview ?? [
                       {
-                        label: "Transaction date",
+                        label: "Date",
                         value: transactionDate.reviewDate,
                       },
                       {
-                        label: "Period",
-                        value:
-                          reviewPeriodLabel ?? "Selected accounting period",
+                        label: "Accounting period",
+                        value: reviewPeriodLabel ?? "Accounting period",
                       },
                       {
                         label: "Customer",
@@ -3034,7 +3036,7 @@ export function SellWorkspace({
                         ),
                       },
                       {
-                        label: "Total after discounts",
+                        label: "Total",
                         value: draftNet ? <MoneyText value={draftNet} /> : "—",
                       },
                       {
@@ -3047,14 +3049,14 @@ export function SellWorkspace({
                       },
                       ...paymentReviewItems,
                       {
-                        label: "Payment match",
+                        label: "Payment matches total",
                         value:
                           draftNet &&
                           tenderTotal &&
                           moneyEqual(draftNet, tenderTotal) ? (
-                            <Badge variant="secondary">Match</Badge>
+                            <Badge variant="secondary">Yes</Badge>
                           ) : (
-                            <Badge variant="outline">Must match</Badge>
+                            <Badge variant="outline">Not yet</Badge>
                           ),
                       },
                     ]
@@ -3063,7 +3065,7 @@ export function SellWorkspace({
                     !attemptedReview && !canPost ? (
                       <p className="text-sm text-muted-foreground">
                         {!periodId
-                          ? "Open period required before completing the sale. "
+                          ? "Choose an open accounting period before completing the sale. "
                           : null}
                         {lines.length === 0
                           ? "Add at least one line before completing the sale. "
@@ -3087,8 +3089,8 @@ export function SellWorkspace({
                   <ErrorAlert error={salePosting.error} />
                 ) : null}
                 <p className="text-xs text-muted-foreground">
-                  If the connection is interrupted, keep this sale open and
-                  retry it; it is never saved twice.
+                  If the connection drops, keep this sale open and try again —
+                  it won’t be saved twice.
                 </p>
               </section>
             ) : null}
@@ -3136,7 +3138,7 @@ export function SellWorkspace({
             <AlertDialogTitle>Discard this sale draft?</AlertDialogTitle>
             <AlertDialogDescription>
               Clear the items, customer and payment details. Nothing has been
-              posted.
+              sold.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

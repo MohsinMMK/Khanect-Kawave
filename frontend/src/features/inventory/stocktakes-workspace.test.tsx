@@ -290,7 +290,9 @@ describe("StocktakesWorkspace", () => {
     await user.click(
       (await screen.findAllByRole("button", { name: "Open" }))[0]
     )
-    await user.click(await screen.findByRole("combobox", { name: "Period" }))
+    await user.click(
+      await screen.findByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Apply count" }))
     await waitFor(() => expect(approvals).toHaveLength(1))
@@ -380,7 +382,9 @@ describe("StocktakesWorkspace", () => {
           edited
         )
       await user.click(screen.getByRole("button", { name: "Selected" }))
-      await user.click(screen.getByRole("combobox", { name: "Period" }))
+      await user.click(
+        screen.getByRole("combobox", { name: "Accounting period" })
+      )
       await user.click(await screen.findByRole("option", { name: /2026-09/ }))
       expect(
         screen.getByLabelText("Counted quantity for variant-q~")
@@ -496,7 +500,9 @@ describe("StocktakesWorkspace", () => {
       screen.getByLabelText(/Cost of extra stock/),
       "variant-q:4.00:OLD-LOT"
     )
-    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("combobox", { name: "Reason" }))
     await user.click(await screen.findByRole("option", { name: "Damage" }))
@@ -521,7 +527,9 @@ describe("StocktakesWorkspace", () => {
       )
     ).toBeInTheDocument()
     expect(approvals).toHaveLength(0)
-    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Apply count" }))
     await waitFor(() => expect(approvals).toHaveLength(1))
@@ -578,7 +586,9 @@ describe("StocktakesWorkspace", () => {
         await user.paste(text)
       }
       expect(input).toHaveValue(text)
-      await user.click(screen.getByRole("combobox", { name: "Period" }))
+      await user.click(
+        screen.getByRole("combobox", { name: "Accounting period" })
+      )
       await user.click(await screen.findByRole("option", { name: /2026-09/ }))
       await user.click(screen.getByRole("button", { name: "Apply count" }))
       await waitFor(() => expect(posts).toHaveLength(1))
@@ -639,7 +649,9 @@ describe("StocktakesWorkspace", () => {
       await user.click(await screen.findByRole("button", { name: "Open" }))
       await user.click(await screen.findByLabelText(/Cost of extra stock/))
       await user.paste(text)
-      await user.click(screen.getByRole("combobox", { name: "Period" }))
+      await user.click(
+        screen.getByRole("combobox", { name: "Accounting period" })
+      )
       await user.click(await screen.findByRole("option", { name: /2026-09/ }))
       await user.click(screen.getByRole("button", { name: "Apply count" }))
       expect(await screen.findByText(error)).toBeInTheDocument()
@@ -696,7 +708,9 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
     await screen.findByLabelText("Counted quantity for variant-q~")
-    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.clear(screen.getByLabelText("Counted quantity for variant-q~"))
     await user.type(

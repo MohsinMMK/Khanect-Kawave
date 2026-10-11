@@ -39,9 +39,7 @@ describe("verified business registration", () => {
     renderSignup()
     await userEvent
       .setup()
-      .click(
-        await screen.findByRole("button", { name: "Request business setup" })
-      )
+      .click(await screen.findByRole("button", { name: "Request shop setup" }))
     expect(screen.getByText("Enter your full name.")).toBeInTheDocument()
     expect(screen.getByLabelText("Full name")).toHaveFocus()
     expect(fetch).toHaveBeenCalledOnce()
@@ -57,12 +55,10 @@ describe("verified business registration", () => {
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText("Full name"), "Alex Owner")
     await user.type(screen.getByLabelText("Email address"), "alex@example.test")
-    fireEvent.change(screen.getByLabelText("Business name"), {
+    fireEvent.change(screen.getByLabelText("Shop name"), {
       target: { value: "م".repeat(61) },
     })
-    await user.click(
-      screen.getByRole("button", { name: "Request business setup" })
-    )
+    await user.click(screen.getByRole("button", { name: "Request shop setup" }))
     expect(
       screen.getByText(
         "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
@@ -74,12 +70,10 @@ describe("verified business registration", () => {
       )
     ).toBe(false)
 
-    fireEvent.change(screen.getByLabelText("Business name"), {
+    fireEvent.change(screen.getByLabelText("Shop name"), {
       target: { value: "م".repeat(60) },
     })
-    await user.click(
-      screen.getByRole("button", { name: "Request business setup" })
-    )
+    await user.click(screen.getByRole("button", { name: "Request shop setup" }))
     expect(
       await screen.findByRole("heading", { name: "Check your email" })
     ).toBeInTheDocument()
@@ -100,11 +94,9 @@ describe("verified business registration", () => {
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText("Full name"), "Alex Owner")
     await user.type(screen.getByLabelText("Email address"), "alex@example.test")
-    await user.type(screen.getByLabelText("Business name"), "Example Shop")
+    await user.type(screen.getByLabelText("Shop name"), "Example Shop")
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Request business setup" })
-    )
+    await user.click(screen.getByRole("button", { name: "Request shop setup" }))
     expect(
       await screen.findByRole("heading", { name: "Check your email" })
     ).toBeInTheDocument()
