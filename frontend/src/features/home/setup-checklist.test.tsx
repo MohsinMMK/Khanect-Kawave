@@ -134,7 +134,7 @@ const openSteps = [
   step("catalog", "missing", "/catalog", "Open catalog"),
   step("period", "missing", "/accounting?task=new-period", "Open accounting"),
   step("opening_stock", "missing", "/accounting", "Review accounting"),
-  step("purchase", "missing", "/purchases", "Post a pilot purchase"),
+  step("purchase", "missing", "/purchases", "Record your first purchase"),
 ]
 
 describe("SetupChecklist", () => {
@@ -179,7 +179,12 @@ describe("SetupChecklist", () => {
             step("catalog", "observed", "/catalog"),
             step("period", "observed", "/accounting?task=new-period"),
             step("opening_stock", "missing", "/accounting"),
-            step("purchase", "observed", "/purchases", "Post a pilot purchase"),
+            step(
+              "purchase",
+              "observed",
+              "/purchases",
+              "Record your first purchase"
+            ),
           ],
           "setup_required"
         )
@@ -206,7 +211,7 @@ describe("SetupChecklist", () => {
                 "purchase",
                 "missing",
                 "/purchases",
-                "Post a pilot purchase"
+                "Record your first purchase"
               ),
             ],
             "recorded_facts_require_review"

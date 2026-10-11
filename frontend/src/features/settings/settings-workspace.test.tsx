@@ -161,18 +161,18 @@ const baseReadiness: LocalReadiness = {
   steps: [
     {
       id: "catalog",
-      label: "Create the first sellable item",
+      label: "Add your first item",
       status: "observed",
-      description: "One serialized variant is active.",
+      description: "1 device item in the catalog.",
       action_label: "Open catalog",
       action_href: "/catalog",
     },
     {
       id: "till",
-      label: "Close and reconcile a till",
+      label: "Close a till with no difference",
       status: "missing",
-      description: "Counted cash and variance must reconcile.",
-      action_label: "Open money",
+      description: "Count the cash when you close a till.",
+      action_label: "Open Cash & payments",
       action_href: "/money?task=cash-shift",
     },
   ],
@@ -1027,20 +1027,20 @@ describe("SettingsWorkspace", () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        /5 of 9 required steps are done for a electronics shop; 1 still need your check/i
+        "5 of 9 required steps are done. The list also has 1 optional step and 1 check only you can do."
       )
     ).toBeInTheDocument()
+    expect(screen.getByText("Add your first item")).toBeInTheDocument()
     expect(
-      screen.getByText("Create the first sellable item")
+      screen.getByText("Close a till with no difference")
     ).toBeInTheDocument()
-    expect(screen.getByText("Close and reconcile a till")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: /Open money/ })).toHaveAttribute(
-      "href",
-      "/money?task=cash-shift"
-    )
     expect(
-      screen.getByText("multi-location transfers, stocktakes, and expiry")
-    ).toBeInTheDocument()
+      screen.getByRole("link", { name: /Open Cash & payments/ })
+    ).toHaveAttribute("href", "/money?task=cash-shift")
+    // The developer-facing out-of-scope list is not shown to owners.
+    expect(
+      screen.queryByText("multi-location transfers, stocktakes, and expiry")
+    ).not.toBeInTheDocument()
   })
 })
 
@@ -1221,9 +1221,9 @@ describe("Settings simplified rail and guards", () => {
       steps: [
         {
           id: "catalog",
-          label: "Create the first sellable item",
+          label: "Add your first item",
           status: "observed",
-          description: "One serialized variant is active.",
+          description: "1 device item in the catalog.",
           action_label: "Open catalog",
           action_href: "/catalog",
         },
@@ -1237,9 +1237,9 @@ describe("Settings simplified rail and guards", () => {
         },
         {
           id: "opening_stock",
-          label: "Stock activity is recorded",
+          label: "Add your starting stock",
           status: "observed",
-          description: "Posted stock events exist.",
+          description: "Done once any stock is recorded.",
           action_label: "Open accounting",
           action_href: "/accounting",
         },

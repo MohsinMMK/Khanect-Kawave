@@ -81,35 +81,28 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
     push_step(
         &mut steps,
         "profile",
-        "Profile configuration is recorded",
+        "Choose what your shop sells",
         true,
-        format!(
-            "{} profile is stored as shop policy.",
-            profile.replace('_', " ")
-        ),
-        "Inspect profile",
+        profile_description(&profile).into(),
+        "Open Features",
         "/settings?section=capabilities",
     );
     push_step(
         &mut steps,
         "catalog",
-        "Create the first sellable item",
+        "Add your first item",
         catalog_ready,
-        if profile == "electronics" {
-            format!("{serialized} active serialized variant(s); electronics needs at least one.")
-        } else {
-            format!("{quantity} active quantity variant(s); general retail needs at least one.")
-        },
+        catalog_description(&profile, serialized, quantity),
         "Open catalog",
         "/catalog",
     );
     push_step(
         &mut steps,
         "team",
-        "Add an operating staff account",
+        "Add a staff member",
         row.try_get::<i64, _>("staff")? > 0,
-        "Use cashier for selling and accountant for books access; owner remains protected.".into(),
-        "Manage team",
+        "Give cashiers access to selling and your accountant access to the books. Your owner account stays separate.".into(),
+        "Open Team",
         "/settings?section=team",
     );
     push_step(
@@ -117,7 +110,7 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
         "period",
         "Open an accounting period",
         row.try_get::<i64, _>("current_open_periods")? > 0,
-        "An open accounting period must include today's date; a historical or future open period does not satisfy this fact.".into(),
+        "Sales and purchases need an open accounting period that includes today.".into(),
         "Open accounting",
         PERIOD_ACTION_HREF,
     );
@@ -125,50 +118,50 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
     for (id, label, ready, description, action_label, action_href) in [
         (
             "purchase",
-            "Post a pilot purchase",
+            "Record your first purchase",
             row.try_get::<i64, _>("purchases")? > 0,
-            "Verify inventory and supplier liability from one posted source.",
+            "Record stock you bought, so your stock and what you owe suppliers are right.",
             "Open purchases",
             "/purchases",
         ),
         (
             "sale",
-            "Post a pilot sale",
+            "Complete your first sale",
             row.try_get::<i64, _>("sales")? > 0,
-            "Verify revenue, inventory cost, and the immutable invoice snapshot.",
-            "Open sell",
+            "Make a real sale to check prices, stock and the saved invoice.",
+            "Open New sale",
             "/sell",
         ),
         (
             "receipt",
-            "Partial customer receipt history is recorded",
+            "Take a part payment",
             row.try_get::<i64, _>("partial_receipts")? > 0,
-            "Observed only when an unreversed receipt allocation was smaller than its unreversed receivable's original amount; this does not prove one linked pilot run.",
-            "Open money",
+            "Done once a customer has paid part of what they still owe on an invoice.",
+            "Open Cash & payments",
             "/money",
         ),
         (
             "return",
-            "Return history is optional",
+            "Returns (optional)",
             row.try_get::<i64, _>("returns")? > 0,
-            "A real linked return can be inspected when business history contains one. Do not create an artificial production return for readiness.",
-            "Open sales",
+            "When a customer really returns something, you can check it here. Don't make a return just for this list.",
+            "Open invoices",
             RETURN_ACTION_HREF,
         ),
         (
             "till",
-            "Close and reconcile a till",
+            "Close a till with no difference",
             row.try_get::<i64, _>("closed_tills")? > 0,
-            "Counted cash and variance must reconcile before pilot sign-off.",
-            "Open money",
+            "Count the cash when you close a till. Done when the count matches what should be in the till.",
+            "Open Cash & payments",
             "/money?task=cash-shift",
         ),
         (
             "audit",
-            "Review the linked pilot and audit trail",
+            "Check your first records together",
             false,
-            "A human owner must verify that the chosen purchase, sale, partial receipt, return if applicable, till close, stock, subledger, and journals belong to a coherent run. Audit-row existence never records that review.",
-            "Open audit report",
+            "Look through your first purchase, sale, part payment, any return, till close and stock to make sure they match. Only you can confirm this, so it is never marked done.",
+            "Open activity log",
             "/reports?kind=audit",
         ),
     ] {
@@ -189,7 +182,8 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
                 label,
                 status: "review_required",
                 description: format!(
-                    "{description} {audit_events} audit row(s) are available for inspection."
+                    "{description} {} to look through.",
+                    count_phrase(audit_events, "activity entry", "activity entries")
                 ),
                 action_label,
                 action_href,
@@ -244,11 +238,42 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
 fn stock_activity_step(stock_events: i64) -> ReadinessStep {
     ReadinessStep {
         id: "opening_stock",
-        label: "Stock activity is recorded",
+        label: "Add your starting stock",
         status: if stock_events > 0 { "observed" } else { "missing" },
-        description: "This fact counts stock activity from unreversed posted documents. Opening stock is optional when starting from a real purchase; this does not verify opening balances or their accuracy. Never seed placeholder data.".into(),
+        description: "Done once any stock is recorded, for example by a real purchase, so starting stock is optional when you begin with a purchase. This does not check that your starting numbers are right. Use real stock only, never test items.".into(),
         action_label: "Review accounting",
         action_href: "/accounting",
+    }
+}
+
+fn profile_description(profile: &str) -> &'static str {
+    if profile == "electronics" {
+        "Set to phones and electronics. You can change it in Features."
+    } else {
+        "Set to general retail. You can change it in Features."
+    }
+}
+
+fn catalog_description(profile: &str, devices: i64, accessories: i64) -> String {
+    if profile == "electronics" {
+        format!(
+            "{} in the catalog. Add at least one device sold by IMEI or serial number.",
+            count_phrase(devices, "device item", "device items")
+        )
+    } else {
+        format!(
+            "{} in the catalog. Add at least one item counted by quantity.",
+            count_phrase(accessories, "item", "items")
+        )
+    }
+}
+
+/// "No items", "1 item", "5 items": never "item(s)".
+fn count_phrase(count: i64, one: &str, many: &str) -> String {
+    match count {
+        0 => format!("No {many}"),
+        1 => format!("1 {one}"),
+        _ => format!("{count} {many}"),
     }
 }
 
@@ -299,7 +324,8 @@ fn push_optional_step(
 #[cfg(test)]
 mod tests {
     use super::{
-        PERIOD_ACTION_HREF, RETURN_ACTION_HREF, push_optional_step, push_step, stock_activity_step,
+        PERIOD_ACTION_HREF, RETURN_ACTION_HREF, catalog_description, count_phrase,
+        profile_description, push_optional_step, push_step, stock_activity_step,
     };
 
     #[test]
@@ -348,13 +374,30 @@ mod tests {
         let step = stock_activity_step(1);
         assert_eq!(step.id, "opening_stock");
         assert_eq!(step.status, "observed");
-        assert_eq!(step.label, "Stock activity is recorded");
+        assert_eq!(step.label, "Add your starting stock");
         assert!(step.description.contains("real purchase"));
-        assert!(step.description.contains("Opening stock is optional"));
+        assert!(step.description.contains("starting stock is optional"));
         assert!(
             step.description
-                .contains("does not verify opening balances or their accuracy")
+                .contains("does not check that your starting numbers are right")
         );
-        assert!(step.description.contains("Never seed placeholder data"));
+        assert!(step.description.contains("never test items"));
+    }
+
+    #[test]
+    fn checklist_counts_read_as_plain_words() {
+        assert_eq!(count_phrase(0, "item", "items"), "No items");
+        assert_eq!(count_phrase(1, "item", "items"), "1 item");
+        assert_eq!(count_phrase(5, "item", "items"), "5 items");
+        assert_eq!(
+            catalog_description("electronics", 5, 0),
+            "5 device items in the catalog. Add at least one device sold by IMEI or serial number."
+        );
+        assert_eq!(
+            catalog_description("general_retail", 0, 0),
+            "No items in the catalog. Add at least one item counted by quantity."
+        );
+        assert!(profile_description("electronics").starts_with("Set to phones"));
+        assert!(profile_description("general_retail").starts_with("Set to general retail"));
     }
 }

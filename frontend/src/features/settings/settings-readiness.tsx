@@ -54,12 +54,7 @@ function ReadinessBody({ data }: { data: LocalReadiness }) {
             ? "Some setup steps need your review"
             : "Some setup steps are not finished"}
         </AlertTitle>
-        <AlertDescription dir="auto">
-          {data.observed_required_steps} of {data.required_steps} required steps
-          are done for a {data.business_profile.replace("_", " ")} shop;{" "}
-          {data.manual_review_steps} still need your check. Finishing them does
-          not mean the shop is ready to trade.
-        </AlertDescription>
+        <AlertDescription dir="auto">{progressSummary(data)}</AlertDescription>
       </Alert>
       <RecordPanel render={<ol />} divided aria-label="Setup steps">
         {data.steps.map((step, index) => (
@@ -91,16 +86,6 @@ function ReadinessBody({ data }: { data: LocalReadiness }) {
             />
           </li>
         ))}
-      </RecordPanel>
-      <RecordPanel render={<section />} padding="default">
-        <h3 className="font-heading font-medium">
-          Not covered by this checklist
-        </h3>
-        <ul className="mt-2 flex list-disc flex-col gap-1 ps-5 text-sm text-muted-foreground">
-          {data.deferred_scope.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
       </RecordPanel>
     </div>
   )
@@ -135,6 +120,27 @@ function ReadinessActionLink({
       {label}
     </Link>
   )
+}
+
+/**
+ * Required steps are the ones that can be done or not done; optional steps
+ * and the owner's own check are listed too, so the count names them.
+ */
+export function progressSummary(data: LocalReadiness): string {
+  const optional = Math.max(
+    0,
+    data.total_steps - data.required_steps - data.manual_review_steps
+  )
+  const extras = [
+    optional ? `${optional} optional ${optional === 1 ? "step" : "steps"}` : "",
+    data.manual_review_steps
+      ? `${data.manual_review_steps} ${data.manual_review_steps === 1 ? "check" : "checks"} only you can do`
+      : "",
+  ].filter(Boolean)
+  const done = `${data.observed_required_steps} of ${data.required_steps} required steps are done.`
+  return extras.length
+    ? `${done} The list also has ${extras.join(" and ")}.`
+    : done
 }
 
 function statusLabel(status: LocalReadiness["steps"][number]["status"]) {

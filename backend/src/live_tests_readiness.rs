@@ -132,7 +132,7 @@ async fn readiness_distinguishes_observed_facts_from_owner_review() {
             .find(|step| step.id == "audit")
             .unwrap()
             .description
-            .contains("audit row(s) are available")
+            .contains("to look through")
     );
 
     let today: chrono::NaiveDate = sqlx::query_scalar("SELECT CURRENT_DATE")
@@ -203,14 +203,14 @@ async fn readiness_distinguishes_observed_facts_from_owner_review() {
         .find(|step| step.id == "opening_stock")
         .unwrap();
     assert_eq!(stock_step.status, "observed");
-    assert_eq!(stock_step.label, "Stock activity is recorded");
+    assert_eq!(stock_step.label, "Add your starting stock");
     assert_eq!(stock_step.action_label, "Review accounting");
     assert_eq!(stock_step.action_href, "/accounting");
     assert!(stock_step.description.contains("real purchase"));
     assert!(
         stock_step
             .description
-            .contains("does not verify opening balances or their accuracy")
+            .contains("does not check that your starting numbers are right")
     );
     assert_eq!(step_status(&with_real_purchase, "purchase"), "observed");
     assert_eq!(step_status(&with_real_purchase, "audit"), "review_required");
