@@ -261,7 +261,7 @@ Any full-fallback path overrides narrow selection; combined narrow changes selec
 
 ### Integration shards
 
-- `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard (currently 4 shards, 277 tests). Balancing uses approximate per-test seconds from a serial Linux run; they are estimates, not measured speedups.
+- `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard (currently 4 shards, 284 tests). Balancing uses approximate per-test seconds from a serial Linux run; they are estimates, not measured speedups.
 - `ci-shards.py prepare` compiles locked test executables once, lists ignored tests without running them, and rejects missing, obsolete or duplicate assignments. It also rejects ignored tests in bin/integration targets and ignored doctests until explicit shard support exists. Its artifact records source commit, binary SHA-256 and inventory.
 - Each shard runs on its own runner, validates the artifact and matrix coverage, and runs each test with `--ignored --exact <name> --test-threads=1`. Each invocation must report exactly one pass.
 - CI shards set `KHANECT_DOCUMENT_RENDERER_EXECUTABLE=/opt/google/chrome/chrome` and upload renderer evidence per shard.
