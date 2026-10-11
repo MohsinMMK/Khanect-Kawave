@@ -2967,7 +2967,9 @@ describe("cart line editing", () => {
         return json([])
       })
     )
-    renderSellWorkspace()
+    // Wait for sign-in before the sale opens: a session change after mount
+    // retires the posting task, so the click would otherwise send nothing.
+    renderSellWorkspace("owner")
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Service" }))
     await user.click(screen.getByRole("combobox", { name: "Service" }))
