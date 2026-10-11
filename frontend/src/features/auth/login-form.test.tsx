@@ -252,6 +252,47 @@ describe("LoginForm", () => {
     }
   )
 
+  it("asks staff to wait after too many sign-in attempts", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/api/auth/me"))
+          return new Response("", { status: 401 })
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: "rate_limited",
+              message:
+                "Too many sign-in attempts. Wait a few minutes and try again.",
+            },
+          }),
+          { status: 429, headers: { "Content-Type": "application/json" } }
+        )
+      })
+    )
+    const user = userEvent.setup()
+    renderLogin()
+    await user.type(
+      await screen.findByLabelText("Email or username"),
+      "cashier"
+    )
+    await user.type(screen.getByLabelText("Password"), "password")
+    await user.click(screen.getByRole("button", { name: "Sign in" }))
+
+    expect(
+      await screen.findByText(
+        "Too many sign-in attempts. Wait a few minutes and try again."
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Service unavailable")).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/couldn’t reach the sign-in service/)
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Try again" })
+    ).not.toBeInTheDocument()
+  })
+
   it("shows retry guidance when fetch is rejected", async () => {
     vi.stubGlobal(
       "fetch",

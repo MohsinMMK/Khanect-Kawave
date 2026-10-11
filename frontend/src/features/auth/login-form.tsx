@@ -55,6 +55,16 @@ export function LoginForm() {
           })
           return
         }
+        if (error instanceof ApiRequestError && error.status === 429) {
+          // The sign-in limit; an immediate retry would be refused again.
+          setServerError({
+            title: "Sign-in paused",
+            message:
+              "Too many sign-in attempts. Wait a few minutes and try again.",
+            retryable: false,
+          })
+          return
+        }
         setServerError({
           title: "Service unavailable",
           message:
