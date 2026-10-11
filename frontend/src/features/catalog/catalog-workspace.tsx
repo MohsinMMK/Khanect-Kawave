@@ -1538,8 +1538,8 @@ function ProductBrandGroups({
                                 <span className="mt-0.5 block text-xs text-muted-foreground">
                                   {productVariants.length}{" "}
                                   {productVariants.length === 1
-                                    ? "variant"
-                                    : "variants"}
+                                    ? "item"
+                                    : "items"}
                                 </span>
                               </span>
                             </button>
