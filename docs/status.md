@@ -22,17 +22,17 @@ Implemented and covered by automated tests (backend unit + disposable-PostgreSQL
 | --- | --- |
 | Accounts and access | Managed identities, business memberships, emailed setup/invite/reset links, sessions list/revoke, business switching, owner/accountant/cashier roles, capabilities, CSRF. Legacy username login still works. [Platform spec](specs/platform.md) |
 | First run | Owner setup wizard (shop name → what you sell → contact → documents look → done) and a server-driven "Get ready to sell" card on Home |
-| Catalog | Brand → model/accessory → optional edition → sellable option (unique SKU, optional barcode); services; managed brand logos; preview-first CSV/XLSX import; base units and packs |
+| Catalog | Brand → model/accessory → optional edition → item (unique product code, optional barcode); services; managed brand logos; preview-first CSV/XLSX import; base units and packs |
 | Pricing | Price groups, customer terms and credit limits, deterministic promotions, discount entitlements, per-line discounts on invoices |
 | Purchasing | Supplier and individual purchases, purchase orders with partial receiving, supplier returns, reorder planning, trade-ins, dual-IMEI intake |
 | Selling | Global New sale (Alt+N) over any page, held sales (server-saved), split payments with quick cash, invoice-linked returns |
 | Invoices and quotes | Server-saved invoice drafts, quote revisions with public approve/decline links, PDF artifacts, public invoice link, reminders, credit notes. [Documents](specs/documents.md), [quotes](specs/quotes.md), [payments and credits](specs/payments-credits.md) |
 | Reservations | Accepted-order holds, available-to-promise, reasoned release/extension, expiry cleanup |
-| Inventory | Per-location stock and history, stocktakes, owner adjustments, transfers, lots and expiry (FEFO, quarantine) |
-| Money | Customer/supplier allocations, deposits and advances, refunds, tills with guided close, cash movements, card terminal references and reconciliation |
+| Inventory | Per-location stock and history, stock counts, owner stock corrections, transfers, batches and expiry (FEFO, quarantine) |
+| Money | Cash & payments: customer/supplier payments applied to invoices, deposits and advances, refunds, tills with guided close, cash in/out, card payouts |
 | Accounting | Balanced posting, chart, periods, opening balances, journals, guarded reversals, AR/AP, financial reports, backdated posting with reasons. [Transaction dates](specs/transaction-dates.md) |
 | After-sales | Device warranty snapshots and claims (no repair workshop) |
-| Reports and output | Operational reports, audit, bounded CSV exports, receipts/invoices, labels, keyboard-wedge scanners, command palette (Ctrl/Cmd+K) |
+| Reports and output | Operational reports, audit, bounded CSV exports, receipts/invoices, labels, keyboard-wedge scanners, Search & actions (Ctrl/Cmd+K) |
 | Recovery tooling | Loopback-only backup/restore rehearsal with overwrite and destination guards. [Operations](operations.md) |
 
 Routes and pages: [architecture](architecture.md#frontend-routes). HTTP contract: [api](api.md). Rules: [policies](policies.md).
@@ -92,8 +92,8 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | REV-5 | Optional database exclusion constraint for overlapping accounting periods (creation is now serialized by a lock) |
 | REV-6 | Optional login limit per client address independent of username, now that the real client address is available behind the proxy |
 | REV-7 | `login_throttle` rows for public-link and redemption limits are never swept; they reset by window but accumulate one row per client address |
-| REV-8 | Stock report empty state (`accounting-reports.tsx`) still says "Accountant review still required" about average cost |
 | TEST-1 | `invoice-editor-page.test.tsx` terms/date case can time out under heavy parallel CPU load |
+| COPY-1 | Plain-wording pass (glossary in [DESIGN.md](../DESIGN.md)) is covered by component tests and the plain-copy guard only; review the renamed screens in a browser at desktop and phone sizes |
 | TEST-2 | `provider_transport::live_tests::required_pdf_shared_quota_and_provider_timeout_boundaries` loopback stub read can time out (3 s) under heavy parallel load; passes alone |
 
 ## Release history

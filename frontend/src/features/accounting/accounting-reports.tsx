@@ -377,7 +377,7 @@ export function ReportsPanel({
                 id: row.variant_id,
               }))}
               emptyTitle="No valued accessories"
-              emptyDescription="Average cost. Accountant review still required."
+              emptyDescription="Accessories in stock are valued at their average cost."
               columns={[
                 { id: "sku", header: "Product code", cell: (row) => row.sku },
                 {
