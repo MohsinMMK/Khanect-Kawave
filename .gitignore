@@ -40,19 +40,11 @@ frontend/.tanstack/
 /.playwright-cli/
 /frontend/.playwright-cli/
 /frontend/output/
-progress.md
-# The UX simplification program log is tracked on purpose.
-!/docs/ux-simplification/progress.md
 
-# Generated code graphs and design exploration artifacts
+# Generated code graphs
 /graphify-out/
 /backend/src/graphify-out/
 /frontend/src/graphify-out/
-/.impeccable/hook.cache.json
-/.impeccable/build/
-/.impeccable/mocks/
-/.impeccable/questions/
-/.impeccable/review/
 
 # Python caches
 __pycache__/

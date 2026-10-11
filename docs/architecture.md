@@ -1,78 +1,141 @@
 # Architecture
 
+How the system is built: runtime, source maps, routes, posting model, invariants and migrations. Rules live in [policies](policies.md); HTTP shapes in [api](api.md).
+
 ## Runtime
 
 ```text
 Staff browser
-  React + TanStack Router/Query + Base UI/shadcn + Tailwind
-        │ same-origin /api; session + CSRF
-  Vite proxy during local development
+  React 19 + TanStack Router/Query + Base UI/shadcn + Tailwind
+        │ same-origin /api; session cookie + CSRF
+  Vite proxy (local development) or Caddy (production)
         │
-  Rust Axum HTTP/auth layer
+  Rust Axum HTTP/auth layer  (backend/src/http, backend/src/auth)
         │
-  Domain validation, authorization, locks and SQL transaction
+  Domain validation, authorization, locks and one SQL transaction  (backend/src/domain)
         │
-  PostgreSQL documents, journals, stock, subledger and audit
+  PostgreSQL: control plane (kawave_control) + one pinned schema per business
 ```
 
-Frontend and backend are sibling applications, not a generated JavaScript monorepo. Backend uses Tokio, SQLx and PostgreSQL 18.6. Lockfiles define exact dependencies. Frontend uses Vite+, React 19 and TypeScript 7; keep the Vite+ catalog pins aligned with its bundled Vitest version.
+- Frontend and backend are sibling applications, not a JavaScript monorepo. Lockfiles pin exact dependencies.
+- Backend: Rust 2024 edition, Tokio, Axum, SQLx, PostgreSQL 18.x. One crate with three binaries: `khanect-api` (`src/main.rs`), `khanect-bootstrap` (`src/bin/bootstrap.rs`), `khanect-migrate-business` (`src/bin/khanect-migrate-business.rs`).
+- Frontend: Vite+, React 19, TypeScript 7, pnpm. Keep Vite+ catalog pins aligned with its bundled Vitest.
+- Multi-business: the control plane (`backend/control_migrations/`, schema `kawave_control`) holds identities, memberships, sessions, email outbox and capabilities. Each business has a pinned schema with its own business migration ledger; the legacy `public` schema stays compatible. Client-sent business IDs never grant authority. See [platform spec](specs/platform.md).
 
 ## Backend source map
 
+Paths are relative to `backend/src/`.
+
 | Path | Responsibility |
 | --- | --- |
-| `backend/src/main.rs`, `config.rs`, `db.rs` | Startup, validated configuration, database connection/migrations |
-| `backend/src/auth/`, `http/` | Sessions, CSRF, roles, request handlers and routing |
-| `backend/src/domain/posting.rs`, `ledger.rs`, `subledger.rs` | Posting, balanced journals, party balances and allocations |
-| `domain/catalog*.rs`, `devices.rs`, `pricing.rs` | Catalog/import, identifiers, base units, immutable pack versions and pricing |
-| `domain/purchase*.rs`, `reorder.rs`, `returns.rs`, `trade_in.rs` | Purchasing, receiving, linked returns and trade-ins |
-| `domain/sale.rs`, `sales_work.rs`, `fulfillment.rs`, `invoice_drafts.rs` | Direct sale, server-saved invoice drafts, saved sales work, accepted snapshots and fulfillment |
-| `domain/credit.rs`, `promotions.rs`, `reservations.rs` | Credit exposure, discount entitlements and explicit stock holds |
-| `domain/stock*.rs`, `cost.rs`, `locations.rs`, `adjustments.rs`, `transfers.rs`, `lots.rs` | Physical stock, valuation, counts, transfers, lot identity and quarantine |
-| `domain/payments.rs`, `cash.rs`, `card.rs`, `daily_money.rs` | Collections/payments, tills, terminal clearing and reconciliation |
-| `domain/reports.rs`, `operational_reports.rs`, `readiness.rs` | Derived reports and read-only local-readiness facts |
-| `domain/settings.rs`, `document_settings.rs`, `users.rs`, `period.rs`, `warranty.rs` | Policy/configuration (including Invoices & quotes settings and the immutable business logo), staff, periods and warranty records |
-| `backend/src/live_tests*.rs`, `test_support.rs` | Disposable PostgreSQL integration scenarios and owned fixtures |
-| `backend/migrations/` | Ordered SQL migrations through `0044_product_trims.sql` |
+| `main.rs`, `lib.rs`, `config.rs`, `db.rs` | Startup, validated configuration, connection pool, migrations |
+| `error.rs`, `ids.rs`, `money.rs` | Error envelope, typed IDs, exact QAR decimals |
+| `tenancy.rs` | Control plane, business provisioning, pinned schemas, session directory |
+| `seed.rs` | Built-in chart of accounts and default settings |
+| `local_business_upgrade.rs`, `bin/khanect-migrate-business.rs` | Operator upgrade of existing business schemas ([runbook](operations.md#managed-business-upgrade-runbook)) |
+| `auth/` | Sessions, CSRF/origin, password hashing, rate limiting, capabilities, business context, account lifecycle, managed identities |
+| `http/` | Axum handlers; routes are mounted in `http/mod.rs` (plus `quote_approval.rs`, `invoice_followup.rs`) |
+| `email/` | Encrypted outbox, Resend or spool transport, quote notifications, sanitizing |
+| `document_delivery/`, `document_runtime.rs`, `document_dispatch_guard.rs` | PDF artifacts, Chrome renderer, delivery queue and transport, reminders ([spec](specs/document-delivery.md)) |
+| `domain/posting.rs`, `ledger.rs`, `subledger.rs`, `reversal.rs`, `opening.rs`, `accounts.rs` | Posting, balanced journals, AR/AP, reversals, opening balances, chart |
+| `domain/catalog*.rs`, `devices.rs`, `pricing.rs`, `promotions.rs` | Catalog, import, media, units/packs, device identifiers, pricing, promotions |
+| `domain/purchase*.rs`, `reorder.rs`, `returns.rs`, `trade_in.rs` | Purchasing, receiving, linked returns, trade-ins |
+| `domain/sale.rs`, `commerce.rs`, `sales_work.rs`, `fulfillment.rs`, `reservations.rs`, `credit.rs` | Direct sale, quotes/orders, fulfillment, stock holds, credit exposure |
+| `domain/invoice_drafts.rs`, `pos_held_carts.rs` | Server-saved invoice drafts and held sales (non-posting) |
+| `domain/quote_approval.rs`, `invoice_links.rs`, `invoice_reminders.rs`, `document_activity.rs` | Quote revisions and public links, public invoice links, reminders, document activity ([quotes](specs/quotes.md)) |
+| `domain/document_snapshot.rs`, `document_settings.rs` | Frozen `RenderDocument` snapshots, Invoices & quotes settings, logo ([documents](specs/documents.md)) |
+| `domain/payments.rs`, `payment_credits.rs`, `cash.rs`, `card.rs`, `daily_money.rs` | Allocations, credit notes and balances, tills, card clearing, daily money ([payments](specs/payments-credits.md)) |
+| `domain/transaction_date.rs` | Backdated posting and Qatar business date ([spec](specs/transaction-dates.md)) |
+| `domain/stock*.rs`, `cost.rs`, `locations.rs`, `adjustments.rs`, `transfers.rs`, `lots.rs` | Stock, valuation, stocktakes, transfers, lots/expiry |
+| `domain/party.rs`, `party_import.rs` | Customers and suppliers, profile/contact fields, import ([parties](specs/parties.md)) |
+| `domain/business_access.rs`, `business_setup.rs`, `users.rs` | Team membership, onboarding configuration, staff |
+| `domain/reports.rs`, `operational_reports.rs`, `readiness.rs`, `home_summary.rs` | Financial and operational reports, readiness, Home figures |
+| `domain/settings.rs`, `period.rs`, `warranty.rs` | Shop settings, accounting periods, warranties |
+| `test_support.rs`, `live_tests*.rs` | Disposable-PostgreSQL integration tests (`#[ignore]`, sharded in `scripts/ci-integration-shards.json`) |
 
-Paths abbreviated as `domain/` are relative to `backend/src/`. Do not collapse or delete old migrations: a migration sequence is required runtime structure, not obsolete project documentation.
+There is no `backend/tests/` folder; all tests live in `src/`.
 
 ## Frontend source map
 
-- `frontend/src/routes/`: application routes; generated route tree stays generated.
-- `frontend/src/components/app-shell.tsx`: staff navigation, sidebar, RTL and shell.
-- `frontend/src/features/sell/sale-workspace-provider.tsx`: one lazy global sale workspace and in-memory draft across background routes; `use-new-sale.ts` exposes its action to callers. `SellWorkspace` owns cart/payment/posting state, and the shared `FormSheet` owns the responsive presentation.
-- `frontend/src/components/ui/`: shared Base UI/shadcn primitives.
-- `frontend/src/features/`: accounting, auth, catalog, devices, documents, home, inventory, money, parties, purchases, reports, sales, sell, settings, trade-in and warranty.
-- `frontend/src/lib/api.ts`: typed HTTP boundary. Monetary/quantity values remain decimal strings.
-- `frontend/src/features/**/*.test.tsx`: workflow and regression tests.
-- `frontend/qa/`: UI-specific detection tooling; not business logic.
+Paths are relative to `frontend/src/`.
 
-Account entry uses shared `components/auth-layout.tsx` outside staff chrome. The consolidated account lifecycle supports managed identities, business memberships, invitation/setup/reset capabilities and schema-pinned business sessions, alongside legacy public-schema compatibility. Signup consults server registration status and fails closed when registration or verified email delivery is unavailable. Business switching rotates session/context authority and clears business-scoped queries and drafts. Control migrations live in `kawave_control`; each registered business has a pinned schema and business migration ledger. Client business identifiers never grant membership or role authority. Production keeps registration closed until its mail and onboarding release gates are separately accepted. See [upgrade contract](specs/upgrade-contract-v1.md) and [release status](release.md).
+| Path | Responsibility |
+| --- | --- |
+| `routes/` | File routes; `routeTree.gen.ts` is generated, never edit it |
+| `components/app-shell.tsx` | Sidebar, navigation, RTL, help, palette mount |
+| `components/ui/` | Installed shadcn/Base UI primitives (add named variants here, see [DESIGN.md](../DESIGN.md)) |
+| `components/` | Shared composites: `form-sheet`, `step-flow`, `records-table`, `search-field`, `settlement-fields`, `command-palette/`, `business-switcher`, `auth-layout` |
+| `features/` | accounting, auth, catalog, devices, documents, home, inventory, invoices, money, onboarding, parties, purchases, quotes, reports, sales, sales-documents (shared invoice/quote editor parts), sell, settings, trade-in, warranty |
+| `features/sell/sale-workspace-provider.tsx` | One lazy global sale workspace and in-memory draft across routes; `use-new-sale.ts` opens it |
+| `lib/` | Typed API client (`api.ts`), session and business-context fencing, transaction dates, money, documents |
+| `qa/plain-copy.test.ts`, `../qa/` | Copy guard; design-token check and synthetic preview harnesses (not business logic) |
 
-TanStack Query manages server state; mutations invalidate relevant queries. Local form/cart state is a draft, never proof that a financial or stock action committed. Posted responses and fetched documents are authoritative.
+TanStack Query owns server state; mutations invalidate affected queries. Local form and cart state is a draft, never proof that something posted. Business switching retires the session generation and clears business-scoped queries and drafts.
+
+## Frontend routes
+
+Signed-in sidebar (role and capability restrictions apply):
+
+| Sidebar entry | Pages |
+| --- | --- |
+| Home | `/` |
+| Sales | Invoices `/invoices` (`/invoices/new`, `/invoices/drafts/$draftId`), Quotes `/quotes` (`/quotes/new`, `/quotes/$workId`), Warranties `/warranties`. `/sales` and `/sales-planning` redirect. New sale is a global action (Alt+N); `/sell` stays for direct links |
+| Purchasing | Purchases `/purchases`, Purchase orders `/purchase-orders`, Trade-in `/trade-ins` |
+| Inventory | Catalog `/catalog`, Devices `/devices` (`/devices/$deviceId`), Stock movements `/stock-movements`, Stocktakes `/stocktakes`, Adjustments `/adjustments`, Transfers `/transfers`, Lots & expiry `/lots` |
+| Customers & suppliers | `/parties` (`/parties/$partyId`) |
+| Finance | Money `/money`, Accounting `/accounting` |
+| Reports | `/reports` |
+| Settings | `/settings?section=…` (shop, locations, warranty, documents, team, system, appearance, devices, capabilities, readiness) |
+
+Other signed-in pages: `/documents/$documentId` (shared document detail, opened from Sales, Purchasing, Money and Reports) and `/check` (Developer checks).
+
+Public pages: `/login`, `/signup`, `/setup`, `/invite`, `/reset`, `/forgot-password`, `/onboarding` (owner setup wizard), `/i/$businessId/$invoiceId` (public invoice link), `/quotes/$businessId/$quoteId` (public quote approve/decline).
 
 ## Posting model
 
 1. Authenticate and authorize the actor; check Origin and CSRF for mutations.
 2. Validate exact decimal input, period, identifiers, document relationships and business rules.
-3. Resolve idempotency. Same actor/key/payload returns the original result; changed payload conflicts.
-4. Acquire the workflow's established lock order and recheck stock, credit and reservations.
-5. Commit document, journal, stock effects, subledger, immutable snapshots and audit atomically.
-6. Return the committed result. UI refreshes affected server state.
+3. Resolve idempotency: same actor/key/payload replays the original result; a changed payload conflicts.
+4. Acquire the workflow's lock order and recheck stock, credit and reservations.
+5. Commit document, journal, stock effects, subledger, immutable snapshots and audit in one transaction.
+6. Return the committed result; the UI refreshes affected server state.
 
-Sale discounts (automatic promotions, the document manual discount and staff per-line discounts, which replace promotions for the whole invoice) never net revenue lines: revenue posts at gross, one contra-revenue debit carries the total discount, and each line's frozen net entitlement records its share for returns and credit notes. A staff payment-terms override on a direct invoice changes only that invoice's receivable due facts (`invoice_override` provenance) and frozen terms.
-
-Draft purchase orders, sales work, invoice drafts, counts and previews do not post accounting. An invoice draft is syntax-validated working state (no catalog, party or price lookup and no business lock) that carries no authority: `POST /api/sales` fully revalidates the submitted sale, and a linked draft is locked after idempotency replay and consumed by version CAS in the same transaction as the posting, so a failed post leaves it open. Order acceptance does not reserve stock: reservation is a separate explicit action. Fulfillment posts a sale; linked returns do not reopen order demand.
+- **Discounts** (automatic promotions, document manual discount, staff per-line discounts that replace promotions for the whole invoice) never net revenue lines: revenue posts gross, one contra-revenue debit carries the total, and each line's frozen net entitlement records its share for returns and credit notes.
+- **Payment-terms override** on a direct invoice changes only that invoice's receivable due facts (`invoice_override` provenance) and frozen terms.
+- **Non-posting work:** draft purchase orders, quotes/orders, invoice drafts, held sales, counts and previews post nothing. Invoice drafts and held sales are syntax-validated working state with no authority: `POST /api/sales` fully revalidates, and a linked draft or held sale is consumed by version compare-and-set in the same transaction, so a failed post leaves it open.
+- **Orders:** acceptance does not reserve stock; reservation is a separate explicit action. Fulfillment posts a sale; linked returns do not reopen order demand.
 
 ## Data invariants
 
-- QAR money uses exact decimal strings at scale 2 and half-away rounding. Quantities use up to four decimals; no floating-point financial arithmetic.
-- Posted documents and identity/pricing/pack snapshots remain immutable. Corrections use authorized compensating workflows, never history edits.
-- Device costing uses specific identification. Quantity costing uses approved per-location moving weighted average; final depletion exhausts residual cents.
-- Physical lot/FEFO identity does not change financial costing. Expired/quarantined inventory is not sellable; transit is not available to promise.
-- Customer AR and supplier AP remain distinct, even for a dual-role party.
-- Accounting reports derive from posted facts; operational reports label unavailable dimensions instead of fabricating them.
-- Role restrictions, open-period checks, idempotency and audit are server-enforced, not UI-only.
+- QAR money is an exact decimal string at scale 2 with half-away rounding; quantities up to four decimals. No floating-point financial arithmetic.
+- Posted documents and identity/pricing/pack/render snapshots are immutable. Corrections use authorized compensating workflows.
+- Devices use specific identification; quantity stock uses per-location moving weighted average, and final depletion exhausts residual cents.
+- Lot/FEFO identity does not change financial costing. Expired or quarantined stock is not sellable; transit is not available to promise.
+- Customer AR and supplier AP stay distinct, even for a dual-role party.
+- Accounting reports derive only from posted facts; operational reports label unavailable dimensions instead of inventing them.
+- Roles, open-period checks, idempotency and audit are enforced on the server, never only in the UI.
 
-Detailed constraints: [policies](policies.md). Request shapes: [API contract](api.md).
+## Migrations
+
+- `backend/migrations/` holds business migrations (71 files, latest `0082_pos_held_carts.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0006_business_access.sql`).
+- **Next free business number: 0083.** Next free control number: 0010.
+- Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
+- Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
+- Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
+- API and bootstrap startup apply migrations. Never start them against the protected database (port 5433). Existing managed businesses are upgraded with `khanect-migrate-business` ([runbook](operations.md#managed-business-upgrade-runbook)).
+- Render-snapshot builder replacements (`build_document_render_snapshot`) must fold in every earlier replacement and only append new optional fields, so sealed documents render byte-for-byte as before.
+
+| Numbers | Content |
+| --- | --- |
+| 0001–0046 | Foundation: identity, settings/chart, parties, catalog, purchasing, sales, stock, money, lots, reservations, trims, contacts |
+| 0047–0048 | Constraint repair, managed admin projection |
+| 0049–0053 | Document issue snapshots, audit actor immutability, render line seal, document lines no-truncate; quote approval |
+| 0057–0058 | Sale credit notes; accepted-quote due provenance |
+| 0061 | Document artifacts and delivery |
+| 0065 | Business configuration (onboarding) |
+| 0069–0074 | Accepted-quote invoice snapshots, party profile, entity type, transaction dates, document dates, contact details |
+| 0075–0077 | Invoice drafts, quote decline, sale presentation (customer reference/notes) |
+| 0078–0079 | Invoices & quotes settings and numbering prefixes; business logo and issuer presentation |
+| 0080 | Invoice follow-up: reminders, public invoice links, register filter index |
+| 0081 | Invoice terms override, per-line discounts |
+| 0082 | POS held carts |

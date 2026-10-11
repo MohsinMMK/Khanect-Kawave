@@ -11,6 +11,8 @@ These are binding approved rules, not a feature wish list or production certific
 - Use Asia/Qatar at specified input/display boundaries and UTC for persisted instants.
 - Preserve dark mode, RTL, keyboard access and 390×844 behavior.
 - Never use or migrate protected PostgreSQL 5433, load/change `backend/.env` for newer-code testing, or disturb existing services on 5173/8080. Use owned disposable databases and alternate ports. Do not modify Git history/staging without permission.
+- Preserve business/session fencing and permission-gated costs. Client-selected business IDs never grant authority; a business switch retires the previous session generation, queries and drafts.
+- Reference products (Midday, Twenty, Meteroid and similar) are studied for behaviour only: no copied code, styles, assets or datasets, and no new feature merely because an upstream product has it.
 - Implementation, automated tests, independent review, browser acceptance, hardware checks and production approval are distinct claims.
 
 ## Invoice drafts, presentation and quote decline

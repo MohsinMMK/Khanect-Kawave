@@ -1,109 +1,51 @@
 # Development and verification
 
+Local setup, runtime, configuration, scripts and the verification/CI contract. Product scope is in [product](product.md); API contract in [API](api.md); operations, releases and upgrades in [operations](operations.md).
+
 ## Requirements
 
-- Rust stable with `rustfmt` and `clippy` (the backend uses the Rust 2024 edition; verified with Rust 1.98.1).
-- Node.js 26.10.0 (`frontend/.node-version`) and pnpm 12.6.0 (`frontend/package.json` pins the package manager).
-- Docker with `postgres:18.6` for integration tests and isolated runtime.
-- PostgreSQL client tools (`psql`, `pg_dump`, `createdb`, `dropdb`) for recovery rehearsal only.
-- `cargo-audit` for RustSec dependency scanning (install with `cargo install cargo-audit --locked` if missing).
+| Tool | Version source | Notes |
+| --- | --- | --- |
+| Rust stable + `rustfmt`, `clippy` | `backend/Cargo.toml` (`edition = "2024"`); CI pins `dtolnay/rust-toolchain@1.98.1` | `backend/rustfmt.toml` uses the 2024 style. |
+| Node.js | `frontend/.node-version` (26.10.0) | CI reads the same file. |
+| pnpm | `packageManager` in `frontend/package.json` (`pnpm@12.6.0`) | Install with `pnpm install --frozen-lockfile` from `frontend/`. |
+| Docker + `postgres:18.6` | `backend/src/test_support.rs`, `backend/docker-compose.yml` | Integration tests and the isolated runtime. |
+| PostgreSQL client tools (`psql`, `pg_dump`) | — | Backup/restore rehearsal only. |
+| `cargo-audit` | `cargo install cargo-audit --locked` | Required by `verify-local.sh full` and the security lane. |
+| Chrome/Chromium | absolute regular executable | Required by `verify-local.sh full` (PDF tests). |
 
-Install frontend dependencies from `frontend/` with `pnpm install --frozen-lockfile`. Keep both application lockfiles. Vite+ bundles its matching Vitest version; do not bump the Vitest override independently of Vite+.
+- Keep both lockfiles (`backend/Cargo.lock`, `frontend/pnpm-lock.yaml`).
+- `frontend/pnpm-workspace.yaml` pins Vite+ core and its bundled Vitest together (`vitest@*` override). Do not bump Vitest independently.
+- React Compiler runs in annotation mode (`reactCompilerPreset({ compilationMode: "annotation" })`). Only components/hooks with a `"use memo"` directive compile; profile each additional opt-in.
+- The API and bootstrap load `.env` before creating Tokio worker threads. Keep that order when changing startup code.
 
-`backend/rustfmt.toml` uses the Rust 2024 parser and formatting style. The API and bootstrap load `.env` before creating Tokio's worker threads; keep that order when changing startup code.
+## Protected local state
 
-The pnpm workspace pins Vite+ core and the bundled Vitest runner together. See dependency maintenance below for upgrade rules and measurement limits.
-
-React Compiler is configured through Vite's Babel plugin in annotation mode. Only components or hooks with a `"use memo"` directive are compiled; profile and test each additional opt-in before widening coverage.
-
-For Vite+ upgrades, run `vp migrate` with the target Vite+ CLI before `pnpm up --latest` so the catalog and bundled Vitest stay aligned. The workspace's exact Vite+ 1.0.0 release-age exceptions allow frozen installs while that release is new; remove them when pnpm's age policy no longer needs them.
+- The existing PostgreSQL on **5433**, services on **5173/8080**, and `backend/.env` are protected.
+- API and bootstrap apply migrations automatically at startup. Do not point newer binaries at the protected database, copy its environment file, or rerun bootstrap on an existing shop.
+- `backend/docker-compose.yml` and `backend/.env.example` describe that existing local convention. They are **not** the acceptance-test setup. No production credentials or default owner account are supplied.
+- Live DB tests never read `backend/.env`; they create their own containers.
+- Frontend dev defaults (port 5173, API target 8080) are not permission to replace a running service.
+- Stop processes by exact PID or container ID; never by name pattern.
 
 ## Code navigation with Graphify
 
-The local code map lives at `graphify-out/graph.json`. If that file and the `graphify` CLI are available, run these from the repository root:
+The local code map is `graphify-out/graph.json`. If that file and the `graphify` CLI exist, run from the repository root:
 
 ```sh
 graphify query "architecture development frontend backend" --budget 1500
 graphify query "posting" --dfs --budget 1500
 graphify explain "Posting model"
+graphify path "Node A" "Node B"   # exact node labels
 ```
 
-Use labels present in the graph when narrowing queries; `graphify path "Node A" "Node B"` traces relationships between exact node labels. Follow returned source locations and verify them against current files: the map can be stale or incomplete. If the CLI/map is unavailable or a query finds nothing, use `rg` and the documentation index in [README](../README.md). Do not rebuild the graph just to answer a navigation question.
-
-Graphify is a development navigation tool, not an application service. This repository has no GraphQL endpoint or GraphiQL explorer; its HTTP API is described in [API contract](api.md).
-
-## Protected local state
-
-The existing PostgreSQL on **5433**, services on **5173/8080**, and `backend/.env` are protected. The API and bootstrap automatically apply migrations at startup. Do not point newer binaries at that database, copy over its environment file, or rerun bootstrap on an existing shop.
-
-`backend/docker-compose.yml` and `.env.example` describe the existing local convention; they are **not the acceptance-test setup below**. No production credentials or default owner account are supplied.
-
-## Automated checks
-
-The full suite includes real PDF rendering. Set
-`KHANECT_DOCUMENT_RENDERER_EXECUTABLE` to an absolute regular Chrome/Chromium
-executable (on this Mac, `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`).
-An absent or symlinked executable fails before running the suite. Optionally set
-`KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` to an owned capture directory; otherwise the
-script creates a temporary directory and reports its location. These are existing
-test/renderer settings, not production signup or email enablement.
-
-From the repository root, run all local checks with one command:
-
-```sh
-./scripts/verify-local.sh        # Format, lint, types, unit tests and frontend build
-./scripts/verify-local.sh full   # Also dependency audits and isolated database tests
-./scripts/verify-local.sh focused BASE  # Conservative affected lanes; not full validation
-```
-
-A versioned `pre-push` hook runs the normal checks before every push. Enable it once per clone with `git config core.hooksPath .githooks`; skip it in an emergency with `git push --no-verify`. Commits are not checked.
-
-The script uses frozen frontend dependencies. In normal mode the backend, frontend and Python lanes run concurrently; each lane stops at its own first failure, the buffered backend and Python output is printed at the end with a per-lane status line, and any failed lane fails the run. `full` mode runs the lanes in order and stops at the first failure. Its `pnpm run design:lint` step validates the root `DESIGN.md` against Google's pinned `@google/design.md` format: structural errors fail the run, while warnings are reported. It then runs `qa/check-design-tokens.ts`, which compares the documented light/dark colors (including alpha) and base radius with `src/index.css` using Google's color parser. Keep both aligned when changing a token, then inspect the affected UI in the browser. The comparison covers the documented subset, not every Tailwind utility or rendered state. Do not export the partial token set over the installed Tailwind theme. The `full` mode requires Docker and `cargo-audit`; its ignored Rust tests create and clean up their own disposable database containers. Neither mode starts the manual development runtime or reads `backend/.env`. The individual commands below remain useful while fixing a specific failure.
-
-`pnpm run lint` also runs the official `@shadcn/lint` rules through Vite+'s Oxlint: component restyling, raw colors, arbitrary values, inline styles, unknown classes, and dynamically built component classes. The initial audit found 590 warnings across 67 source files; normal lint now has a zero-warning gate. The installed `src/components/ui/` primitives own their own appearance, so restyling, arbitrary-value, and dynamic-class rules are disabled there, as recommended by the linter's adoption guide. Feature code uses named variants for repeated presentation. The exact-name unknown-class allowlist in `vite.config.ts` is limited to selectors verified in imported authored CSS and the installed Sonner `toaster` hook; it has no wildcard or blanket rule disable. Catalog label and invoice print retain one-line exceptions for dynamic `@page` rules that depend on selected or measured paper dimensions. Review those exceptions before changing print behavior. Both linters inspect source text; browser review remains necessary for hierarchy, responsive layout, keyboard use, dark mode, and RTL.
-
-The device paging regression and local query comparison run in an owned disposable PostgreSQL container: `cd backend && cargo test live_tests_device_paging -- --ignored --nocapture`. It inserts 250 synthetic sold devices, compares 200 individual detail loads with one batched list, and checks pages, filters, warranties, and role redaction. Its elapsed times are local diagnostic samples; use the browser Performance panel and representative shop data before drawing conclusions about real user latency.
-
-The register paging regressions use owned disposable databases: `cd backend && cargo test live_tests_sales_work_paging -- --ignored --nocapture`, `cargo test live_tests_warranty_claim_paging -- --ignored --nocapture`, and `cargo test live_tests_document_paging -- --ignored --nocapture`. They insert more than 200 synthetic rows to check older-record search, page boundaries and complete linked return history. These fixtures prove query behavior; the isolated manual preview has no representative shop population for browser latency claims. Profile populated routes with Chrome Performance and inspect actual database plans with `EXPLAIN (ANALYZE, BUFFERS)` before adding indexes or virtualization.
-
-From `backend/`:
-
-```sh
-cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
-cargo audit
-cargo test
-cargo test -- --ignored --test-threads=1
-```
-
-`cargo test` runs unit tests without a live database. Ignored tests own disposable containers named `khanect-live-test-pg-*`, random loopback ports and no shared volumes. Caller-owned guards clean up on success or unwind. Docker access is required. Never treat the name prefix alone as permission to remove a container created by another run.
-
-From `frontend/`:
-
-```sh
-pnpm exec tsc -b
-pnpm run typecheck
-pnpm run lint
-pnpm run design:lint
-pnpm exec vp fmt --check
-pnpm exec vp test --run --maxWorkers=60% --exclude=src/features/sell/sell-workspace.test.tsx
-pnpm exec vp test --run src/features/sell/sell-workspace.test.tsx
-pnpm run build
-```
-
-Frontend test files run in parallel (`bash scripts/ci-checks.sh frontend` runs both test commands concurrently; the whole normal gate takes about 75–80 seconds on a 10-core Mac). The long Sell suite runs in its own process beside the rest, which finishes sooner than one shared pool. Parallel files share one Node process, so `src/test/setup.ts` keeps `BroadcastChannel` delivery inside each test file; otherwise one file's login/logout notice re-checks the session in another. Long suites are split by scenario so no single file holds up the run; the Money workspace suites share `money-workspace-test-support.tsx` and, where they observe the form, `money-workspace-test-observers.tsx`. Async queries wait up to 10 s and tests up to 30 s (`src/test/setup.ts`, `vite.config.ts`) to absorb parallel CPU load. `pnpm run build` creates `frontend/dist/`; it does not deploy it. [CI routing and release policy](ci-verification.md) defines focused checks, full merge/release gates, independent lanes and isolated integration shards. A narrow focused pass omits dependency audits and must not be reported as full; GitHub audits both lockfiles on every run. Critical/shared/unknown focused changes invoke the full local gate and require all its prerequisites.
-
-From repository root:
-
-```sh
-python3 -m unittest discover -s scripts/tests -v
-```
-
-Recovery integration needs its own isolated server; see [Operations](operations.md). Current results and acceptance limits are in [Status](status.md).
+- The map can be stale or incomplete. Verify every returned location against current files.
+- If the CLI or map is missing, or a query finds nothing, use `rg` and the index in [README](../README.md). Do not rebuild the graph just to answer a navigation question.
+- Graphify is a development tool. There is no GraphQL endpoint or GraphiQL; the HTTP API is in [API contract](api.md).
 
 ## Isolated manual runtime
 
-Use three terminals and unused ports **55200 / 18100 / 15200**. If any port is occupied, choose different isolated ports consistently; do not stop an incumbent service. Keep both app processes foreground.
+Use three terminals and unused ports **55200 / 18100 / 15200** (database / API / frontend). If a port is occupied, choose other isolated ports consistently; never stop an incumbent service. Keep both app processes in the foreground.
 
 **Terminal 1, repository root — build and create a new disposable database:**
 
@@ -116,7 +58,7 @@ printf 'Owned container: %s\n' "$CONTAINER"
 docker exec "$CONTAINER" pg_isready -U khanect
 ```
 
-Wait until `pg_isready` succeeds before bootstrap. Retain this terminal and exact container ID for cleanup. Do not reuse an existing container or volume.
+Wait until `pg_isready` succeeds. Keep this terminal and the exact container ID for cleanup. Do not reuse an existing container or volume.
 
 **Terminal 2, Bash at repository root — isolated dotenv, owner bootstrap and API:**
 
@@ -139,6 +81,8 @@ unset KHANECT_BOOTSTRAP_PASSWORD
 (cd "$RUNTIME" && "$ROOT/backend/target/debug/khanect-api")
 ```
 
+The empty local `.env` stops dotenv from discovering an ancestor file; explicit environment values take precedence.
+
 **Terminal 3, `frontend/` — isolated browser server:**
 
 ```sh
@@ -146,77 +90,198 @@ KHANECT_API_PROXY_TARGET='http://127.0.0.1:18100' \
 pnpm exec vp dev --host 127.0.0.1 --port 15200 --strictPort
 ```
 
-Open `http://127.0.0.1:15200/login` when both processes are ready. To stop: Ctrl+C in API and frontend terminals, then `docker rm -fv "$CONTAINER"` in Terminal 1. Remove only the temporary directory captured as `$RUNTIME` in Terminal 2 after stopping the API. **All sandbox business data is disposable.** Inspect exact ownership if a terminal/tool crashes; never prune broadly.
+Open `http://127.0.0.1:15200/login` when both processes are ready.
 
-Bootstrap creates the first owner only and fails if a user exists. Normal sign-in does not bootstrap. `/api/health` proves process liveness; `/api/ready` also probes database/schema readiness. `/api/openapi.json` covers probes only; the business contract is [documented separately](api.md).
+**Stop:** Ctrl+C in the API and frontend terminals, then `docker rm -fv "$CONTAINER"` in Terminal 1. After the API stops, remove only the directory captured as `$RUNTIME`. All sandbox business data is disposable. If a terminal crashes, inspect exact ownership; never prune broadly.
 
-For an isolated owner account, `scripts/seed-brand-logos.sh` previews local Mobitron logo mappings without writing. After reviewing preview, run `scripts/seed-brand-logos.sh --apply --username <sandbox-owner> --password-file <sandbox-password-file>` against the isolated API on 18100 (allowed origin 15200); existing logos stay unchanged unless `--force` is added. Script reads the local Mobitron asset directory only; it never targets protected services. SVG seeds require macOS `sips` or ImageMagick `magick` (in that order): script rasterizes them to PNG (up to 320 pixels, preserving class-based logo colors) before upload; apply fails if rasterizer is unavailable or conversion fails. API uploads still accept sanitized SVG.
+**Runtime facts:**
+
+- Bootstrap creates the first owner only and fails if any user exists. Normal sign-in never bootstraps.
+- `/api/health` proves process liveness; `/api/ready` also probes database/schema readiness. `/api/openapi.json` covers the probes only.
 
 ### Account-entry preview
 
-After isolated runtime startup, open `/login` for connected authentication. Legacy installations continue to use the CLI-bootstrap account. Managed `/signup` follows server lifecycle readiness and registration/mail configuration; an accepted signup request does not claim completed account creation or inbox delivery. Purpose-bound `/setup`, `/reset` and `/invite` links use server validation and keep fragment tokens only in memory after removing them from browser history. Managed owners with incomplete stored onboarding enter `/onboarding` to save business contacts and print defaults; completed and legacy accounts enter Home. Registration and external mail remain closed unless explicitly configured. Keep disposable credentials private and do not reuse them in production.
+- `/login` is connected authentication. Legacy installations keep the CLI-bootstrap account.
+- `/signup` follows server lifecycle readiness and registration/mail configuration. An accepted signup request does not claim account creation or inbox delivery. Registration and external mail stay closed unless explicitly configured (see [environment variables](#environment-variables)).
+- `/setup`, `/reset` and `/invite` links are purpose-bound and validated by the server. Fragment tokens stay in memory only after being removed from browser history.
+- Managed owners with incomplete onboarding enter `/onboarding` (business contacts, print defaults). Completed and legacy accounts enter Home.
+- Keep disposable credentials private; never reuse them in production.
 
-If recommended ports are occupied, allocate fresh loopback ports consistently as described above. The account-entry review used a newly owned database on 55201 with API/frontend on 18100/15200; incumbent database on 55200 stayed untouched. Runtime logs and captured ownership are under `/tmp/khanect-signup-preview-20261001/` on the review machine. These are ephemeral diagnostics, not seed data or portable startup configuration.
+## Sample and reference data
 
-## Reference Catalog profiles
+All loaders target only the isolated runtime (API 18100, origin 15200) and go through the authenticated public API.
 
-`scripts/fixtures/reference-catalog.json` contains 36 manufacturer model families across nine brands, 44 sellable options, five immediate services, five fictional customer names and six fictional suppliers. Color/storage options belong to variants; shared technical specifications belong to the model. Sources in each model point to manufacturer specifications. Configurations are reference examples and still require comparison with the actual regional device. Sample barcodes are unique internal `KPOS-<SKU>` Code 128 values, never invented manufacturer GTINs. Individual device IMEIs and serials stay on existing device records.
+| Loader | Use | Guards and effects |
+| --- | --- | --- |
+| `python3 scripts/load_sample_data.py --username <owner> --password-file <file> [--transactions]` | Fictional workflow data | `--base-url` must be `http://127.0.0.1:15200` or `:18100`. Imports `scripts/fixtures/sample-parties.csv` (5 customers, 5 suppliers) and `sample-catalog.csv` (15 products/variants: 5 serialized, 10 quantity). `--transactions` also sets missing prices, opens a current-month period if needed, posts 5 purchases and 5 credit sales, and allocates one bank-transfer receipt. Stable idempotency keys protect reruns; existing records and prices are not overwritten. |
+| `python3 scripts/load_reference_catalog.py --session-file <file> [--apply --evidence-dir <dir>]` | Reference catalog profile | Preview by default. Requires a signed-in `sandbox_owner` owner session exported to a private mode-0600 JSON file with a `cookies` array; delete it afterwards. Apply renames known `DEMO-001`–`DEMO-010` samples (IDs and tracking kept), imports missing options/parties via server preview/commit, uploads media, and saves a master-data snapshot when `--evidence-dir` is given. Reruns skip existing SKUs and media. Creates no purchases, stock, sales, payments or journals. |
+| `scripts/seed-brand-logos.sh [--apply --username <owner> --password-file <file> [--force]]` | Brand logos from the local Mobitron asset directory (`MOBITRON_LOGOS`) | Preview by default. `--api-url` must be loopback port 18100. Existing logos stay unless `--force`. SVGs are rasterized to PNG (max 320 px) with macOS `sips` or ImageMagick `magick`; apply fails if neither works. |
 
-The nine brand images and eleven Apple model photos under `frontend/public/catalog-assets/` are copied from the local Mobitron project; its `logos-oppo.svg` and `logos-vivo.svg` wordmarks are rasterized to PNG for upload. The similarly named `oppo.svg` tagline and `vivo.svg` account icon are not brand marks. The fixture uses the same model reference photo across its color/storage options. These are model references, not color-specific photography. Other models explicitly show missing media until a real photo is added. Media is uploaded through the authenticated API so permission checks and the existing image manager apply.
+Reference fixture (`scripts/fixtures/reference-catalog.json`):
 
-The loader previews by default and accepts only the isolated API on 18100, origin 15200 and a signed-in `sandbox_owner` session. Export the local browser's cookies to a private, mode-0600 JSON file with a `cookies` array; do not commit or print session values. Then run:
+- 36 manufacturer model families, 5 services, 5 fictional customers, 6 fictional suppliers. Colour/storage are variants; shared specs belong to the model. Each model cites manufacturer sources; configurations still need comparison with the actual regional device.
+- Sample barcodes are internal `KPOS-<SKU>` Code 128 values, never invented GTINs. Device IMEIs/serials stay on device records.
+- Media comes from `frontend/public/catalog-assets/` (brand images and Apple model photos). One model photo is reused across that model's options; other models show missing media until a real photo is added.
+
+## Environment variables
+
+Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `true`, `TRUE` or `yes`.
+
+| Name | Used by | Default | Purpose |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | `khanect-api`, `khanect-bootstrap`, rehearsal scripts | unset (API runs but `/api/ready` fails) | PostgreSQL URL. Startup applies control migrations, legacy business migrations and seeds. Rehearsal scripts require an allowlisted loopback URL. |
+| `BIND_ADDR` | `khanect-api` | `127.0.0.1:8080` | Listen address. Must be loopback; wildcard/LAN binds stop startup. Unparsable values fall back to the default. |
+| `ALLOWED_ORIGINS` | `khanect-api` | `http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8080,http://localhost:8080` | Comma-separated trusted origins. |
+| `COOKIE_SECURE` | `khanect-api` | false | Truthy sets Secure cookies. Local email capture requires false. |
+| `SESSION_TTL_SECS` | `khanect-api` | `43200` (12 h) | Session lifetime; non-positive or invalid falls back to default. |
+| `RUST_LOG` | `khanect-api` | tracing default | `tracing_subscriber` env filter. |
+| `KHANECT_BOOTSTRAP_USERNAME`, `KHANECT_BOOTSTRAP_PASSWORD` | `khanect-bootstrap` | required | First owner only. Secret password; unset it after bootstrap. |
+| `KHANECT_REGISTRATION_ENABLED` | API lifecycle (`auth/lifecycle.rs`) | false | Truthy opens public signup. Never inferred from email settings. |
+| `KHANECT_EMAIL_MODE` | API (`email/config.rs`) | `disabled` | `disabled`, `local` or `resend`. Enabled modes fail closed on missing/invalid settings; an invalid email config is recorded and email stays disabled. |
+| `KHANECT_PUBLIC_APP_URL` | API: email links, quote approval links, invoice share links | empty | Trusted public origin. Must be loopback `http` or `https`. `local` mode requires a loopback URL. |
+| `KHANECT_EMAIL_FROM` | API email | empty | From header; required when enabled. |
+| `KHANECT_EMAIL_OUTBOX_KEY` | API email and document delivery | unset | **Secret.** Base64 of exactly 32 bytes; seals the outbox. Required when enabled. |
+| `KHANECT_EMAIL_SPOOL_DIR` | API, `local` mode | unset | Capture directory; document emails go to `<dir>/documents`. Required for `local`. |
+| `KHANECT_RESEND_API_KEY` | API, `resend` mode | unset | **Secret.** Required for `resend`. |
+| `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` | API (`document_runtime.rs`), PDF tests, `verify-local.sh full`, CI integration | unset | Absolute, non-symlink Chrome/Chromium. Enables HTTP PDF exports. |
+| `KHANECT_DOCUMENT_DELIVERY_ENABLED` | API (`document_runtime.rs`) | unset = off | `true`/`1` starts the document worker and requires the renderer plus valid email config and key; `false`/`0` off; any other value stops startup. See [document delivery](specs/document-delivery.md). |
+| `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` | PDF tests, `verify-local.sh full`, CI | temp dir created by `verify-local.sh full` | Owned directory for rendered PDF evidence. |
+| `KHANECT_LIVE_TEST_TRACE` | live DB tests (`test_support.rs`) | unset | Any value appends fixture lifecycle trace lines to a temp log. |
+| `KHANECT_LOCAL_MIGRATION_DATABASE_URL` | `khanect-migrate-business` | required | **Secret.** Explicit owned loopback database. The CLI never reads `DATABASE_URL` or dotenv. |
+| `KHANECT_API_PROXY_TARGET` | `frontend/vite.config.ts` | `http://127.0.0.1:8080` | Dev-server `/api` proxy target. |
+| `KHANECT_REHEARSAL_DB_NAME`, `KHANECT_REHEARSAL_DB_PORT`, `KHANECT_REHEARSAL_SOURCE_DB_NAME`, `KHANECT_BACKUP_FILE` | backup/restore rehearsal scripts | required | Allowlisted names, port and backup path; see [operations](operations.md#backups-and-restore-rehearsal). |
+| `KHANECT_REHEARSAL_TEST_ADMIN_URL`, `KHANECT_REHEARSAL_TEST_PORT` | `scripts/tests/rehearsal-db-integration.sh` | required | Owned isolated admin URL (`postgres` database) and port. |
+| `MOBITRON_LOGOS` | `scripts/seed-brand-logos.sh` | owner's local Mobitron `public/brand-logos` | Logo source directory (must be a real directory). |
+| `CI_PLAN_JSON`, `CI_NEEDS_JSON`, `CI_EVENT_NAME`, `GITHUB_*` | CI scripts | set by workflow | Plan, job results and event data for `ci-shards.py`, `ci-gate.py`, `ci-plan.py`. |
+| `WORKER_TIMEOUT_SECONDS`, `CODEX_MODEL`, `MUSE_MODEL`, `GROK_MODEL` | `scripts/agents/run-worker.sh` | see script | Optional overrides for headless worker runs. |
+
+## Scripts and binaries
+
+| Path | Purpose |
+| --- | --- |
+| `scripts/verify-local.sh [quick\|full\|focused BASE]` | Local verification entrypoint (see below). `quick` is the default. |
+| `scripts/ci-checks.sh backend\|frontend\|python\|security` | Independent check lanes shared by local and CI runs. No runtime, dotenv or business DB. |
+| `scripts/ci-plan.py` | Conservative lane selection from Git history (`--base` locally, event payload in CI). |
+| `scripts/ci-gate.py` | Aggregate `verify` gate: rejects failed classifiers, failed checks and unexpected skips. |
+| `scripts/ci-shards.py prepare\|run` | Compiles the library test executable once, validates the shard manifest, runs one shard's exact ignored tests serially. |
+| `scripts/ci-integration-shards.json` | Manifest assigning every ignored library test to exactly one shard, with timing estimates. |
+| `scripts/package-release.py <dest.tar.gz>` | Packages `frontend/dist` and the three release binaries with a source-commit SHA-256 manifest. |
+| `scripts/backup-rehearsal-db.sh`, `scripts/restore-rehearsal-db.sh` | Guarded rehearsal backup/restore; not production backup tools. |
+| `scripts/rehearsal-db-validate.py` | URL/name/port guard used by the rehearsal scripts; never connects. |
+| `scripts/load_sample_data.py`, `scripts/load_reference_catalog.py`, `scripts/seed-brand-logos.sh` | Isolated-runtime data loaders (above). |
+| `scripts/fixtures/` | `reference-catalog.json`, `sample-catalog.csv`, `sample-parties.csv`. |
+| `scripts/tests/` | Python `unittest` regressions for CI, packaging, loaders and rehearsal guards; `rehearsal-db-integration.sh` (needs an owned server). |
+| `scripts/agents/run-worker.sh` | Runs one headless Codex/Muse/Grok worker; output under git-ignored `tmp/agent-runs/`. Workers never stage, commit or push. |
+| `.githooks/pre-push` | Runs `scripts/verify-local.sh` before each push. |
+
+| Binary (`backend/src`) | Purpose |
+| --- | --- |
+| `khanect-api` (`main.rs`) | HTTP API. Applies control migrations, legacy `public` business migrations and seeds at startup; does **not** migrate already-ready managed businesses. |
+| `khanect-bootstrap` (`bin/bootstrap.rs`) | One-time first-owner CLI. Applies the same startup migrations. |
+| `khanect-migrate-business` (`bin/khanect-migrate-business.rs`) | Dry-run/apply pending migrations for one ready managed business. See [operations](operations.md#managed-business-upgrade-runbook). |
+
+## Verification and CI
+
+<a id="automated-checks"></a>
+
+### Local commands
+
+From the repository root:
 
 ```sh
-python3 scripts/load_reference_catalog.py --session-file <private-local-session-file>
-python3 scripts/load_reference_catalog.py --session-file <private-local-session-file> --apply --evidence-dir verification/current/catalog-profile-20260930
+./scripts/verify-local.sh                # quick: all normal checks; no DB, PDF or audits
+./scripts/verify-local.sh full           # quick checks + both audits + every integration test
+./scripts/verify-local.sh focused BASE   # conservative affected lanes; not full validation
 ```
 
-Apply renames only the known `DEMO-001` through `DEMO-010` sample masters, preserves their IDs and device tracking, imports missing options and parties using server preview/commit, and renames known demo services and supplier. Existing unrelated customer records are preserved. Before applying, it saves a master-data snapshot when an evidence directory is provided. Posted document line snapshots stay unchanged. Reruns skip existing SKUs and media. The loader creates no purchases, stock, sales, balances, payments or journals. Delete the private session file afterwards. No new environment variables are required.
+| Mode | What runs | Order |
+| --- | --- | --- |
+| quick (default) | `ci-checks.sh` backend, frontend and python lanes | Concurrent. Frontend streams; backend and Python output is buffered and printed at the end with a per-lane status line. Each lane stops at its own first failure; any failed lane fails the run. |
+| `full` | Renderer check, backend lane, `cargo audit`, `cargo test --locked -- --ignored --test-threads=1`, frontend lane, `pnpm audit --json`, python lane | Sequential; stops at the first failure. Requires Docker, `cargo-audit` and `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` (absolute regular non-symlink executable, checked before anything runs). Creates and reports a PDF evidence directory if `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` is unset. |
+| `focused BASE` | `ci-plan.py --base BASE`, then selected backend/frontend lanes, the python lane, and selected integration shards (serial) | Compares BASE with staged/unstaged tracked work and non-ignored untracked files. A full plan runs `full` instead. |
 
-Identifier semantics follow [Shopify's variant SKU guidance](https://help.shopify.com/en/manual/products/details/sku?section=Desktop), [Odoo's individual serial tracking](https://www.odoo.com/documentation/19.0/applications/sales/point_of_sale/shop/serial_numbers.html) and [GSMA's IMEI definition](https://www.gsma.com/get-involved/working-groups/terminal-steering-group/imei-database/). Catalog creation remains separate from receiving actual units into inventory.
+Rules:
 
-## Configuration behavior
+- A focused pass omits dependency audits and is not full validation. An empty comparison runs only Python checks; it is not evidence that the application passes.
+- Report the base, selected lanes, omitted checks, failures and source identity honestly. Never describe a local result as a GitHub run.
+- No mode starts the manual runtime or reads `backend/.env`.
+- Pre-push hook: enable once per clone with `git config core.hooksPath .githooks`. Skip in an emergency with `git push --no-verify`. Commits are not checked.
 
-Backend uses dotenv from its working directory before reading `DATABASE_URL`, `BIND_ADDR`, `ALLOWED_ORIGINS`, `COOKIE_SECURE`, `SESSION_TTL_SECS` and `RUST_LOG`. A local empty `.env` prevents discovery of an ancestor file. Explicit environment values take precedence. Binds must be loopback; wildcard/LAN binds are rejected.
+### Lane contents
 
-Frontend development defaults to 5173 with API target 8080. The isolated example overrides both. Existing defaults are not permission to replace a running service. Live DB tests do not use the protected user environment file.
+| Lane | Commands |
+| --- | --- |
+| backend (`backend/`) | `cargo fmt --all -- --check`; `cargo clippy --locked --all-targets -- -D warnings`; `cargo test --locked` |
+| frontend (`frontend/`) | `pnpm install --frozen-lockfile`; `pnpm run typecheck`; `pnpm run lint`; `pnpm run design:lint`; `pnpm exec vp fmt --check`; tests; `pnpm run build` |
+| python | `python3 -m unittest discover -s scripts/tests -v` |
+| security | `cargo audit`; `pnpm audit --json` |
 
-## Fictional workflow sample data
+Frontend details:
 
-After starting the isolated manual runtime, populate it through the public API:
+- Tests run in parallel: `src/features/sell/sell-workspace.test.tsx` runs in its own process beside `vp test --run --maxWorkers=60% --exclude=<sell suite>`. Both must pass.
+- Parallel files share one Node process, so `src/test/setup.ts` keeps `BroadcastChannel` delivery within each test file. Async queries wait up to 10 s and tests up to 30 s.
+- `typecheck` runs `tsc --noEmit` on the app and node configs; `build` runs `tsc -b && vp build`. Keep both; neither substitutes for the other. `build` writes `frontend/dist/` and does not deploy.
+- `lint` runs Vite+ Oxlint with the official `@shadcn/lint` rules and `--max-warnings=0`. Installed `src/components/ui/` primitives own their styling, so restyle/arbitrary-value/dynamic-class rules are off there. The unknown-class allowlist in `vite.config.ts` lists exact selectors only. Catalog label and invoice print keep one-line exceptions for dynamic `@page` rules.
+- `design:lint` validates root `DESIGN.md` with Google's `@google/design.md` linter (errors fail, warnings report), then `qa/check-design-tokens.ts` compares documented light/dark colours and base radius with `src/index.css`. Keep them aligned and check the UI in a browser; linters do not prove layout, keyboard use, dark mode or RTL.
 
-```sh
-python3 scripts/load_sample_data.py --username <sandbox-owner> --password-file <sandbox-password-file> --transactions
-```
+Backend integration tests:
 
-The loader only accepts loopback ports 15200 or 18100; it cannot target the protected services. CSV fixtures under `scripts/fixtures/` contain five fictional customers, five suppliers and 15 products/variants (five serialized and ten quantity items). Without `--transactions`, it imports master records only. With the flag, it also sets missing sample prices, opens a current-month period if needed, receives five fictional purchases, posts five credit sales and allocates one bank-transfer customer receipt. It does not make external payments. Stable idempotency keys protect reruns; a later period or edited payload can correctly conflict rather than silently repost. Existing records and pricing are not overwritten. The CSV files can also be used to exercise the import preview UI.
+- `cargo test` runs unit tests without a database. Ignored tests need Docker; each owns a `khanect-live-test-pg-*` container on a random loopback port with no shared volumes, cleaned up by caller-owned guards. Never treat the name prefix alone as permission to remove another run's container.
+- Run one ignored test: `cd backend && cargo test <name> -- --ignored --test-threads=1`. Keep local Docker suites serialized.
+- Paging regressions (`live_tests_device_paging`, `live_tests_sales_work_paging`, `live_tests_warranty_claim_paging`, `live_tests_warranty_snapshot_paging`, `live_tests_document_paging`) insert 200+ synthetic rows to check older-record search and page boundaries. Their timings are diagnostics. Profile real data with browser Performance and `EXPLAIN (ANALYZE, BUFFERS)` before adding indexes or virtualization.
+
+### CI workflow
+
+`.github/workflows/verify.yml` ("Verify and package main") runs on PRs to `main`, pushes to `main`, `v*` tag pushes, `merge_group` (`checks_requested`) and manual dispatch. There is no workflow-level path filter. Same-ref runs cancel earlier ones.
+
+Jobs: `plan` → `backend`, `frontend`, `python`, `security` (independent) → `integration` (matrix, after `backend`) → `verify` (always runs) → `release`.
+
+Gate policy (`scripts/ci-gate.py`):
+
+- `verify` is the required check. It needs classifier success, Python and security success, success for every selected lane, and `skipped` for every unselected lane. Failures, cancellations, missing jobs and unexpected skips fail it.
+- Push, manual and merge-group events must be full plans. A full plan must select backend, frontend and integration.
+- Python and both lockfile audits run on every event, including docs-only PRs.
+- A successful `verify` does not mean a release was packaged.
+
+### Routing (`scripts/ci-plan.py`)
+
+PRs compare against the single merge base; pushes compare before/after. Push, manual dispatch and merge groups always select the full suite. Missing history, multiple or invalid merge bases, new/deleted refs, and malformed paths select full. Any path status other than modified (added, renamed, deleted, copied, type change) selects full. Paths are read NUL-delimited and never reach a shell.
+
+| Modified path | Selected lanes (plus Python and both audits) |
+| --- | --- |
+| `README.md`, `docs/status.md` | None |
+| `frontend/src/features/{catalog,devices,home,inventory,parties,purchases,reports,sales,sell,trade-in,warranty}/…` | Whole frontend lane |
+| `frontend/src/routes/_app/…` except `settings.tsx`, `money.tsx`, `accounting.tsx` and `documents/` | Whole frontend lane |
+| `backend/src/domain/catalog_media.rs`, `backend/src/http/catalog_media.rs`, `backend/src/live_tests_catalog_media.rs` | Backend lane + `live_tests_catalog_media::*` + the two-business media isolation test |
+| Frontend `documents`, `money`, `accounting`, `auth`, `settings`, `identity`, `business`, `onboarding` features; critical routes; any other path (other docs, AGENTS/DESIGN, unknown feature families, shared components/libraries, generated routes, frontend config/lockfile, other backend, migrations, Cargo files, scripts, CI) | Full |
+
+Any full-fallback path overrides narrow selection; combined narrow changes select both lanes. New mappings need routing regressions in `scripts/tests/test_ci.py` and cross-layer review.
+
+### Integration shards
+
+- `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard (currently 4 shards, 277 tests). Balancing uses approximate per-test seconds from a serial Linux run; they are estimates, not measured speedups.
+- `ci-shards.py prepare` compiles locked test executables once, lists ignored tests without running them, and rejects missing, obsolete or duplicate assignments. It also rejects ignored tests in bin/integration targets and ignored doctests until explicit shard support exists. Its artifact records source commit, binary SHA-256 and inventory.
+- Each shard runs on its own runner, validates the artifact and matrix coverage, and runs each test with `--ignored --exact <name> --test-threads=1`. Each invocation must report exactly one pass.
+- CI shards set `KHANECT_DOCUMENT_RENDERER_EXECUTABLE=/opt/google/chrome/chrome` and upload renderer evidence per shard.
+- **Adding or renaming an ignored test requires a manifest update, or CI fails closed.** CI sharding does not authorize local concurrency.
+
+### Release job
+
+- Runs only when `verify` succeeded and the plan allows release: `push` or `workflow_dispatch` on `refs/heads/main` or `refs/tags/v*`. PRs and merge groups never package. Manual dispatch on other branches validates fully without packaging.
+- Tags must be ancestors of `origin/main` (`git merge-base --is-ancestor`).
+- Builds `cargo build --locked --release --manifest-path backend/Cargo.toml --bins`, reuses the same run's `frontend-dist-<sha>` artifact, runs `scripts/package-release.py`, and uploads `kawave-linux-<sha>` (14-day retention).
+- No workflow step deploys or receives production credentials. Caches hold toolchain/dependency output only, never dotenv files, credentials, backups or shop data. Deployment is in [operations](operations.md#release-procedure).
 
 ## Dependency maintenance
 
-The 3 October consolidation removed the unused `shadcn` generator package from
-application dependencies. Its dependency chain included the unpatched
-[braces stack-exhaustion advisory](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm).
-The installed components remain source files; `@shadcn/lint` remains enabled.
-The shared stylesheet is now `frontend/src/styles/shadcn.css`, copied from
-`shadcn@4.21.0/dist/tailwind.css` and formatted with the repository formatter.
-Its upstream SHA-256 is
-`bc7d83425702955b4cb67cb14ede9d603f9d912376d57a2d81d661094d2a782a`;
-the adjacent `shadcn.LICENSE.md` preserves the MIT license. Compare the built CSS
-and review affected browser screens when updating this stylesheet. Generator
-commands are maintenance tools; review their current dependency advisories before
-running them on demand rather than adding the generator to application runtime
-dependencies.
+- Lockfiles and manifests are authoritative for versions.
+- Vite+ upgrade: run the [Vite+ migration procedure](https://viteplus.dev/guide/upgrade-project) (`vp migrate`) before `pnpm up --latest` so the catalog and bundled Vitest stay aligned. Remove the `minimumReleaseAgeExclude` entries in `frontend/pnpm-workspace.yaml` once pnpm's release-age policy no longer needs them.
+- Check: `pnpm exec vp toolchain vitest`, `pnpm outdated --json`, `pnpm audit --json`, `cargo update --verbose --dry-run`, `cargo audit`. Then run the verification above.
+- The `shadcn` generator CLI is not an application dependency (its dependency chain carried an unpatched advisory). Installed components are source files; `@shadcn/lint` stays enabled. Run generator commands only on demand, after reviewing current advisories.
+- `frontend/src/styles/shadcn.css` is copied from `shadcn@4.21.0/dist/tailwind.css` (upstream SHA-256 `bc7d83425702955b4cb67cb14ede9d603f9d912376d57a2d81d661094d2a782a`), formatted with the repository formatter; `shadcn.LICENSE.md` keeps the MIT licence. Compare built CSS and review affected screens when updating it.
+- PostgreSQL development and tests stay on stable 18.6.
+- Performance claims need representative data: profile browser routes and query plans before changing paging, indexes or bundle strategy.
 
-As checked on 29 September 2026, the project used Node.js 26.10.0, pnpm 12.6.0, Vite+ 1.0.0 (bundled Vite 8.3.1 and Vitest 5.0.1), Rust 1.98.1 with the 2024 edition, and PostgreSQL 18.6. The lockfiles and current manifests are authoritative when these versions change. PostgreSQL 19 Beta 4 was tested only in disposable containers; the configured development database remains on stable 18.6.
+## Document runtime
 
-Keep Vite+ core and its Vitest override at matching versions. For an upgrade, run the [Vite+ migration procedure](https://viteplus.dev/guide/upgrade-project) before updating packages, then check `pnpm exec vp toolchain vitest`, `pnpm outdated --json`, `pnpm audit --json`, `cargo update --verbose --dry-run`, and `cargo audit` in the relevant package directories. Run the automated checks above afterward. React Compiler is annotation-only; profile an additional component before opting it in.
-
-The 29 September audit found no newer direct frontend packages and no npm or RustSec advisories. Synthetic trials measured smaller initial referenced assets after automatic Rolldown splitting and lower render time for a compiled party row and cached RecordsTable column presentation. Those local measurements are diagnostic, not proof of real browser speed; profile representative shop data and query plans before changing paging, indexes or bundle strategy. The paged Devices, Sales planning, Warranty claims and document registers have owned-database tests for older rows.
-
-### Configured document runtime at API startup
-
-The API entrypoint constructs `DocumentRuntime` once after `AppState`, then uses `app_with_document_runtime` for the same staff/public router and middleware. Tests using `app()` remain deterministic and do not read ambient renderer configuration or start workers. Invalid explicit document configuration stops startup with a generic diagnostic before background jobs begin.
-
-`KHANECT_DOCUMENT_RENDERER_EXECUTABLE` is an optional absolute, nonsymlink Chrome/Chromium executable path. A configured renderer supports HTTP PDF exports even while mail/provider transport is unconfigured. Absent `KHANECT_DOCUMENT_DELIVERY_ENABLED` (or `false`/`0`) keeps the document worker disabled. Explicit `true`/`1` additionally requires the renderer and valid existing lifecycle mail configuration/key. Local document capture uses the existing local spool configuration and requires loopback app URL with secure-cookie mode disabled; Resend uses the existing shared provider settings/quota. No credential values, sender provisioning or external delivery are performed merely by runtime construction.
-
-When explicitly enabled, one document worker starts after the API listener binds. Ctrl+C stops further document units and permits an active bounded dispatch to persist its result; startup retains the same renderer/transport dependencies for HTTP and worker use. After HTTP shutdown, the API waits up to90seconds for the worker, then cancels a stuck task; committed emission markers retain uncertain recovery semantics and never authorize automatic resend. Configure and exercise this only in an owned disposable runtime until combined checks, independent review and delivery acceptance pass.
+API startup construction of the document renderer/worker, its enable rules and shutdown behaviour are in [document delivery](specs/document-delivery.md).

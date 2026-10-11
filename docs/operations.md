@@ -1,65 +1,90 @@
-# Local readiness, recovery and hardware
+# Operations
 
-## Readiness is an inventory, not approval
+Production topology, releases, backups, managed-business upgrades, hardware and shop readiness. Local setup and CI are in [development](development.md); release history and current acceptance evidence are in [status](status.md).
 
-Owner-only Settings → Readiness reads existing profile, catalog, staff, period, stock, document, till and audit facts. It writes nothing and never creates sample business activity. There is no automatic `ready_for_local_pilot` certification.
+## Production topology
 
-The profile check requires an active serialized variant for electronics or quantity variant for general retail. Period check requires an open period covering today. Document/stock facts exclude reversed sources. The stock step observes recorded stock activity, which can start with a real purchase; it does not verify opening balances or their accuracy. Till check requires a closed zero-variance session. Audit-row existence does not prove review; final linked-run review stays manual. Return history is optional: never fabricate a return to satisfy a checklist.
+| Item | Value |
+| --- | --- |
+| Source of truth | `main` in the private repository <https://github.com/MohsinMMK/khanect-kawave> |
+| Production URL | <https://kawave.khanect.com> (login at `/login`) |
+| Build artifacts | GitHub Actions → "Verify and package main" → `kawave-linux-<sha>` |
+| Host | Existing Ubuntu VPS (SSH alias `khanect-vps`), shared with unrelated containers that release work must not touch |
+| DNS | `kawave` A record in the Hostinger-managed `khanect.com` zone; the main website stays on Hostinger shared hosting |
+| Web server | Native Caddy: automatic HTTPS, HTTP→HTTPS redirect (308), serves the release frontend, forwards `/api/*` to the API |
+| API | `khanect-kawave-api.service` (systemd) on `127.0.0.1:18110`, running as system user `kawave` (no login shell, no sudo, not in the Docker group). Limits: 1 CPU, 768 MB. |
+| API settings | `COOKIE_SECURE=true`; `ALLOWED_ORIGINS=https://kawave.khanect.com`; `KHANECT_PUBLIC_APP_URL` set; registration, email and document delivery closed |
+| Database | PostgreSQL 18.6 in its own Docker Compose project and bridge network, published on `127.0.0.1:55432`, data bind-mounted under `/srv/khanect/data/khanect-kawave/postgres`. Limits: 0.5 CPU, 1 GB. The app role owns only its database: no superuser, database/role creation, replication or RLS bypass. |
+| Releases | Root-owned immutable directories `/opt/khanect-kawave/releases/<YYYYMMDD>-main-<shortsha>`; `/opt/khanect-kawave/current` selects the active one. Keep the previous release installed. |
+| Secrets | Passwords and the backup encryption key exist only on the VPS in root-only mode-0600 files. Never print them or copy them into Git or chat. |
+| Backups | `khanect-kawave-backup.timer` (see below) |
+| Local persistent runtime | A separate local shop runtime (MOBITRON, `http://localhost:15330`) holds real local data. Treat it as protected; it is not a development target. |
 
-## Clean-business rehearsal
+### First owner
 
-Use a disposable database, not protected local or production data:
+No default owner or browser bootstrap exists. The owner provisions the first account privately from their own terminal:
 
-1. Confirm profile/capability dependencies; create a separate cashier/accountant login.
-2. Open the applicable period and create a real representative catalog item.
-3. If cutover stock exists, enter verified counts/costs in one balanced opening document. Otherwise begin with a purchase; do not invent opening values.
-4. Post purchase → sale → partial receipt, with a linked return only when the representative case requires one. Inspect document, journal, stock and party balances. A receipt is collection, not new revenue.
-5. Open the till before cash activity; count and close it against computed expected cash. Investigate variance rather than forcing a balance.
-6. Review audit and bounded report exports. Record the exact linked workflow, not unrelated historical facts.
+```sh
+ssh -t khanect-vps 'sudo /usr/local/sbin/khanect-kawave-owner-setup'
+```
 
-Catalog import is preview-first, atomic and nonstock/nonfinancial. Invalid opening data rolls back document, journal, stock, identity and subledger together. Inventory value comes from submitted inventory facts, not extra inventory-account GL lines.
+It prompts for a username and a hidden, confirmed password, runs `khanect-bootstrap` as `kawave`, then takes an encrypted backup.
 
-Save a linked-run receipt before calling the rehearsal accepted:
+### Production backups
 
-- UTC date, source commit plus uncommitted source manifest, runtime identity, disposable business/profile and actor roles.
-- Exact purchase, sale, receipt, optional return and till IDs; journal/stock/subledger reconciliation and counted-versus-expected cash, using exact QAR values.
-- Applied report/export scope, artifact identity and saved-state readback; audit reviewer, review date and verdict.
-- Failed or skipped steps and reasons, with owner/accountant decisions still pending. Do not include passwords, tokens, payment-card data or unrelated shop data.
+- `khanect-kawave-backup.timer`: daily at 04:00 UTC with up to 5 minutes random delay. Keeps the latest 14 completed snapshots under `/srv/khanect/backups/khanect-kawave`.
+- Each snapshot encrypts the database dump plus release/config archives and the recovery unit/helper definitions (never the key) with a VPS-local root-only key.
+- Cleanup removes only marked, unpublished scratch files with validated names, root ownership, private modes and known contents. Completed backups, unknown content and symlinks are preserved.
+- Failure visibility is local only: systemd `OnFailure`, the journal and `/var/lib/khanect-kawave-backup`. No external alert is delivered.
+- This supports roughly 24 hours between good backups; it is not a guaranteed recovery objective. Same-VPS backups do not protect against losing the server or the key. Offsite copies and provider VPS backups are not set up.
 
-Readiness observations cannot supply this receipt. [Release evidence](release.md) is dated; this procedure does not refresh production state. The [real-shop prerequisites below](#before-real-shop-use) remain separate, including authenticated owner workflows, provider delivery, hardware calibration, accounting/statutory approval, offsite/key-loss recovery and external backup-failure alert delivery.
+## Release procedure
 
-## Restricted backup/restore scripts
+CI builds; a person deploys. CI never receives production credentials and never migrates the VPS.
 
-`scripts/backup-rehearsal-db.sh` and `scripts/restore-rehearsal-db.sh` are **rehearsal tools, not production backup management**.
+1. **Verify source.** Merge reviewed work to `main`. Run `./scripts/verify-local.sh`, and `./scripts/verify-local.sh full` for business, auth, migration or posting changes. Push `main` (or a `v*` tag on `main` history).
+2. **Wait for the release job.** The workflow must pass `verify` and `release`. The artifact `kawave-linux-<sha>.tar.gz` contains `frontend/`, `bin/khanect-api`, `bin/khanect-bootstrap`, `bin/khanect-migrate-business` and `manifest.json` (`source_commit` plus SHA-256 of every file). It never contains environment files, dumps, uploads or review captures. `package-release.py` refuses symlinks, missing builds and existing destinations.
+3. **Inspect production.** Record users, businesses and documents, both migration ledgers (business `_sqlx_migrations`, control `kawave_control.control_schema_migrations`) and the current release. Take an encrypted pre-release backup.
+4. **Install.** Download the exact successful artifact and record its SHA-256. Verify every manifest hash, with no extra files, locally and again on the VPS. Install as a new immutable release directory, switch `current`, and restart only `khanect-kawave-api.service`. Do not touch Caddy, other services or persistent data. API startup applies control and legacy business migrations.
+5. **Upgrade managed businesses.** API startup does not migrate already-ready managed businesses. If the release adds business migrations and production has ready managed businesses, each needs the [managed-business upgrade](#managed-business-upgrade-runbook) (see its production gap).
+6. **Check.** The running API executable hash matches the manifest; `/api/ready` passes; HTTPS is trusted and HTTP redirects; unauthenticated business routes return 401; registration is still closed; the live index and assets match the manifest; both ledgers show only the expected new rows; table counts are as expected. Review login on desktop and phone.
+7. **Prove recovery.** Take a post-release encrypted backup. Restore pre- and post-release backups into owned temporary databases, compare per-table row counts (and row digests), then remove only those temporary databases.
+8. **Record** the source SHA, CI run, artifact hash, release directory, migrations applied and recovery result in the release table in [status](status.md).
 
-Guards before connection:
+**Rollback:** migrations are forward-only, and an older binary can fail on a newer ledger, so switching `current` back is safe only when the release added no migrations. Otherwise rollback means restoring the pre-release backup together with the previous release. That loses anything written since the backup, so it is a separate, explicit owner decision. Prefer forward repair.
 
-- Explicit loopback URL, no query/fragment, port in 55000–55999; 5433 and remote hosts rejected.
-- Source name matches `khanect_rehearsal_source_[a-z0-9_]+`; destination matches `khanect_rehearsal_restore_[a-z0-9_]+`.
-- Source/destination distinct; connected database name checked again with `psql -X`.
-- Restore destination must be empty across nondefault schemas and public relations/functions/types/extensions.
-- Backup is mode 0600, published exclusively; existing output cannot be overwritten.
-- Restore uses `ON_ERROR_STOP` and one transaction; failures roll back schema/data.
-- Plain SQL removes only the newer client `SET transaction_timeout` command for PostgreSQL 16 compatibility; it does not skip schema/data errors.
+Shipping code does not enable signup (needs verified mail settings), PDF export (needs a configured renderer) or outbound delivery (needs its enable flag and provider settings). See [environment variables](development.md#environment-variables) and [document delivery](specs/document-delivery.md).
 
-Example after creating two **owned disposable** databases on an isolated server:
+## Backups and restore rehearsal
+
+`scripts/backup-rehearsal-db.sh` and `scripts/restore-rehearsal-db.sh` are rehearsal tools, not production backup management. They take all input from environment variables.
+
+Guards (`scripts/rehearsal-db-validate.py` runs before any connection):
+
+- `postgres`/`postgresql` URL with an explicit user, a literal loopback host (`127.0.0.1`, `localhost`, `::1`), no query or fragment, and a port in **55000–55999** matching `KHANECT_REHEARSAL_DB_PORT`. Port 5433 and remote hosts are rejected.
+- Database names must match `khanect_rehearsal_source_[a-z0-9_]+` or `khanect_rehearsal_restore_[a-z0-9_]+` and equal the URL path. For restore, the source name must match the source pattern and differ from the destination.
+- After connecting, `psql -X` re-checks `current_database()`.
+- Backup: plain-format `pg_dump --no-owner --no-privileges`, written under `umask 077` to a temp file, mode 0600, then hard-linked to `KHANECT_BACKUP_FILE`. An existing file is never overwritten. Only `SET transaction_timeout` lines are removed (for older server compatibility); no schema or data error is skipped.
+- Restore: the backup must be non-empty; the destination must have no non-default schemas and no `public` relations, functions, user types or extensions. Runs `psql --single-transaction` with `ON_ERROR_STOP=1`, so any failure rolls everything back.
+
+Example, after creating two owned disposable databases on an isolated server:
 
 ```sh
 DATABASE_URL='postgres://USER:PASSWORD@127.0.0.1:55436/khanect_rehearsal_source_check' \
 KHANECT_REHEARSAL_DB_NAME='khanect_rehearsal_source_check' \
 KHANECT_REHEARSAL_DB_PORT=55436 \
-KHANECT_BACKUP_FILE='/tmp/khanect-rehearsal.sql' \
+KHANECT_BACKUP_FILE="$PRIVATE_DIR/khanect-rehearsal.sql" \
 ./scripts/backup-rehearsal-db.sh
 
 DATABASE_URL='postgres://USER:PASSWORD@127.0.0.1:55436/khanect_rehearsal_restore_check' \
 KHANECT_REHEARSAL_SOURCE_DB_NAME='khanect_rehearsal_source_check' \
 KHANECT_REHEARSAL_DB_NAME='khanect_rehearsal_restore_check' \
 KHANECT_REHEARSAL_DB_PORT=55436 \
-KHANECT_BACKUP_FILE='/tmp/khanect-rehearsal.sql' \
+KHANECT_BACKUP_FILE="$PRIVATE_DIR/khanect-rehearsal.sql" \
 ./scripts/restore-rehearsal-db.sh
 ```
 
-After restore, compare migration ledger, document/journal/stock/device/warranty counts, balanced totals and sample identity snapshots. Only start a newer API on the disposable restored database with an isolated dotenv/runtime; startup applies migrations.
+After restore, compare migration ledgers, document/journal/stock/device/warranty counts, balanced totals and sample identity snapshots. Start a newer API on the restored copy only with an isolated dotenv/runtime, because startup applies migrations.
 
 Guard tests:
 
@@ -70,94 +95,166 @@ KHANECT_REHEARSAL_TEST_PORT=55436 \
 ./scripts/tests/rehearsal-db-integration.sh
 ```
 
-The integration script creates and removes only its named rehearsal databases. Supply an owned isolated server, never the protected local environment. A passing rehearsal does not establish production scheduling, encryption, off-host retention, recovery objectives or monitoring.
+The integration script creates and removes only its own `khanect_rehearsal_*_guard_<pid>` databases. Use an owned isolated server. A passing rehearsal does not establish production scheduling, encryption, off-host retention, recovery objectives or monitoring.
 
-## Printer and keyboard-wedge scanner
+## Managed-business upgrade runbook
 
-Catalog label presets:
+`khanect-migrate-business` applies pending business migrations to **one already-ready managed business** from the control registry. It exists because API startup migrates only the control plane and legacy `public`, and provisioning returns early for a business that is already ready. Restart and `/api/ready` alone do not prove a managed business is current.
+
+The CLI never scans all businesses, creates a schema, seeds records, changes readiness, bootstraps an owner, or applies control/`public` migrations. It has no schema argument: the canonical business UUID maps to its derived schema, which must match a `ready` control row.
+
+### CLI contract
+
+```text
+khanect-migrate-business --business-id UUID --expected-database NAME --expected-port PORT
+  --expected-latest-version VERSION
+  [--dry-run | --apply --app-paused --backup-file PRIVATE_CUSTOM_DUMP --backup-sha256 SHA256]
+```
+
+- Database URL comes only from `KHANECT_LOCAL_MIGRATION_DATABASE_URL`. No dotenv, no `DATABASE_URL`, no credentials in arguments.
+- Dry-run is the default. Missing, duplicate or unknown flags fail. `--apply` requires `--app-paused`, `--backup-file` and `--backup-sha256`; those flags are rejected without `--apply`.
+- Target guards: `postgres`/`postgresql` scheme; a **literal loopback IP** (not `localhost`); URL port equals `--expected-port`; URL database equals `--expected-database`; no socket or `options` (search-path) override; `--expected-latest-version` equals the binary's compiled latest business migration. Ports **5433, 55200, 55201, 55220 and 55432** are always rejected.
+- `--business-id` must be a canonical lowercase UUID. Unknown, suspended, mismapped and legacy targets are rejected.
+- Backup check: regular non-symlink file with no group/other permission bits, `PGDMP` custom-dump header, SHA-256 equal to `--backup-sha256` (64 hex). This proves file identity and format only, not completeness, provenance or restorability.
+- Output: one JSON report with `business_id`, `schema`, `compiled_latest_version`, `applied`, `versions_before`, `pending_versions`, `versions_after`, `legacy_public_versions`, `legacy_public_pending_versions`, `control_versions`, `backup_sha256`. Errors are typed and redacted (never URLs, arguments, paths or SQL errors). Exit code 2 = usage error, 1 = rejected or failed.
+
+### Behaviour
+
+- Takes the per-business provision advisory lock (5 s wait), then a `FOR SHARE` lock on the registry row, and re-checks `current_schema()`. Sessions use `lock_timeout` 5 s and `statement_timeout` 60 s; the whole command is bounded to **120 seconds**. Timeout or error closes the dedicated connections and releases locks; nothing returns to a shared pool.
+- Ledger validation: every applied row must be a known version, successful, checksum-identical and strictly ordered. Missing known versions are pending even when a later version is already applied (for example 72/73 missing beside 74). Pending non-transactional migrations are rejected. Empty, unknown, duplicate, dirty or mismatched ledgers fail closed; there is no skip, ignore-missing, checksum override or ledger rewrite.
+- Dry-run writes nothing and fails if the ledger changed during observation.
+- Apply runs the standard SQLx business migrator (its own advisory lock, checksums, one transaction per migration). Each migration commits separately: a later failure leaves earlier ones applied, and a failed transactional migration rolls back its own DDL and ledger row. Success requires no remaining pending versions and unchanged `public` and control ledgers.
+
+### Procedure
+
+1. Build from the accepted source: `cargo build --locked --bin khanect-migrate-business`. Copy the binary to an owned, versioned location and record its SHA-256. Do not copy blindly from a shared target directory that may hold later migrations.
+2. Test the exact binary against disposable databases first.
+3. Get agreement for the pause: users save and close forms; stop only the app process through its normal supervisor. Keep the database, volume, private environment, accounts and outbox key.
+4. Take a complete private custom-format backup **after** the pause, covering control, `public` and every managed schema, and check it:
+
+   ```sh
+   umask 077
+   PGDATABASE="$KHANECT_LOCAL_MIGRATION_DATABASE_URL" pg_dump --format=custom --file "$BACKUP_FILE"
+   pg_restore --list "$BACKUP_FILE" > "$PRIVATE_BACKUP_LIST"
+   shasum -a 256 "$BACKUP_FILE"
+   ```
+
+5. Dry-run and read the report:
+
+   ```sh
+   "$FROZEN_MIGRATION_CLI" --business-id "$BUSINESS_ID" \
+     --expected-database "$DATABASE_NAME" --expected-port "$OWNED_DB_PORT" \
+     --expected-latest-version "$LATEST_VERSION" --dry-run
+   ```
+
+6. Only after the backup, binary hash, dry-run and pause are accepted, apply:
+
+   ```sh
+   "$FROZEN_MIGRATION_CLI" --business-id "$BUSINESS_ID" \
+     --expected-database "$DATABASE_NAME" --expected-port "$OWNED_DB_PORT" \
+     --expected-latest-version "$LATEST_VERSION" \
+     --apply --app-paused --backup-file "$BACKUP_FILE" --backup-sha256 "$BACKUP_SHA256"
+   ```
+
+7. Dry-run again: `pending_versions` must be empty. Verify the migration's schema change with a read-only check, and confirm `public` is also current (it upgrades through normal API startup). Then restart the app.
+8. On failure, run a fresh dry-run before any retry; only the missing versions remain pending. Never drop tables or columns, delete migration rows, or restore history to get past the gate.
+
+There are no down migrations. An old binary can fail with SQLx `VersionMissing` after an apply, so do not promise immediate API rollback. Prefer forward repair or a frontend-only rollback. Restoring the pre-upgrade backup is a separate, explicitly approved data-loss decision if anything was saved after it.
+
+### Tests
+
+```sh
+cd backend
+cargo test --locked local_business_upgrade
+cargo test --locked --bin khanect-migrate-business
+cargo test --locked already_ready_tenant_upgrade_is_dry_then_targeted_and_preserves_other_schemas -- --ignored --test-threads=1
+cargo test --locked known_71_74_gap_retries_pending_72_73_without_rewriting_history -- --ignored --test-threads=1
+cargo test --locked invalid_applied_version_or_checksum_rejects_without_database_mutation -- --ignored --test-threads=1
+```
+
+They cover dry-run with no writes, upgrading only the selected business, unchanged control/`public`/other-business data, gap retry after a partial failure, and rejection of unknown versions and changed checksums. Synthetic dump bytes test the backup verifier only.
+
+**Open gaps:** production publishes PostgreSQL on 55432, which the CLI rejects, so there is no approved production path for ready managed businesses. Backup completeness and restore evidence remain the operator's responsibility.
+
+## Hardware
+
+### Label printer
 
 | Preset | Label | Gap | Columns |
 | --- | --- | --- | --- |
 | Compact | 25 × 20 mm | 2 mm | 3 |
-| Standard | 60 × 40 mm | 3 mm | 3 |
+| Standard (default) | 60 × 40 mm | 3 mm | 3 |
 | Wide | 100 × 50 mm | 3 mm | 2 |
-| Custom | Width 25–120 mm; height 20–80 mm | 0–20 mm | 1–6 |
+| Custom | width 25–120 mm, height 20–80 mm | 0–20 mm | 1–6 |
 
-Preview and print share physical geometry. Local Code 128 accepts printable ASCII. Identity overflow or barcode density below one CSS pixel/module at 100% blocks print.
+- Quantity per print is 1–100. Preview and print share physical geometry.
+- Code 128 accepts printable ASCII only. Identity overflow or barcode density below one CSS pixel per module at 100% blocks printing.
 
 Calibration:
 
-1. Select measured media. Print one label at **100%**, with fit-to-page disabled.
-2. Measure it. Correct driver media/scale, not app dimensions, for a driver mismatch.
-3. Scan in Settings → Printer and scanner; confirm exact saved SKU/variant.
-4. Repeat after changing printer, media, browser print options or scanner.
+1. Select the measured media. Print one label at **100%** with fit-to-page off, and measure it. For a driver mismatch, fix driver media/scale, not app dimensions.
+2. Scan it in Settings → Printer and scanner; confirm the exact saved SKU/variant.
+3. Repeat after changing printer, media, browser print options or scanner.
 
-Scanner suffix is local-browser preference: Enter default or Tab. Empty Tab, Shift+Tab and modified keys retain navigation. Successful verification clears input. In Sell, a quantity barcode selects the existing item form; staff still review/add/post. A serialized-variant barcode does not identify a physical device; use device identifiers.
+### Keyboard-wedge scanner
 
-Test unknown scans and recovery, narrow-label rejection, keyboard navigation, desktop/390×844, light/dark and RTL. Browser PDF checks do not prove physical printer/scanner behavior.
+- Suffix is a per-browser preference: Enter (default) or Tab. Empty Tab, Shift+Tab and modified keys keep normal navigation. Successful verification clears the input.
+- In Sell, a quantity barcode selects the existing item form; staff still review, add and post. A serialized-variant barcode does not identify a physical device; use device identifiers (IMEI/serial).
+- Test unknown scans and recovery, narrow-label rejection, keyboard navigation, desktop and 390×844, light/dark and RTL. Browser PDF checks do not prove physical printer or scanner behaviour.
+
+No printer, scanner, drawer, terminal, scale, carrier, SMS or email integration is certified.
+
+## Readiness and clean-business rehearsal
+
+### Readiness
+
+Owner-only `GET /api/readiness` (Settings → Readiness and the Home setup checklist) reads existing facts and writes nothing. There is no automatic pilot certification.
+
+| Step | Observed when |
+| --- | --- |
+| Catalog | An active variant exists: serialized for the electronics profile, quantity for general retail |
+| Team | An active non-owner staff account exists |
+| Period | An open accounting period covers today |
+| Stock | Unreversed posted stock activity exists (can start with a real purchase; does not verify opening balances) |
+| Purchase, sale | Unreversed posted documents exist |
+| Partial receipt | An unreversed receipt allocation smaller than its receivable exists |
+| Return | Optional. Never fabricate a return to satisfy a checklist. |
+| Till | A closed till session with zero variance exists |
+| Audit review | Always manual; audit rows do not prove review |
+
+### Clean-business rehearsal
+
+Use a disposable database, never protected local or production data:
+
+1. Confirm profile and capability settings; create a separate cashier or accountant login.
+2. Open the current period and create a real representative catalog item.
+3. If cutover stock exists, enter verified counts and costs in one balanced opening document. Otherwise start with a purchase; do not invent opening values.
+4. Post purchase → sale → partial receipt, plus a linked return only if the case needs one. Inspect document, journal, stock and party balances. A receipt is collection, not new revenue.
+5. Open the till before cash activity; count and close it against computed expected cash. Investigate variance rather than forcing a balance.
+6. Review audit and bounded report exports for the exact linked workflow.
+
+Catalog import is preview-first, atomic and non-stock/non-financial. Invalid opening data rolls back document, journal, stock, identity and subledger together.
+
+Save a linked-run record before calling the rehearsal accepted:
+
+- UTC date, source commit plus any uncommitted source manifest, runtime identity, disposable business/profile and actor roles.
+- Exact purchase, sale, receipt, optional return and till IDs; journal/stock/subledger reconciliation and counted-versus-expected cash in exact QAR.
+- Report/export scope, artifact identity and saved-state readback; audit reviewer, date and verdict.
+- Failed or skipped steps with reasons and pending owner/accountant decisions. No passwords, tokens, card data or unrelated shop data. Readiness observations cannot replace this record.
 
 ## Before real shop use
 
-Complete remaining browser matrices and hardware calibration; validate real opening balances and accounting with the owner's accountant; review Arabic/statutory receipt wording, tax obligations and warranty terms; provide approved hosting/TLS, secure cookies, operational monitoring, backup/restore operations and network/power procedures.
+- [ ] First owner provisioned in production; authenticated owner workflows exercised there.
+- [ ] Remaining browser matrices complete (desktop/phone, light/dark, RTL, keyboard).
+- [ ] Printer and scanner calibrated with the shop's actual hardware and media.
+- [ ] Real opening balances and accounting validated with the owner's accountant.
+- [ ] Arabic/statutory receipt wording, tax obligations and warranty terms reviewed.
+- [ ] Mail provider verified before enabling signup or email; production renderer isolation accepted before enabling PDF export or document delivery.
+- [ ] Offsite backups, key-loss recovery, an offsite restore, and external alerting for backup failure and service health.
+- [ ] Network and power-loss procedures for the shop; a clean-business rehearsal record accepted.
 
-No printer, scanner, drawer, terminal, scale, carrier, SMS or email integration is certified. Notification previews do not send messages. See [Status](status.md) for what was actually verified.
+Notification previews do not send messages. See [status](status.md) for what has actually been verified.
 
 ## Local safety copies
 
-Ignored `local-backups/database/` holds an existing database backup, `source/` holds saved pre-edit source copies, and `exports/` holds a possibly business-relevant export. None is application code or seed data. Do not delete or restore them into protected or populated databases. The pre-consolidation Markdown archive is stored here as a recovery copy, not as an active documentation set.
-
-## Existing Hostinger hosting and VPS deployment — 1 October 2026
-
-The main website remains on the existing Hostinger Business hosting plan. Hostinger manages the `khanect.com` DNS zone; only `kawave A 194.164.149.3`, TTL 300, was added. Root CDN, www, mail and every other record were verified unchanged against Hostinger's automatic pre-change snapshot. No paid service, upgrade, new domain or persistent MCP permission was added.
-
-Kawave is available at **https://kawave.khanect.com/login**. Native Caddy on the existing Ubuntu VPS serves the immutable frontend and forwards `/api/*` to the native restricted `khanect-kawave-api.service` on `127.0.0.1:18110`. The `kawave` system account has no login shell, sudo or Docker-group membership. The API uses `COOKIE_SECURE=true` and only `ALLOWED_ORIGINS=https://kawave.khanect.com`. PostgreSQL 18.6 runs in its own Docker Compose project with a dedicated bridge, durable `/srv/khanect/data/khanect-kawave/postgres` bind mount and `127.0.0.1:55432` publishing. The app database role owns only this fresh database and has no superuser, database/role creation, replication or RLS-bypass privileges.
-
-The primary source checkout remains this Mac folder. Linux release binaries were compiled from locked source in an ephemeral Rust 1.98.1 container on the VPS, capped at 1.5 CPUs/3 GB. Root-owned immutable release files live under `/opt/khanect-kawave/releases/20261001-initial`; `/opt/khanect-kawave/current` selects the release. API limits are one CPU/768 MB; PostgreSQL limits are half a CPU/1 GB. Passwords and the backup encryption key were generated only on the VPS in root-only mode 0600 files. Never print those files or copy credentials into Git/chat.
-
-The initial deployment has zero users and no copied shop/sandbox business data. It contains the application's standard structural seed chart and 46 migrations. The user must provision the first owner privately from their own Terminal:
-
-```sh
-ssh -t khanect-vps 'sudo /usr/local/sbin/khanect-kawave-owner-setup'
-```
-
-This prompts for the username and a hidden, confirmed password, runs the existing bootstrap as `kawave`, then takes an encrypted backup. No default owner or browser-based bootstrap exists. Successful production login, issued-cookie inspection and authenticated business workflows remain unverified until this user step.
-
-`khanect-kawave-backup.timer` runs daily at 04:00 UTC with up to five minutes randomized delay, retaining the latest 14 completed snapshots under `/srv/khanect/backups/khanect-kawave`. Dumps and release/config archives are encrypted with a VPS-local root-only key; checksum verification and a disposable restore matched all 80 public tables and 46 migration rows. The restore database was removed. This supports a target of roughly 24 hours between successful scheduled backups, not a guaranteed recovery objective. Same-VPS backups do not protect against loss of the whole server or encryption key. Hostinger's account-specific provider-backup entitlement and an offsite restore were not verified; no paid daily-backup upgrade was enabled.
-
-Runtime checks passed trusted HTTPS, HTTP→HTTPS redirection, readiness, unauthenticated access rejection, missing/untrusted Origin rejection, invalid login without cookies, desktop/mobile login rendering and app-specific API/database restart recovery. All 12 other running containers kept their IDs/start times and existing health checks passed. The normal Mac check passed 135 Rust, 430 frontend and 12 script tests; 121 DB integration tests were ignored in this deployment pass. Hardware/accounting/business acceptance is still governed by the sections above.
-
-The main website's prepared `/kawave` landing is not published yet. Its existing GitHub Actions/SCP workflow remains the publication path and is awaiting explicit commit/push/deploy approval. No Kawave GitHub repository was created. A dedicated Kawave Uptime Kuma monitor was not added; existing shared monitoring was preserved.
-
-The backup robustness follow-up on 1 October includes all eight recovery unit/helper definitions in encrypted archives, excluding the encryption key. Cleanup removes only marked unpublished scratch with validated names, root ownership, private modes and known regular-file contents; completed backups, unmarked/unknown content and symlinks are preserved. Seven cleanup fixture scenarios and an isolated injected shell-failure test passed without production DB/secret access. An intentional temporary systemd failure proved local OnFailure journal/root-only status visibility. The new encrypted backup at `20261001T203717Z` restored all 80 table counts and 46 migrations with zero users, and the disposable restore database was removed. Failed backup visibility is local via systemd/journal and `/var/lib/khanect-kawave-backup`; no external alert delivery or additional monitor credentials were added. Same-VPS/offsite and first-owner limitations remain as above.
-
-Official references: [Hostinger A records](https://www.hostinger.com/support/4468886-how-to-manage-a-records-at-hostinger/), [Docker loopback publishing](https://docs.docker.com/engine/network/port-publishing/), [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https), [PostgreSQL dumps](https://www.postgresql.org/docs/18/backup-dump.html), [Hostinger provider backups](https://www.hostinger.com/support/1583232-how-to-back-up-or-restore-a-vps-at-hostinger/).
-
-## Consolidated main release — 3 October 2026
-
-The earlier infrastructure checkpoint above is historical. The official private
-source repository is now <https://github.com/MohsinMMK/khanect-kawave>, containing
-only `main`; the Mac has one primary worktree. Application
-`7698a8aa15e559b6ef6f3db7642d866c45521530` was deployed under
-`/opt/khanect-kawave/releases/20261003-main-7698a8a` at that checkpoint; the
-current release is recorded in [release status](release.md).
-The prior immutable release and encrypted backups remain available. See
-[official release status](release.md) for exact verification commands and the
-branch preservation record.
-
-The live API executable and 186 release-file hashes were verified. Business
-migrations are now 63 rows through version 74; the control ledger has six rows.
-All businesses, identities, users, memberships, sessions, contacts, catalog items,
-documents and journals remain empty. Registration, email and outbound document
-delivery are explicitly closed; no new application environment-variable names
-were introduced. TLS, readiness, unauthorized-route rejection, frontend hashes,
-and desktop/phone login and closed-signup rendering passed. No local shop data
-was copied, and all 12 unrelated containers retained their IDs.
-
-Encrypted pre-release snapshot `20261003T093250Z` restored all 80 original tables;
-post-release snapshot `20261003T093735Z` restored all 116 current public/control
-tables with matching row counts and sorted-row digests. Owned temporary restore
-databases were removed. The existing daily timer remains active. Same-VPS backups
-still do not establish offsite recovery or protection against losing the server
-and encryption key. First-owner authenticated workflows, provider email receipt,
-production renderer isolation and hardware/accounting acceptance remain pending;
-no account was created during deployment or browser review.
+Git-ignored `local-backups/` holds an existing database backup, saved pre-edit source copies, possibly business-relevant exports, and pre-consolidation archives. None is application code or seed data. Do not delete them or restore them into protected or populated databases.

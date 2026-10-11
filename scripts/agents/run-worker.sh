@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one headless coding-agent worker (Codex, Muse or Grok) with the flags
-# verified for this repository. See docs/ux-simplification/multi-cli-playbook.md.
+# verified for this repository.
 #
 # Usage:
 #   scripts/agents/run-worker.sh <codex|muse|grok> <read|write> <medium|high> <workdir> <prompt-file> <run-name>
@@ -52,7 +52,7 @@ WORKER RULES (non-negotiable):
 - Never run git add/commit/push/reset/checkout/stash/rebase/merge. The orchestrator owns git.
 - Never touch backend/.env, never connect to PostgreSQL port 5433, never run migrations or the API/bootstrap, never use ports 5173/8080.
 - Never install or upgrade packages and never run shadcn add; ask for it in your final answer instead.
-- Read AGENTS.md and DESIGN.md before UI changes. Follow docs/ux-simplification/ux-principles.md.
+- Read AGENTS.md and DESIGN.md before UI changes. Follow the DESIGN.md "Calm-flow rules".
 - Finish with a final answer containing: Summary (2 sentences), Files changed, Checks run with results, Open questions / requests for the orchestrator.
 
 TASK:

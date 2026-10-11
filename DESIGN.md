@@ -192,6 +192,23 @@ Keep FieldLabel spacing consistent, grid children `min-w-0`, and selectors bound
 - **Don't** treat a cleanup as permission for a redesign, replace shared primitives with another component family, expose technical IDs when meaningful labels exist, or invent product facts, metrics, imagery or posting events.
 - **Don't** claim that screenshots, empty states or passing tests prove a persisted business workflow or physical printer result. Old mockups and review captures are not active requirements.
 
+### Calm-flow rules
+
+Adopted for the October 2026 UX simplification (owner decisions, 9 October 2026). They apply to every new or changed screen.
+
+1. **One decision per screen.** A step, sheet or card asks for one kind of decision; split or defer optional parts.
+2. **Always show the next step.** Every success state ends with exactly one primary next action (View invoice, Create another).
+3. **Ask only what the books need now.** Required steps ask the minimum; everything else is prefilled or deferred to the Home checklist.
+4. **Prefill, don't ask.** Preselect knowable answers (the single open period for the date, QAR, the signup business name, last-used paper) and keep them visible and changeable.
+5. **Progressive disclosure.** Rare fields live behind one collapsed "More details" `Collapsible`, auto-expanded when they hold a value or an error.
+6. **No modal on modal.** Create inside pickers (Combobox create row) instead of stacking overlays; Settings edits simple values inline.
+7. **Plain words.** No technical copy ("Server truth", "provisional", IDs, enum names). `frontend/src/qa/plain-copy.test.ts` guards visible copy.
+8. **Same save model everywhere.** Toggles and appearance apply instantly; text and money fields use an explicit Save scoped to their card; posting is always explicit, reviewed and never autosaved.
+9. **Every state designed.** Empty (`nothing-yet`, `no-results`, `read-only`), loading (skeleton in the final layout), error (what happened + one recovery), pending (locked controls), success (receipt + next action).
+10. **Role-shaped surfaces.** Hide what a role cannot use; where an action is visible but unavailable, the disabled item says why.
+
+Reference products (Midday, Twenty, Meteroid) are AGPL or similarly licensed: study behaviour only, never copy code or assets. Add shadcn components with `pnpm dlx shadcn@latest add <name> --dry-run` first, reject Radix imports, and never `--overwrite` an installed UI file.
+
 ## Workspace directions
 
 These sections hold the current task and responsive rules for each workspace. [API](docs/api.md) and [Policies](docs/policies.md) govern posting and permissions; [Status](docs/status.md) records verification limits.
@@ -306,6 +323,14 @@ Current direction: the customer's view of a shared invoice at `/i/<business>/<in
 - Download PDF fetches the verified artifact with the bearer token and saves `<document number>.pdf`; a 503 explains that the PDF cannot be prepared right now and suggests printing; a 404 retires the link. Print uses a portal `invoice-print-root` with the same paper (A4, or A5 when that is the business default; 80 mm falls back to A4 for a customer's printer).
 - Mobile: single column, full-width buttons, the paper scales down inside the preview without page overflow at 390px. A neutral Staff sign in link closes the page.
 
+### Public quote page
+
+Current direction: the customer's view of a sent quotation at `/quotes/<business>/<quote>#token=…` (`routes/quotes.$businessId.$quoteId.tsx`, `features/sales/customer-quote-page.tsx`), outside the staff shell. Rules: [quotes spec](docs/specs/quotes.md).
+
+- Token handling matches the public invoice page: read once from the fragment, removed from history, kept in memory, sent as a bearer header with no staff cookies, `no-referrer`. Invalid, expired or revoked links show the uniform "Quotation link unavailable" state.
+- Order: frozen issuer identity → quotation heading (the page's only h1) → the frozen revision paper → Approve (signer name and consent checkbox required) or Decline (optional reason, never shown publicly) while the revision is pending and unexpired.
+- Approve and decline send the revision ID, snapshot hash, expected version and an idempotency key; an uncertain result retries the same request; a response for another revision is rejected. Success retires the token and shows "Quotation accepted" or "Quotation declined". Approval never posts or reserves stock.
+
 ### Warranties
 
 Current direction: option 3, the inline device dossier. Preserve global design above, exact sold-device identity and server permissions. This is a claim-note workspace, not a repair board or legal entitlement engine.
@@ -329,7 +354,7 @@ Current direction: option 3, the inline device dossier. Preserve global design a
 
 ### Purchases
 
-Current direction: date-grouped posted-bill register with contextual supplier returns, based on the [selected desktop/mobile concept](design-options/purchases/03-linked-activity-reference.png). Preserve global design above, books permissions and immutable document facts.
+Current direction: date-grouped posted-bill register with contextual supplier returns (the concept selected in September 2026). Preserve global design above, books permissions and immutable document facts.
 
 - Desktop (1280px and wider) uses the official Resizable list/receipt composition with a 35/65 starting split, keyboard-enabled drag handle and minimum pane widths. Leave 24px below the shared search/filter row. Expand bill reader hides the list, Show bill list restores the last split, and Close bill reader restores the full-width list; choosing a bill reopens the reader. Preserve the selected bill, receipt tab and filters, and return focus after pane actions. Each desktop pane scrolls within the viewport; compact list columns and per-item receipt facts follow actual pane width, with the receipt table reserved for at least 36rem. Below 1280px, rows open the existing responsive Sheet/Drawer instead of stacking a second reader below the list. The compact mobile header keeps the sidebar toggle, centered title and purchase actions menu together. New purchase and return remain isolated entry/payment/review flows.
 - Group visible primary bills by their posted Qatar day. On the Purchases tab, place exact originating-document-linked returns directly under the source bill, labeled with the return's own date; clicking one opens the Returns tab and its receipt. The Returns tab still lists all returns on their own.
@@ -354,7 +379,7 @@ Current direction: date-grouped posted-bill register with contextual supplier re
 
 ### Purchase orders
 
-Selected direction: [cross-supplier ledger with receipt history](design-options/purchase-orders/01-ledger-with-history-reference.png). This is the first hybrid concept selected on 25 September 2026. The sample suppliers, amounts, dates, progress bars and sidebar details in the image are illustrative only; runtime records come from the API.
+Selected direction (25 September 2026): cross-supplier ledger with receipt history. Runtime records come from the API; never invent suppliers, amounts or progress.
 
 - Show a searchable, status-filtered, newest/oldest order register across suppliers. Selecting an order keeps the register visible beside exact order lines and receipt history at wide desktop widths. Below 1280 px, selecting an order opens the existing Base UI bottom drawer so the list remains readable.
 - Keep the mobile header sticky with the sidebar trigger, centered title, action menu for reorder planning and New action. Search comes before the status and sort controls; at 320 px they still share the second row without page overflow.
@@ -449,7 +474,7 @@ Mode: Operate. The selected direction is option 1's session register and selecte
 
 ### Adjustments
 
-Mode: Operate. Visual authority: selected [ledger and drawer concept](design-options/adjustments/01-ledger-and-drawer.png). Keep the existing owner-only API and [posting policy](docs/policies.md#stocktakes-and-adjustments).
+Mode: Operate. Direction: posted-history ledger with a review-before-posting drawer. Keep the existing owner-only API and [posting policy](docs/policies.md#stocktakes-and-adjustments).
 
 - Lead with posted history: reason, note, location, line count, server-confirmed value, and actual document link. Mobile uses compact history rows. Never invent dates, records, or summary metrics.
 - New adjustment opens a right sheet on desktop and a bottom sheet below 768 px. Mobile has one navigation row with sidebar control, centered Adjustments title, and compact New action.
@@ -577,6 +602,10 @@ Current direction: centered Settings dialog with a bounded section workspace, no
 Supported direct historical posting uses shared TransactionDateFields with the installed Input/Field/Textarea and existing density. Native date Input is intentional because posting needs bounds and pending/read-only states absent from the existing optional filter picker. Use server Qatar readiness, historical permission/enablement and period bounds. Preserve edited dates/reasons, omitted default payloads and same-key replay; never infer business dates from a browser clock or substitute today after rejection.
 
 Review labels effective Transaction date separately from actual Recorded time and explains that posting today closes the earlier-date window. Unsupported historical configuration/tenders show explicit errors. Historical controls belong only to direct opening/supplier purchase/sale and the four approved bank money operations; corrections, cash/card and quote/order fulfillment remain today-only. Current AR/stock balances stay labelled current. Browser and print acceptance require the exact combined backend/snapshot contract.
+
+### Developer checks
+
+`/check` ("Developer checks", `routes/_app/check.tsx`) is a plain signed-in diagnostics page: an API check form and API status. It is not in the sidebar, has no business actions and uses `SimpleWorkspaceHeader`. Keep it minimal.
 
 ### Invoice detail
 

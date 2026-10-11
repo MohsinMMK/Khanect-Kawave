@@ -1,0 +1,113 @@
+# Quotes
+
+Governs: frozen quote revisions, customer approval links (grants), approve/decline, staff acceptance, quote artifacts and delivery.
+Implemented in: `backend/src/domain/quote_approval.rs` (exported as `domain::sales_work::quote_approval`), `backend/src/domain/sales_work.rs`, `backend/src/http/quote_approval.rs`, `backend/src/email/quote_notification.rs`, `backend/migrations/0053_quote_approval.sql`, `backend/migrations/0076_quote_decline.sql`, `frontend/src/lib/quote-approval.ts`
+Related: [documents](documents.md), [document delivery](document-delivery.md), [payments and credits](payments-credits.md), [platform](platform.md), [api](../api.md)
+
+## Rules
+
+- Issuing freezes one immutable commercial revision. Approval records agreement with exactly that revision.
+- Approval or decline never posts stock, revenue or receivables and never reserves stock. The existing accepted-order fulfillment is the only path that posts the sale.
+- Customer approval is operational agreement evidence, not a legal e-signature claim.
+- A decline reason is never shown on public routes.
+
+## Revision model
+
+`quote_revisions` rows are numbered per work item and bound to business + work ID + revision ID. Each holds a typed public snapshot, SHA-256 `snapshot_hash`, issuer, issue time and expiry. The work row's `quote_revision_id` points at the current revision; legacy quotations have none.
+
+```text
+pending --approve (customer or staff)--> accepted
+pending --customer decline-----------> declined    (work stays issued)
+pending --staff revise---------------> superseded  (work -> draft)
+pending --staff cancel---------------> cancelled   (work -> cancelled)
+declined --staff revise--------------> declined    (kept; grants revoked; work -> draft)
+```
+
+- No state returns to `pending`; all other states are terminal. Accepted revisions cannot be revised.
+- Declined revisions refuse approval, are no longer delivery-eligible and cannot be declined again.
+- Cancelling the work revokes all grants and cancels only a pending revision; accepted and declined evidence is kept.
+- SQL triggers reject update/delete/truncate of revision content, approval receipts, decline receipts and mutation results. Grant identity and expiry are immutable; revocation is permanent. These guard against application bugs, not a privileged DB administrator.
+
+## Issue
+
+`QuoteIssueRequest` (unknown fields denied): `idempotency_key`, `expected_version`, `revalidation_token`, `price_action` (`keep` | `refresh`), `expires_at` (future), optional `terms`, `customer_reference`.
+
+- Under the work lock, reuses the existing commercial review token and promotion computation, then freezes line identities and exact gross/discount/net amounts, effective payment terms, issuer and customer identity (including saved address/phone/email, legal and contact names, and logo), and pack presentation (recorded quantity, symbol, price).
+- `QuotePublicSnapshot` is a whitelist: issuer/customer identity, quote number, terms, payment-term days, customer reference, lines (description, SKU, quantity, unit, price, amounts). It excludes costs, staff memo, pricing reasons and balances.
+- Each revision also returns the shared `RenderDocument` and `render_document_sha256` (see [documents](documents.md)). `snapshot_hash` additionally binds business, work, revision, offered terms and customer reference, so changing offered text requires a new revision.
+- Later shop-settings or party-profile edits never change an issued revision.
+
+## Grants and tokens
+
+- Grant secret: 32 random OS bytes, base64url without padding (43 chars). Only `SHA-256(token)` is stored. The raw token is never in Debug, Serialize, request hashes, audit or logs.
+- Each grant binds business, quote, revision, snapshot hash, normalized recipient email, scope (`view` | `approve`), expiry and revocation. Link expiry must be in the future and not after the quote expiry.
+- Send creates an `approve`-scope grant. The link is `{KHANECT_PUBLIC_APP_URL}/quotes/{business_id}/{quote_id}#token={secret}`.
+- The browser reads the fragment, removes it from history immediately and keeps it only in memory. Public requests send `Authorization: Bearer <token>` with `credentials: "omit"` and no CSRF.
+- Exactly one `Authorization` header; malformed, duplicate, unknown, revoked, expired or wrong-scope tokens, unknown businesses, expired quotations and cancelled work all return uniform 404 `quote_link_unavailable`. Business-resolution 503 passes through.
+
+## Public routes
+
+Merged outside the staff Origin/CSRF layer; body limit 16 KiB; every response (including errors) gets `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`. The business is resolved with `resolve_registered_business` (registered ready business or `legacy-public`); the path never names a schema.
+
+| Method | Route | Body -> result |
+| --- | --- | --- |
+| GET | `/api/public/businesses/{business}/quotes/{id}` | -> `CustomerQuoteView` |
+| POST | `/api/public/businesses/{business}/quotes/{id}/approve` | `CustomerQuoteApprove` -> `QuoteApprovalReceipt` |
+| POST | `/api/public/businesses/{business}/quotes/{id}/decline` | `CustomerQuoteDecline` -> `QuoteDeclineReceipt` |
+| GET | `/api/public/businesses/{business}/quotes/{id}/logo` | -> issuer logo frozen in the revision |
+
+- `CustomerQuoteView`: `render_document`, `render_document_sha256`, `quote_id`, `revision_id`, `revision_number`, `version`, `snapshot_hash`, `state`, `expires_at`, `recipient_email`, `snapshot`, `consent_version`, `consent_text`, `non_reserving`, and `declined_at` only when declined.
+- `CustomerQuoteApprove`: `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `recipient_email`, `signer_name` (1-200, no control chars), `consent: true`, `consent_version: "quote-approval-v1"`.
+- `CustomerQuoteDecline`: `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `recipient_email`, optional `reason` (trimmed, blank = none, at most 1000 chars, newlines allowed, other control chars rejected).
+
+### Approve and decline sequence
+
+1. Validate bearer proof and grant scope (`approve` required) before idempotent replay.
+2. Work lock, then grant and revision locks; read `clock_timestamp()` after waiting.
+3. CAS on expected work version, current revision, `issued` work status and `pending` state; otherwise 409 `quote_revision_conflict`.
+4. Same key with a changed payload -> 409 `idempotency_mismatch`. An exact retry returns the same immutable receipt, even after fulfillment, but only while the grant is still valid.
+
+- Approval evidence: `external_recipient` actor kind, grant ID, bound email, signer name, consent version and text, user agent (at most 500 bytes) and server time. `accepted_by_user_id` and the audit staff actor are null; the issuer is never substituted.
+- Decline inserts one `quote_decline_receipts` row, sets the revision `declined`, increments the work version (status stays `issued`) and audits `quote.decline` with a null staff actor.
+
+## Staff routes
+
+Staff session, Origin and CSRF; responses carry the same private headers.
+
+| Method | Route | Capability |
+| --- | --- | --- |
+| GET | `/api/sales-work/{id}/quote-revision` | `sales_document_read` |
+| POST | `/api/sales-work/{id}/quote-revisions` | `sales_document_issue` |
+| POST | `/api/sales-work/{id}/quote-revisions/{revision}/send` | `sales_document_issue` + `delivery_request` |
+| POST | `/api/sales-work/{id}/quote-revisions/{revision}/accept` | `sales_document_issue` |
+| POST | `/api/sales-work/{id}/quote-revisions/{revision}/revise` | `sales_document_issue` |
+| POST | `/api/sales-work/{id}/quote-grants/{grant}/revoke` | `sales_document_issue` |
+| GET | `/api/sales-work/{id}/quote-revisions/{revision}/deliveries` | `sales_document_read` + `delivery_request` |
+| GET | `/api/sales-work/{id}/quote-revisions/{revision}/deliveries/{delivery}` | `sales_document_read` + `delivery_request` |
+| POST | `/api/sales-work/{id}/quote-revisions/{revision}/artifacts` | `sales_document_read` + `document_export` |
+| GET | `/api/sales-work/{id}/quote-revisions/{revision}/artifacts/{artifact}` | `sales_document_read` + `document_export` |
+| GET | `/api/sales-work/{id}/quote-revisions/{revision}/artifacts/{artifact}/download` | `sales_document_read` + `document_export` |
+
+- `QuoteRevisionView` = revision fields plus `decline: {declined_at, reason, recipient_email}` when declined. Sales-work summaries expose `quote_state`.
+- `StaffQuoteApprove` and `QuoteRevisionMutation` (revise, revoke): `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `reason` (trimmed, 1-1000 bytes, no control chars). Staff evidence uses consent version `staff-frozen-quote-approval-v1`.
+- A sent quote cannot use legacy keep/refresh acceptance; staff accept the frozen revision or revise and reissue.
+- Revise accepts a pending or declined current revision: revokes its grants, supersedes a pending revision, returns the work to draft with a new version.
+- Staff mutations recheck active staff authority under the work lock before replay.
+- Idempotency keys are trimmed 1-80 chars; numeric `revision_number` and mutable work `version` are separate identities.
+
+## Send and delivery
+
+`QuoteSendRequest`: `idempotency_key`, `expected_version`, `snapshot_hash`, `recipient_email`, optional `recipient_name`, `expires_at` (link deadline), `selection` (artifact template/paper).
+
+- Current staff authority gates replay before mail configuration is checked. A committed queued receipt stays valid if mail is disabled later.
+- Mail must be configured (`can_send`), otherwise 503 `database_unavailable` (the generic unavailable code).
+- One transaction: create grant, seal subject/text containing the link with `seal_quote_notification` (AES-256-GCM, see [platform](platform.md#encrypted-quote-notification)), create the required-artifact intent and queued delivery, record the staff request. Rollback leaves no usable grant or partial delivery.
+- Success means queued only, not provider acceptance or receipt.
+- `QuoteDispatchGuard` rechecks staff authority, current pending revision, exact grant/recipient/hash, revocation and live expiry under the work lock before opening the envelope. Obsolete, revoked or expired work is suppressed. Transport, PDF gate, retries and ciphertext purge follow [document delivery](document-delivery.md).
+- Artifacts and delivery history bind the frozen numeric revision and the complete `snapshot_hash` (not the `RenderDocument` digest). History uses `list_for_snapshot`, which filters by revision and hash before the 100-row limit. Mismatched revisions, hashes, foreign IDs and unknown IDs are refused. Public grants never authorize staff routes. There is no quote retry endpoint.
+
+## Accepted quote to invoice
+
+- `load_accepted_quote_commercial_facts_tx(tx, work_id)` locks and validates the work, accepted revision and receipt, verifies the offer hash, and returns business/work/revision/hash, the frozen `RenderDocument`, offered terms and customer reference. Direct and legacy orders return `None`.
+- Fulfillment (`reservation_owner = Some(work_id)`) uses it to freeze issuer/customer identity and `RenderDocument.accepted_offer` (business/work/revision/hash, offered terms, customer reference, day count) on the issued invoice, and to insert AR with source `accepted_quote_revision` (see [payments and credits](payments-credits.md#receivable-payment-terms)).
+- Acceptance uses frozen lines; fulfillment rechecks active party, catalog, availability and current credit limits, and never replaces accepted prices with current prices or promotions.
