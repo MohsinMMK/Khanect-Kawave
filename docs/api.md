@@ -359,7 +359,7 @@ Preview body `{party_id, lines: [{item_kind, item_id, gross, discount_amount?, d
 
 - On-account requires a customer party. Discount is explicit contra-revenue; settlements equal gross − discount. Duplicate `device_id`, accessory `variant_id` or `service_id` is `validation_failed`. Concurrent double-sale of a device is `conflict`.
 - Settlement methods: `cash` (optional `cash_session_id`), `card_terminal` (requires `terminal_reference`, never a PAN), `bank_transfer`, `on_account`.
-- COGS: devices at `current_cost`; accessories at provisional moving weighted average (an issue that exhausts on-hand posts the remaining aggregate value); services move no stock. Sold devices snapshot warranty text/duration from settings or `warranty_policy_id`.
+- COGS: devices at `current_cost`; accessories at the approved per-location moving weighted average (an issue that exhausts on-hand posts the remaining aggregate value); services move no stock. Sold devices snapshot warranty text/duration from settings or `warranty_policy_id`.
 - Pack accessory prices never reuse stock-unit price groups. A cashier pack-price request fails `403`; owner/accountant prices snapshot as `transaction_unit_manual`, `overridden: true`.
 - `customer_reference` (≤200, single line) and `customer_notes` (≤2000) are trimmed; when present they freeze into `render_document.presentation`. `memo` stays internal.
 - Payment terms override: `payment_terms_days` (0–3650) or `due_on` (from the transaction date up to 3650 days later), never both; requires a customer party; captured immutably and audited as `sale.payment_terms_override`; receivable `payment_terms_snapshot_source: "invoice_override"`.

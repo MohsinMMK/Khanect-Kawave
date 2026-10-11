@@ -70,8 +70,8 @@ export type RenderDocument = {
     payment_terms_days: number | null
   } | null
   /**
-   * Customer-facing reference and notes frozen at posting (planned backend
-   * B4). Absent on snapshots that recorded neither.
+   * Customer-facing reference and notes frozen at posting for direct
+   * invoices. Absent on snapshots that recorded neither.
    */
   presentation?: {
     customer_reference?: string | null
