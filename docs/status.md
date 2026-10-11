@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` at `9deac7b` (11 October 2026), built by GitHub Actions "Verify and package main" |
+| Source | `main` at `dbb5405` (12 October 2026) plus the docs commit that records it, built by GitHub Actions "Verify and package main" |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within about 5 minutes |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0082_pos_held_carts` (control plane at `0006_business_access`) |
@@ -56,7 +56,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | ID | Item |
 | --- | --- |
 | O1 | One scan-or-search field in Sell instead of Device/Accessory/Service tabs |
-| O2 | Sell payment step behind "More details", defaulting to "Today (Qatar)" |
+| O2 | Sell payment step behind "More details", defaulting to "Today (Qatar)": built in `dbb5405` (date, accounting period and memo fold away; the closed row still shows the date and period, per D2). Owner to confirm or ask to revert |
 | O3 | One payment model (Sell's running list) for invoice review, quote conversion and Money |
 | O4 | Print receipt as the primary action after a sale |
 | O5 | Blind till count at close |
@@ -91,11 +91,15 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | REV-3 | Transfer stock events are stored as `adjustment`, so the Stock history "Stock correction" filter still includes transfer legs. Needs a `transfer_id` link or a new event kind (migration plus owner approval) |
 | REV-4 | One purchase cannot hold two batches of the same item: purchase return and reversal match one original line per item. Needs line-level return keys first |
 | REV-5 | Optional database exclusion constraint for overlapping accounting periods (creation is now serialized by a lock) |
-| REV-6 | Optional login limit per client address independent of username, now that the real client address is available behind the proxy |
-| REV-7 | `login_throttle` rows for public-link and redemption limits are never swept; they reset by window but accumulate one row per client address |
+| REV-6 | Optional login limits per client address (independent of username) and per account (across addresses); key IPv6 clients by /64 so one host cannot rotate addresses |
+| REV-7 | `kawave_control.request_cooldowns` rows are never swept (expired rows are only reused on the next request from the same address); add them to the minute sweep beside `login_throttle` |
 | TEST-1 | `invoice-editor-page.test.tsx` terms/date case can time out under heavy parallel CPU load |
-| COPY-1 | Plain-wording pass (glossary in [DESIGN.md](../DESIGN.md)) is covered by component tests and the plain-copy guard only; review the renamed screens in a browser at desktop and phone sizes |
 | TEST-2 | `provider_transport::live_tests::required_pdf_shared_quota_and_provider_timeout_boundaries` loopback stub read can time out (3 s) under heavy parallel load; passes alone |
+| TEST-3 | `purchases-workspace.test.tsx` `findByText` can pass its 10 s limit under CI load |
+| REV-8 | The card refund guard on returns is business-wide: it refuses only when card clearing would go negative (`commerce.rs`), so a refund against a receipt already paid out still passes while other card sales await payout. Cancellation already checks the receipt's own payout (`reversal.rs`); give returns the same per-payment check (see REV-1) |
+| REV-9 | Every database statement timeout answers "The report took too long. Choose a shorter date range.", including non-report actions; word it per route |
+| COPY-2 | Leftover shop wording: CSV and report rows name the seeded location "Current shop" instead of the shop's location name (`reports.rs`, `stock_movements.rs`); `shortage-lot-editor.tsx` falls back to `loc_current_shop`; Purchases detail still uses its own layout instead of the invoice-style document; purchase accounting lines show raw account names |
+| DEMO-1 | Sample accessories without a unit can be quoted but not sold (quote rule in `sales_work.rs` differs from the sale rule in `ledger.rs`; samples come from `catalog_import.rs`); align the rules or give samples a unit |
 
 ## Release history
 
@@ -103,6 +107,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-10-12 | `dbb5405` | none | Release review fixes: deadlock-safe money lock order and plain "try again" answers, saved reorder rule race, throttle sweep, safer automatic deployer (rollback re-check, permanent errors, install-time pruning), browser-check fixes (New sale "More details" fold, stock count review, period preselect, Cancel invoice wording, plain setup checklist and location names) |
 | 2026-10-11 | `9deac7b` | none | Review fixes (money, stock, login limits, client IP behind Caddy, shutdown drain, autodeploy safety), plain shop wording on every staff screen and in error messages; automatic deploys enabled |
 | 2026-10-10 | `c7709e9` | 0082 | UX simplification: setup wizard and Home checklist, inline Settings, held sales, guided till, command palette, plain wording, review fixes, cashier till attribution |
 | 2026-10-09 | `f205f6b` | 0075–0081 | Invoice and quote redesign (drafts, decline, presentation, follow-up, terms override, line discounts), review fixes, cashier pricing |
