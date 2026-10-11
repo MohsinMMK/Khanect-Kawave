@@ -20,8 +20,9 @@ import {
 import { Progress } from "@/components/ui/progress"
 import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import { formatOccurredAt } from "./stock-movement-display"
-import { isStocktakeApproved } from "./stocktake-state"
+import { isStocktakeApproved, sessionLocation } from "./stocktake-state"
 
 /** Stock count times in Qatar time, like the rest of the shop screens. */
 function formatQatarTime(value: string) {
@@ -125,15 +126,9 @@ function LineReview({
             variant="scroll-filter"
             className="w-full max-w-full justify-start overflow-x-auto"
           >
-            <TabsTrigger value="all" className="min-w-max flex-none">
-              All
-            </TabsTrigger>
-            <TabsTrigger value="uncounted" className="min-w-max flex-none">
-              Uncounted
-            </TabsTrigger>
-            <TabsTrigger value="variance" className="min-w-max flex-none">
-              Variance
-            </TabsTrigger>
+            <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="uncounted">Not counted</TabsTrigger>
+            <TabsTrigger value="variance">Difference</TabsTrigger>
           </TabsList>
         </Tabs>
         <p role="status" className="text-xs text-muted-foreground tabular-nums">
@@ -202,7 +197,9 @@ function LineReview({
                     </dt>
                     <dd className="font-medium break-all">
                       <bdi dir="ltr">
-                        {line.counted_quantity ?? "Not counted"}
+                        {line.counted_quantity === null
+                          ? "Not counted"
+                          : displayQuantity(line.counted_quantity)}
                       </bdi>
                     </dd>
                   </div>
@@ -211,7 +208,9 @@ function LineReview({
                       <bdi dir="ltr">Should be:</bdi>
                     </dt>
                     <dd className="font-medium break-all">
-                      <bdi dir="ltr">{line.expected_quantity}</bdi>
+                      <bdi dir="ltr">
+                        {displayQuantity(line.expected_quantity)}
+                      </bdi>
                     </dd>
                   </div>
                   <div className="flex flex-wrap gap-x-1">
@@ -219,7 +218,11 @@ function LineReview({
                       <bdi dir="ltr">Difference:</bdi>
                     </dt>
                     <dd className="font-medium break-all">
-                      <bdi dir="ltr">{line.variance_quantity ?? "—"}</bdi>
+                      <bdi dir="ltr">
+                        {line.variance_quantity === null
+                          ? "—"
+                          : displayQuantity(line.variance_quantity)}
+                      </bdi>
                     </dd>
                   </div>
                 </dl>
@@ -291,12 +294,12 @@ function SessionPreview({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-heading text-base font-semibold break-words">
-                {session.note || "Stock count"} · {session.location_code}
+                {session.note || "Stock count"}
               </h3>
               <StateBadge session={session} />
             </div>
             <p className="mt-1 text-xs text-muted-foreground" dir="auto">
-              Stock count at {session.location_name}
+              Stock count at {sessionLocation(session)}
             </p>
           </div>
         </div>
@@ -305,7 +308,7 @@ function SessionPreview({
           <div className="flex justify-between gap-4 py-2.5">
             <dt className="text-muted-foreground">Location</dt>
             <dd className="text-end font-medium" dir="auto">
-              {session.location_name}
+              {sessionLocation(session)}
             </dd>
           </div>
           <div className="flex justify-between gap-4 py-2.5">
@@ -418,7 +421,7 @@ export function StocktakeBrowser({
           </EmptyMedia>
           <EmptyTitle>No stock counts yet</EmptyTitle>
           <EmptyDescription>
-            Start a draft to record the expected stock at the current location.
+            Start a stock count, then record what you count.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -437,7 +440,7 @@ export function StocktakeBrowser({
         className="min-w-0 rounded-xl bg-transparent xl:overflow-hidden xl:border xl:bg-background"
       >
         <div className="hidden grid-cols-[minmax(0,2fr)_minmax(5rem,1fr)_4.5rem_5.5rem_10rem] gap-3 border-b px-4 py-3 text-xs font-medium text-muted-foreground xl:grid">
-          <span>Session</span>
+          <span>Count</span>
           <span>Location</span>
           <span>State</span>
           <span>Counted</span>
@@ -446,7 +449,7 @@ export function StocktakeBrowser({
         <div className="flex flex-col gap-2 xl:gap-0 xl:divide-y">
           {sessions.map((row) => {
             const selected = row.id === selectedId
-            const rowName = `${row.note || "Stock count"} · ${row.location_code}`
+            const rowName = row.note || "Stock count"
             return (
               <div
                 key={row.id}
@@ -478,13 +481,10 @@ export function StocktakeBrowser({
                         {rowName}
                       </p>
                       <p
-                        className="mt-0.5 text-xs break-words text-muted-foreground"
+                        className="mt-0.5 text-xs break-words text-muted-foreground xl:hidden"
                         dir="auto"
                       >
-                        <span className="xl:hidden">
-                          {row.location_name} ·{" "}
-                        </span>
-                        Version {row.version}
+                        {sessionLocation(row)}
                       </p>
                     </div>
                   </div>
@@ -492,7 +492,7 @@ export function StocktakeBrowser({
                     className="hidden truncate text-xs text-muted-foreground xl:block"
                     dir="auto"
                   >
-                    {row.location_name}
+                    {sessionLocation(row)}
                   </p>
                   <div className="hidden xl:block">
                     <StateBadge session={row} />

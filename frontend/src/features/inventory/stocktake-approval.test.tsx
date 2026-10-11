@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -156,16 +156,116 @@ describe("Stocktake approval", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at MAIN · Current location")
+    await screen.findByText("Draft at Current location")
 
-    // Period options load from open periods.
-    await user.click(screen.getByRole("button", { name: "Apply count" }))
-    // Blocked client-side until a period is chosen.
-    expect(
-      await screen.findByText(/Choose an open accounting period/)
-    ).toBeInTheDocument()
-
+    // Blocked until a period is chosen, and the reason is visible.
+    const review = screen.getByRole("button", { name: "Review count" })
+    expect(review).toBeDisabled()
+    expect(review).toHaveAccessibleDescription(
+      "Choose an accounting period before applying."
+    )
     expect(posts).toHaveLength(0)
+  })
+
+  it("preselects the only open period that contains today", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(detail())
+        if (input.endsWith("/api/periods/open")) {
+          return json([
+            {
+              id: "period-now",
+              name: "This month",
+              starts_on: "2000-01-01",
+              ends_on: "2999-12-31",
+              status: "open",
+            },
+          ])
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await screen.findByText("Draft at Current location")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Review count" })).toBeEnabled()
+    )
+  })
+
+  it("reviews the count before applying and says it can't be undone", async () => {
+    const posts: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(detail())
+        if (input.endsWith("/api/periods/open")) {
+          return json([
+            { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
+          ])
+        }
+        if (input.endsWith("/approve") && init?.method === "POST") {
+          posts.push(input)
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openAndChoosePeriod(user)
+    await user.click(screen.getByRole("button", { name: "Review count" }))
+    const sheet = await screen.findByRole("dialog", {
+      name: "Apply stock count",
+    })
+    expect(within(sheet).getByText("1 of 1")).toBeInTheDocument()
+    expect(
+      within(sheet).getByText("1 item differs · 1 short, 0 extra")
+    ).toBeInTheDocument()
+    expect(within(sheet).getByText("2026-09 2026-09-01")).toBeInTheDocument()
+    expect(
+      within(sheet).getByText("This changes stock and can't be undone.")
+    ).toBeInTheDocument()
+    await user.click(within(sheet).getByRole("button", { name: "Go back" }))
+    expect(posts).toHaveLength(0)
+  })
+
+  it("says why Apply is unavailable when nothing is counted", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) {
+          const base = detail()
+          return json({
+            ...base,
+            lines: base.lines.map((line) => ({
+              ...line,
+              counted_quantity: null,
+              variance_quantity: null,
+              variance_value: null,
+            })),
+          })
+        }
+        if (input.endsWith("/api/periods/open")) {
+          return json([
+            { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
+          ])
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openAndChoosePeriod(user)
+    const review = screen.getByRole("button", { name: "Review count" })
+    expect(review).toBeDisabled()
+    expect(review).toHaveAccessibleDescription(
+      "Count at least one item and save before applying."
+    )
   })
 
   it("accountant never sees the owner approval panel", async () => {
@@ -181,8 +281,11 @@ describe("Stocktake approval", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at MAIN · Current location")
+    await screen.findByText("Draft at Current location")
     expect(screen.queryByLabelText("Apply count")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Review count" })
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Apply count" })
     ).not.toBeInTheDocument()
@@ -255,12 +358,12 @@ describe("Stocktake approval", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at MAIN · Current location")
+    await screen.findByText("Draft at Current location")
     await user.click(
       await screen.findByRole("combobox", { name: "Accounting period" })
     )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-    await user.click(screen.getByRole("button", { name: "Apply count" }))
+    await confirmApply(user)
     await waitFor(() => expect(posts).toHaveLength(1))
     const body = JSON.parse(posts[0].body)
     expect(body).toMatchObject({
@@ -307,9 +410,17 @@ describe("Stocktake approval", () => {
     return keys
   }
 
+  async function confirmApply(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: "Review count" }))
+    const sheet = await screen.findByRole("dialog", {
+      name: "Apply stock count",
+    })
+    await user.click(within(sheet).getByRole("button", { name: "Apply count" }))
+  }
+
   async function openAndChoosePeriod(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at MAIN · Current location")
+    await screen.findByText("Draft at Current location")
     await user.click(
       await screen.findByRole("combobox", { name: "Accounting period" })
     )
@@ -334,7 +445,7 @@ describe("Stocktake approval", () => {
     renderWorkspace()
     await openAndChoosePeriod(user)
     const readsBefore = counters.detailReads
-    await user.click(screen.getByRole("button", { name: "Apply count" }))
+    await confirmApply(user)
     await waitFor(() => expect(keys).toHaveLength(1))
     // The failed attempt refreshes the session instead of leaving it stale.
     await waitFor(() =>
@@ -360,7 +471,7 @@ describe("Stocktake approval", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await openAndChoosePeriod(user)
-    await user.click(screen.getByRole("button", { name: "Apply count" }))
+    await confirmApply(user)
     await waitFor(() => expect(keys).toHaveLength(1))
     await user.click(await screen.findByRole("button", { name: "Apply count" }))
     await waitFor(() => expect(keys).toHaveLength(2))
@@ -383,7 +494,7 @@ describe("Stocktake approval", () => {
     const { queryClient } = renderWorkspace()
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     await openAndChoosePeriod(user)
-    await user.click(screen.getByRole("button", { name: "Apply count" }))
+    await confirmApply(user)
     await waitFor(() => {
       const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
       expect(keys).toContainEqual(businessQueryKey(["inventory"]))

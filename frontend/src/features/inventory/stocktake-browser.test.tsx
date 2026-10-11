@@ -288,7 +288,7 @@ describe("StocktakeBrowser line review", () => {
     const user = userEvent.setup()
     renderBrowser(session())
 
-    await user.click(screen.getByRole("tab", { name: "Uncounted" }))
+    await user.click(screen.getByRole("tab", { name: "Not counted" }))
     const uncounted = reviewList()
     expect(uncounted).toHaveLength(2)
     expect(review().getByText(/SHELF-9/)).toBeInTheDocument()
@@ -300,7 +300,7 @@ describe("StocktakeBrowser line review", () => {
       screen.getByText("Showing 2 of 8 lines · 6 of 8 counted")
     ).toBeInTheDocument()
 
-    await user.click(screen.getByRole("tab", { name: "Variance" }))
+    await user.click(screen.getByRole("tab", { name: "Difference" }))
     const variance = reviewList()
     expect(variance).toHaveLength(4)
     expect(review().getByText(/QTY-1/)).toBeInTheDocument()
@@ -321,14 +321,14 @@ describe("StocktakeBrowser line review", () => {
     const item = within(items[0])
     // Complete strings verbatim; float64 would collapse .0001 at 2^53.
     expect(item.getByText("9007199254740992.0001")).toBeInTheDocument()
-    expect(item.getByText("9007199254740992.0000")).toBeInTheDocument()
+    expect(item.getByText("9007199254740992")).toBeInTheDocument()
     expect(item.getByText("0.0001")).toBeInTheDocument()
     expect(item.getByText("Counted:")).toBeInTheDocument()
     expect(item.getByText("Should be:")).toBeInTheDocument()
     expect(item.getByText("Difference:")).toBeInTheDocument()
 
     await user.clear(search)
-    await user.click(screen.getByRole("tab", { name: "Variance" }))
+    await user.click(screen.getByRole("tab", { name: "Difference" }))
     expect(review().getByText(/BULK-7/)).toBeInTheDocument()
   })
 
@@ -342,7 +342,7 @@ describe("StocktakeBrowser line review", () => {
       screen.getByRole("tablist", { name: "Filter count lines" })
     ).toBeInTheDocument()
 
-    const varianceTab = screen.getByRole("tab", { name: "Variance" })
+    const varianceTab = screen.getByRole("tab", { name: "Difference" })
     varianceTab.focus()
     expect(varianceTab).toHaveFocus()
     await user.keyboard("{Enter}")
@@ -354,7 +354,7 @@ describe("StocktakeBrowser line review", () => {
     const user = userEvent.setup()
     renderBrowser(session())
 
-    await user.click(screen.getByRole("tab", { name: "Variance" }))
+    await user.click(screen.getByRole("tab", { name: "Difference" }))
     await user.type(
       screen.getByRole("textbox", { name: "Search count lines" }),
       "no-such-sku"
@@ -413,7 +413,7 @@ describe("StocktakeBrowser line review", () => {
       screen.getByRole("textbox", { name: "Search count lines" }),
       "QTY-1"
     )
-    await user.click(screen.getByRole("tab", { name: "Variance" }))
+    await user.click(screen.getByRole("tab", { name: "Difference" }))
     expect(reviewList()).toHaveLength(1)
 
     rerender(
@@ -461,10 +461,10 @@ describe("StocktakeBrowser line review", () => {
     expect(progress).toHaveAttribute("dir", "ltr")
 
     // Parent RTL phone case: variance -1.0000 rendered as 1.0000-.
-    const variance = review().getByText("-1.0000")
+    const variance = review().getByText("-1")
     expect(variance.tagName).toBe("BDI")
     expect(variance).toHaveAttribute("dir", "ltr")
-    expect(variance).toHaveTextContent("-1.0000")
+    expect(variance).toHaveTextContent("-1")
     const zeroCount = review().getAllByText("0")[0]
     expect(zeroCount.closest("bdi")).toHaveAttribute("dir", "ltr")
 

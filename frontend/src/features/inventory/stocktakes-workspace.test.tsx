@@ -105,6 +105,13 @@ function detail(overrides: Partial<StocktakeSession> = {}): StocktakeSession {
   }
 }
 
+/** Opens the review sheet and confirms Apply count there. */
+async function confirmApply(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Review count" }))
+  const sheet = await screen.findByRole("dialog", { name: "Apply stock count" })
+  await user.click(within(sheet).getByRole("button", { name: "Apply count" }))
+}
+
 function renderWorkspace() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -155,14 +162,14 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     await user.click(
       await screen.findByRole("button", {
-        name: "View stock count details for Counter check · MAIN",
+        name: "View stock count details for Counter check",
       })
     )
     await user.click(
       await screen.findByRole("button", { name: "View stock count" })
     )
     expect(
-      await screen.findByText("Applied at MAIN · Current location")
+      await screen.findByText("Applied at Current location")
     ).toBeInTheDocument()
     expect(
       screen.getByLabelText("Counted quantity for variant-q~")
@@ -197,7 +204,7 @@ describe("StocktakesWorkspace", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "View stock count details for Counter check · MAIN",
+        name: "View stock count details for Counter check",
       })
     )
     expect(
@@ -246,7 +253,7 @@ describe("StocktakesWorkspace", () => {
     expect(count).toHaveValue("12.375")
   })
 
-  it("keeps draft B edits and approval facts when draft A approval resolves late", async () => {
+  it("keeps the review locked while applying, then closes it on the applied count", async () => {
     authMock.user = { id: "u1", username: "owner", role: "owner" }
     const saved = detail({
       lines: [
@@ -302,24 +309,16 @@ describe("StocktakesWorkspace", () => {
       await screen.findByRole("combobox", { name: "Accounting period" })
     )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-    await user.click(screen.getByRole("button", { name: "Apply count" }))
+    await confirmApply(user)
     await waitFor(() => expect(approvals).toHaveLength(1))
-    await user.click(screen.getByRole("button", { name: "Open" }))
-    const count = await screen.findByLabelText(
-      "Counted quantity for variant-q~"
-    )
-    await user.clear(count)
-    await user.type(count, "12.375")
-    await user.type(screen.getByLabelText(/Note/), "B facts")
-    await user.type(screen.getByLabelText("Cost of each (optional)"), "4.00")
-    await user.type(screen.getByLabelText("Batch number (optional)"), "B-LOT")
-    await user.click(screen.getByRole("button", { name: "Add batch" }))
-    await user.type(
-      screen.getByLabelText(
-        "Shortage of Counter product · Quantity stock quantity 1"
-      ),
-      "2"
-    )
+    // Applying cannot be dismissed or pressed twice while it is pending.
+    const sheet = screen.getByRole("dialog", { name: "Apply stock count" })
+    expect(
+      within(sheet).getByRole("button", { name: /Applying…/ })
+    ).toBeDisabled()
+    expect(
+      within(sheet).getByRole("button", { name: "Go back" })
+    ).toBeDisabled()
     resolveApproval(
       json({
         ...saved,
@@ -328,27 +327,12 @@ describe("StocktakesWorkspace", () => {
       })
     )
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Apply count" })).toBeDisabled()
+      expect(
+        screen.queryByRole("dialog", { name: "Apply stock count" })
+      ).not.toBeInTheDocument()
     )
-    expect(
-      screen.getByLabelText("Counted quantity for variant-q~")
-    ).toHaveValue("12.375")
-    expect(screen.getByLabelText(/Note/)).toHaveValue("B facts")
-    expect(screen.getByLabelText("Cost of each (optional)")).toHaveValue("4.00")
-    expect(screen.getByLabelText("Batch number (optional)")).toHaveValue(
-      "B-LOT"
-    )
-    expect(
-      screen.getByLabelText(
-        "Shortage of Counter product · Quantity stock quantity 1"
-      )
-    ).toHaveValue("2")
-    expect(screen.getByRole("button", { name: "Apply count" })).toBeDisabled()
-    await user.click(
-      screen.getByRole("button", { name: "Save counts (stock unchanged)" })
-    )
-    await waitFor(() => expect(puts).toHaveLength(1))
-    expect(JSON.parse(puts[0]).lines[0].counted_quantity).toBe("12.375")
+    expect(approvals).toHaveLength(1)
+    expect(puts).toHaveLength(0)
   })
 
   it.each(["", "9"])(
@@ -403,7 +387,7 @@ describe("StocktakesWorkspace", () => {
       expect(
         screen.getByLabelText("Counted quantity for variant-q~")
       ).toHaveValue(edited)
-      const approve = screen.getByRole("button", { name: "Apply count" })
+      const approve = screen.getByRole("button", { name: "Review count" })
       expect(approve).toBeDisabled()
       await user.click(approve)
       expect(approvals).toHaveLength(0)
@@ -460,7 +444,7 @@ describe("StocktakesWorkspace", () => {
     expect(
       screen.getByLabelText("Counted quantity for variant-2~")
     ).toHaveValue("9")
-    expect(screen.getByRole("button", { name: "Apply count" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Review count" })).toBeDisabled()
     await user.type(
       screen.getByLabelText("Counted quantity for variant-q~"),
       "0"
@@ -533,33 +517,30 @@ describe("StocktakesWorkspace", () => {
       ),
       "2"
     )
-    await user.click(screen.getByRole("button", { name: "Start new draft" }))
-    await user.click(
-      screen.getByRole("button", { name: "Start draft at current location" })
-    )
+    await user.click(screen.getByRole("button", { name: "Start stock count" }))
+    await user.click(screen.getByRole("button", { name: "Start count" }))
     await waitFor(() => expect(screen.getByLabelText(/Note/)).toHaveValue(""))
     expect(screen.getByLabelText("Cost of each (optional)")).toHaveValue("")
     expect(screen.getByLabelText("Batch number (optional)")).toHaveValue("")
     expect(screen.getByRole("combobox", { name: "Reason" })).toHaveTextContent(
-      "Stock count correction"
+      "Counted stock was wrong"
     )
     expect(
       screen.queryByLabelText(
         "Shortage of Counter product · Quantity stock quantity 1"
       )
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Apply count" }))
     expect(
-      await screen.findByText(
-        "Choose an open accounting period before applying."
-      )
-    ).toBeInTheDocument()
+      screen.getByRole("button", { name: "Review count" })
+    ).toHaveAccessibleDescription(
+      "Choose an accounting period before applying."
+    )
     expect(approvals).toHaveLength(0)
     await user.click(
       screen.getByRole("combobox", { name: "Accounting period" })
     )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-    await user.click(screen.getByRole("button", { name: "Apply count" }))
+    await confirmApply(user)
     await waitFor(() => expect(approvals).toHaveLength(1))
     const payload = JSON.parse(approvals[0] as string)
     expect(payload.reason_code).toBe("count_correction")
@@ -656,7 +637,7 @@ describe("StocktakesWorkspace", () => {
         screen.getByRole("combobox", { name: "Accounting period" })
       )
       await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-      await user.click(screen.getByRole("button", { name: "Apply count" }))
+      await confirmApply(user)
       await waitFor(() => expect(posts).toHaveLength(1))
       expect(JSON.parse(posts[0].body).surplus_costs).toEqual([
         {
@@ -709,7 +690,7 @@ describe("StocktakesWorkspace", () => {
       screen.getByRole("combobox", { name: "Accounting period" })
     )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-    await user.click(screen.getByRole("button", { name: "Apply count" }))
+    await confirmApply(user)
     expect(
       await screen.findByText(
         "Enter the cost of each extra Counter product · Quantity stock, or clear its batch number, expiry date and supplier."
@@ -741,7 +722,7 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
     expect(
-      await screen.findByRole("button", { name: "Apply count" })
+      await screen.findByRole("button", { name: "Review count" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("region", { name: "Cost of extra stock" })
@@ -777,7 +758,7 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
     expect(
-      await screen.findByRole("button", { name: "Apply count" })
+      await screen.findByRole("button", { name: "Review count" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("region", { name: "Cost of extra stock" })
@@ -842,7 +823,7 @@ describe("StocktakesWorkspace", () => {
       screen.getByLabelText("Counted quantity for variant-q~"),
       "10"
     )
-    const approve = screen.getByRole("button", { name: "Apply count" })
+    const approve = screen.getByRole("button", { name: "Review count" })
     expect(approve).toBeDisabled()
     await user.click(approve)
     expect(approvals).toHaveLength(0)
@@ -856,7 +837,7 @@ describe("StocktakesWorkspace", () => {
     expect(
       screen.getByLabelText("Counted quantity for variant-q~")
     ).toHaveValue("10")
-    await user.click(approve)
+    await confirmApply(user)
     await waitFor(() => expect(approvals).toHaveLength(1))
     expect(JSON.parse(approvals[0] as string).expected_version).toBe(2)
   })
@@ -897,7 +878,7 @@ describe("StocktakesWorkspace", () => {
 
     await user.click(screen.getByRole("button", { name: "Open" }))
     expect(
-      await screen.findByText("Draft at MAIN · Current location")
+      await screen.findByText("Draft at Current location")
     ).toBeInTheDocument()
     expect(screen.getByText(/never changes stock/)).toBeInTheDocument()
 
@@ -1000,7 +981,7 @@ describe("StocktakesWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at MAIN · Current location")
+    await screen.findByText("Draft at Current location")
     await user.click(screen.getByRole("button", { name: /Save counts/ }))
     expect(
       await screen.findByText(/Enter at least one count/)
@@ -1040,7 +1021,7 @@ describe("StocktakesWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at MAIN · Current location")
+    await screen.findByText("Draft at Current location")
 
     await user.type(
       screen.getByLabelText("Counted quantity for variant-q~"),
@@ -1063,7 +1044,7 @@ describe("StocktakesWorkspace", () => {
     expect(
       await screen.findByText("Draft updated while editing")
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Apply count" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Review count" })).toBeDisabled()
     // Pending confirmation is revoked by the version change.
     expect(
       screen.getByRole("checkbox", {
