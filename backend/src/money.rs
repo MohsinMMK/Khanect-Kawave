@@ -13,15 +13,69 @@ pub enum MoneyError {
     Invalid,
     #[error("amount has more than {0} decimal places")]
     Scale(u32),
+    #[error("amount is too large")]
+    TooLarge,
+}
+
+/// Largest accepted money magnitude: under one trillion QAR. Keeps line math and sums
+/// inside both `Decimal` and the `NUMERIC(20, 2)` columns for realistic documents.
+pub fn max_money() -> Decimal {
+    Decimal::from_i128_with_scale(99_999_999_999_999, 2)
+}
+
+/// Largest accepted quantity magnitude: under one hundred million units.
+pub fn max_quantity() -> Decimal {
+    Decimal::from_i128_with_scale(999_999_999_999, 4)
 }
 
 /// Parse money from a decimal string. Rejects extra fractional digits instead of silent rounding.
-pub fn parse_money(value: &str) -> Result<Decimal, MoneyError> {
+/// Largest value the `NUMERIC(20, 2)` money columns can hold.
+fn max_column_money() -> Decimal {
+    Decimal::from_i128_with_scale(99_999_999_999_999_999_999, 2)
+}
+
+/// `quantity * unit_price` rounded to money, or `None` when the product overflows
+/// `Decimal` or no longer fits a money column. Never panics.
+pub fn checked_line_amount(quantity: Decimal, unit_price: Decimal) -> Option<Decimal> {
+    let amount = round_money(quantity.checked_mul(unit_price)?);
+    (amount.abs() <= max_column_money()).then_some(amount)
+}
+
+/// `base * percent / 100` rounded to money, with the same overflow rules.
+pub fn checked_percent_amount(base: Decimal, percent: Decimal) -> Option<Decimal> {
+    let amount = round_money(
+        base.checked_mul(percent)?
+            .checked_div(Decimal::ONE_HUNDRED)?,
+    );
+    (amount.abs() <= max_column_money()).then_some(amount)
+}
+
+/// Money parse without the posting magnitude cap, for server-saved working state
+/// (drafts, held sales) that bounds its own estimates and is fully revalidated, with
+/// the capped parser, when it posts.
+pub fn parse_money_uncapped(value: &str) -> Result<Decimal, MoneyError> {
     parse_decimal_scale(value, MONEY_SCALE)
 }
 
-pub fn parse_quantity(value: &str) -> Result<Decimal, MoneyError> {
+/// Quantity counterpart of [`parse_money_uncapped`].
+pub fn parse_quantity_uncapped(value: &str) -> Result<Decimal, MoneyError> {
     parse_decimal_scale(value, QUANTITY_SCALE)
+}
+
+pub fn parse_money(value: &str) -> Result<Decimal, MoneyError> {
+    let parsed = parse_decimal_scale(value, MONEY_SCALE)?;
+    if parsed.abs() > max_money() {
+        return Err(MoneyError::TooLarge);
+    }
+    Ok(parsed)
+}
+
+pub fn parse_quantity(value: &str) -> Result<Decimal, MoneyError> {
+    let parsed = parse_decimal_scale(value, QUANTITY_SCALE)?;
+    if parsed.abs() > max_quantity() {
+        return Err(MoneyError::TooLarge);
+    }
+    Ok(parsed)
 }
 
 pub fn parse_decimal_scale(value: &str, scale: u32) -> Result<Decimal, MoneyError> {
@@ -116,6 +170,37 @@ mod tests {
     #[test]
     fn rejects_excess_scale_instead_of_silent_round() {
         assert_eq!(parse_money("12.505"), Err(MoneyError::Scale(2)));
+    }
+
+    #[test]
+    fn rejects_money_and_quantity_beyond_the_cap() {
+        assert!(parse_money("999999999999.99").is_ok());
+        assert_eq!(parse_money("1000000000000.00"), Err(MoneyError::TooLarge));
+        assert_eq!(parse_money("-1000000000000"), Err(MoneyError::TooLarge));
+        assert_eq!(
+            parse_money("79228162514264337593543950335"),
+            Err(MoneyError::TooLarge)
+        );
+        assert!(parse_quantity("99999999.9999").is_ok());
+        assert_eq!(parse_quantity("100000000"), Err(MoneyError::TooLarge));
+    }
+
+    #[test]
+    fn line_math_reports_overflow_instead_of_panicking() {
+        let huge = Decimal::MAX;
+        assert_eq!(checked_line_amount(huge, huge), None);
+        assert_eq!(checked_percent_amount(huge, huge), None);
+        let qty = parse_quantity("99999999.9999").unwrap();
+        let price = parse_money("999999999999.99").unwrap();
+        assert_eq!(checked_line_amount(qty, price), None);
+        assert_eq!(
+            checked_line_amount(parse_quantity("2").unwrap(), parse_money("1.25").unwrap()),
+            Some(parse_money("2.50").unwrap())
+        );
+        assert_eq!(
+            checked_percent_amount(parse_money("200").unwrap(), parse_money("12.5").unwrap()),
+            Some(parse_money("25").unwrap())
+        );
     }
 
     #[test]

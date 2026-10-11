@@ -112,7 +112,9 @@ export function DocumentPage() {
           ),
           fulfillment: saleFulfillment,
         }) === null
-      : !doc.sales_work_item_id)
+      : !doc.sales_work_item_id &&
+        doc.source !== "deposit_apply" &&
+        doc.source !== "advance_apply")
   )
   const parentByDocType: Record<
     string,

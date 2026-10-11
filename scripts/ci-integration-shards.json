@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 268.114,
+      "estimated_seconds": 272.119,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -282,12 +282,16 @@
         {
           "name": "live_tests_daily_money::cash_shared_open_till_lists_preserve_cashier_handler_boundaries",
           "estimated_seconds": 4.02
+        },
+        {
+          "name": "email::live_tests::dispatch_local_success_sends_real_message_and_purges",
+          "estimated_seconds": 1.723
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 270.75,
+      "estimated_seconds": 271.027,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -340,10 +344,6 @@
         {
           "name": "email::live_tests::concurrent_first_reservations_single_winner",
           "estimated_seconds": 1.77
-        },
-        {
-          "name": "email::live_tests::dispatch_local_success_sends_real_message_and_purges",
-          "estimated_seconds": 1.723
         },
         {
           "name": "email::live_tests::enqueue_rolls_back_with_caller_transaction",
@@ -568,12 +568,16 @@
         {
           "name": "live_tests_pos_held_carts::live_tests_pos_held_carts_no_business_effects",
           "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_ledger_money::period_changes_are_audited_and_creation_cannot_overlap",
+          "estimated_seconds": 2.0
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 267.931,
+      "estimated_seconds": 271.931,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -858,12 +862,16 @@
         {
           "name": "live_tests_pos_held_carts::live_tests_pos_held_carts_atomic_failure_and_replay",
           "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_document_settings::live_tests_document_settings_quote_revision_freezes_presentation_and_public_logo",
+          "estimated_seconds": 4.0
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 268.607,
+      "estimated_seconds": 271.945,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1130,10 +1138,6 @@
           "estimated_seconds": 8.0
         },
         {
-          "name": "live_tests_document_settings::live_tests_document_settings_quote_revision_freezes_presentation_and_public_logo",
-          "estimated_seconds": 4.0
-        },
-        {
           "name": "live_tests_invoice_followup::invoice_followup_reminders_and_public_links",
           "estimated_seconds": 4.0
         },
@@ -1152,6 +1156,10 @@
         {
           "name": "live_tests_stock_docs::posting_caps_transfer_keys_holds_qatar_dates_and_lock_scope",
           "estimated_seconds": 2.6
+        },
+        {
+          "name": "live_tests_ledger_money::money_guards_refuse_apply_reversal_settled_card_refund_and_bad_input",
+          "estimated_seconds": 3.0
         }
       ]
     }

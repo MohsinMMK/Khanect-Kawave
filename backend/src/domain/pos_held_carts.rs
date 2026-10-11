@@ -12,7 +12,7 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::error::AppError;
 use crate::ids::new_id;
-use crate::money::{money_string, parse_money, parse_quantity, round_money};
+use crate::money::{money_string, parse_money_uncapped, parse_quantity_uncapped, round_money};
 
 use super::ledger::{hash_payload, require_idempotency_key};
 
@@ -212,7 +212,7 @@ fn optional_id(value: Option<&str>, field: &str, max_chars: usize) -> Result<(),
 fn optional_money(value: Option<&str>, field: &str) -> Result<Option<Decimal>, AppError> {
     value
         .map(|text| {
-            parse_money(text)
+            parse_money_uncapped(text)
                 .ok()
                 .filter(|amount| *amount >= Decimal::ZERO)
                 .ok_or_else(|| {
@@ -227,7 +227,7 @@ fn optional_money(value: Option<&str>, field: &str) -> Result<Option<Decimal>, A
 fn optional_quantity(value: Option<&str>) -> Result<Option<Decimal>, AppError> {
     value
         .map(|text| {
-            parse_quantity(text)
+            parse_quantity_uncapped(text)
                 .ok()
                 .filter(|quantity| *quantity >= Decimal::ZERO)
                 .ok_or_else(|| {

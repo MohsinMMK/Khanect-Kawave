@@ -61,6 +61,9 @@ pub struct DocumentView {
     pub transaction_date_source: Option<String>,
     pub transaction_sequence: Option<i64>,
     pub journal_id: Option<String>,
+    /// Posting origin of the journal, e.g. `deposit_apply`. Lets the UI hide Reverse for
+    /// generated apply documents.
+    pub source: Option<String>,
     pub tax_status: String,
     pub tax_applied: bool,
     pub lines: Vec<DocumentLineView>,
@@ -942,7 +945,7 @@ pub async fn load_document(
     let header = sqlx::query(
         "SELECT d.id, d.doc_type, d.status, d.doc_number, d.period_id, d.party_id,
                 d.originating_document_id, d.linked_document_id, d.currency, d.memo,
-                d.offset_amount, d.posted_at, j.id AS journal_id,
+                d.offset_amount, d.posted_at, j.id AS journal_id, j.source AS journal_source,
                 COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,
                 CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source WHEN d.posted_at IS NOT NULL THEN 'legacy_recorded' END AS transaction_date_source,d.transaction_sequence,
                 (SELECT swf.work_item_id FROM sales_work_fulfillments swf
@@ -1022,6 +1025,7 @@ pub async fn load_document(
             .try_get::<Option<DateTime<Utc>>, _>("posted_at")?
             .map(|value| value.to_rfc3339()),
         journal_id,
+        source: header.try_get("journal_source")?,
         tax_status: render_document.tax_status.clone(),
         tax_applied: render_document.tax_applied,
         lines: lines
@@ -1772,11 +1776,17 @@ async fn load_journal_lines(
 }
 
 pub fn parse_money_field(value: &str, field: &str) -> Result<Decimal, AppError> {
-    parse_money(value).map_err(|_| AppError::validation(format!("invalid {field}")))
+    parse_money(value).map_err(|error| match error {
+        crate::money::MoneyError::TooLarge => AppError::validation(format!("{field} is too large")),
+        _ => AppError::validation(format!("invalid {field}")),
+    })
 }
 
 pub fn parse_qty_field(value: &str, field: &str) -> Result<Decimal, AppError> {
-    parse_quantity(value).map_err(|_| AppError::validation(format!("invalid {field}")))
+    parse_quantity(value).map_err(|error| match error {
+        crate::money::MoneyError::TooLarge => AppError::validation(format!("{field} is too large")),
+        _ => AppError::validation(format!("invalid {field}")),
+    })
 }
 
 pub fn parse_opening_lines(lines: &[JournalLineInput]) -> Result<Vec<BalancedLine>, AppError> {

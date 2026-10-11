@@ -1079,6 +1079,8 @@ export type DocumentView = {
   offset_amount: string | null
   posted_at: string | null
   journal_id: string | null
+  /** Journal origin, e.g. `deposit_apply`. Generated apply documents cannot be reversed. */
+  source?: string | null
   tax_status: string
   tax_applied: boolean
   lines: DocumentLineView[]

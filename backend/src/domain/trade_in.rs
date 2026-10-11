@@ -51,9 +51,21 @@ pub async fn post_trade_in(
             .clone()
             .ok_or_else(AppError::internal)?;
         let purchase = load_document(&mut tx, &purchase_id).await?;
+        // The offset is stored on the offset document, not on the sale.
+        let offset: Option<Decimal> = sqlx::query_scalar(
+            "SELECT offset_amount FROM documents
+             WHERE originating_document_id = $1 AND doc_type = 'trade_in_offset'
+             ORDER BY created_at LIMIT 1",
+        )
+        .bind(&sale.id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten();
         tx.commit().await?;
         return Ok(TradeInView {
-            offset_amount: sale.offset_amount.clone().unwrap_or_else(|| "0.00".into()),
+            offset_amount: offset
+                .map(crate::money::money_string)
+                .unwrap_or_else(|| "0.00".into()),
             purchase,
             sale,
         });

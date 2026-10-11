@@ -56,7 +56,7 @@ const purchase: DocumentView = {
   original_on_account: "0.00",
 }
 
-function renderDocument() {
+function renderDocument(shown: DocumentView = purchase) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -64,7 +64,7 @@ function renderDocument() {
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const url = input instanceof Request ? input.url : input.toString()
-      if (url.endsWith("/api/documents/doc-1")) return json(purchase)
+      if (url.endsWith("/api/documents/doc-1")) return json(shown)
       if (url.endsWith("/api/documents/doc-1/balances"))
         return json({ balances: [] })
       return json([])
@@ -108,6 +108,25 @@ describe("DocumentPage plain words", () => {
     expect(sheet).toHaveTextContent("What posting does")
     expect(sheet).not.toHaveTextContent("Server truth")
     expect(sheet).not.toHaveTextContent("Idempotency")
+  })
+})
+
+describe("DocumentPage reverse action", () => {
+  it("is not offered for a payment generated from a deposit", async () => {
+    const user = userEvent.setup()
+    renderDocument({
+      ...purchase,
+      doc_type: "customer_receipt",
+      doc_number: "CDA-1",
+      party_id: "party-1",
+      source: "deposit_apply",
+    })
+    await screen.findByRole("heading", { name: "CDA-1" })
+    await user.click(
+      await screen.findByRole("button", { name: "More document actions" })
+    )
+    await screen.findByRole("menuitem", { name: "View party" })
+    expect(screen.queryByRole("menuitem", { name: "Reverse" })).toBeNull()
   })
 })
 

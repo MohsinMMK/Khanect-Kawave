@@ -87,7 +87,14 @@ pub async fn post_opening_dated(
                 .fetch_optional(&mut *tx)
                 .await?;
         let purpose = purpose.ok_or_else(|| AppError::validation("account not found"))?;
-        if date_context.is_historical && matches!(purpose.as_str(), "cash" | "card_clearing") {
+        // An opening card balance has no card payment behind it, so it could never be
+        // settled and would block later settlements.
+        if purpose == "card_clearing" {
+            return Err(AppError::validation(
+                "card payments waiting for the bank cannot be opened; use bank opening",
+            ));
+        }
+        if date_context.is_historical && purpose == "cash" {
             return Err(AppError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "transaction_date_unsupported",
