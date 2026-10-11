@@ -417,17 +417,11 @@ export function DevicesListPage() {
             <TabsList
               aria-label="Filter devices by status"
               variant="scroll-filter"
-              className="w-full max-w-full [scrollbar-width:none] justify-start overflow-x-auto"
+              className="w-full max-w-full justify-start overflow-x-auto"
             >
-              <TabsTrigger value="all" className="min-w-max flex-none">
-                All
-              </TabsTrigger>
+              <TabsTrigger value="all">All</TabsTrigger>
               {DEVICE_STATUS_SECTIONS.map((section) => (
-                <TabsTrigger
-                  key={section.value}
-                  value={section.value}
-                  className="min-w-max flex-none"
-                >
+                <TabsTrigger key={section.value} value={section.value}>
                   {section.label}
                 </TabsTrigger>
               ))}
@@ -576,7 +570,7 @@ export function DevicesListPage() {
                                     ? device.identifiers.map((identifier) => (
                                         <span
                                           key={identifier.id}
-                                          className="block break-all tabular-nums"
+                                          className="block break-words tabular-nums"
                                           dir="ltr"
                                         >
                                           {formatIdentifier(identifier)}

@@ -12,7 +12,9 @@ import { toast } from "sonner"
 import { MoneyText } from "@/components/money-text"
 import { ReadOnlyDetailDrawer } from "@/components/read-only-detail-drawer"
 import { StatusBadge } from "@/components/staff-status"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+import { locationLabel } from "@/lib/location-label"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DeviceView, IdentifierView } from "@/lib/types"
 
@@ -156,7 +158,13 @@ function DetailsBody({
               {staffLabel(device.condition_at_acquisition)}
             </DetailRow>
             <DetailRow label="Location">
-              {device.location_name || device.location_code || "Not recorded"}
+              {device.location_name || device.location_code
+                ? locationLabel({
+                    id: device.location_id,
+                    code: device.location_code,
+                    name: device.location_name,
+                  })
+                : "Not recorded"}
             </DetailRow>
           </dl>
         </section>
@@ -177,12 +185,15 @@ function DetailsBody({
         ) : null}
       </div>
       <div className="shrink-0 border-t bg-background px-5 py-4 sm:px-6">
-        <Button
-          variant="outline"
-          className="w-full justify-between"
-          render={
-            <Link to="/devices/$deviceId" params={{ deviceId: device.id }} />
-          }
+        {/* A route link stays a link: style it with the button variant
+            rather than rendering Base UI's Button as an anchor. */}
+        <Link
+          to="/devices/$deviceId"
+          params={{ deviceId: device.id }}
+          className={cn(
+            buttonVariants({ variant: "outline" }),
+            "w-full justify-between"
+          )}
         >
           Open full device
           <HugeiconsIcon
@@ -192,7 +203,7 @@ function DetailsBody({
             className="rtl:rotate-180"
             aria-hidden="true"
           />
-        </Button>
+        </Link>
       </div>
     </>
   )
