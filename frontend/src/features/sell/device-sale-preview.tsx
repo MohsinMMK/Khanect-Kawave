@@ -137,7 +137,7 @@ export function DeviceSalePreview({
         {[
           ...(variant
             ? [
-                { name: "SKU", value: variant.sku },
+                { name: "Item code", value: variant.sku },
                 ...(variant.trim_name
                   ? [{ name: "Edition", value: variant.trim_name }]
                   : []),
@@ -169,7 +169,7 @@ export function DeviceSalePreview({
         ))}
         {canViewSuppliers && suppliers.data?.length ? (
           <div className="grid min-w-0 grid-cols-[6rem_minmax(0,1fr)] gap-2">
-            <dt className="text-muted-foreground">SKU suppliers</dt>
+            <dt className="text-muted-foreground">Suppliers</dt>
             <dd className="min-w-0 break-words">
               {suppliers.data.map((item) => item.supplier_name).join(", ")}
             </dd>

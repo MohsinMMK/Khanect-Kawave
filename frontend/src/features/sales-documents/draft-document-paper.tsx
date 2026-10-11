@@ -114,7 +114,7 @@ export function DraftDocumentPaper({
       <PaperHeader
         issuerName={issuerName}
         title={text.title}
-        documentNumber={record ? record.number : "Draft — not issued"}
+        documentNumber={record ? record.number : "Draft — not final"}
         headingLevel={2}
         logoSrc={presentation?.logoSrc}
       />

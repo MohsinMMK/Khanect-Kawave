@@ -164,7 +164,7 @@ function BarcodeSvg({ value }: { value: string }) {
     <svg
       ref={barcodeRef}
       role="img"
-      aria-label={`Code 128 barcode ${value}`}
+      aria-label={`Barcode ${value}`}
       className="catalog-label-barcode"
     />
   )
@@ -205,7 +205,7 @@ function ProductLabel({
           {identity.variantName}
         </p>
         <p className="catalog-product-label-sku" dir="auto" data-label-fit>
-          SKU <bdi>{identity.sku}</bdi>
+          Item code <bdi>{identity.sku}</bdi>
         </p>
       </div>
       {includeBarcode && identity.barcode ? (
@@ -304,7 +304,7 @@ export function CatalogLabelPrint({
   const columnsError = integerError(columns, "Columns", PRINT_LIMITS.columns)
   const barcodeError =
     includeBarcode && identity?.barcode && !isCode128Printable(identity.barcode)
-      ? "The stored barcode contains characters that Code 128 cannot encode. Turn off Include stored barcode to print the name and product code only."
+      ? "This barcode has characters that can't be printed on a label. Turn off Include stored barcode to print the name and item code only."
       : null
   const dimensionError =
     widthError ||
@@ -469,9 +469,9 @@ export function CatalogLabelPrint({
 
   const fitErrorMessage =
     fitError === "barcode-density"
-      ? "The barcode would be compressed below the readable module limit at this width. Increase the label width or turn off Include stored barcode."
+      ? "The barcode would be too narrow to scan at this width. Make the label wider or turn off Include stored barcode."
       : fitError === "content"
-        ? "The product name or product code does not fit at this label size. Increase the label width or height before printing."
+        ? "The product name or item code does not fit at this label size. Increase the label width or height before printing."
         : null
 
   async function printLabels() {
@@ -549,24 +549,25 @@ export function CatalogLabelPrint({
 
               <Field>
                 <FieldLabel htmlFor="catalog-label-template">
-                  Label template
+                  Label size
                 </FieldLabel>
                 <AppSelect
                   id="catalog-label-template"
                   value={template}
-                  placeholder="Custom dimensions"
+                  placeholder="Custom size"
                   onChange={selectTemplate}
                   options={[
                     ...LABEL_TEMPLATES.map((item) => ({
                       value: item.value,
                       label: item.label,
                     })),
-                    { value: "custom", label: "Custom dimensions" },
+                    { value: "custom", label: "Custom size" },
                   ]}
                 />
                 <FieldDescription>
-                  Supported presets: 25 × 20 mm, 60 × 40 mm, and 100 × 50 mm.
-                  Custom dimensions stay exact within shown limits.
+                  Ready-made sizes: 25 × 20 mm, 60 × 40 mm and 100 × 50 mm. A
+                  custom size prints exactly as entered, within the limits
+                  shown.
                 </FieldDescription>
               </Field>
 
@@ -652,8 +653,8 @@ export function CatalogLabelPrint({
                   </FieldLabel>
                   <FieldDescription>
                     {identity?.barcode
-                      ? "Encoded locally as Code 128; the saved value is unchanged."
-                      : "This item has no barcode. The label will show the name and product code only."}
+                      ? "Printed as a standard barcode. The saved barcode does not change."
+                      : "This item has no barcode. The label will show the name and item code only."}
                   </FieldDescription>
                 </div>
               </Field>
@@ -669,12 +670,12 @@ export function CatalogLabelPrint({
                   id="catalog-label-preview-heading"
                   className="font-heading font-semibold"
                 >
-                  Physical label preview
+                  Label preview
                 </h3>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Uses the same {dimensions.width} × {dimensions.height} mm
-                  geometry and type as print, scaled as one unit to fit this
-                  pane. Keep browser print scale at 100%.
+                  Shown at the printed size ({dimensions.width} ×{" "}
+                  {dimensions.height} mm), shrunk to fit here. Keep the browser
+                  print scale at 100%.
                 </p>
               </div>
               <div
@@ -701,8 +702,8 @@ export function CatalogLabelPrint({
                 ) : (
                   <p className="max-w-sm text-center text-sm text-muted-foreground">
                     {barcodeError
-                      ? "Turn off the stored barcode to preview an identity-only label."
-                      : "Select an item to preview its name and product code."}
+                      ? "Turn off the stored barcode to preview a label with the name and item code only."
+                      : "Select an item to preview its name and item code."}
                   </p>
                 )}
               </div>
@@ -717,27 +718,25 @@ export function CatalogLabelPrint({
                   id="catalog-label-calibration-heading"
                   className="font-medium text-foreground"
                 >
-                  Print calibration
+                  Before a large print run
                 </h4>
                 <ol className="mt-2 flex list-decimal flex-col gap-1 ps-4">
-                  <li>Load media matching selected template.</li>
+                  <li>Load labels that match the size you chose.</li>
                   <li>
-                    Print one label at 100% browser scale with no fit-to-page
-                    option.
+                    Print one label at 100% scale with “Fit to page” turned off.
                   </li>
                   <li>
-                    Measure width and height; correct printer driver media or
-                    scale, not these exact app dimensions.
+                    Measure it. If the size is wrong, fix the paper size or
+                    scale in the printer settings, not the sizes here.
                   </li>
                   <li>
-                    Scan printed barcode in Settings → Printer and scanner
-                    before large run.
+                    Scan the printed barcode in Settings → Printer and scanner.
                   </li>
                 </ol>
                 <p className="mt-2">
-                  Browser preview is not printer or scanner certification.
-                  Unsupported hardware can still use normal browser print and
-                  keyboard entry.
+                  This preview can&apos;t promise how your printer or scanner
+                  will behave. Any printer works through normal browser
+                  printing, and codes can always be typed in.
                 </p>
               </section>
             </section>

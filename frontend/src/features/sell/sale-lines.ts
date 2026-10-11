@@ -551,7 +551,7 @@ export function saleReviewItems(
     { label: "Manual discount", value: command.discount_amount, money: true },
     ...(command.memo ? [{ label: "Memo", value: command.memo }] : []),
     ...(command.backdate_reason
-      ? [{ label: "Historical reason", value: command.backdate_reason }]
+      ? [{ label: "Reason for earlier date", value: command.backdate_reason }]
       : []),
   ]
 }

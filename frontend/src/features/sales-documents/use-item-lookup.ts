@@ -123,7 +123,7 @@ export function variantTitle(
 
 function variantIdentifiers(variant: CatalogVariant): string[] {
   return [
-    `Product code ${variant.sku}`,
+    `Item code ${variant.sku}`,
     ...(variant.barcode ? [`Barcode ${variant.barcode}`] : []),
   ]
 }

@@ -167,7 +167,11 @@ describe("lookupSellableDevice", () => {
       "More than one device has this serial number. Use its IMEI.",
     ],
     [[], [], "No device found with that IMEI or serial number"],
-    [[device({ status: "sold" })], [], "Device is sold, not available"],
+    [
+      [device({ status: "sold" })],
+      [],
+      "This device is sold, so it can't be added.",
+    ],
     [[device()], ["device-1"], "Device already in cart"],
   ])("rejects %#", async (matches, existing, message) => {
     vi.mocked(fetchDevices).mockResolvedValue(matches)

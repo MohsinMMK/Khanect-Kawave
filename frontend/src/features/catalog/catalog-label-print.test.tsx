@@ -72,7 +72,7 @@ describe("CatalogLabelPrint", () => {
     expect(within(dialog).getByText("0012345678906")).toBeInTheDocument()
     expect(
       within(dialog).getByRole("img", {
-        name: "Code 128 barcode 0012345678906",
+        name: "Barcode 0012345678906",
       })
     ).toBeInTheDocument()
 
@@ -132,7 +132,7 @@ describe("CatalogLabelPrint", () => {
     expect(document.querySelector(".catalog-label-print-root")).toBeNull()
   })
 
-  it("prints identity and SKU when the selected variant has no barcode", async () => {
+  it("prints identity and item code when the selected variant has no barcode", async () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined)
     const withoutBarcode = variant({
       id: "variant-no-barcode",
@@ -156,7 +156,7 @@ describe("CatalogLabelPrint", () => {
 
     expect(
       within(dialog).getByText(
-        "This item has no barcode. The label will show the name and product code only."
+        "This item has no barcode. The label will show the name and item code only."
       )
     ).toBeInTheDocument()
     expect(
@@ -226,7 +226,7 @@ describe("CatalogLabelPrint", () => {
     })
 
     expect(
-      within(dialog).getByText(/Code 128 cannot encode/)
+      within(dialog).getByText(/can't be printed on a label/)
     ).toBeInTheDocument()
     const printButton = within(dialog).getByRole("button", { name: /Print/ })
     expect(printButton).toBeDisabled()
@@ -327,7 +327,7 @@ describe("CatalogLabelPrint", () => {
 
     expect(
       await within(dialog).findByText(
-        "The product name or product code does not fit at this label size. Increase the label width or height before printing."
+        "The product name or item code does not fit at this label size. Increase the label width or height before printing."
       )
     ).toBeInTheDocument()
     expect(within(dialog).getByRole("button", { name: /Print/ })).toBeDisabled()
@@ -384,7 +384,7 @@ describe("CatalogLabelPrint", () => {
     })
 
     await user.click(
-      within(dialog).getByRole("combobox", { name: "Label template" })
+      within(dialog).getByRole("combobox", { name: "Label size" })
     )
     await user.click(
       await screen.findByRole("option", { name: "Wide — 100 × 50 mm" })
@@ -396,8 +396,8 @@ describe("CatalogLabelPrint", () => {
     await user.clear(within(dialog).getByLabelText("Width mm"))
     await user.type(within(dialog).getByLabelText("Width mm"), "99")
     expect(
-      within(dialog).getByRole("combobox", { name: "Label template" })
-    ).toHaveTextContent("Custom dimensions")
+      within(dialog).getByRole("combobox", { name: "Label size" })
+    ).toHaveTextContent("Custom size")
   })
 
   it("blocks an over-compressed barcode at minimum width and restores printing at maximum width", async () => {
@@ -424,9 +424,7 @@ describe("CatalogLabelPrint", () => {
     await user.type(height, "80")
 
     expect(
-      await within(dialog).findByText(
-        /compressed below the readable module limit/
-      )
+      await within(dialog).findByText(/too narrow to scan/)
     ).toBeInTheDocument()
     expect(within(dialog).getByRole("button", { name: /Print/ })).toBeDisabled()
     expect(document.querySelector(".catalog-label-print-root")).toBeNull()

@@ -90,7 +90,7 @@ const TRADE_IN_STEPS = [
   {
     title: "How will the two sides be paid?",
     description:
-      "Record each side separately, then choose the amount applied between their on-account balances.",
+      "Record how each side is paid. Amounts left on account on both sides can then cancel each other out.",
   },
   {
     title: "Ready to save this trade-in?",
@@ -163,7 +163,7 @@ function SettlementReview({
       </p>
       {remainingOnAccount !== null ? (
         <p dir="auto" className="text-xs text-muted-foreground">
-          This trade-in's on-account amount after the applied offset:{" "}
+          Left on account for this trade-in after the applied amount:{" "}
           <MoneyText value={remainingOnAccount} />. This is not the customer's
           current balance.
         </p>
@@ -823,7 +823,7 @@ export function TradeInWorkspace({
                     id="trade-device-search"
                     value={deviceSearch}
                     onChange={(event) => setDeviceSearch(event.target.value)}
-                    placeholder="Search model, product code, IMEI or serial"
+                    placeholder="Search model, item code, IMEI or serial"
                     autoComplete="off"
                   />
                 </InputGroup>
@@ -887,7 +887,7 @@ export function TradeInWorkspace({
                     <EmptyTitle>No available device found</EmptyTitle>
                     <EmptyDescription>
                       {availableDevices.length
-                        ? "Try a different model, product code, IMEI or serial number."
+                        ? "Try a different model, item code, IMEI or serial number."
                         : "No device is in stock to sell."}
                     </EmptyDescription>
                   </EmptyHeader>

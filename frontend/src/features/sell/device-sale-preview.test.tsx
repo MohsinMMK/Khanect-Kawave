@@ -165,6 +165,6 @@ describe("DeviceSalePreview", () => {
     await waitFor(() =>
       expect(screen.getByText("Supplier A")).toBeInTheDocument()
     )
-    expect(screen.getByText("SKU suppliers")).toBeInTheDocument()
+    expect(screen.getByText("Suppliers")).toBeInTheDocument()
   })
 })

@@ -265,7 +265,7 @@ export function VariantEditSheet({
           <FieldLegend>Codes</FieldLegend>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="variant-edit-sku">Product code</FieldLabel>
+              <FieldLabel htmlFor="variant-edit-sku">Item code</FieldLabel>
               <Input
                 id="variant-edit-sku"
                 value={draft.sku}
@@ -274,7 +274,7 @@ export function VariantEditSheet({
                 }
               />
               <FieldDescription>
-                Your unique stock code for this item.
+                Your own unique code for this item.
               </FieldDescription>
             </Field>
             <Field>

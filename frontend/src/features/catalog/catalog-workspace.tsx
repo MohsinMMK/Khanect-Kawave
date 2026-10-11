@@ -442,7 +442,7 @@ export function CatalogWorkspace({
     () => [
       {
         id: "sku",
-        header: "Product code",
+        header: "Item code",
         hideOnMobile: true,
         cell: (row) => row.sku,
       },
@@ -476,7 +476,7 @@ export function CatalogWorkspace({
       },
       {
         id: "trim",
-        header: "Trim",
+        header: "Edition",
         hideOnMobile: true,
         cell: (row) => row.trim_name ?? "—",
       },
@@ -526,7 +526,7 @@ export function CatalogWorkspace({
                 View item details
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => void copyCatalogText(row.sku)}>
-                Copy product code
+                Copy item code
               </DropdownMenuItem>
               <DropdownMenuLabel>
                 Status: {row.is_active ? "Active" : "Archived"}
@@ -670,7 +670,7 @@ export function CatalogWorkspace({
             onSelect: () => setImportSheetOpen(true),
           },
           {
-            label: "Add model and options",
+            label: "Add model and items",
             onSelect: () => setModelFamilyOpen(true),
           },
           { label: "Add category", onSelect: () => setCategorySheetOpen(true) },
@@ -742,7 +742,7 @@ export function CatalogWorkspace({
               value={search}
               onValueChange={updateSearch}
               onClear={clearSearch}
-              placeholder="Search catalog or product code"
+              placeholder="Search catalog or item code"
             />
           </Field>
 
@@ -904,7 +904,7 @@ export function CatalogWorkspace({
                 emptyTitle={query ? "No matching items" : "No items"}
                 emptyDescription={
                   query
-                    ? "Try another item name, product, brand, product code or tracking type."
+                    ? "Try another item name, product, brand, item code or tracking type."
                     : "Phones need an IMEI or serial number. Accessories are counted by quantity."
                 }
                 emptyAction={
@@ -940,8 +940,8 @@ export function CatalogWorkspace({
                 emptyTitle={query ? "No matching services" : "No services"}
                 emptyDescription={
                   query
-                    ? "Try another immediate service name or note."
-                    : "Immediate service fees only."
+                    ? "Try another service name or note."
+                    : "Fees you charge for work such as repairs or setup."
                 }
                 emptyAction={
                   query ? (
@@ -1265,7 +1265,7 @@ function ProductBrandGroups({
           </EmptyTitle>
           <EmptyDescription>
             {query
-              ? "Try another product, brand, item, product code or tracking type."
+              ? "Try another product, brand, item, item code or tracking type."
               : "Add a product, then add an item before selling or buying it."}
           </EmptyDescription>
         </EmptyHeader>
@@ -1375,7 +1375,7 @@ function ProductBrandGroups({
         <TableHeader variant="grouped">
           <TableRow variant="column-heading">
             <TableHead>Product / item</TableHead>
-            <TableHead className="w-28">Product code</TableHead>
+            <TableHead className="w-28">Item code</TableHead>
             <TableHead className="w-32">Tracking</TableHead>
             <TableHead className="w-36">Category</TableHead>
             <TableHead className="w-40 md:w-36">
@@ -1545,7 +1545,7 @@ function ProductBrandGroups({
                             </button>
                           </TableCell>
                           <TableCell
-                            aria-label="Products do not have product codes"
+                            aria-label="Products do not have item codes"
                             className="hidden lg:table-cell"
                           >
                             <span className="text-muted-foreground">—</span>
@@ -1793,7 +1793,7 @@ function ProductBrandGroups({
                                             void copyCatalogText(variant.sku)
                                           }
                                         >
-                                          Copy product code
+                                          Copy item code
                                         </DropdownMenuItem>
                                       </DropdownMenuGroup>
                                       {canWrite ? (
@@ -2321,12 +2321,12 @@ function AddItemSheet({
             </p>
           ) : null}
           <Field>
-            <FieldLabel htmlFor="var-trim">Trim</FieldLabel>
+            <FieldLabel htmlFor="var-trim">Edition</FieldLabel>
             <AppSelect
               id="var-trim"
               value={trimId}
               onChange={setTrimId}
-              placeholder={productId ? "No trim" : "Select a product first"}
+              placeholder={productId ? "No edition" : "Select a product first"}
               options={(trimsQuery.data ?? []).map((trim) => ({
                 value: trim.id,
                 label: trim.name,
@@ -2334,7 +2334,7 @@ function AddItemSheet({
               disabled={!productId || trimsQuery.isPending}
             />
             <FieldDescription>
-              Optional. Trims group items under editions like Pro or Pro Max.
+              Optional. Groups items under an edition such as Pro or Pro Max.
             </FieldDescription>
             {trimId ? (
               <Button
@@ -2344,7 +2344,7 @@ function AddItemSheet({
                 className="self-start"
                 onClick={() => setTrimId("")}
               >
-                Remove trim
+                Remove edition
               </Button>
             ) : null}
           </Field>
@@ -2412,7 +2412,7 @@ function AddItemSheet({
             </Button>
           )}
           <Field>
-            <FieldLabel htmlFor="var-sku">Product code</FieldLabel>
+            <FieldLabel htmlFor="var-sku">Item code</FieldLabel>
             <Input
               id="var-sku"
               value={sku}
@@ -2420,7 +2420,7 @@ function AddItemSheet({
             />
             {duplicateSku ? (
               <FieldError>
-                This product code already exists. Enter a unique shop code.
+                This item code already exists. Enter a unique item code.
               </FieldError>
             ) : null}
           </Field>
@@ -2548,7 +2548,9 @@ function AddItemSheet({
                   field.handleChange(event.target.value)
                 }}
               />
-              <FieldDescription>Immediate service fee only.</FieldDescription>
+              <FieldDescription>
+                The fee you charge for this service.
+              </FieldDescription>
               <FieldError errors={toFieldErrors(field.state.meta.errors)} />
             </Field>
           )}
@@ -2619,7 +2621,7 @@ function AddItemSheet({
                 {
                   title: "Item details",
                   description:
-                    "Add the product code, name, tracking type, and IMEI or serial rule.",
+                    "Add the item code, name, tracking type, and IMEI or serial rule.",
                 },
               ]
             : [
@@ -2629,8 +2631,8 @@ function AddItemSheet({
                   titleAction: (
                     <CatalogHelpHint>
                       A model groups a device or accessory. Add at least one
-                      item with its own product code before selling it. A
-                      service is a fee with no stock.
+                      item with its own item code before selling it. A service
+                      is a fee with no stock.
                     </CatalogHelpHint>
                   ),
                 },
@@ -2667,7 +2669,7 @@ function AddItemSheet({
                     <FieldLabel htmlFor="kind-product">
                       Model or accessory{" "}
                       <span className="text-muted-foreground">
-                        · group related options
+                        · group related items
                       </span>
                     </FieldLabel>
                   </Field>
@@ -2676,7 +2678,7 @@ function AddItemSheet({
                     <FieldLabel htmlFor="kind-variant">
                       Item{" "}
                       <span className="text-muted-foreground">
-                        · exact item and product code
+                        · exact item and item code
                       </span>
                     </FieldLabel>
                   </Field>
@@ -2685,7 +2687,7 @@ function AddItemSheet({
                     <FieldLabel htmlFor="kind-service">
                       Service{" "}
                       <span className="text-muted-foreground">
-                        · immediate fee
+                        · a fee you charge
                       </span>
                     </FieldLabel>
                   </Field>

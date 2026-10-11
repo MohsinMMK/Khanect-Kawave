@@ -420,7 +420,9 @@ describe("cashier sale review", () => {
     const user = userEvent.setup()
     await addServiceAndPay(user)
     expect(
-      screen.getAllByText("No open till. Cash can still be recorded.")
+      screen.getAllByText(
+        "No open till. You can still take cash; it just isn't linked to a till."
+      )
     ).toHaveLength(1)
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
@@ -992,7 +994,7 @@ describe("sequential sale", () => {
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Promotion review changed"
+      "Promotion changed. Check the total."
     )
     expect(posts).toHaveLength(1)
     await user.click(
@@ -2903,7 +2905,7 @@ describe("cart line editing", () => {
     )
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Promotion review changed"
+      "Promotion changed. Check the total."
     )
     await user.click(screen.getByRole("button", { name: "Back" }))
     await openCart(user, 1)
@@ -3941,7 +3943,7 @@ describe("cart line editing corrections", () => {
         expect(screen.queryByText("Request failed")).not.toBeInTheDocument()
         expect(screen.queryByText(/Sale rejected/)).not.toBeInTheDocument()
         expect(
-          screen.queryByText("Promotion review changed")
+          screen.queryByText("Promotion changed. Check the total.")
         ).not.toBeInTheDocument()
         await user.click(screen.getByRole("button", { name: "Try again" }))
         await screen.findByRole("heading", { name: "Sale complete" })

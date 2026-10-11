@@ -379,7 +379,7 @@ export function ReportsPanel({
               emptyTitle="No valued accessories"
               emptyDescription="Accessories in stock are valued at their average cost."
               columns={[
-                { id: "sku", header: "Product code", cell: (row) => row.sku },
+                { id: "sku", header: "Item code", cell: (row) => row.sku },
                 {
                   id: "location",
                   header: "Location",

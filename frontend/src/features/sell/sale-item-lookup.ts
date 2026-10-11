@@ -18,6 +18,7 @@ import {
   parseStaffMoney,
   quantityPositive,
 } from "@/lib/money"
+import { deviceStatusPhrase } from "@/lib/staff-labels"
 import type { DeviceView, ResolvedPrice, Variant } from "@/lib/types"
 import {
   editedLinePrice,
@@ -125,7 +126,7 @@ export async function lookupSellableDevice(
     return {
       status: "rejected",
       reason: "unavailable",
-      message: `Device is ${device.status}, not available`,
+      message: `This device is ${deviceStatusPhrase(device.status)}, so it can't be added.`,
     }
   }
   if (existingDeviceIds.includes(device.id)) {

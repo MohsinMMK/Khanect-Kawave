@@ -234,7 +234,7 @@ export function CatalogPricingSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="Pricing"
-      description="Save a base price and optional group prices. Customer group wins, then default group, then base price."
+      description="Save a base price and optional group prices. Customer group price first, then default group price, then base price."
       size="lg"
       dirty={dirty}
       pending={pending}
@@ -301,7 +301,7 @@ export function CatalogPricingSheet({
                 <ErrorAlert
                   error={priceGroups.error}
                   title="Price groups unavailable"
-                  recovery="Retry to configure group prices."
+                  recovery="Try again to set up group prices."
                   onRetry={() => void priceGroups.refetch()}
                   isRetrying={priceGroups.isFetching}
                 />

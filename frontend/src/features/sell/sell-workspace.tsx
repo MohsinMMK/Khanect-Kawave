@@ -2018,11 +2018,7 @@ export function SellWorkspace({
         >
           {promotionReviewRequired ? (
             <Alert className="lg:col-span-full">
-              <AlertTitle>Promotion review changed</AlertTitle>
-              <AlertDescription>
-                The promotion changed. Check the updated total and payment
-                before completing the sale.
-              </AlertDescription>
+              <AlertTitle>Promotion changed. Check the total.</AlertTitle>
               <Button
                 type="button"
                 variant="outline"
@@ -2898,7 +2894,7 @@ export function SellWorkspace({
                   {hasOnAccount && user?.role === "owner" ? (
                     <Field>
                       <FieldLabel htmlFor="sale-credit-override">
-                        Reason for approving extra credit
+                        Reason for extra credit
                       </FieldLabel>
                       <Input
                         id="sale-credit-override"

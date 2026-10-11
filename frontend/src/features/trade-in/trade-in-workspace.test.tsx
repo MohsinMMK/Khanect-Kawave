@@ -445,7 +445,9 @@ describe("TradeInWorkspace", () => {
     expect(incoming.getByText(/Ref PUR-TERM/)).toBeInTheDocument()
     expect(incoming.getByText("QAR 100.00")).toBeInTheDocument()
     expect(
-      incoming.getByText(/on-account amount after the applied offset/)
+      incoming.getByText(
+        /Left on account for this trade-in after the applied amount/
+      )
     ).toHaveTextContent("QAR 10.00")
     expect(
       incoming.getByText(/not the customer's current balance/)
@@ -459,7 +461,9 @@ describe("TradeInWorkspace", () => {
     expect(outgoing.getByText(/Ref SALE-TERM/)).toBeInTheDocument()
     expect(outgoing.getByText("QAR 200.00")).toBeInTheDocument()
     expect(
-      outgoing.getByText(/on-account amount after the applied offset/)
+      outgoing.getByText(
+        /Left on account for this trade-in after the applied amount/
+      )
     ).toHaveTextContent("QAR 60.00")
   })
 

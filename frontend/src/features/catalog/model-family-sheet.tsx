@@ -239,14 +239,14 @@ export function ModelFamilySheet({
         })
       )
       toast.success(
-        `Saved ${result.variants_created} option${result.variants_created === 1 ? "" : "s"}`
+        `Saved ${result.variants_created} item${result.variants_created === 1 ? "" : "s"}`
       )
       await onCommitted()
       reset()
       onOpenChange(false)
     } catch (cause) {
       setError(
-        `${errorMessage(cause)} Check the options and preview again before trying again.`
+        `${errorMessage(cause)} Check the items and preview again before trying again.`
       )
       setPreview(null)
       setIdempotencyKey(crypto.randomUUID())
@@ -263,8 +263,8 @@ export function ModelFamilySheet({
         if (!nextOpen) reset()
         onOpenChange(nextOpen)
       }}
-      title="Add model and options"
-      description="Brand → model → options (color, storage). Add only the ones you actually stock."
+      title="Add model and items"
+      description="Brand → model → items (color, storage). Add only the ones you actually stock."
       size="xl"
       dirty={Boolean(
         brandId ||
@@ -288,7 +288,7 @@ export function ModelFamilySheet({
             }
             onClick={() => void save()}
           >
-            {saving ? "Saving…" : "Save options"}
+            {saving ? "Saving…" : "Save items"}
           </Button>
         }
         steps={[
@@ -300,15 +300,15 @@ export function ModelFamilySheet({
             hint: "Choose a brand and enter a model.",
           },
           {
-            title: "Options",
+            title: "Items",
             description: "One row per real color, capacity or configuration.",
             valid: optionsReady,
-            hint: "Give each option a name and a unique product code. Enter a valid QAR amount or leave price blank.",
+            hint: "Give each item a name and a unique item code. Enter a valid QAR amount or leave price blank.",
           },
           {
             title: "Review",
             description:
-              "The catalog checks every option before saving them together.",
+              "The catalog checks every item before saving them together.",
           },
         ]}
       >
@@ -342,7 +342,7 @@ export function ModelFamilySheet({
                 }}
               />
               <FieldDescription>
-                Edition, memory and color belong to the option when they vary.
+                Edition, memory and color belong to the item when they vary.
               </FieldDescription>
             </Field>
             {businessModels.length > 0 ? (
@@ -368,13 +368,13 @@ export function ModelFamilySheet({
                 {(variants.data ?? []).filter(
                   (variant) => variant.product_id === existingProduct.id
                 ).length > 0
-                  ? `Saved options: ${(variants.data ?? [])
+                  ? `Saved items: ${(variants.data ?? [])
                       .filter(
                         (variant) => variant.product_id === existingProduct.id
                       )
                       .map((variant) => `${variant.name} (${variant.sku})`)
                       .join(", ")}`
-                  : "No options added for this model yet."}
+                  : "No items added for this model yet."}
               </div>
             ) : null}
             {marketModels.length > 0 ? (
@@ -433,7 +433,7 @@ export function ModelFamilySheet({
               </Field>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Adding options to the existing {existingProduct.name} model.
+                Adding items to the existing {existingProduct.name} model.
               </p>
             )}
           </FieldGroup>
@@ -500,7 +500,7 @@ export function ModelFamilySheet({
                   spacing="compact"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-medium">Option {index + 1}</p>
+                    <p className="font-medium">Item {index + 1}</p>
                     {options.length > 1 ? (
                       <Button
                         type="button"
@@ -587,13 +587,13 @@ export function ModelFamilySheet({
                   <div className="grid gap-3 sm:grid-cols-3">
                     <Field>
                       <FieldLabel htmlFor={`${option.id}-sku`}>
-                        Shop product code
+                        Item code
                       </FieldLabel>
                       <div className="flex gap-1">
                         <Input
                           id={`${option.id}-sku`}
                           value={option.sku}
-                          placeholder="Unique shop code"
+                          placeholder="Unique item code"
                           onChange={(event) =>
                             updateOption(option.id, { sku: event.target.value })
                           }
@@ -660,7 +660,7 @@ export function ModelFamilySheet({
                   setPreview(null)
                 }}
               >
-                Add another option
+                Add another item
               </Button>
             ) : null}
             <p className="text-xs text-muted-foreground">
@@ -676,11 +676,12 @@ export function ModelFamilySheet({
                 {brandName} › {modelName}
               </p>
               <p className="text-muted-foreground">
-                {rows.length} option{rows.length === 1 ? "" : "s"} ·{" "}
+                {rows.length} item{rows.length === 1 ? "" : "s"} ·{" "}
                 {trackingMode === "serialized"
-                  ? identifierKind.toUpperCase()
-                  : "Quantity"}{" "}
-                tracking
+                  ? identifierKind === "imei"
+                    ? "Devices with an IMEI"
+                    : "Devices with a serial number"
+                  : "Accessories counted by quantity"}
               </p>
             </RecordPanel>
             {rows.map((row) => (
@@ -704,7 +705,7 @@ export function ModelFamilySheet({
             ) : null}
             {preview && preview.error_count === 0 ? (
               <p role="status" className="text-sm text-foreground">
-                Ready to save {preview.variant_create_count} option
+                Ready to save {preview.variant_create_count} item
                 {preview.variant_create_count === 1 ? "" : "s"} together.
               </p>
             ) : null}
@@ -714,7 +715,7 @@ export function ModelFamilySheet({
                 role="alert"
                 className="text-sm text-destructive"
               >
-                Option {issue.row_number}: {issue.message}
+                Item {issue.row_number}: {issue.message}
               </p>
             ))}
             {error ? (

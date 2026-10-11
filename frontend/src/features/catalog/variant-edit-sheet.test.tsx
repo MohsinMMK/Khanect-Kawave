@@ -93,7 +93,7 @@ describe("VariantEditSheet", () => {
     const user = userEvent.setup()
     const onClose = renderEditor()
     await user.type(
-      await screen.findByRole("textbox", { name: "Product code" }),
+      await screen.findByRole("textbox", { name: "Item code" }),
       "-EDIT"
     )
     await user.click(screen.getByRole("button", { name: "Save item" }))
@@ -101,7 +101,7 @@ describe("VariantEditSheet", () => {
       "Barcode already belongs to another variant"
     )
     expect(onClose).not.toHaveBeenCalled()
-    expect(screen.getByRole("textbox", { name: "Product code" })).toHaveValue(
+    expect(screen.getByRole("textbox", { name: "Item code" })).toHaveValue(
       "PHONE-BLACK-128-EDIT"
     )
   })
@@ -110,7 +110,7 @@ describe("VariantEditSheet", () => {
     const user = userEvent.setup()
     const onClose = renderEditor()
     await user.type(
-      await screen.findByRole("textbox", { name: "Product code" }),
+      await screen.findByRole("textbox", { name: "Item code" }),
       "-EDIT"
     )
     await user.click(screen.getByRole("button", { name: "Back to profile" }))
@@ -118,7 +118,7 @@ describe("VariantEditSheet", () => {
       await screen.findByText("Discard unsaved changes?")
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Keep editing" }))
-    expect(screen.getByRole("textbox", { name: "Product code" })).toHaveValue(
+    expect(screen.getByRole("textbox", { name: "Item code" })).toHaveValue(
       "PHONE-BLACK-128-EDIT"
     )
     expect(onClose).not.toHaveBeenCalled()

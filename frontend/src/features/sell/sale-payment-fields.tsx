@@ -245,10 +245,10 @@ export function SalePaymentFields({
                 : requireTillSelection
                   ? openSessions.length
                     ? "Choose an open till for this cash payment."
-                    : "No open till. Replace the cash payment to continue."
+                    : "No open till. This held sale's till is closed, so replace the cash payment."
                   : openSessions.length
                     ? "Cash goes into the selected till. If only one till is open, it is picked for you."
-                    : "No open till. Cash can still be recorded."}
+                    : "No open till. You can still take cash; it just isn't linked to a till."}
             </FieldDescription>
           </Field>
         ) : null}

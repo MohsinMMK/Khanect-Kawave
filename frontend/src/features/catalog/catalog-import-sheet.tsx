@@ -71,7 +71,7 @@ export function CatalogImportSheet({
       }),
     onSuccess: async (result) => {
       toast.success(
-        `Imported ${result.variants_created} item${result.variants_created === 1 ? "" : "s"}, ${result.trims_created} trim${result.trims_created === 1 ? "" : "s"} and ${result.services_created} service${result.services_created === 1 ? "" : "s"}`
+        `Imported ${result.variants_created} item${result.variants_created === 1 ? "" : "s"}, ${result.trims_created} edition${result.trims_created === 1 ? "" : "s"} and ${result.services_created} service${result.services_created === 1 ? "" : "s"}`
       )
       await onCommitted()
       reset()
@@ -172,7 +172,7 @@ export function CatalogImportSheet({
         onOpenChange(nextOpen)
       }}
       title="Import products"
-      description="Preview products, items, trims, prices and services before importing. Importing does not add stock."
+      description="Preview products, items, editions, prices and services before importing. Importing does not add stock."
       size="xl"
       dirty={rows.length > 0 || services.length > 0}
       pending={pending}
@@ -194,11 +194,7 @@ export function CatalogImportSheet({
               preview ? commitMutation.mutate() : previewMutation.mutate()
             }
           >
-            {pending
-              ? "Working…"
-              : preview
-                ? "Commit import"
-                : "Preview import"}
+            {pending ? "Working…" : preview ? "Import" : "Preview import"}
           </Button>
         </div>
       )}
@@ -216,18 +212,22 @@ export function CatalogImportSheet({
             </CollapsibleTrigger>
             <CollapsibleContent>
               <p className="mt-1 max-w-prose pt-2 text-sm text-muted-foreground">
-                Existing categories must match by name. Use attributes as
-                Name=Value pairs separated by semicolons. Optional
-                base_unit_symbol must match an active unit and only applies to
-                accessories. Add stock_precision_class as whole or measured;
-                optional pack_name, pack_symbol, stock_numerator, and
-                stock_denominator must all be present together and use positive
-                integer ratio values. Optional trim groups items under an
-                edition and is created when missing; optional base_selling_price
-                must be a positive amount. A separate services file adds
-                services with base prices. Older templates without these columns
-                keep their original unit meaning. Barcodes stay text, so leading
-                zeroes are preserved.
+                Categories must match a category you already have. Write
+                attributes as Name=Value pairs separated by semicolons, for
+                example Color=Black;Storage=256GB. The base_unit_symbol column
+                is optional, must match an active unit and only applies to
+                accessories. Set stock_precision_class to whole (counted in
+                whole units) or measured (can be split, like metres). To sell in
+                packs, fill pack_name, pack_symbol, stock_numerator and
+                stock_denominator together. One pack holds stock_numerator
+                divided by stock_denominator units, both whole numbers above
+                zero: a box of 12 is 12 and 1, half a metre is 1 and 2. The
+                optional edition column ({"trim"}) groups items under an edition
+                such as Pro and is added if it does not exist yet. The optional
+                base_selling_price must be more than zero. A separate services
+                file adds services with their prices. Older templates without
+                these columns keep their original units. Barcodes stay as text,
+                so leading zeroes are kept.
               </p>
             </CollapsibleContent>
           </Collapsible>
@@ -294,7 +294,7 @@ export function CatalogImportSheet({
               </h3>
               <p className="text-sm text-muted-foreground">
                 {preview.product_create_count} products,{" "}
-                {preview.variant_create_count} variants and{" "}
+                {preview.variant_create_count} items and{" "}
                 {preview.service_create_count} services planned ·{" "}
                 {preview.error_count} errors
               </p>
@@ -326,8 +326,7 @@ export function CatalogImportSheet({
                 role="status"
                 className="rounded-lg border border-success/30 bg-success/10 p-3 text-sm"
               >
-                All rows passed validation. Commit will apply every row
-                together.
+                All rows are ready. Import adds every row together.
               </p>
             )}
             <RecordPanel

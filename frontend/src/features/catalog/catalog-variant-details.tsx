@@ -185,7 +185,7 @@ export function CatalogVariantDetails({
                 <DropdownMenuItem
                   onClick={() => void copyCatalogText(variant.sku)}
                 >
-                  Copy product code
+                  Copy item code
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={!variant.barcode}
@@ -369,7 +369,7 @@ export function CatalogVariantDetails({
             Stock & IMEI or serial numbers
           </h3>
           <dl className="grid grid-cols-2 gap-x-6">
-            <DetailField label="Product code" value={variant.sku} />
+            <DetailField label="Item code" value={variant.sku} />
             <DetailField label="Barcode" value={variant.barcode || "Not set"} />
             <DetailField
               label="Tracking"
@@ -395,7 +395,7 @@ export function CatalogVariantDetails({
               href="/devices"
               className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
             >
-              View individual devices
+              View devices
             </a>
           ) : null}
         </section>
@@ -421,7 +421,7 @@ export function CatalogVariantDetails({
             ) : null}
             {suppliers.isSuccess && !suppliers.data.length ? (
               <p className="mt-2 text-muted-foreground">
-                No supplier purchases for this product code yet.
+                No supplier purchases for this item code yet.
               </p>
             ) : null}
             {suppliers.isSuccess ? (

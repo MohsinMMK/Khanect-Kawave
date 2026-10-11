@@ -93,9 +93,7 @@ describe("ModelFamilySheet", () => {
         },
       ],
     })
-    await user.click(
-      await screen.findByRole("button", { name: "Save options" })
-    )
+    await user.click(await screen.findByRole("button", { name: "Save items" }))
     await waitFor(() => expect(commits).toHaveLength(1))
     expect(commits[0]).toMatchObject({
       preview_token: "reviewed-token",

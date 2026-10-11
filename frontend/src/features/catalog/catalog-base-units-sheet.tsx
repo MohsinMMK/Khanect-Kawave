@@ -115,7 +115,7 @@ export function CatalogBaseUnitsSheet({
       }),
     onSuccess: async (profile) => {
       toast.success(
-        `${selectedVariant?.sku ?? "Item"} now uses ${profile.base_unit_symbol} as ${profile.stock_precision_class} stock`
+        `${selectedVariant?.name ?? "Item"} now counts stock in ${profile.base_unit_symbol}, ${profile.stock_precision_class === "measured" ? "measured to up to 4 decimals" : "whole pieces only"}.`
       )
       setError(null)
       setConfigurationIdempotencyKey(newIdempotencyKey("catalog-unit"))
@@ -329,16 +329,18 @@ export function CatalogBaseUnitsSheet({
               />
               <FieldDescription>
                 {selectedProfile?.status === "configured"
-                  ? `Configured · version ${selectedProfile.configuration_version}`
+                  ? "Unit saved"
                   : "No unit set · existing quantities keep their original meaning."}
               </FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="stock-precision">Stock precision</FieldLabel>
+              <FieldLabel htmlFor="stock-precision">
+                How stock is counted
+              </FieldLabel>
               <AppSelect
                 id="stock-precision"
                 value={precision}
-                placeholder="Select stock precision"
+                placeholder="Choose how stock is counted"
                 onChange={(value) =>
                   setPrecision(value as "whole" | "measured")
                 }
@@ -349,8 +351,8 @@ export function CatalogBaseUnitsSheet({
                 ]}
               />
               <FieldDescription>
-                Conversions must land exactly at this precision. Values are
-                never rounded silently.
+                Packs must convert exactly into this. Quantities are never
+                rounded without telling you.
               </FieldDescription>
             </Field>
           </FieldGroup>
@@ -360,7 +362,7 @@ export function CatalogBaseUnitsSheet({
             disabled={!variantId || !baseUnitId || pending}
             onClick={() => configureUnit.mutate()}
           >
-            Save stock configuration
+            Save unit
           </Button>
         </section>
 
@@ -376,8 +378,9 @@ export function CatalogBaseUnitsSheet({
               Buying and selling packs
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              Define an exact rational multiplier, such as 1 box = 12 pieces.
-              Editing creates a new version and preserves the old definition.
+              Say how many units are in each pack, such as 1 box = 12 pieces.
+              Changing a pack saves a new version and keeps the old one for past
+              records.
             </p>
           </div>
 
@@ -387,7 +390,7 @@ export function CatalogBaseUnitsSheet({
             </p>
           ) : selectedProfile?.status !== "configured" ? (
             <p className="p-4 text-center text-sm text-muted-foreground">
-              Save the unit and precision before adding packs.
+              Save the unit and how stock is counted before adding packs.
             </p>
           ) : (
             <>

@@ -304,7 +304,7 @@ describe("sale command", () => {
       "Payment details",
       "Manual discount",
       "Memo",
-      "Historical reason",
+      "Reason for earlier date",
     ])
     expect(items.map((item) => item.label)).not.toContain("Recorded time")
     expect(items.map((item) => item.label)).not.toContain("Saved sale")

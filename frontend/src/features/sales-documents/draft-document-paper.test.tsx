@@ -48,7 +48,7 @@ describe("DraftDocumentPaper", () => {
     expect(
       screen.getByRole("heading", { level: 3, name: "Invoice" })
     ).toBeInTheDocument()
-    expect(screen.getByText("Draft — not issued")).toBeInTheDocument()
+    expect(screen.getByText("Draft — not final")).toBeInTheDocument()
     expect(
       screen.getByText("Number given when the invoice is saved")
     ).toBeInTheDocument()
