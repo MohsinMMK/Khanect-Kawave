@@ -76,6 +76,56 @@ describe("http client", () => {
     }
   )
 
+  it("keeps the backend's try-again reason and leaves the outcome uncertain", async () => {
+    const message =
+      "Another change was saving at the same time. Nothing was saved. Try again."
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: "try_again", message, request_id: "req-1" },
+            }),
+            { status: 503, headers: { "Content-Type": "application/json" } }
+          )
+      )
+    )
+
+    const error = await apiRequest("POST", "/api/sales").catch(
+      (caught: unknown) => caught
+    )
+    expect(error).toMatchObject({
+      status: 503,
+      code: "try_again",
+      message,
+      requestId: "req-1",
+    })
+    // Not a definite rejection: a retry must resend the same idempotency key.
+    expect(isDefiniteRejection(error)).toBe(false)
+  })
+
+  it("still hides other server failure codes behind the outage message", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: "internal", message: "database exploded" },
+            }),
+            { status: 500, headers: { "Content-Type": "application/json" } }
+          )
+      )
+    )
+
+    await expect(apiRequest("POST", "/api/sales")).rejects.toMatchObject({
+      status: 500,
+      code: "service_unavailable",
+      message: "Service unavailable. Check connection and retry.",
+    })
+  })
+
   it("normalizes rejected fetch as retryable service outage", async () => {
     vi.stubGlobal(
       "fetch",

@@ -131,9 +131,35 @@ function unavailableError(status: number): ApiRequestError {
   )
 }
 
+/**
+ * The backend's 503 after a deadlock or serialization rollback: nothing was
+ * saved and the identical request is safe to send again. It keeps its own
+ * code and plain message, and stays an uncertain outcome for
+ * `isDefiniteRejection`, so a retry still reuses the same idempotency key.
+ */
+const TRY_AGAIN_MESSAGE =
+  "Another change was saving at the same time. Nothing was saved. Try again."
+
+function tryAgainError(body: unknown, status: number): ApiRequestError | null {
+  if (status !== 503 || !body || typeof body !== "object" || !("error" in body))
+    return null
+  const error = (body as ErrorEnvelope).error
+  if (error?.code !== "try_again") return null
+  return new ApiRequestError(
+    typeof error.message === "string" && error.message.trim()
+      ? error.message
+      : TRY_AGAIN_MESSAGE,
+    status,
+    "try_again",
+    {
+      requestId: typeof error.request_id === "string" ? error.request_id : null,
+    }
+  )
+}
+
 function errorFromBody(body: unknown, status: number): ApiRequestError {
   if (status >= 500) {
-    return unavailableError(status)
+    return tryAgainError(body, status) ?? unavailableError(status)
   }
   if (body && typeof body === "object" && "error" in body) {
     const envelope = body as ErrorEnvelope
