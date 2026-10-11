@@ -60,7 +60,7 @@ import {
   lineIdentityLines,
   lineQuantityLabel,
 } from "@/lib/line-identity"
-import { sumMoney } from "@/lib/money"
+import { displayQuantity, sumMoney } from "@/lib/money"
 import { staffLabel } from "@/lib/staff-labels"
 import { fetchDocument } from "@/lib/api"
 import { useOriginReturnDocuments } from "@/lib/document-list"
@@ -503,7 +503,7 @@ function BillReceipt({
                       Saved with the purchase ·{" "}
                       {line.quantity === "1.0000" || line.quantity === "1"
                         ? "one unit"
-                        : `${line.quantity} units`}
+                        : `${displayQuantity(line.quantity)} units`}
                       {(line.quantity === "1.0000" || line.quantity === "1") &&
                       identity.imeis.length > 1
                         ? " · dual IMEI"

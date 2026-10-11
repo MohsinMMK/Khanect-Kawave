@@ -769,7 +769,7 @@ describe("PurchaseOrdersWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "Reorder planning" })
     )
-    expect(await screen.findAllByText("5.0000")).not.toHaveLength(0)
+    expect(await screen.findAllByText("5")).not.toHaveLength(0)
     await user.click(screen.getAllByRole("button", { name: "Configure" })[0])
     await user.clear(screen.getByLabelText("Reorder point"))
     await user.type(screen.getByLabelText("Reorder point"), "5")

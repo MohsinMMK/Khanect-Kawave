@@ -54,7 +54,7 @@ describe("line identity conversion labels", () => {
     expect(lineCatalogDetailLines(line({}))).toEqual([])
   })
   it("keeps stock-only quantities on unconverted lines", () => {
-    expect(lineQuantityLabel(line({}))).toBe("24.0000 ea")
+    expect(lineQuantityLabel(line({}))).toBe("24 ea")
   })
 
   it("labels an exact stock-only partial pack without inventing a rounded transaction quantity", () => {
@@ -68,7 +68,7 @@ describe("line identity conversion labels", () => {
       },
       "1.0000"
     )
-    expect(lineQuantityLabel(partial)).toBe("1.0000 ea")
+    expect(lineQuantityLabel(partial)).toBe("1 ea")
     expect(lineIdentityLines(partial)).toContain(
       "Part of a 3pk · exact stock quantity recorded"
     )
@@ -83,7 +83,7 @@ describe("line identity conversion labels", () => {
       transaction_quantity: "2.0000",
       transaction_unit_cost: "100.00",
     })
-    expect(lineQuantityLabel(packed)).toBe("2.0000 box → 24.0000 ea")
+    expect(lineQuantityLabel(packed)).toBe("2 box → 24 ea")
     expect(
       lineIdentityLines(packed).some((part) => part.includes("1 box = 12/1 ea"))
     ).toBe(true)

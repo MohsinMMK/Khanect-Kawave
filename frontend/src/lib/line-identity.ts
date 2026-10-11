@@ -1,3 +1,4 @@
+import { displayQuantity } from "@/lib/money"
 import type { DocumentLineView } from "@/lib/types"
 
 const CATALOG_KINDS = new Set(["device", "accessory", "service"])
@@ -66,11 +67,12 @@ export function lineIdentityLines(line: DocumentLineView): string[] {
 
 export function lineQuantityLabel(line: DocumentLineView): string {
   const symbol = line.identity?.base_unit_symbol?.trim()
-  const stock = symbol ? `${line.quantity} ${symbol}` : line.quantity
+  const quantity = displayQuantity(line.quantity)
+  const stock = symbol ? `${quantity} ${symbol}` : quantity
   const transactionQty = line.identity?.transaction_quantity?.trim()
   const packSymbol = line.identity?.pack_symbol?.trim()
   if (transactionQty && packSymbol) {
-    return `${transactionQty} ${packSymbol} → ${stock}`
+    return `${displayQuantity(transactionQty)} ${packSymbol} → ${stock}`
   }
   return stock
 }

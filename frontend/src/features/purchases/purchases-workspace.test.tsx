@@ -1977,7 +1977,7 @@ describe("PurchasesWorkspace", () => {
     expect(print).toHaveBeenCalledOnce()
     const printableReceipt = document.querySelector(".purchase-print-receipt")
     expect(printableReceipt).toHaveTextContent("Line total")
-    expect(printableReceipt).toHaveTextContent("Payment received")
+    expect(printableReceipt).toHaveTextContent("Paid to supplier")
     expect(printableReceipt).toHaveTextContent("Original on-account amount")
     expect(printableReceipt).toHaveTextContent("351234567890123")
     expect(printableReceipt).toHaveTextContent("351234567890124")

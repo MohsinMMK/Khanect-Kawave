@@ -73,6 +73,7 @@ describe("live residual balance", () => {
     )
     const view = show()
     expect(await screen.findByText("Remaining")).toBeInTheDocument()
+    expect(screen.getByText("Still owed by customer")).toBeInTheDocument()
     const remaining = screen.getByText("Remaining").closest("div")!
     expect(within(remaining).getByText("QAR 75.00")).toBeInTheDocument()
     expect(view.container).toHaveTextContent("QAR 100.00")

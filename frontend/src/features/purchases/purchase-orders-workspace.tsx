@@ -71,6 +71,7 @@ import { useIdempotencyKey } from "@/lib/idempotency"
 import {
   addMoney,
   allocateRemainingReceiptValue,
+  displayQuantity,
   multiplyMoneyByQuantity,
   isQuantityString,
   isWholeQuantity,
@@ -1234,7 +1235,7 @@ function ReorderPlanning({
                     header: "Point / target",
                     numeric: true,
                     cell: (item) =>
-                      `${item.reorder_point} / ${item.target_quantity}`,
+                      `${displayQuantity(item.reorder_point)} / ${displayQuantity(item.target_quantity)}`,
                   },
                   {
                     id: "suggested",
@@ -1248,10 +1249,10 @@ function ReorderPlanning({
                             : "text-muted-foreground"
                         }
                       >
-                        {item.suggested_quantity}
+                        {displayQuantity(item.suggested_quantity)}
                         {item.suggested_transaction_quantity &&
                         item.active_pack_symbol
-                          ? ` · ${item.suggested_transaction_quantity} ${item.active_pack_symbol}`
+                          ? ` · ${displayQuantity(item.suggested_transaction_quantity)} ${item.active_pack_symbol}`
                           : ""}
                       </span>
                     ),
@@ -1309,21 +1310,22 @@ function ReorderPlanning({
                     </div>
                     <div>
                       <dt className="text-muted-foreground">On order</dt>
-                      <dd>{item.outstanding_quantity}</dd>
+                      <dd>{displayQuantity(item.outstanding_quantity)}</dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Point / target</dt>
                       <dd>
-                        {item.reorder_point} / {item.target_quantity}
+                        {displayQuantity(item.reorder_point)} /{" "}
+                        {displayQuantity(item.target_quantity)}
                       </dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Suggested</dt>
                       <dd className="font-semibold">
-                        {item.suggested_quantity}
+                        {displayQuantity(item.suggested_quantity)}
                         {item.suggested_transaction_quantity &&
                         item.active_pack_symbol
-                          ? ` · ${item.suggested_transaction_quantity} ${item.active_pack_symbol}`
+                          ? ` · ${displayQuantity(item.suggested_transaction_quantity)} ${item.active_pack_symbol}`
                           : ""}
                       </dd>
                     </div>
@@ -1534,15 +1536,15 @@ function OrderDetail({
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <div>
                 <dt className="text-muted-foreground">Ordered</dt>
-                <dd>{line.quantity}</dd>
+                <dd>{displayQuantity(line.quantity)}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">Received</dt>
-                <dd>{line.received_quantity}</dd>
+                <dd>{displayQuantity(line.received_quantity)}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">Remaining</dt>
-                <dd>{line.remaining_quantity}</dd>
+                <dd>{displayQuantity(line.remaining_quantity)}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">Unit cost</dt>
@@ -1704,7 +1706,7 @@ function ReceiptFlow({
       if (!isQuantityString(value) || value.startsWith("-"))
         error = "Enter a quantity of zero or more, with up to 4 decimals."
       else if (quantityGreater(value, line.remaining_quantity))
-        error = `Cannot be more than the ${line.remaining_quantity} remaining.`
+        error = `Cannot be more than the ${displayQuantity(line.remaining_quantity)} remaining.`
       else if (line.tracking_mode === "serialized") {
         if (!isWholeQuantity(value)) error = "Devices need a whole number."
         else if (quantityGreater(value, "200"))
@@ -1904,10 +1906,11 @@ function ReceiptFlow({
                     {line.product_name} · {line.variant_name}
                   </p>
                   <p className="text-sm text-muted-foreground">
-                    {line.sku} · Remaining {line.remaining_quantity}
+                    {line.sku} · Remaining{" "}
+                    {displayQuantity(line.remaining_quantity)}
                     {line.base_unit_symbol ? ` ${line.base_unit_symbol}` : ""}
                     {line.pack_symbol
-                      ? ` · Ordered ${line.transaction_quantity} ${line.pack_symbol} at`
+                      ? ` · Ordered ${displayQuantity(line.transaction_quantity ?? "")} ${line.pack_symbol} at`
                       : " · Confirmed cost"}{" "}
                     <MoneyText value={line.unit_cost} />
                     {line.pack_symbol ? ` per ${line.pack_symbol}` : ""}
@@ -1933,7 +1936,8 @@ function ReceiptFlow({
                     placeholder="0"
                   />
                   <FieldDescription id={`receipt-quantity-help-${line.id}`}>
-                    Cannot be more than {line.remaining_quantity}.{" "}
+                    Cannot be more than{" "}
+                    {displayQuantity(line.remaining_quantity)}.{" "}
                     {line.pack_symbol
                       ? "For packs, the confirmed price is shared across the units received."
                       : ""}

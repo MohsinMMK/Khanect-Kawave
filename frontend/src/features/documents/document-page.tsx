@@ -54,6 +54,11 @@ import {
 } from "@/features/invoices/invoice-actions"
 import { InvoiceDetail } from "@/features/invoices/invoice-detail"
 
+/** Name the printed record so a purchase never reads as a receipt. */
+function printLabel(docType: string): string {
+  return docType === "supplier_purchase" ? "Print purchase" : "Print"
+}
+
 export function DocumentPage() {
   const { documentId } = useParams({ from: "/_app/documents/$documentId" })
   const { user } = useAuth()
@@ -213,7 +218,7 @@ export function DocumentPage() {
         <WorkspaceHeader className="max-w-[60rem] max-md:gap-2">
           {backLink}
           <div className="min-w-0 flex-1">
-            <WorkspaceTitle compact>
+            <WorkspaceTitle compact wrapOnPhone>
               {doc?.doc_number ?? humanTitle}
             </WorkspaceTitle>
             {doc ? (
@@ -228,12 +233,14 @@ export function DocumentPage() {
                 type="button"
                 variant="outline"
                 size="header-action"
-                aria-label="Print receipt"
+                aria-label={printLabel(doc.doc_type)}
                 onClick={() => window.print()}
               >
                 <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
                 <span className="md:hidden">Print</span>
-                <span className="hidden md:inline">Print receipt</span>
+                <span className="hidden md:inline">
+                  {printLabel(doc.doc_type)}
+                </span>
               </Button>
               <Separator orientation="vertical" className="my-2" />
               <DropdownMenu>

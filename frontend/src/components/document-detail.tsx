@@ -1,5 +1,6 @@
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
+  ArrowDown01Icon,
   CircleQuestionMarkIcon,
   Package01Icon,
   PrinterIcon,
@@ -11,6 +12,11 @@ import { MoneyText } from "@/components/money-text"
 import { ReceiptCode } from "@/components/receipt-code"
 import { StatusBadge } from "@/components/staff-status"
 import { Button } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import {
   Popover,
   PopoverContent,
@@ -50,6 +56,15 @@ function originalDocumentName(docType: string): string {
   if (docType === "sale_return") return "original sale"
   if (docType === "purchase_return") return "original purchase"
   return "original record"
+}
+
+/** Money that moved with the record, named from the shop's side. */
+function paymentLabel(docType: string): string {
+  if (docType === "supplier_purchase") return "Paid to supplier"
+  if (docType === "purchase_return") return "Refund from supplier"
+  if (docType === "customer_purchase") return "Paid to customer"
+  if (docType === "sale_return") return "Refunded to customer"
+  return "Payment received"
 }
 
 export function DocumentDetail({
@@ -98,106 +113,105 @@ export function DocumentDetail({
               <StatusBadge value={document.status} />
             </h2>
           </div>
-          <dl className="grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-x-4 gap-y-3 text-sm xl:grid-cols-[minmax(0,1fr)_minmax(0,15rem)] print:grid-cols-[minmax(0,1fr)_auto] print:items-center">
-            <div className="col-start-1 flex min-w-0 flex-col gap-1">
-              <dt className="text-muted-foreground">
-                {document.doc_type === "supplier_purchase"
-                  ? "Supplier"
-                  : "Customer or supplier"}
-              </dt>
-              <dd className="font-medium break-words">
-                {document.party_id ? (
-                  <a
-                    href={`/parties/${document.party_id}`}
-                    className="underline underline-offset-4"
-                  >
-                    <bdi>{partyName ?? "View customer or supplier"}</bdi>
-                  </a>
-                ) : (
-                  "No customer or supplier"
-                )}
-              </dd>
-            </div>
-            <div className="col-start-1 flex min-w-0 flex-col items-start gap-1 print:flex-row print:flex-wrap print:items-baseline print:justify-between print:gap-2">
-              <dt className="text-muted-foreground">Date</dt>
-              <dd>
-                <bdi>{dates.transactionDate}</bdi>
-              </dd>
-              <dd className="text-muted-foreground">
-                {dates.transactionDateNote}
-              </dd>
-            </div>
-            <div className="col-start-1 flex min-w-0 flex-col items-start gap-1 print:flex-row print:flex-wrap print:items-baseline print:justify-between print:gap-2">
-              <dt className="text-muted-foreground">Saved at (Qatar time)</dt>
-              <dd>
-                <bdi>{dates.recordedAt}</bdi>
-              </dd>
-            </div>
-            <div className="col-start-1 flex min-w-0 flex-wrap items-center gap-2 print:justify-between">
-              <dt className="flex items-center gap-1 text-muted-foreground">
-                Status
-                <span className="no-print">
-                  <Popover>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <PopoverTrigger
-                            render={
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label="About this receipt"
-                              />
-                            }
+          <div className="grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-x-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,15rem)] print:grid-cols-[minmax(0,1fr)_auto] print:items-center">
+            <dl className="flex min-w-0 flex-col gap-y-3 text-sm">
+              <div className="flex min-w-0 flex-col gap-1">
+                <dt className="text-muted-foreground">
+                  {document.doc_type === "supplier_purchase"
+                    ? "Supplier"
+                    : "Customer or supplier"}
+                </dt>
+                <dd className="font-medium break-words">
+                  {document.party_id ? (
+                    <a
+                      href={`/parties/${document.party_id}`}
+                      className="underline underline-offset-4"
+                    >
+                      <bdi>{partyName ?? "View customer or supplier"}</bdi>
+                    </a>
+                  ) : (
+                    "No customer or supplier"
+                  )}
+                </dd>
+              </div>
+              <div className="flex min-w-0 flex-col items-start gap-1 print:flex-row print:flex-wrap print:items-baseline print:justify-between print:gap-2">
+                <dt className="text-muted-foreground">Date</dt>
+                <dd>
+                  <bdi>{dates.transactionDate}</bdi>
+                </dd>
+                <dd className="text-muted-foreground">
+                  {dates.transactionDateNote}
+                </dd>
+              </div>
+              <div className="flex min-w-0 flex-col items-start gap-1 print:flex-row print:flex-wrap print:items-baseline print:justify-between print:gap-2">
+                <dt className="text-muted-foreground">Saved at (Qatar time)</dt>
+                <dd>
+                  <bdi>{dates.recordedAt}</bdi>
+                </dd>
+              </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-2 print:justify-between">
+                <dt className="flex items-center gap-1 text-muted-foreground">
+                  Status
+                  <span className="no-print">
+                    <Popover>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <PopoverTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="About this receipt"
+                                />
+                              }
+                            />
+                          }
+                        >
+                          <HugeiconsIcon
+                            icon={CircleQuestionMarkIcon}
+                            aria-hidden="true"
                           />
-                        }
-                      >
-                        <HugeiconsIcon
-                          icon={CircleQuestionMarkIcon}
-                          aria-hidden="true"
-                        />
-                      </TooltipTrigger>
-                      <TooltipContent printHidden>
-                        Saved means final (no longer a draft), not paid. Click
-                        for receipt help.
-                      </TooltipContent>
-                    </Tooltip>
-                    <PopoverContent align="start" printHidden>
-                      <PopoverTitle>About this receipt</PopoverTitle>
-                      <p>
-                        Saved means this record is final and no longer a draft.
-                        It does not mean it has been paid.
-                      </p>
-                      <p>
-                        Print creates a receipt copy. Payments and cancellations
-                        are separate actions.
-                      </p>
-                    </PopoverContent>
-                  </Popover>
-                </span>
-              </dt>
-              <dd>
-                <StatusBadge value={document.status} />
-              </dd>
+                        </TooltipTrigger>
+                        <TooltipContent printHidden>
+                          Saved means final (no longer a draft), not paid. Click
+                          for receipt help.
+                        </TooltipContent>
+                      </Tooltip>
+                      <PopoverContent align="start" printHidden>
+                        <PopoverTitle>About this receipt</PopoverTitle>
+                        <p>
+                          Saved means this record is final and no longer a
+                          draft. It does not mean it has been paid.
+                        </p>
+                        <p>
+                          Print creates a receipt copy. Payments and
+                          cancellations are separate actions.
+                        </p>
+                      </PopoverContent>
+                    </Popover>
+                  </span>
+                </dt>
+                <dd>
+                  <StatusBadge value={document.status} />
+                </dd>
+              </div>
+              <div className="flex min-w-0 flex-col items-start gap-1 print:flex-row print:items-baseline print:justify-between print:gap-2">
+                <dt className="text-muted-foreground">Currency</dt>
+                <dd>
+                  <bdi>{document.currency}</bdi>
+                </dd>
+              </div>
+              <div>
+                <dt className="sr-only">Tax</dt>
+                <dd className="text-muted-foreground">{taxNote}</dd>
+              </div>
+            </dl>
+            <div className="min-w-0 self-start">
+              <ReceiptCode value={document.doc_number} responsive />
             </div>
-            <div className="col-start-1 flex min-w-0 flex-col items-start gap-1 print:flex-row print:items-baseline print:justify-between print:gap-2">
-              <dt className="text-muted-foreground">Currency</dt>
-              <dd>
-                <bdi>{document.currency}</bdi>
-              </dd>
-            </div>
-            <div className="col-start-1">
-              <dt className="sr-only">Tax</dt>
-              <dd className="text-muted-foreground">{taxNote}</dd>
-            </div>
-            <div className="col-start-2 row-start-1 row-end-6 min-w-0 self-start">
-              <dt className="sr-only">Receipt code</dt>
-              <dd>
-                <ReceiptCode value={document.doc_number} responsive />
-              </dd>
-            </div>
-          </dl>
+          </div>
           {document.memo ? (
             <p className="text-sm break-words">
               Memo: <bdi>{document.memo}</bdi>
@@ -227,7 +241,9 @@ export function DocumentDetail({
             <div className="no-print">
               <Button type="button" variant="outline" onClick={onPrint}>
                 <HugeiconsIcon icon={PrinterIcon} data-icon="inline-start" />
-                Print receipt
+                {document.doc_type === "supplier_purchase"
+                  ? "Print purchase"
+                  : "Print"}
               </Button>
             </div>
           ) : null}
@@ -250,7 +266,7 @@ export function DocumentDetail({
               </dd>
             </div>
             <div className="flex items-baseline justify-between gap-4 py-3">
-              <dt>Payment received</dt>
+              <dt>{paymentLabel(document.doc_type)}</dt>
               <dd className="shrink-0">
                 <MoneyText value={tenderTotal} />
               </dd>
@@ -271,9 +287,9 @@ export function DocumentDetail({
           ) : null}
         </section>
       </div>
-      <div className="overflow-x-auto">
-        <Table className="min-w-2xl" density="compact-mobile">
-          <TableCaption className="sr-only">Invoice lines</TableCaption>
+      <div className="min-w-0">
+        <Table className="min-w-2xl" density="compact-mobile" scrollHint>
+          <TableCaption className="sr-only">Items</TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead>#</TableHead>
@@ -431,50 +447,67 @@ export function DocumentDetail({
         </div>
       </section>
       {showJournal ? (
-        <section className="no-print flex flex-col gap-3">
-          <header className="flex flex-col gap-1">
-            <h2 className="font-heading text-lg font-semibold">
-              Accounting entries
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Staff only. Accounting entries for this document.
-            </p>
-          </header>
-          <div className="overflow-x-auto">
-            <Table>
-              <TableCaption className="sr-only">
-                Accounting entries
-              </TableCaption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Account</TableHead>
-                  <TableHead variant="records" numeric>
-                    Debit
-                  </TableHead>
-                  <TableHead variant="records" numeric>
-                    Credit
-                  </TableHead>
-                  <TableHead>Memo</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {document.journal_lines.map((line) => (
-                  <TableRow key={line.line_no}>
-                    <TableCell className="max-w-[10rem]">
-                      <span className="block truncate">{line.account_id}</span>
-                    </TableCell>
-                    <TableCell variant="records" numeric>
-                      <MoneyText value={line.debit} />
-                    </TableCell>
-                    <TableCell variant="records" numeric>
-                      <MoneyText value={line.credit} />
-                    </TableCell>
-                    <TableCell>{line.memo}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+        <section className="no-print">
+          <Collapsible>
+            <CollapsibleTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="group self-start"
+                />
+              }
+            >
+              Technical details · Accounting entries
+              <HugeiconsIcon
+                icon={ArrowDown01Icon}
+                aria-hidden="true"
+                className="group-aria-expanded:rotate-180"
+              />
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="mt-3 flex flex-col gap-3">
+                <p className="text-sm text-muted-foreground">
+                  Staff only. How this record changed the books.
+                </p>
+                <Table scrollHint>
+                  <TableCaption className="sr-only">
+                    Accounting entries
+                  </TableCaption>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Account</TableHead>
+                      <TableHead variant="records" numeric>
+                        Debit
+                      </TableHead>
+                      <TableHead variant="records" numeric>
+                        Credit
+                      </TableHead>
+                      <TableHead>Memo</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {document.journal_lines.map((line) => (
+                      <TableRow key={line.line_no}>
+                        <TableCell className="max-w-[10rem]">
+                          <span className="block truncate">
+                            {line.account_id}
+                          </span>
+                        </TableCell>
+                        <TableCell variant="records" numeric>
+                          <MoneyText value={line.debit} />
+                        </TableCell>
+                        <TableCell variant="records" numeric>
+                          <MoneyText value={line.credit} />
+                        </TableCell>
+                        <TableCell>{staffLabel(line.memo)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
         </section>
       ) : null}
     </div>

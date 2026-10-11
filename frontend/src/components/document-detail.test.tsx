@@ -121,13 +121,20 @@ describe("DocumentDetail", () => {
       screen.getByRole("region", { name: "Receipt details" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Print receipt" })
+      screen.queryByRole("button", { name: "Print" })
     ).not.toBeInTheDocument()
   })
-  it("hides cost and GL from print DOM when present on screen", () => {
+  it("hides cost and GL from print DOM when present on screen", async () => {
     render(<DocumentDetail document={saleDoc()} />)
     expect(screen.getByRole("columnheader", { name: "Cost" })).toHaveClass(
       "no-print"
+    )
+    // Accounting entries are technical: collapsed until staff open them.
+    expect(screen.queryByText("acc-cogs")).not.toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Technical details · Accounting entries",
+      })
     )
     expect(screen.getByText("acc-cogs").closest(".no-print")).not.toBeNull()
     expect(screen.getByText("cogs")).toBeInTheDocument()
@@ -235,7 +242,7 @@ describe("DocumentDetail", () => {
         })}
       />
     )
-    expect(screen.getByText("-2.0000")).toBeInTheDocument()
+    expect(screen.getByText("-2")).toBeInTheDocument()
     expect(screen.getAllByText("-QAR 20.00").length).toBeGreaterThan(0)
     expect(screen.getAllByText("QAR 10.00").length).toBeGreaterThan(0)
     expect(screen.getByText(/Line total/)).toBeInTheDocument()
@@ -266,7 +273,7 @@ describe("DocumentDetail", () => {
         })}
       />
     )
-    expect(screen.getByText("1.0000 kg")).toBeInTheDocument()
+    expect(screen.getByText("1 kg")).toBeInTheDocument()
   })
 
   it("links current party name to its exact party detail", () => {

@@ -120,9 +120,8 @@ export function DocumentDeliveryPanel({
       <CardContent>
         <div className="flex min-w-0 flex-col gap-4">
           <p className="text-sm text-muted-foreground">
-            Downloads and emails use the invoice as it was saved. Email is
-            optional for walk-in sales. Changing a customer's contact details
-            does not change past documents.
+            Downloads and emails use this document as it was saved. Changing
+            contact details later does not change it.
           </p>
           {commandError ? (
             <ErrorAlert
@@ -179,11 +178,9 @@ export function DocumentDeliveryPanel({
                     setSelection({ ...selection, template: event.target.value })
                 }}
               >
-                <NativeSelectOption value="simple">
-                  Simple receipt
-                </NativeSelectOption>
+                <NativeSelectOption value="simple">Simple</NativeSelectOption>
                 <NativeSelectOption value="detailed">
-                  Detailed invoice
+                  Detailed
                 </NativeSelectOption>
               </NativeSelect>
             </Field>
@@ -296,15 +293,11 @@ export function DocumentDeliveryPanel({
                   />
                 </Field>
                 <p className="text-sm text-muted-foreground">
-                  {selection.template === "simple"
-                    ? "Simple receipt"
-                    : "Detailed invoice"}{" "}
+                  {selection.template === "simple" ? "Simple" : "Detailed"} PDF
                   ·{" "}
                   {selection.paper === "thermal"
                     ? "80 mm thermal"
-                    : selection.paper.toUpperCase()}{" "}
-                  · snapshot version{" "}
-                  {document.render_document?.snapshot_version}
+                    : selection.paper.toUpperCase()}
                 </p>
               </FieldGroup>
               <DialogFooter>

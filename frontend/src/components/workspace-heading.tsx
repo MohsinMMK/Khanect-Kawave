@@ -4,14 +4,19 @@ import { cn } from "cn"
 export function WorkspaceTitle({
   className,
   compact = false,
+  wrapOnPhone = false,
   ...props
-}: ComponentProps<"h1"> & { compact?: boolean }) {
+}: ComponentProps<"h1"> & {
+  compact?: boolean
+  /** Compact size that wraps on phones instead of truncating (record numbers). */
+  wrapOnPhone?: boolean
+}) {
   return (
     <h1
       data-slot="workspace-title"
       className={cn(
         "min-w-0 font-heading text-xl font-semibold tracking-tight md:text-3xl",
-        compact
+        compact && !wrapOnPhone
           ? "truncate text-nowrap md:text-balance md:break-words md:whitespace-normal"
           : "text-balance break-words",
         className

@@ -7,6 +7,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { fetchDocumentBalances } from "@/lib/document-balances"
 import { staffLabel } from "@/lib/staff-labels"
 import { documentBalancesQueryKey } from "./document-query-keys"
+/** "receivable"/"payable" are ledger words; staff read who owes whom. */
+function balanceHeading(entryKind: string): string {
+  if (entryKind === "receivable") return "Still owed by customer"
+  if (entryKind === "payable") return "Owed to supplier"
+  if (entryKind === "customer_deposit") return "Customer deposit"
+  if (entryKind === "supplier_advance") return "Advance paid to supplier"
+  return staffLabel(entryKind)
+}
+
 export function LiveBalances({
   documentId,
   partyId,
@@ -52,7 +61,7 @@ export function LiveBalances({
             query.data.balances.map((balance) => (
               <section key={balance.entry_id} className="flex flex-col gap-3">
                 <h3 className="text-sm font-medium">
-                  {staffLabel(balance.entry_kind)}
+                  {balanceHeading(balance.entry_kind)}
                 </h3>
                 <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
                   {[
