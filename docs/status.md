@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` at `58a090c` (12 October 2026) plus the docs commit that records it, built by GitHub Actions "Verify and package main" |
+| Source | `main` at `6a5261a` (12 October 2026) plus the docs commit that records it, built by GitHub Actions "Verify and package main" |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within about 5 minutes |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0082_pos_held_carts` (control plane at `0006_business_access`) |
@@ -56,7 +56,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | ID | Item |
 | --- | --- |
 | O1 | One scan-or-search field in Sell instead of Device/Accessory/Service tabs |
-| O2 | Sell payment step behind "More details", defaulting to "Today (Qatar)": built in `58a090c` (date, accounting period and memo fold away; the closed row still shows the date and period, per D2). Owner to confirm or ask to revert |
+| O2 | Sell payment step behind "More details", defaulting to "Today (Qatar)": built in `6a5261a` (date, accounting period and memo fold away; the closed row still shows the date and period, per D2). Owner to confirm or ask to revert |
 | O3 | One payment model (Sell's running list) for invoice review, quote conversion and Money |
 | O4 | Print receipt as the primary action after a sale |
 | O5 | Blind till count at close |
@@ -95,6 +95,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | REV-7 | `kawave_control.request_cooldowns` rows are never swept (expired rows are only reused on the next request from the same address); add them to the minute sweep beside `login_throttle` |
 | TEST-1 | `invoice-editor-page.test.tsx` terms/date case can time out under heavy parallel CPU load |
 | TEST-2 | `provider_transport::live_tests::required_pdf_shared_quota_and_provider_timeout_boundaries` loopback stub read can time out (3 s) under heavy parallel load; passes alone |
+| FU-10 | Stock count page logs a Base UI warning (an uncontrolled `FieldControl` changes its default value); document pages cancel and resend their balances, activity, credit-notes and deliveries requests (`net::ERR_ABORTED`, data still loads) |
 | TEST-3 | `purchases-workspace.test.tsx` `findByText` can pass its 10 s limit under CI load |
 | REV-8 | The card refund guard on returns is business-wide: it refuses only when card clearing would go negative (`commerce.rs`), so a refund against a receipt already paid out still passes while other card sales await payout. Cancellation already checks the receipt's own payout (`reversal.rs`); give returns the same per-payment check (see REV-1) |
 | REV-9 | Every database statement timeout answers "The report took too long. Choose a shorter date range.", including non-report actions; word it per route |
@@ -107,7 +108,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
-| 2026-10-12 | `58a090c` | none | Release review fixes: deadlock-safe money lock order and plain "try again" answers, saved reorder rule race, throttle sweep, safer automatic deployer (rollback re-check, permanent errors, install-time pruning), browser-check fixes (New sale "More details" fold, stock count review, period preselect, Cancel invoice wording, plain setup checklist, location names and invoice activity) |
+| 2026-10-12 | `6a5261a` | none | Release review fixes: deadlock-safe money lock order and plain "try again" answers, saved reorder rule race, throttle sweep, safer automatic deployer (rollback re-check, permanent errors, install-time pruning), browser-check fixes (New sale "More details" fold, stock count review, period preselect, Cancel invoice wording, plain setup checklist, location names, invoice activity and QAR in the payment review) |
 | 2026-10-11 | `9deac7b` | none | Review fixes (money, stock, login limits, client IP behind Caddy, shutdown drain, autodeploy safety), plain shop wording on every staff screen and in error messages; automatic deploys enabled |
 | 2026-10-10 | `c7709e9` | 0082 | UX simplification: setup wizard and Home checklist, inline Settings, held sales, guided till, command palette, plain wording, review fixes, cashier till attribution |
 | 2026-10-09 | `f205f6b` | 0075–0081 | Invoice and quote redesign (drafts, decline, presentation, follow-up, terms override, line discounts), review fixes, cashier pricing |
