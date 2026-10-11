@@ -120,7 +120,12 @@ fn preview_has_positive(value: Option<&str>, field: &str) -> Result<bool, AppErr
         .map(|text| {
             parse_money(text)
                 .map(|amount| amount > Decimal::ZERO)
-                .map_err(|_| AppError::validation(format!("{field} must be money")))
+                .map_err(|_| {
+                    AppError::validation(format!(
+                        "The {field} must be an amount.",
+                        field = crate::error::field_label(field)
+                    ))
+                })
         })
         .transpose()
         .map(|present| present.unwrap_or(false))
@@ -146,7 +151,10 @@ fn qatar_utc(value: &str, field: &str) -> Result<DateTime<Utc>, AppError> {
     let naive = NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M")
         .or_else(|_| NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S"))
         .map_err(|_| {
-            AppError::validation(format!("{field} must be Asia/Qatar local date and time"))
+            AppError::validation(format!(
+                "The {field} must be a date and time in Qatar.",
+                field = crate::error::field_label(field)
+            ))
         })?;
     let offset = FixedOffset::east_opt(3 * 60 * 60).ok_or_else(AppError::internal)?;
     Ok(DateTime::<Utc>::from_naive_utc_and_offset(
@@ -158,7 +166,9 @@ fn qatar_utc(value: &str, field: &str) -> Result<DateTime<Utc>, AppError> {
 fn valid_name(value: &str) -> Result<&str, AppError> {
     let value = value.trim();
     if value.is_empty() || value.chars().count() > 120 {
-        return Err(AppError::validation("name must be 1 to 120 characters"));
+        return Err(AppError::validation(
+            "The name must be 1 to 120 characters long.",
+        ));
     }
     Ok(value)
 }
@@ -166,14 +176,14 @@ fn valid_name(value: &str) -> Result<&str, AppError> {
 fn discount_value(kind: &str, value: &str) -> Result<Decimal, AppError> {
     if !matches!(kind, "percentage" | "fixed_qar") {
         return Err(AppError::validation(
-            "discount_kind must be percentage or fixed_qar",
+            "Choose a percentage or a fixed amount in QAR.",
         ));
     }
     let value = parse_money(value)
-        .map_err(|_| AppError::validation("discount_value must have at most 2 decimals"))?;
+        .map_err(|_| AppError::validation("The discount can have at most 2 decimal places."))?;
     if value <= Decimal::ZERO || (kind == "percentage" && value > Decimal::from(100)) {
         return Err(AppError::validation(
-            "discount_value is outside allowed range",
+            "The discount is outside the allowed range.",
         ));
     }
     Ok(value)
@@ -185,7 +195,10 @@ fn unique(values: impl IntoIterator<Item = String>, field: &str) -> Result<Vec<S
     for value in values {
         let value = value.trim().to_owned();
         if value.is_empty() || !seen.insert(value.clone()) {
-            return Err(AppError::validation(format!("duplicate or empty {field}")));
+            return Err(AppError::validation(format!(
+                "The {field} is empty or listed more than once.",
+                field = crate::error::field_label(field)
+            )));
         }
         result.push(value);
     }
@@ -213,13 +226,11 @@ async fn validate_eligibilities(
                     .await?
             }
             _ => {
-                return Err(AppError::validation(
-                    "promotion item_kind must be variant or service",
-                ));
+                return Err(AppError::validation("Choose an item or a service."));
             }
         };
         if !exists {
-            return Err(AppError::validation("promotion item not found"));
+            return Err(AppError::validation("Item not found."));
         }
     }
     for id in categories {
@@ -229,7 +240,7 @@ async fn validate_eligibilities(
                 .fetch_one(&mut **tx)
                 .await?;
         if !exists {
-            return Err(AppError::validation("promotion category not found"));
+            return Err(AppError::validation("Category not found."));
         }
     }
     for id in customer_groups {
@@ -239,7 +250,7 @@ async fn validate_eligibilities(
                 .fetch_one(&mut **tx)
                 .await?;
         if !exists {
-            return Err(AppError::validation("promotion customer group not found"));
+            return Err(AppError::validation("Customer group not found."));
         }
     }
     Ok(())
@@ -329,9 +340,7 @@ async fn save_promotion(
     let starts_at = qatar_utc(&write.starts_at_qatar, "starts_at_qatar")?;
     let ends_at = qatar_utc(&write.ends_at_qatar, "ends_at_qatar")?;
     if ends_at <= starts_at {
-        return Err(AppError::validation(
-            "ends_at_qatar must be after starts_at_qatar",
-        ));
+        return Err(AppError::validation("The end must be after the start."));
     }
     let item_keys = unique(
         write
@@ -341,7 +350,9 @@ async fn save_promotion(
         "promotion item",
     )?;
     if item_keys.len() != write.item_eligibilities.len() {
-        return Err(AppError::validation("duplicate promotion item"));
+        return Err(AppError::validation(
+            "The same item is listed twice in this promotion.",
+        ));
     }
     let categories = unique(write.category_ids, "category_id")?;
     let customer_groups = unique(write.customer_group_ids, "customer_group_id")?;
@@ -357,7 +368,7 @@ async fn save_promotion(
             .bind(&id).bind(name).bind(&write.discount_kind).bind(value).bind(write.priority).bind(starts_at).bind(ends_at).bind(write.is_active)
             .execute(&mut **tx).await?;
         if updated.rows_affected() == 0 {
-            return Err(AppError::not_found("promotion not found"));
+            return Err(AppError::not_found("Promotion not found."));
         }
         sqlx::query("DELETE FROM promotion_item_eligibilities WHERE promotion_id=$1")
             .bind(&id)
@@ -396,7 +407,7 @@ async fn load_promotion(
     id: &str,
 ) -> Result<PromotionView, AppError> {
     let row = sqlx::query("SELECT id,name,discount_kind,discount_value,priority,starts_at,ends_at,is_active FROM promotions WHERE id=$1")
-        .bind(id).fetch_optional(&mut **tx).await?.ok_or_else(|| AppError::not_found("promotion not found"))?;
+        .bind(id).fetch_optional(&mut **tx).await?.ok_or_else(|| AppError::not_found("Promotion not found."))?;
     let item_rows=sqlx::query("SELECT item_kind,item_id FROM promotion_item_eligibilities WHERE promotion_id=$1 ORDER BY item_kind,item_id").bind(id).fetch_all(&mut **tx).await?;
     let category_ids=sqlx::query_scalar("SELECT category_id FROM promotion_category_eligibilities WHERE promotion_id=$1 ORDER BY category_id").bind(id).fetch_all(&mut **tx).await?;
     let customer_group_ids=sqlx::query_scalar("SELECT customer_group_id FROM promotion_customer_group_eligibilities WHERE promotion_id=$1 ORDER BY customer_group_id").bind(id).fetch_all(&mut **tx).await?;
@@ -616,13 +627,18 @@ pub async fn preview_automatic_promotions(
             Ok(DiscountLine {
                 item_kind: line.item_kind,
                 item_id: line.item_id,
-                gross: parse_money(&line.gross)
-                    .map_err(|_| AppError::validation("preview gross must be money"))?,
+                gross: parse_money(&line.gross).map_err(|_| {
+                    AppError::validation(
+                        "This promotion could not be previewed. Reload and try again.",
+                    )
+                })?,
             })
         })
         .collect::<Result<Vec<_>, AppError>>()?;
     if lines.is_empty() {
-        return Err(AppError::validation("preview requires lines"));
+        return Err(AppError::validation(
+            "Add at least one line to preview promotions.",
+        ));
     }
     let gross: Decimal = lines.iter().map(|line| line.gross).sum();
     let mut pricing = lines
@@ -683,7 +699,7 @@ pub fn apply_manual_discount(
     reason: Option<&str>,
 ) -> Result<(), AppError> {
     if discount > lines.iter().map(|line| line.gross).sum() {
-        return Err(AppError::validation("discount cannot exceed sale total"));
+        return Err(AppError::validation("Discount cannot exceed sale total."));
     }
     for (index, allocated) in largest_remainder(
         discount,
@@ -727,11 +743,11 @@ pub fn apply_line_discounts(
         || remaining.iter().any(|value| *value < Decimal::ZERO)
     {
         return Err(AppError::validation(
-            "line discount cannot exceed the line amount",
+            "Line discount cannot exceed the line amount.",
         ));
     }
     if manual > remaining.iter().sum() {
-        return Err(AppError::validation("discount cannot exceed sale total"));
+        return Err(AppError::validation("Discount cannot exceed sale total."));
     }
     let shares = largest_remainder(manual, &remaining);
     let mut total = Decimal::ZERO;

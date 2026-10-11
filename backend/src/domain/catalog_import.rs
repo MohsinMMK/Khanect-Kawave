@@ -227,7 +227,7 @@ fn positive_price(
                 issues,
                 row_number,
                 field,
-                "base_selling_price must be a positive amount below 1,000,000,000,000,000,000",
+                "Enter a selling price above zero.",
             );
             None
         }
@@ -246,7 +246,7 @@ async fn validate_import(
             &mut issues,
             0,
             "rows",
-            "import must contain at least one variant or service row",
+            "Add at least one item or service row.",
         );
     }
     if rows.len() > MAX_IMPORT_ROWS {
@@ -254,7 +254,7 @@ async fn validate_import(
             &mut issues,
             0,
             "rows",
-            format!("import must contain at most {MAX_IMPORT_ROWS} rows"),
+            format!("An import can have at most {MAX_IMPORT_ROWS} rows."),
         );
     }
     if services.len() > MAX_IMPORT_ROWS {
@@ -262,7 +262,7 @@ async fn validate_import(
             &mut issues,
             0,
             "services",
-            format!("import must contain at most {MAX_IMPORT_ROWS} services"),
+            format!("An import can have at most {MAX_IMPORT_ROWS} services."),
         );
     }
 
@@ -354,7 +354,7 @@ async fn validate_import(
                 &mut issues,
                 row.row_number,
                 "row_number",
-                "row number must be unique",
+                "Each row number must be different.",
             );
         }
         required(
@@ -378,7 +378,7 @@ async fn validate_import(
                 &mut issues,
                 row.row_number,
                 "brand",
-                "brand is inactive; activate it in Manage brands first",
+                "This brand is not active. Turn it on in Manage brands first.",
             );
         }
         let category = row.category.trim().to_owned();
@@ -411,14 +411,14 @@ async fn validate_import(
                     &mut issues,
                     row.row_number,
                     "barcode",
-                    "duplicate barcode in file",
+                    "This barcode appears more than once in the file.",
                 );
             } else if existing_barcodes.contains(barcode) {
                 add_issue(
                     &mut issues,
                     row.row_number,
                     "barcode",
-                    "barcode already exists",
+                    "This barcode is already used by another item.",
                 );
             }
         }
@@ -427,7 +427,7 @@ async fn validate_import(
                 &mut issues,
                 row.row_number,
                 "tracking_mode",
-                "tracking_mode must be serialized or quantity",
+                "tracking_mode must be serialized (a device) or quantity (an accessory)",
             );
         }
         if !matches!(condition_default.as_str(), "new" | "used" | "refurbished") {
@@ -450,7 +450,7 @@ async fn validate_import(
                 &mut issues,
                 row.row_number,
                 "required_identifier_kind",
-                "serialized variants require imei or serial",
+                "A device must require imei or serial.",
             );
         }
         if tracking_mode == "quantity" && required_identifier_kind.is_some() {
@@ -458,7 +458,7 @@ async fn validate_import(
                 &mut issues,
                 row.row_number,
                 "required_identifier_kind",
-                "quantity variants cannot require an identifier",
+                "An accessory cannot require an IMEI or serial number.",
             );
         }
         let base_unit_id = if base_unit_symbol.is_empty() {
@@ -468,7 +468,7 @@ async fn validate_import(
                 &mut issues,
                 row.row_number,
                 "base_unit_symbol",
-                "serialized variants cannot have a base unit",
+                "A device cannot have a unit.",
             );
             None
         } else {
@@ -479,7 +479,7 @@ async fn validate_import(
                         &mut issues,
                         row.row_number,
                         "base_unit_symbol",
-                        "base unit symbol must match an active catalog unit",
+                        "The unit symbol must match an active unit.",
                     );
                     None
                 }
@@ -495,7 +495,7 @@ async fn validate_import(
                     &mut issues,
                     row.row_number,
                     "stock_precision_class",
-                    "stock precision requires a quantity variant with an active base unit",
+                    "Stock precision needs an accessory with an active unit.",
                 );
                 None
             }
@@ -624,7 +624,7 @@ async fn validate_import(
                     &mut issues,
                     row.row_number,
                     "product_name",
-                    "product name and brand are ambiguous",
+                    "More than one product has this name and brand.",
                 );
                 None
             }
@@ -735,14 +735,14 @@ async fn validate_import(
                 &mut issues,
                 service.row_number,
                 "name",
-                "duplicate service in file",
+                "This service appears more than once in the file.",
             );
         } else if existing_services.contains(&name.to_lowercase()) {
             add_issue(
                 &mut issues,
                 service.row_number,
                 "name",
-                "service already exists",
+                "This service already exists.",
             );
         }
         let service_price = match service.base_selling_price.trim() {
@@ -798,7 +798,7 @@ pub async fn commit_import(
     let payload_hash = import_token(&request.rows, &request.services);
     if payload_hash != request.preview_token {
         return Err(AppError::conflict(
-            "import rows no longer match the preview token",
+            "The rows changed since the preview. Preview the file again.",
         ));
     }
 
@@ -840,7 +840,7 @@ pub async fn commit_import(
     let validation = validate_import(&mut tx, &request.rows, &request.services).await?;
     if validation.preview.error_count > 0 {
         return Err(AppError::conflict(
-            "catalog import is no longer valid; preview again",
+            "This import is out of date. Preview the file again.",
         ));
     }
 
@@ -912,7 +912,9 @@ pub async fn commit_import(
         .await?;
         if let Some((id, active)) = existing {
             if !active {
-                return Err(AppError::conflict("trim is inactive for this product"));
+                return Err(AppError::conflict(
+                    "This trim is not active for the product.",
+                ));
             }
             trim_ids.insert(key, Some(id));
             continue;

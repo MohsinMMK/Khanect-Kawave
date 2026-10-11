@@ -86,17 +86,17 @@ pub async fn post_opening_dated(
                 .bind(&line.account_id)
                 .fetch_optional(&mut *tx)
                 .await?;
-        let purpose = purpose.ok_or_else(|| AppError::validation("account not found"))?;
+        let purpose = purpose.ok_or_else(|| AppError::validation("Account not found."))?;
         if date_context.is_historical && matches!(purpose.as_str(), "cash" | "card_clearing") {
             return Err(AppError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "transaction_date_unsupported",
-                "historical cash/card opening is unsupported; use bank opening",
+                "Opening balances cannot be entered for cash or card. Use the bank account instead.",
             ));
         }
         if matches!(purpose.as_str(), "inventory_device" | "inventory_accessory") {
             return Err(AppError::validation(
-                "inventory opening is taken from devices/accessories, not extra lines",
+                "Opening stock comes from the devices and accessories you add, not from extra lines.",
             ));
         }
         if matches!(
@@ -108,18 +108,20 @@ pub async fn post_opening_dated(
                 .as_deref()
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| {
-                    AppError::validation("control-account opening lines require party_id")
+                    AppError::validation(
+                        "Choose the customer or supplier for this opening balance.",
+                    )
                 })?;
             let (is_customer, is_supplier, _) = load_party_flags(&mut tx, party_id).await?;
             match purpose.as_str() {
                 "ar" | "customer_deposit" if !is_customer => {
                     return Err(AppError::validation(
-                        "AR and customer deposit openings require a customer party",
+                        "Choose a customer for amounts owed by customers and customer deposits.",
                     ));
                 }
                 "ap" | "supplier_advance" if !is_supplier => {
                     return Err(AppError::validation(
-                        "AP and supplier advance openings require a supplier party",
+                        "Choose a supplier for amounts owed to suppliers and supplier advances.",
                     ));
                 }
                 _ => {}
@@ -137,7 +139,7 @@ pub async fn post_opening_dated(
         let (tracking, required_kind, _) = lock_variant(&mut tx, &device.variant_id).await?;
         super::transaction_date::reject_historical_lot(&mut tx, &device.variant_id).await?;
         if tracking != "serialized" {
-            return Err(AppError::validation("serialized variant required"));
+            return Err(AppError::validation("Choose a device."));
         }
         let condition = parse_condition(&device.condition)?.to_string();
         let cost = device_specific_cost(money_positive(&device.unit_cost, "unit_cost")?);
@@ -158,12 +160,12 @@ pub async fn post_opening_dated(
             return Err(AppError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "transaction_date_unsupported",
-                "historical lot intake fields are unsupported",
+                "Batch details cannot be entered for back-dated stock.",
             ));
         }
 
         if tracking != "quantity" {
-            return Err(AppError::validation("quantity variant required"));
+            return Err(AppError::validation("Choose an accessory."));
         }
         let resolved = resolve_quantity_intake(
             &mut tx,
@@ -191,7 +193,7 @@ pub async fn post_opening_dated(
                 )
                 .await?;
                 let supplier = supplier
-                    .ok_or_else(|| AppError::validation("supplier is required for lot intake"))?;
+                    .ok_or_else(|| AppError::validation("Choose a supplier for the new batch."))?;
                 Some((code, expiry, supplier))
             } else {
                 None

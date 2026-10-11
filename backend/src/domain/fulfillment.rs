@@ -107,7 +107,10 @@ pub struct FulfillmentPreview {
 fn normalized_text(value: Option<String>, field: &str, max: usize) -> Result<String, AppError> {
     let value = value.unwrap_or_default().trim().to_string();
     if value.len() > max {
-        return Err(AppError::validation(format!("{field} is too long")));
+        return Err(AppError::validation(format!(
+            "The {field} is too long.",
+            field = crate::error::field_label(field)
+        )));
     }
     Ok(value)
 }
@@ -117,7 +120,7 @@ fn validate_mode(mode: &str) -> Result<(), AppError> {
         Ok(())
     } else {
         Err(AppError::validation(
-            "mode must be pickup, delivery, or immediate_service",
+            "Choose pickup, delivery or immediate service.",
         ))
     }
 }
@@ -148,7 +151,7 @@ async fn load_record(pool: &PgPool, id: &str) -> Result<FulfillmentRecordView, A
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("fulfillment record not found"))?;
+    .ok_or_else(|| AppError::not_found("Pickup or delivery not found."))?;
     let lines = sqlx::query(
         "SELECT fl.document_line_id,dl.line_no,dl.line_kind,fl.quantity,dl.device_id,
                 dl.variant_id,dl.service_id,dl.identity_snapshot
@@ -310,7 +313,7 @@ async fn lock_sale(
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("sale document not found"))?;
+    .ok_or_else(|| AppError::not_found("Sale not found."))?;
     let persisted_status: String = row.try_get("status")?;
     let status = if persisted_status == "reversed" || row.try_get::<bool, _>("has_reversal")? {
         "reversed".to_string()
@@ -321,7 +324,7 @@ async fn lock_sale(
         || (status != "posted" && !(allow_reversed && status == "reversed"))
     {
         return Err(AppError::validation(
-            "fulfillment history requires a posted or reversed sale document",
+            "Pickups and deliveries are only available for saved sales.",
         ));
     }
     Ok(status)
@@ -368,7 +371,7 @@ async fn ensure_record_remains_fulfillable(
         .await?;
         if assigned > sold - returned {
             return Err(AppError::conflict(
-                "sale returns exceed the quantity still available for fulfillment; cancel an affected pending record",
+                "Returns on this sale leave less than is waiting to be picked up or delivered. Cancel the pending pickup or delivery first.",
             ));
         }
     }
@@ -434,17 +437,17 @@ pub async fn create(
     require_idempotency_key(&write.idempotency_key)?;
     validate_mode(&write.mode)?;
     if write.lines.is_empty() {
-        return Err(AppError::validation("fulfillment requires lines"));
+        return Err(AppError::validation("Choose at least one line."));
     }
     let notes = normalized_text(write.notes.clone(), "notes", 1000)?;
     let address = normalized_text(write.address.clone(), "address", 500)?;
     if write.mode == "delivery" && address.is_empty() {
-        return Err(AppError::validation(
-            "delivery requires an address snapshot",
-        ));
+        return Err(AppError::validation("Enter a delivery address."));
     }
     if write.mode != "delivery" && !address.is_empty() {
-        return Err(AppError::validation("address is only valid for delivery"));
+        return Err(AppError::validation(
+            "An address is only needed for delivery.",
+        ));
     }
     let payload_hash = hash_payload(&json!({
         "sale_document_id": sale_document_id,
@@ -475,11 +478,13 @@ pub async fn create(
     .fetch_one(&mut *tx)
     .await?;
     if write.mode == "delivery" && !delivery_enabled {
-        return Err(AppError::conflict("delivery capability is disabled"));
+        return Err(AppError::conflict(
+            "Delivery is turned off. An owner can turn it on in Settings, Features.",
+        ));
     }
     if write.mode == "immediate_service" && !immediate_services_enabled {
         return Err(AppError::conflict(
-            "immediate services capability is disabled",
+            "Immediate services are turned off. An owner can turn them on in Settings, Features.",
         ));
     }
     let available = eligible_lines(&mut tx, sale_document_id).await?;
@@ -487,18 +492,18 @@ pub async fn create(
     let mut prepared = Vec::with_capacity(write.lines.len());
     for line in &write.lines {
         if !seen.insert(line.line_no) {
-            return Err(AppError::validation("duplicate line_no"));
+            return Err(AppError::validation("The same line is listed twice."));
         }
         let quantity = parse_quantity(&line.quantity).map_err(|_| {
-            AppError::validation("quantity must be positive with up to four decimals")
+            AppError::validation("Enter a quantity above zero with at most 4 decimal places.")
         })?;
         if quantity <= Decimal::ZERO {
-            return Err(AppError::validation("quantity must be positive"));
+            return Err(AppError::validation("Enter a quantity above zero."));
         }
         let source = available
             .iter()
             .find(|candidate| candidate.line_no == line.line_no)
-            .ok_or_else(|| AppError::validation("sale line not found"))?;
+            .ok_or_else(|| AppError::validation("Sale line not found."))?;
         let kind_allowed = if write.mode == "immediate_service" {
             source.line_kind == "service"
         } else {
@@ -506,19 +511,19 @@ pub async fn create(
         };
         if !kind_allowed {
             return Err(AppError::validation(
-                "selected lines do not match the fulfillment mode",
+                "The chosen lines do not fit pickup, delivery or service.",
             ));
         }
         if source.line_kind == "device" && quantity != Decimal::ONE {
             return Err(AppError::validation(
-                "serialized device fulfillment quantity must be exactly one",
+                "A device is picked up or delivered one at a time.",
             ));
         }
         let remaining =
             parse_quantity(&source.remaining_quantity).map_err(|_| AppError::internal())?;
         if quantity > remaining {
             return Err(AppError::conflict(
-                "fulfillment exceeds sold quantity after returns and prior records",
+                "That is more than was sold, after returns and earlier pickups or deliveries.",
             ));
         }
         prepared.push((source.document_line_id.clone(), quantity));
@@ -607,27 +612,31 @@ pub async fn transition(
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("fulfillment record not found"))?;
+            .ok_or_else(|| AppError::not_found("Pickup or delivery not found."))?;
     let sale_status = lock_sale(&mut tx, &sale_document_id, true).await?;
     let row =
         sqlx::query("SELECT mode,status,version FROM fulfillment_records WHERE id=$1 FOR UPDATE")
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("fulfillment record not found"))?;
+            .ok_or_else(|| AppError::not_found("Pickup or delivery not found."))?;
     let mode: String = row.try_get("mode")?;
     let from: String = row.try_get("status")?;
     let version: i32 = row.try_get("version")?;
     if version != write.expected_version {
-        return Err(AppError::conflict("fulfillment changed; refresh and retry"));
+        return Err(AppError::conflict(
+            "This pickup or delivery changed. Reload and try again.",
+        ));
     }
     if !transition_allowed(&mode, &from, &write.status) {
-        return Err(AppError::conflict("invalid fulfillment status transition"));
+        return Err(AppError::conflict(
+            "This pickup or delivery cannot move to that status.",
+        ));
     }
     if write.status != "cancelled" {
         if sale_status != "posted" {
             return Err(AppError::conflict(
-                "reversed sales cannot progress fulfillment",
+                "A cancelled sale cannot be picked up or delivered.",
             ));
         }
         ensure_record_remains_fulfillable(&mut tx, id, &sale_document_id).await?;

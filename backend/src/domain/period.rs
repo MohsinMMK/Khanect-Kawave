@@ -63,11 +63,11 @@ pub async fn create_period(
     write: PeriodWrite,
 ) -> Result<Period, AppError> {
     if write.name.trim().is_empty() || write.name.len() > 80 {
-        return Err(AppError::validation("name must be 1 to 80 characters"));
+        return Err(AppError::validation("Name must be 1 to 80 characters."));
     }
     if write.starts_on > write.ends_on {
         return Err(AppError::validation(
-            "starts_on must be on or before ends_on",
+            "The start date must be on or before the end date.",
         ));
     }
     let overlap: i64 = sqlx::query_scalar(
@@ -79,7 +79,9 @@ pub async fn create_period(
     .fetch_one(pool)
     .await?;
     if overlap > 0 {
-        return Err(AppError::conflict("period overlaps an existing period"));
+        return Err(AppError::conflict(
+            "This accounting period overlaps another one.",
+        ));
     }
     let id = new_id();
     sqlx::query(
@@ -103,7 +105,7 @@ pub async fn get_period(pool: &PgPool, id: &str) -> Result<Period, AppError> {
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("period not found"))?;
+    .ok_or_else(|| AppError::not_found("Accounting period not found."))?;
     map_period(row)
 }
 
@@ -120,9 +122,11 @@ pub async fn close_period(pool: &PgPool, actor_id: &str, id: &str) -> Result<Per
     if result.rows_affected() == 0 {
         let existing = get_period(pool, id).await?;
         if existing.status == "closed" {
-            return Err(AppError::conflict("period is already closed"));
+            return Err(AppError::conflict(
+                "This accounting period is already closed.",
+            ));
         }
-        return Err(AppError::not_found("period not found"));
+        return Err(AppError::not_found("Accounting period not found."));
     }
     get_period(pool, id).await
 }
@@ -140,9 +144,11 @@ pub async fn reopen_period(pool: &PgPool, actor_id: &str, id: &str) -> Result<Pe
     if result.rows_affected() == 0 {
         let existing = get_period(pool, id).await?;
         if existing.status == "open" {
-            return Err(AppError::conflict("period is already open"));
+            return Err(AppError::conflict(
+                "This accounting period is already open.",
+            ));
         }
-        return Err(AppError::not_found("period not found"));
+        return Err(AppError::not_found("Accounting period not found."));
     }
     get_period(pool, id).await
 }
@@ -170,7 +176,7 @@ pub async fn lock_open_period(
         return Err(AppError::new(
             axum::http::StatusCode::BAD_REQUEST,
             "transaction_date_outside_period",
-            "transaction_date must be within the selected open period",
+            "The date must be inside the selected accounting period.",
         ));
     }
     Ok(period)

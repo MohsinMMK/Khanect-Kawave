@@ -123,7 +123,7 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
     let name = write.display_name.trim();
     if name.is_empty() || name.len() > 200 {
         return Err(AppError::validation(
-            "display_name must be 1 to 200 characters",
+            "The name must be 1 to 200 characters.",
         ));
     }
     for (field, value, limit, multiline) in [
@@ -135,25 +135,25 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
         if let Some(value) = normalized_profile_value(value) {
             if value.chars().count() > limit {
                 return Err(AppError::validation(format!(
-                    "{field} must be at most {limit} characters"
+                    "The {field} must be at most {limit} characters.",
+                    field = crate::error::field_label(field)
                 )));
             }
             if value.chars().any(|character| {
                 character.is_control() && !(multiline && matches!(character, '\n' | '\r'))
             }) {
                 return Err(AppError::validation(format!(
-                    "{field} contains unsupported control characters"
+                    "The {field} contains characters that are not allowed.",
+                    field = crate::error::field_label(field)
                 )));
             }
         }
     }
     if !write.is_customer && !write.is_supplier {
-        return Err(AppError::validation(
-            "party must be customer, supplier, or both",
-        ));
+        return Err(AppError::validation("Choose customer, supplier or both."));
     }
     if write.notes.as_ref().map(String::len).unwrap_or(0) > 2000 {
-        return Err(AppError::validation("notes is too long"));
+        return Err(AppError::validation("The notes are too long."));
     }
     if let Some(phone) = &write.phone {
         let phone = phone.trim();
@@ -165,7 +165,9 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
                     .chars()
                     .all(|character| character.is_ascii_digit() || "+-() .".contains(character)))
         {
-            return Err(AppError::validation("phone must contain 7 to 15 digits"));
+            return Err(AppError::validation(
+                "The phone number must have 7 to 15 digits.",
+            ));
         }
     }
     if let Some(email) = &write.email {
@@ -180,7 +182,9 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
             "directory" | "sale" | "purchase" | "trade_in" | "import"
         )
     }) {
-        return Err(AppError::validation("source_context is invalid"));
+        return Err(AppError::validation(
+            "This request could not be read. Reload and try again.",
+        ));
     }
     if write
         .customer_group_id
@@ -189,7 +193,7 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
         && !write.is_customer
     {
         return Err(AppError::validation(
-            "customer_group_id requires the customer role",
+            "Only customers can be in a customer group.",
         ));
     }
     if write
@@ -199,7 +203,7 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
         && !write.is_customer
     {
         return Err(AppError::validation(
-            "customer payment terms require the customer role",
+            "Only customers can have customer payment terms.",
         ));
     }
     if write
@@ -209,7 +213,7 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
         && !write.is_customer
     {
         return Err(AppError::validation(
-            "customer credit limit requires the customer role",
+            "Only customers can have a credit limit.",
         ));
     }
     parse_limit(
@@ -226,7 +230,7 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
         && !write.is_supplier
     {
         return Err(AppError::validation(
-            "supplier payment terms require the supplier role",
+            "Only suppliers can have supplier payment terms.",
         ));
     }
     for days in [
@@ -239,7 +243,7 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
     {
         if !(0..=3650).contains(days) {
             return Err(AppError::validation(
-                "payment terms must be between 0 and 3650 days",
+                "Payment terms must be between 0 and 3650 days.",
             ));
         }
     }
@@ -250,7 +254,12 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
 fn validate_email(email: &str, field: &str) -> Result<(), AppError> {
     let email = email.trim();
     if !email.is_empty() {
-        let invalid = || AppError::validation(format!("{field} must be a valid address"));
+        let invalid = || {
+            AppError::validation(format!(
+                "Enter a valid {field}.",
+                field = crate::error::field_label(field)
+            ))
+        };
         let (local, domain) = email.split_once('@').ok_or_else(invalid)?;
         if email.len() > 254
             || local.is_empty()
@@ -288,9 +297,9 @@ async fn validate_customer_group(pool: &PgPool, id: Option<&str>) -> Result<(), 
             .bind(id)
             .fetch_optional(pool)
             .await?
-            .ok_or_else(|| AppError::validation("customer_group_id not found"))?;
+            .ok_or_else(|| AppError::validation("Customer group not found."))?;
     if !active {
-        return Err(AppError::validation("customer_group_id is inactive"));
+        return Err(AppError::validation("This customer group is not active."));
     }
     Ok(())
 }
@@ -396,7 +405,7 @@ pub async fn get_party(pool: &PgPool, id: &str) -> Result<Party, AppError> {
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("party not found"))?;
+    .ok_or_else(|| AppError::not_found("Customer or supplier not found."))?;
     map_party(row)
 }
 
@@ -409,7 +418,7 @@ pub async fn create_party(
     validate(&write)?;
     if write.is_active.is_some() {
         return Err(AppError::validation(
-            "use the archive or restore action to change party status",
+            "Use Archive or Restore to change the status.",
         ));
     }
     if has_control_write(&write) && !controls_allowed {
@@ -541,7 +550,7 @@ pub async fn update_party(
     validate(&write)?;
     if write.is_active.is_some() || write.source_context.is_some() {
         return Err(AppError::validation(
-            "party status and creation source cannot be changed through profile edits",
+            "Use Archive or Restore to change the status.",
         ));
     }
     if has_control_write(&write) && !controls_allowed {
@@ -575,7 +584,7 @@ pub async fn update_party(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("party not found"))?;
+    .ok_or_else(|| AppError::not_found("Customer or supplier not found."))?;
     // Cashier identity/role edits cannot implicitly erase books-only controls.
     // Owner/accountant retain existing documented role-cleanup behavior.
     if !controls_allowed
@@ -651,7 +660,7 @@ pub async fn update_party(
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("party not found"));
+        return Err(AppError::not_found("Customer or supplier not found."));
     }
     let after = sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
@@ -701,7 +710,7 @@ pub async fn archive_party(
     let reason = request.reason.trim();
     if !(10..=500).contains(&reason.len()) {
         return Err(AppError::validation(
-            "archive reason must be 10 to 500 characters",
+            "The reason must be 10 to 500 characters.",
         ));
     }
     let mut tx = pool.begin().await?;
@@ -709,15 +718,17 @@ pub async fn archive_party(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("party not found"))?;
+        .ok_or_else(|| AppError::not_found("Customer or supplier not found."))?;
     let name: String = row.try_get("display_name")?;
     let active: bool = row.try_get("is_active")?;
     if !active {
-        return Err(AppError::conflict("party is already archived"));
+        return Err(AppError::conflict(
+            "This customer or supplier is already archived.",
+        ));
     }
     if request.expected_name.trim() != name {
         return Err(AppError::conflict(
-            "party name changed; review before archiving",
+            "The name changed. Review it before archiving.",
         ));
     }
     sqlx::query("UPDATE parties SET is_active = FALSE, updated_at = now() WHERE id = $1")
@@ -745,9 +756,11 @@ pub async fn restore_party(pool: &PgPool, actor_id: &str, id: &str) -> Result<Pa
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("party not found"))?;
+            .ok_or_else(|| AppError::not_found("Customer or supplier not found."))?;
     if active {
-        return Err(AppError::conflict("party is already active"));
+        return Err(AppError::conflict(
+            "This customer or supplier is already active.",
+        ));
     }
     sqlx::query("UPDATE parties SET is_active = TRUE, updated_at = now() WHERE id = $1")
         .bind(id)

@@ -58,11 +58,11 @@ pub async fn post_card_settlement(
     let fee = money_positive(&request.fee_amount, "fee_amount")?;
     let bank = money_positive(&request.bank_amount, "bank_amount")?;
     if clearing <= Decimal::ZERO {
-        return Err(AppError::validation("clearing_amount must be positive"));
+        return Err(AppError::validation("The card total must be above zero."));
     }
     if bank + fee != clearing {
         return Err(AppError::validation(
-            "bank_amount + fee_amount must equal clearing_amount",
+            "The bank amount plus the fee must equal the card total.",
         ));
     }
     let terminal_reference = request
@@ -81,7 +81,9 @@ pub async fn post_card_settlement(
         .fetch_one(&mut *tx)
         .await?;
         if taken {
-            return Err(AppError::conflict("terminal_reference already settled"));
+            return Err(AppError::conflict(
+                "This card payment was already paid out.",
+            ));
         }
     }
     let sources = sqlx::query(
@@ -136,7 +138,7 @@ pub async fn post_card_settlement(
     let outstanding = receipt_outstanding.min(ledger_outstanding.max(Decimal::ZERO));
     if clearing > outstanding {
         return Err(AppError::conflict(
-            "card settlement exceeds outstanding card clearing",
+            "This card payout is more than the card payments still waiting to be paid out.",
         ));
     }
     let mut to_allocate = clearing;
@@ -151,7 +153,7 @@ pub async fn post_card_settlement(
     }
     if to_allocate > Decimal::ZERO || allocations.is_empty() {
         return Err(AppError::conflict(
-            "card settlement has no matching terminal payments",
+            "No card payments match this card payout.",
         ));
     }
     let bank_acct = account_by_purpose(&mut tx, "bank").await?;

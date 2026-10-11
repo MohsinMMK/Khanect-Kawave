@@ -100,7 +100,7 @@ async fn reject_reversed_original(
     .await?;
     if reversed {
         return Err(AppError::conflict(
-            "cannot return a document with a posted linked reversal",
+            "This document was already cancelled, so it cannot be returned.",
         ));
     }
     Ok(())
@@ -115,11 +115,11 @@ pub async fn preview_sale_return(
         .bind(&request.original_sale_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("original sale not found"))?;
+        .ok_or_else(|| AppError::not_found("Original sale not found."))?;
     reject_reversed_original(&mut tx, &request.original_sale_id).await?;
     let rows=sqlx::query("SELECT line_kind,variant_id,device_id,service_id,quantity,unit_price,line_amount,identity_snapshot,pricing_snapshot FROM document_lines dl JOIN documents d ON d.id=dl.document_id WHERE d.id=$1 AND d.doc_type='sale' AND d.status='posted' ORDER BY line_no").bind(&request.original_sale_id).fetch_all(&mut *tx).await?;
     if rows.is_empty() {
-        return Err(AppError::not_found("original sale not found"));
+        return Err(AppError::not_found("Original sale not found."));
     }
     let mut gross = Decimal::ZERO;
     let mut net = Decimal::ZERO;
@@ -161,7 +161,9 @@ pub async fn preview_sale_return(
             prior_return_quantity(&mut tx, &request.original_sale_id, &kind, &item_id).await?;
         let remaining_qty = original_qty - prior_qty;
         if requested > remaining_qty {
-            return Err(AppError::conflict("return exceeds original line quantity"));
+            return Err(AppError::conflict(
+                "You cannot return more than was on the original line.",
+            ));
         }
         let line_gross: Decimal = row.try_get("line_amount")?;
         let prior_gross =
@@ -173,7 +175,11 @@ pub async fn preview_sale_return(
             .and_then(serde_json::Value::as_str)
             .map(crate::money::parse_money)
             .transpose()
-            .map_err(|_| AppError::validation("stored net entitlement is invalid"))?;
+            .map_err(|_| {
+                AppError::validation(
+                    "The saved amounts on the original document cannot be read. Contact support.",
+                )
+            })?;
         let identity: Option<serde_json::Value> = row.try_get("identity_snapshot")?;
         let allocated = entitlement.is_some()
             || (kind == "accessory" && snapshot_has_pack(identity.as_ref()))
@@ -251,13 +257,11 @@ pub async fn post_sale_return(
     .bind(&request.original_sale_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("original sale not found"))?;
+    .ok_or_else(|| AppError::not_found("Original sale not found."))?;
     let doc_type: String = original.try_get("doc_type")?;
     let status: String = original.try_get("status")?;
     if doc_type != "sale" || status != "posted" {
-        return Err(AppError::validation(
-            "original document must be a posted sale",
-        ));
+        return Err(AppError::validation("The original must be a saved sale."));
     }
     reject_reversed_original(&mut tx, &request.original_sale_id).await?;
     let party_id: Option<String> = original.try_get("party_id")?;
@@ -351,7 +355,7 @@ pub async fn post_sale_return(
                         .as_deref()
                         == Some(device.device_id.as_str())
             })
-            .ok_or_else(|| AppError::validation("device was not on the original sale"))?;
+            .ok_or_else(|| AppError::validation("Device was not on the original sale."))?;
         let already: bool = sqlx::query_scalar(
             "SELECT EXISTS(
                 SELECT 1 FROM document_lines dl
@@ -365,7 +369,7 @@ pub async fn post_sale_return(
         .fetch_one(&mut *tx)
         .await?;
         if already {
-            return Err(AppError::conflict("device already returned"));
+            return Err(AppError::conflict("Device already returned."));
         }
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
             .bind(format!("device:{}", device.device_id))
@@ -377,7 +381,7 @@ pub async fn post_sale_return(
                 .fetch_one(&mut *tx)
                 .await?;
         if status != "sold" {
-            return Err(AppError::conflict("device is not in sold status"));
+            return Err(AppError::conflict("This device is not marked as sold."));
         }
         let unit_price: Decimal = orig.try_get("unit_price")?;
         let unit_cost: Decimal = orig
@@ -457,7 +461,7 @@ pub async fn post_sale_return(
                         .as_deref()
                         == Some(accessory.variant_id.as_str())
             })
-            .ok_or_else(|| AppError::validation("accessory was not on the original sale"))?;
+            .ok_or_else(|| AppError::validation("Accessory was not on the original sale."))?;
         let orig_qty: Decimal = orig.try_get("quantity")?;
         let already: Decimal = sqlx::query_scalar(
             "SELECT COALESCE(SUM(dl.quantity), 0)
@@ -487,7 +491,7 @@ pub async fn post_sale_return(
             .unwrap_or(Decimal::ZERO);
         if already + in_request + qty > orig_qty {
             return Err(AppError::conflict(
-                "return exceeds original accessory quantity",
+                "You cannot return more than was on the original document.",
             ));
         }
         accessory_returned_now.insert(accessory.variant_id.clone(), in_request + qty);
@@ -495,7 +499,7 @@ pub async fn post_sale_return(
         let (tracking, _, _) = lock_variant(&mut tx, &accessory.variant_id).await?;
         if tracking != "quantity" {
             return Err(AppError::validation(
-                "accessory return needs quantity tracking",
+                "This item is not an accessory counted by quantity.",
             ));
         }
         validate_historical_return_quantity(orig_identity.as_ref(), qty)?;
@@ -555,7 +559,7 @@ pub async fn post_sale_return(
             let remaining_issue_value = original_issue_value - already_issue_value;
             if remaining_issue_value < Decimal::ZERO {
                 return Err(AppError::conflict(
-                    "return exceeds original accessory issue value",
+                    "The return is worth more than the accessory was sold for.",
                 ));
             }
             allocated_remaining_value(qty, remaining_qty, remaining_issue_value)?
@@ -636,7 +640,7 @@ pub async fn post_sale_return(
                         .as_deref()
                         == Some(service.service_id.as_str())
             })
-            .ok_or_else(|| AppError::validation("service was not on the original sale"))?;
+            .ok_or_else(|| AppError::validation("Service was not on the original sale."))?;
         let orig_qty: Decimal = orig.try_get("quantity")?;
         let qty = if service.quantity.is_some() {
             accessory_qty(service.quantity.as_deref().unwrap_or("1"))?
@@ -670,9 +674,7 @@ pub async fn post_sale_return(
             .copied()
             .unwrap_or(Decimal::ZERO);
         if already + in_request + qty > orig_qty {
-            return Err(AppError::conflict(
-                "return exceeds original service quantity",
-            ));
+            return Err(AppError::conflict("You cannot return more than was sold."));
         }
         service_returned_now.insert(service.service_id.clone(), in_request + qty);
         let unit_price: Decimal = orig.try_get("unit_price")?;
@@ -739,10 +741,12 @@ pub async fn post_sale_return(
     }
 
     if doc_lines.is_empty() {
-        return Err(AppError::validation("return has no lines"));
+        return Err(AppError::validation("Choose at least one item to return."));
     }
     if prior_returned + returned_gross > original_gross {
-        return Err(AppError::conflict("return exceeds original invoice"));
+        return Err(AppError::conflict(
+            "The return is more than the original invoice.",
+        ));
     }
     let returned_net = if all_returned_lines_have_entitlement {
         returned_line_net
@@ -756,7 +760,7 @@ pub async fn post_sale_return(
     }
     if settlements_total(&settlements) != returned_net {
         return Err(AppError::validation(
-            "settlements must equal return net (original invoice cap)",
+            "The refund payments must add up to the return total.",
         ));
     }
     let (pay_lines, on_account) =
@@ -764,13 +768,13 @@ pub async fn post_sale_return(
     gl.extend(pay_lines);
     let sale_entry = if on_account > Decimal::ZERO {
         let party = party_id.as_deref().ok_or_else(|| {
-            AppError::validation("on-account return credit requires original customer")
+            AppError::validation("A credit needs the original customer. Choose the customer first.")
         })?;
         let (entry, open) =
             entry_for_document(&mut tx, &request.original_sale_id, "receivable", party).await?;
         if on_account > open.max(Decimal::ZERO) {
             return Err(AppError::conflict(
-                "on-account sale return exceeds open receivable; settle remainder as refund tender",
+                "The return is more than the customer still owes. Refund the rest.",
             ));
         }
         Some(entry)
@@ -1061,7 +1065,7 @@ pub async fn post_sale_return(
     record_settlements(&mut tx, &posted.document_id, actor_id, &settlements).await?;
     if on_account > Decimal::ZERO {
         let party = party_id.as_ref().ok_or_else(|| {
-            AppError::validation("on-account return credit requires original customer")
+            AppError::validation("A credit needs the original customer. Choose the customer first.")
         })?;
         let return_entry = insert_entry(
             &mut tx,
@@ -1122,12 +1126,14 @@ pub async fn post_purchase_return(
     .bind(&request.original_purchase_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("original purchase not found"))?;
+    .ok_or_else(|| AppError::not_found("Original purchase not found."))?;
     let doc_type: String = original.try_get("doc_type")?;
     let status: String = original.try_get("status")?;
     if !matches!(doc_type.as_str(), "supplier_purchase" | "customer_purchase") || status != "posted"
     {
-        return Err(AppError::validation("original must be a posted purchase"));
+        return Err(AppError::validation(
+            "The original must be a saved purchase.",
+        ));
     }
     reject_reversed_original(&mut tx, &request.original_purchase_id).await?;
     let party_id: Option<String> = original.try_get("party_id")?;
@@ -1184,7 +1190,7 @@ pub async fn post_purchase_return(
                     .as_deref()
                     == Some(device.device_id.as_str())
             })
-            .ok_or_else(|| AppError::validation("device was not on the original purchase"))?;
+            .ok_or_else(|| AppError::validation("Device was not on the original purchase."))?;
         let already: bool = sqlx::query_scalar(
             "SELECT EXISTS(
                 SELECT 1 FROM document_lines dl
@@ -1198,7 +1204,7 @@ pub async fn post_purchase_return(
         .fetch_one(&mut *tx)
         .await?;
         if already {
-            return Err(AppError::conflict("device already returned to supplier"));
+            return Err(AppError::conflict("Device already returned to supplier."));
         }
         let (status, current_location_id): (String, Option<String>) =
             sqlx::query_as("SELECT status, location_id FROM devices WHERE id = $1 FOR UPDATE")
@@ -1207,7 +1213,7 @@ pub async fn post_purchase_return(
                 .await?;
         if status != "available" {
             return Err(AppError::conflict(
-                "device must be available to return to supplier",
+                "The device must be in stock to return it to the supplier.",
             ));
         }
         // R1=A: supplier returns respect other orders' device holds.
@@ -1227,7 +1233,7 @@ pub async fn post_purchase_return(
         .await?;
         if current_location_id.as_deref() != Some(location_id.as_str()) {
             return Err(AppError::conflict(
-                "device must be at its original purchase location to return to supplier",
+                "The device must be at the location it was bought into to return it to the supplier.",
             ));
         }
         total += unit_cost;
@@ -1269,7 +1275,7 @@ pub async fn post_purchase_return(
                         .as_deref()
                         == Some(accessory.variant_id.as_str())
             })
-            .ok_or_else(|| AppError::validation("accessory was not on the original purchase"))?;
+            .ok_or_else(|| AppError::validation("Accessory was not on the original purchase."))?;
         let orig_qty: Decimal = orig.try_get("quantity")?;
         let already: Decimal = sqlx::query_scalar(
             "SELECT COALESCE(SUM(dl.quantity), 0)
@@ -1299,7 +1305,7 @@ pub async fn post_purchase_return(
             .unwrap_or(Decimal::ZERO);
         if already + in_request + qty > orig_qty {
             return Err(AppError::conflict(
-                "return exceeds original accessory quantity",
+                "You cannot return more than was on the original document.",
             ));
         }
         accessory_returned_now.insert(accessory.variant_id.clone(), in_request + qty);
@@ -1307,7 +1313,7 @@ pub async fn post_purchase_return(
         let (tracking, _, _) = lock_variant(&mut tx, &accessory.variant_id).await?;
         if tracking != "quantity" {
             return Err(AppError::validation(
-                "accessory return needs quantity tracking",
+                "This item is not an accessory counted by quantity.",
             ));
         }
         validate_historical_return_quantity(orig_identity.as_ref(), qty)?;
@@ -1326,7 +1332,7 @@ pub async fn post_purchase_return(
             };
         if qty > on_hand {
             return Err(AppError::conflict(
-                "insufficient on-hand quantity for purchase return",
+                "Not enough stock to return to the supplier.",
             ));
         }
         // R1=A: supplier returns respect other orders' quantity holds.
@@ -1346,7 +1352,7 @@ pub async fn post_purchase_return(
         .await
         .map_err(|_| {
             AppError::conflict(
-                "insufficient available quantity for purchase return (reserved by sales orders)",
+                "Not enough free stock to return to the supplier. Some is reserved for orders.",
             )
         })?;
         // Takes consume identified lots FEFO including expired stock, so
@@ -1368,11 +1374,11 @@ pub async fn post_purchase_return(
         .await
         .map_err(|_| {
             AppError::conflict(
-                "insufficient unreserved sellable quantity for purchase return (reserved by sales orders)",
+                "Not enough free stock to return to the supplier. Some is reserved for orders.",
             )
         })?;
         let book_value = accessory_issue_value(qty, on_hand, on_hand_value, avg)
-            .map_err(|_| AppError::conflict("insufficient on-hand quantity for purchase return"))?;
+            .map_err(|_| AppError::conflict("Not enough stock to return to the supplier."))?;
         accessory_on_hand_left.insert(
             accessory.variant_id.clone(),
             (on_hand - qty, on_hand_value - book_value, avg),
@@ -1431,11 +1437,11 @@ pub async fn post_purchase_return(
     }
 
     if doc_lines.is_empty() {
-        return Err(AppError::validation("purchase return has no lines"));
+        return Err(AppError::validation("Choose at least one item to return."));
     }
     if settlements_total(&settlements) != total {
         return Err(AppError::validation(
-            "settlements must equal purchase return total",
+            "The refund payments must add up to the return total.",
         ));
     }
     let (pay_lines, on_account) =
@@ -1447,7 +1453,7 @@ pub async fn post_purchase_return(
             entry_for_document(&mut tx, &request.original_purchase_id, "payable", party).await?;
         if on_account > open.max(Decimal::ZERO) {
             return Err(AppError::conflict(
-                "on-account purchase return exceeds open payable; settle or refund the remainder",
+                "The return is more than you still owe the supplier on this purchase. Take the rest as a refund.",
             ));
         }
         Some(entry)
@@ -1704,8 +1710,11 @@ fn net_entitlement_for_row(row: &sqlx::postgres::PgRow) -> Result<Option<Decimal
                 .map(str::to_owned)
         })
         .map(|value| {
-            crate::money::parse_money(&value)
-                .map_err(|_| AppError::validation("stored net entitlement is invalid"))
+            crate::money::parse_money(&value).map_err(|_| {
+                AppError::validation(
+                    "The saved amounts on the original document cannot be read. Contact support.",
+                )
+            })
         })
         .transpose()
 }

@@ -85,7 +85,9 @@ pub struct DailyReconciliationView {
 fn validate_category(write: &ExpenseCategoryWrite) -> Result<&str, AppError> {
     let name = write.name.trim();
     if name.is_empty() || name.len() > 120 {
-        return Err(AppError::validation("name must be 1 to 120 characters"));
+        return Err(AppError::validation(
+            "The name must be 1 to 120 characters long.",
+        ));
     }
     Ok(name)
 }
@@ -101,10 +103,8 @@ async fn validate_expense_account(pool: &PgPool, account_id: &str) -> Result<(),
     .await?;
     match allowed {
         Some(true) => Ok(()),
-        Some(false) => Err(AppError::validation(
-            "category account must be an active manual-posting operating-expense account",
-        )),
-        None => Err(AppError::validation("account not found")),
+        Some(false) => Err(AppError::validation("Choose an active expense category.")),
+        None => Err(AppError::validation("Account not found.")),
     }
 }
 
@@ -170,7 +170,7 @@ pub async fn update_expense_category(
     .execute(pool)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("expense category not found"));
+        return Err(AppError::not_found("Expense category not found."));
     }
     get_category(pool, id).await
 }
@@ -185,7 +185,7 @@ async fn get_category(pool: &PgPool, id: &str) -> Result<ExpenseCategoryView, Ap
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("expense category not found"))?;
+    .ok_or_else(|| AppError::not_found("Expense category not found."))?;
     map_category(row)
 }
 
@@ -203,7 +203,7 @@ fn map_category(row: sqlx::postgres::PgRow) -> Result<ExpenseCategoryView, AppEr
 pub async fn due_queue(pool: &PgPool, entry_kind: &str) -> Result<Vec<DueQueueRow>, AppError> {
     if !matches!(entry_kind, "receivable" | "payable") {
         return Err(AppError::validation(
-            "entry_kind must be receivable or payable",
+            "Choose money owed to you or money you owe.",
         ));
     }
     let rows = sqlx::query(
@@ -280,7 +280,7 @@ pub async fn reconciliation(
     .bind(actor_scope)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("cash session not found"))?;
+    .ok_or_else(|| AppError::not_found("Till not found."))?;
 
     let movements = sqlx::query(
         "SELECT

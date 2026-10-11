@@ -157,14 +157,14 @@ impl HeldCartActor<'_> {
 }
 
 pub fn held_cart_not_found() -> AppError {
-    AppError::not_found("POS held cart not found")
+    AppError::not_found("Held sale not found.")
 }
 
 pub fn held_cart_changed() -> AppError {
     AppError::new(
         axum::http::StatusCode::CONFLICT,
         "pos_held_cart_changed",
-        "POS held cart changed; reload it and retry",
+        "This held sale changed. Reload it and try again.",
     )
 }
 
@@ -172,7 +172,7 @@ pub fn held_cart_closed() -> AppError {
     AppError::new(
         axum::http::StatusCode::CONFLICT,
         "pos_held_cart_closed",
-        "POS held cart was already posted or discarded",
+        "This held sale was already completed or discarded.",
     )
 }
 
@@ -190,7 +190,8 @@ fn bounded_text(
         .any(|c| c.is_control() && !(multiline && matches!(c, '\n' | '\r' | '\t')));
     if value.chars().count() > max_chars || control {
         return Err(AppError::validation(format!(
-            "{field} must be at most {max_chars} characters without control characters"
+            "The {field} must be at most {max_chars} characters.",
+            field = crate::error::field_label(field)
         )));
     }
     Ok(())
@@ -203,7 +204,8 @@ fn optional_id(value: Option<&str>, field: &str, max_chars: usize) -> Result<(),
             || value.chars().any(char::is_control))
     {
         return Err(AppError::validation(format!(
-            "{field} must be a non-empty identifier of at most {max_chars} bytes"
+            "The {field} is not valid. Reload and try again.",
+            field = crate::error::field_label(field)
         )));
     }
     Ok(())
@@ -217,7 +219,8 @@ fn optional_money(value: Option<&str>, field: &str) -> Result<Option<Decimal>, A
                 .filter(|amount| *amount >= Decimal::ZERO)
                 .ok_or_else(|| {
                     AppError::validation(format!(
-                        "{field} must be a non-negative money string with at most 2 decimals"
+                        "The {field} must be an amount of 0 or more with at most 2 decimal places.",
+                        field = crate::error::field_label(field)
                     ))
                 })
         })
@@ -232,7 +235,7 @@ fn optional_quantity(value: Option<&str>) -> Result<Option<Decimal>, AppError> {
                 .filter(|quantity| *quantity >= Decimal::ZERO)
                 .ok_or_else(|| {
                     AppError::validation(
-                        "quantity must be a non-negative decimal string with at most 4 decimals",
+                        "Enter a quantity of 0 or more with at most 4 decimal places.",
                     )
                 })
         })
@@ -252,7 +255,7 @@ fn reject_card_number(value: Option<&str>) -> Result<(), AppError> {
         } else if character != ' ' && character != '-' {
             if (13..=19).contains(&digits) {
                 return Err(AppError::validation(
-                    "Do not enter card numbers in held sale notes, discount reasons or terminal references",
+                    "Do not enter card numbers in held sale notes, discount reasons or terminal references.",
                 ));
             }
             digits = 0;
@@ -270,7 +273,7 @@ fn validate_tender_intent(intent: &[TenderIntent]) -> Result<(), AppError> {
         ) || !methods.insert(tender.method.as_str())
         {
             return Err(AppError::validation(
-                "tender intent methods must be supported and unique",
+                "Each payment method can only be used once.",
             ));
         }
         optional_money(tender.amount.as_deref(), "tender amount")?;
@@ -281,7 +284,7 @@ fn validate_tender_intent(intent: &[TenderIntent]) -> Result<(), AppError> {
         )?;
         if tender.cash_session_id.is_some() && tender.method != "cash" {
             return Err(AppError::validation(
-                "cash_session_id is only valid for cash intent",
+                "A till can only be chosen when paying by cash.",
             ));
         }
         if let Some(reference) = tender.terminal_reference.as_deref()
@@ -290,7 +293,7 @@ fn validate_tender_intent(intent: &[TenderIntent]) -> Result<(), AppError> {
                 || reference.chars().any(char::is_control))
         {
             return Err(AppError::validation(
-                "terminal_reference is card-only and at most 80 bytes without control characters",
+                "The card terminal reference is only for card payments and can be 80 characters at most.",
             ));
         }
         reject_card_number(tender.terminal_reference.as_deref())?;
@@ -302,14 +305,14 @@ fn validate_tender_intent(intent: &[TenderIntent]) -> Result<(), AppError> {
 fn validate_line_discount(line: &PosHeldCartLine) -> Result<(), AppError> {
     if line.discount_amount.is_some() && line.discount_percent.is_some() {
         return Err(AppError::validation(
-            "send a line discount_amount or discount_percent, not both",
+            "Give a line discount as an amount or a percentage, not both.",
         ));
     }
     optional_money(line.discount_amount.as_deref(), "discount_amount")?;
     if optional_money(line.discount_percent.as_deref(), "discount_percent")?
         .is_some_and(|percent| percent > Decimal::ONE_HUNDRED)
     {
-        return Err(AppError::validation("discount_percent must be at most 100"));
+        return Err(AppError::validation("A discount cannot be more than 100%."));
     }
     Ok(())
 }
@@ -328,7 +331,7 @@ fn bounded_amount(amount: Option<Decimal>) -> Result<Decimal, AppError> {
             AppError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "pos_held_cart_amount_too_large",
-                "a held cart line amount or total is too large",
+                "An amount on this held sale is too large.",
             )
         })
 }
@@ -359,12 +362,12 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
     reject_card_number(content.manual_discount_reason.as_deref())?;
     optional_money(content.discount_amount.as_deref(), "discount_amount")?;
     if content.schema_version != 1 {
-        return Err(AppError::validation("schema_version must be 1"));
+        return Err(AppError::validation(
+            "This held sale was saved by a different version of the app. Reload and try again.",
+        ));
     }
     if content.lines.is_empty() || content.lines.len() > MAX_HELD_CART_LINES {
-        return Err(AppError::validation(
-            "a POS held cart requires 1 to 200 lines",
-        ));
+        return Err(AppError::validation("A held sale needs 1 to 200 lines."));
     }
     if let Some(intent) = content.tender_intent.as_deref() {
         validate_tender_intent(intent)?;
@@ -378,7 +381,9 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
             MAX_CLIENT_LINE_ID_CHARS,
         )?;
         if !client_keys.insert(line.client_line_id.as_str()) {
-            return Err(AppError::validation("client_line_id must be unique"));
+            return Err(AppError::validation(
+                "Each line must be different. Reload and try again.",
+            ));
         }
         for (value, field) in [
             (&line.device_id, "device_id"),
@@ -395,7 +400,7 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
             "device" => {
                 if line.service_id.is_some() || line.pack_version_id.is_some() {
                     return Err(AppError::validation(
-                        "device held-cart lines take device_id and variant_id only",
+                        "This device line is not set up correctly. Remove it and add it again.",
                     ));
                 }
                 (line.device_id.is_some(), Some(Decimal::ONE))
@@ -403,7 +408,7 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
             "accessory" => {
                 if line.device_id.is_some() || line.service_id.is_some() {
                     return Err(AppError::validation(
-                        "accessory held-cart lines take variant_id and pack_version_id only",
+                        "This accessory line is not set up correctly. Remove it and add it again.",
                     ));
                 }
                 (line.variant_id.is_some(), quantity)
@@ -413,7 +418,7 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
                     return Err(AppError::new(
                         axum::http::StatusCode::BAD_REQUEST,
                         "pos_held_cart_service_quantity_invalid",
-                        "a held sale service line must have quantity 1 or omit quantity",
+                        "A service line has a quantity of 1.",
                     ));
                 }
                 if line.device_id.is_some()
@@ -421,14 +426,14 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
                     || line.pack_version_id.is_some()
                 {
                     return Err(AppError::validation(
-                        "service held-cart lines take service_id only",
+                        "This service line is not set up correctly. Remove it and add it again.",
                     ));
                 }
                 (line.service_id.is_some(), Some(Decimal::ONE))
             }
             _ => {
                 return Err(AppError::validation(
-                    "line kind must be device, accessory, or service",
+                    "Each line must be a device, an accessory or a service.",
                 ));
             }
         };
@@ -466,7 +471,7 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
         .len()
         + jsonb_separator_bytes(&value);
     if content_bytes > MAX_HELD_CART_CONTENT_BYTES {
-        return Err(AppError::validation("POS held cart content is too large"));
+        return Err(AppError::validation("This held sale is too large to save."));
     }
     Ok(HeldCartDerivedFacts {
         line_count: i32::try_from(content.lines.len()).map_err(|_| AppError::internal())?,
@@ -485,10 +490,10 @@ fn map_write_error(error: sqlx::Error) -> AppError {
     if let sqlx::Error::Database(db) = &error {
         match db.constraint() {
             Some("pos_held_carts_party_fk") => {
-                return AppError::validation("party_id does not exist");
+                return AppError::validation("Customer or supplier not found.");
             }
             Some("pos_held_carts_content_object") => {
-                return AppError::validation("POS held cart content is too large");
+                return AppError::validation("This held sale is too large to save.");
             }
             _ => {}
         }
@@ -689,7 +694,9 @@ pub async fn update_pos_held_cart(
     request: PosHeldCartUpdate,
 ) -> Result<PosHeldCartView, AppError> {
     if request.expected_version < 1 {
-        return Err(AppError::validation("expected_version must be positive"));
+        return Err(AppError::validation(
+            "Something is out of date. Reload and try again.",
+        ));
     }
     let facts = validate_content(&request.content)?;
     let mut tx = pool.begin().await?;
@@ -727,7 +734,9 @@ pub async fn discard_pos_held_cart(
     expected_version: i32,
 ) -> Result<(), AppError> {
     if expected_version < 1 {
-        return Err(AppError::validation("expected_version must be positive"));
+        return Err(AppError::validation(
+            "Something is out of date. Reload and try again.",
+        ));
     }
     let mut tx = pool.begin().await?;
     optional_id(Some(id), "id", MAX_ID_CHARS)?;
@@ -783,11 +792,16 @@ fn parse_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppError> {
     let (time, id) = value
         .rsplit_once('~')
         .filter(|(_, id)| !id.is_empty() && id.len() <= MAX_ID_CHARS)
-        .ok_or_else(|| AppError::validation("invalid POS held cart cursor"))?;
-    optional_id(Some(id), "cursor id", MAX_ID_CHARS)
-        .map_err(|_| AppError::validation("invalid POS held cart cursor"))?;
+        .ok_or_else(|| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?;
+    optional_id(Some(id), "cursor id", MAX_ID_CHARS).map_err(|_| {
+        AppError::validation("The list could not be loaded further. Reload and try again.")
+    })?;
     let time = DateTime::parse_from_rfc3339(time)
-        .map_err(|_| AppError::validation("invalid POS held cart cursor"))?
+        .map_err(|_| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?
         .with_timezone(&Utc);
     Ok((time, id.to_string()))
 }
@@ -803,7 +817,9 @@ pub async fn list_pos_held_cart_page(
     limit: i64,
 ) -> Result<PosHeldCartPage, AppError> {
     if !(1..=100).contains(&limit) {
-        return Err(AppError::validation("limit must be between 1 and 100"));
+        return Err(AppError::validation(
+            "Choose between 1 and 100 rows per page.",
+        ));
     }
     let search = search.map(str::trim).filter(|value| !value.is_empty());
     bounded_text(search, "search", MAX_SEARCH_CHARS, false)?;
@@ -888,7 +904,7 @@ fn held_link_invalid() -> AppError {
     AppError::new(
         axum::http::StatusCode::BAD_REQUEST,
         "pos_held_cart_link_invalid",
-        "held_cart_id and held_cart_version require a non-empty id and positive integer; invoice draft linkage is mutually exclusive",
+        "This held sale could not be identified. Reload and try again.",
     )
 }
 
@@ -968,7 +984,9 @@ where
                 request, state,
             )
             .await
-            .map_err(|_| AppError::validation("invalid JSON transaction request"))?;
+            .map_err(|_| {
+                AppError::validation("This request could not be read. Reload and try again.")
+            })?;
         Self::from_value(value)
     }
 }

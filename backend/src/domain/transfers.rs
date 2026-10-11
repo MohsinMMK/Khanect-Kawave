@@ -120,17 +120,21 @@ pub async fn create_transfer(
 ) -> Result<TransferView, AppError> {
     let note = request.note.unwrap_or_default().trim().to_string();
     if note.chars().count() > 500 {
-        return Err(AppError::validation("note must be 500 characters or fewer"));
+        return Err(AppError::validation(
+            "Note must be 500 characters or fewer.",
+        ));
     }
     if request.lines.is_empty() || request.lines.len() > 200 {
-        return Err(AppError::validation("lines must contain 1 to 200 rows"));
+        return Err(AppError::validation("Add between 1 and 200 lines."));
     }
     let mut tx = pool.begin().await?;
     super::locations::lock_location_state(&mut tx).await?;
     let (source, _) = load_selectable_location(&mut tx, request.source_location_id.trim()).await?;
     let (dest, _) = load_selectable_location(&mut tx, request.dest_location_id.trim()).await?;
     if source == dest {
-        return Err(AppError::validation("source and destination must differ"));
+        return Err(AppError::validation(
+            "The sending and receiving locations must be different.",
+        ));
     }
     if let Some(key) = request
         .idempotency_key
@@ -140,7 +144,7 @@ pub async fn create_transfer(
     {
         if key.len() > 128 {
             return Err(AppError::validation(
-                "idempotency key must be 128 characters or fewer",
+                "Something went wrong with this request. Reload the page and try again.",
             ));
         }
         let existing: Option<(String, String, String, String)> = sqlx::query_as(
@@ -167,8 +171,9 @@ pub async fn create_transfer(
             .await?;
             let mut requested: Vec<(String, Option<String>, Decimal)> = Vec::new();
             for line in &request.lines {
-                let qty = parse_quantity(&line.quantity)
-                    .map_err(|_| AppError::validation("quantity must have at most 4 decimals"))?;
+                let qty = parse_quantity(&line.quantity).map_err(|_| {
+                    AppError::validation("The quantity can have at most 4 decimal places.")
+                })?;
                 requested.push((
                     line.variant_id.trim().to_string(),
                     line.device_id.as_deref().map(|v| v.trim().to_string()),
@@ -188,9 +193,9 @@ pub async fn create_transfer(
     let mut normalized = Vec::with_capacity(request.lines.len());
     for line in &request.lines {
         let qty = parse_quantity(&line.quantity)
-            .map_err(|_| AppError::validation("quantity must have at most 4 decimals"))?;
+            .map_err(|_| AppError::validation("The quantity can have at most 4 decimal places."))?;
         if qty <= Decimal::ZERO {
-            return Err(AppError::validation("transfer quantity must be positive"));
+            return Err(AppError::validation("Enter a quantity above zero."));
         }
         let variant_id = line.variant_id.trim().to_string();
         let device_id = line.device_id.as_deref().map(|v| v.trim().to_string());
@@ -198,38 +203,42 @@ pub async fn create_transfer(
             .bind(&variant_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::validation("variant not found"))?;
+            .ok_or_else(|| AppError::validation("Item not found."))?;
         let tracking: String = row.try_get("tracking_mode")?;
         match (tracking.as_str(), device_id.as_deref()) {
             ("quantity", None) => {}
             ("quantity", Some(_)) => {
                 return Err(AppError::validation(
-                    "quantity variants transfer without a device id",
+                    "Accessories are transferred by quantity, not by device.",
                 ));
             }
             ("serialized", Some(device_id)) => {
                 if qty != Decimal::ONE {
                     return Err(AppError::validation(
-                        "serialized devices transfer one at a time",
+                        "Devices are transferred one at a time.",
                     ));
                 }
                 let device = sqlx::query("SELECT variant_id FROM devices WHERE id = $1")
                     .bind(device_id)
                     .fetch_optional(&mut *tx)
                     .await?
-                    .ok_or_else(|| AppError::validation("device not found"))?;
+                    .ok_or_else(|| AppError::validation("Device not found."))?;
                 if device.try_get::<String, _>("variant_id")? != variant_id {
                     return Err(AppError::validation(
-                        "device does not belong to this variant",
+                        "This device is not part of the selected item.",
                     ));
                 }
             }
             ("serialized", None) => {
                 return Err(AppError::validation(
-                    "serialized variants transfer per device id",
+                    "Choose the specific device to transfer.",
                 ));
             }
-            _ => return Err(AppError::validation("unknown variant tracking mode")),
+            _ => {
+                return Err(AppError::validation(
+                    "This item's tracking setting is not recognised. Check the product.",
+                ));
+            }
         }
         normalized.push((variant_id, device_id, qty));
     }
@@ -238,7 +247,7 @@ pub async fn create_transfer(
     for (variant_id, device_id, _) in &normalized {
         let key = format!("{variant_id}~{}", device_id.as_deref().unwrap_or(""));
         if !seen.insert(key) {
-            return Err(AppError::validation("duplicate transfer line"));
+            return Err(AppError::validation("The same line is listed twice."));
         }
     }
     let id = new_id();
@@ -262,7 +271,11 @@ pub async fn create_transfer(
     .bind(actor_id)
     .execute(&mut *tx)
     .await
-    .map_err(|_| AppError::conflict("transfer idempotency key already used"))?;
+    .map_err(|_| {
+        AppError::conflict(
+            "This transfer was already saved with different details. Start a new one.",
+        )
+    })?;
     for (variant_id, device_id, qty) in &normalized {
         sqlx::query(
             "INSERT INTO inventory_transfer_lines (
@@ -303,9 +316,9 @@ pub async fn cancel_transfer(
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("transfer not found"))?;
+            .ok_or_else(|| AppError::not_found("Transfer not found."))?;
     if status != "draft" {
-        return Err(AppError::conflict("only draft transfers can be cancelled"));
+        return Err(AppError::conflict("Only draft transfers can be cancelled."));
     }
     sqlx::query(
         "UPDATE inventory_transfers SET status = 'cancelled', updated_at = now() WHERE id = $1",
@@ -334,7 +347,7 @@ pub async fn dispatch_transfer(
     require_idempotency_key(&request.idempotency_key)?;
     if request.lines.is_some() {
         return Err(AppError::validation(
-            "dispatch moves the full draft; partial dispatch is not supported",
+            "A transfer is sent in full. Remove the lines you do not want to send.",
         ));
     }
     // Replay is checked before lifecycle validation so retrying a successful
@@ -363,9 +376,9 @@ pub async fn dispatch_transfer(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("transfer not found"))?;
+    .ok_or_else(|| AppError::not_found("Transfer not found."))?;
     if header.try_get::<String, _>("status")? != "draft" {
-        return Err(AppError::conflict("only draft transfers can be dispatched"));
+        return Err(AppError::conflict("Only draft transfers can be sent."));
     }
     // Revalidate both endpoints under the location lock: either may have
     // been deactivated after draft creation, and legs must never create
@@ -395,7 +408,7 @@ pub async fn dispatch_transfer(
                 let (qty, value, avg) =
                     super::stock::accessory_on_hand(&mut tx, &variant_id, &source).await?;
                 if requested > qty {
-                    return Err(AppError::conflict("insufficient source stock to dispatch"));
+                    return Err(AppError::conflict("Not enough stock to send."));
                 }
                 // R1=A: dispatch respects other orders' holds at source.
                 super::reservations::expire_due_reservations(&mut tx, actor_id).await?;
@@ -409,7 +422,7 @@ pub async fn dispatch_transfer(
                 .await
                 .map_err(|_| {
                     AppError::conflict(
-                        "insufficient available source stock to dispatch (reserved by sales orders)",
+                        "Not enough free stock to send. Some is reserved for orders.",
                     )
                 })?;
                 // Quarantined/expired stock cannot be dispatched even after
@@ -429,12 +442,12 @@ pub async fn dispatch_transfer(
                     .await?;
                     if requested > sellable - reserved {
                         return Err(AppError::conflict(
-                            "insufficient dispatchable lot quantity (quarantined, expired, or reserved stock cannot be dispatched)",
+                            "Not enough sellable stock in batches to send. Stock that is expired, on hold or reserved cannot be sent.",
                         ));
                     }
                 }
                 let issued = accessory_issue_value(requested, qty, value, avg)
-                    .map_err(|_| AppError::conflict("insufficient source stock to dispatch"))?;
+                    .map_err(|_| AppError::conflict("Not enough stock to send."))?;
                 let unit = round_money(issued / requested);
                 // Source issue then transit receipt at the exact carried value.
                 super::stock::insert_stock_event_no_doc(
@@ -508,17 +521,19 @@ pub async fn dispatch_transfer(
                 .bind(&device_id)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or_else(|| AppError::validation("device not found"))?;
+                .ok_or_else(|| AppError::validation("Device not found."))?;
                 let status: String = device.try_get("status")?;
                 if status != "available" && status != "return_hold" {
-                    return Err(AppError::conflict("device is not in stock to dispatch"));
+                    return Err(AppError::conflict("This device is not in stock to send."));
                 }
                 if device
                     .try_get::<Option<String>, _>("location_id")?
                     .as_deref()
                     != Some(source.as_str())
                 {
-                    return Err(AppError::conflict("device is not at the source location"));
+                    return Err(AppError::conflict(
+                        "This device is not at the sending location.",
+                    ));
                 }
                 // R1=A: dispatch respects other orders' device holds.
                 super::reservations::check_device_atp(&mut tx, &device_id, None).await?;
@@ -607,22 +622,24 @@ struct LegRequest {
 }
 
 fn normalize_legs(lines: Option<Vec<TransferLegInput>>) -> Result<Vec<LegRequest>, AppError> {
-    let lines = lines.filter(|v| !v.is_empty()).ok_or_else(|| {
-        AppError::validation("at least one line is required for partial movement")
-    })?;
+    let lines = lines
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| AppError::validation("Choose at least one line."))?;
     if lines.len() > 200 {
-        return Err(AppError::validation("lines must contain at most 200 rows"));
+        return Err(AppError::validation(
+            "A transfer can have at most 200 lines.",
+        ));
     }
     let mut out = Vec::with_capacity(lines.len());
     for line in &lines {
         let qty = parse_quantity(&line.quantity)
-            .map_err(|_| AppError::validation("quantity must have at most 4 decimals"))?;
+            .map_err(|_| AppError::validation("The quantity can have at most 4 decimal places."))?;
         if qty <= Decimal::ZERO {
-            return Err(AppError::validation("quantity must be positive"));
+            return Err(AppError::validation("Enter a quantity above zero."));
         }
         if line.device_id.is_some() && qty != Decimal::ONE {
             return Err(AppError::validation(
-                "serialized devices move one at a time",
+                "Devices are transferred one at a time.",
             ));
         }
         out.push(LegRequest {
@@ -644,7 +661,7 @@ fn normalize_legs(lines: Option<Vec<TransferLegInput>>) -> Result<Vec<LegRequest
             leg.device_id.as_deref().unwrap_or("")
         );
         if !seen.insert(key) {
-            return Err(AppError::validation("duplicate transfer line"));
+            return Err(AppError::validation("The same line is listed twice."));
         }
     }
     Ok(out)
@@ -750,17 +767,17 @@ pub async fn receive_transfer(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("transfer not found"))?;
+    .ok_or_else(|| AppError::not_found("Transfer not found."))?;
     // The destination may have been deactivated after dispatch (empty
     // locations stay deactivatable); never receipt stock into it.
     let dest: String = header.try_get("dest_location_id")?;
     load_selectable_location(&mut tx, &dest).await?;
     match header.try_get::<String, _>("status")?.as_str() {
         "dispatched" | "partially_received" => {}
-        "draft" => return Err(AppError::conflict("transfer has not been dispatched")),
+        "draft" => return Err(AppError::conflict("This transfer has not been sent yet.")),
         _ => {
             return Err(AppError::conflict(
-                "received legs are final; use a new reverse-direction transfer",
+                "Received stock cannot be changed. Make a new transfer in the other direction.",
             ));
         }
     }
@@ -775,12 +792,10 @@ pub async fn receive_transfer(
             .find(|(line, device_id)| {
                 line.variant_id == leg.variant_id && *device_id == leg.device_id
             })
-            .ok_or_else(|| AppError::validation("line is not part of this transfer"))?;
+            .ok_or_else(|| AppError::validation("That line is not on this transfer."))?;
         let in_transit = line.dispatched - line.received - line.returned - line.lost;
         if leg.qty > in_transit {
-            return Err(AppError::conflict(
-                "receipt exceeds the undelivered in-transit remainder",
-            ));
+            return Err(AppError::conflict("That is more than is still on its way."));
         }
         match (&leg.device_id, device_id) {
             (None, None) => {
@@ -789,7 +804,7 @@ pub async fn receive_transfer(
                     super::stock::accessory_on_hand(&mut tx, &leg.variant_id, TRANSIT_LOCATION_ID)
                         .await?;
                 if leg.qty > t_qty {
-                    return Err(AppError::conflict("in-transit stock is insufficient"));
+                    return Err(AppError::conflict("Not enough stock is on its way."));
                 }
                 let value = allocate_leg_value(line, leg.qty);
                 let unit = if leg.qty.is_zero() {
@@ -825,7 +840,7 @@ pub async fn receive_transfer(
                     "transfer_receipt",
                 )
                 .await
-                .map_err(|_| AppError::validation("invalid receipt quantity"))?;
+                .map_err(|_| AppError::validation("Enter a valid quantity received."))?;
                 // Transfer-scoped identity: only this transfer's dispatched
                 // lots move, including lots that expired after dispatch
                 // (non-sale movement; expiry quarantine is preserved).
@@ -866,16 +881,20 @@ pub async fn receive_transfer(
                 .bind(device_id)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or_else(|| AppError::validation("device not found"))?;
+                .ok_or_else(|| AppError::validation("Device not found."))?;
                 if device.try_get::<String, _>("status")? != "in_transit" {
-                    return Err(AppError::conflict("device is not in transit"));
+                    return Err(AppError::conflict(
+                        "This device is not on its way between locations.",
+                    ));
                 }
                 if device
                     .try_get::<Option<String>, _>("location_id")?
                     .as_deref()
                     != Some(TRANSIT_LOCATION_ID)
                 {
-                    return Err(AppError::conflict("device is not in transit"));
+                    return Err(AppError::conflict(
+                        "This device is not on its way between locations.",
+                    ));
                 }
                 let cost: Decimal = device.try_get("current_cost")?;
                 super::stock::insert_stock_event_no_doc(
@@ -923,7 +942,11 @@ pub async fn receive_transfer(
                 .execute(&mut *tx)
                 .await?;
             }
-            _ => return Err(AppError::validation("line identity mismatch")),
+            _ => {
+                return Err(AppError::validation(
+                    "That line does not match the transfer. Reload and try again.",
+                ));
+            }
         }
     }
     advance_transfer_status(&mut tx, id).await?;
@@ -981,17 +1004,17 @@ pub async fn return_transfer(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("transfer not found"))?;
+    .ok_or_else(|| AppError::not_found("Transfer not found."))?;
     // Returns land back in the source pool, so the source gets the same
     // eligibility recheck as a receipt destination.
     let source: String = header.try_get("source_location_id")?;
     load_selectable_location(&mut tx, &source).await?;
     match header.try_get::<String, _>("status")?.as_str() {
         "dispatched" | "partially_received" => {}
-        "draft" => return Err(AppError::conflict("transfer has not been dispatched")),
+        "draft" => return Err(AppError::conflict("This transfer has not been sent yet.")),
         _ => {
             return Err(AppError::conflict(
-                "received legs are final; use a new reverse-direction transfer",
+                "Received stock cannot be changed. Make a new transfer in the other direction.",
             ));
         }
     }
@@ -1006,12 +1029,10 @@ pub async fn return_transfer(
             .find(|(line, device_id)| {
                 line.variant_id == leg.variant_id && *device_id == leg.device_id
             })
-            .ok_or_else(|| AppError::validation("line is not part of this transfer"))?;
+            .ok_or_else(|| AppError::validation("That line is not on this transfer."))?;
         let in_transit = line.dispatched - line.received - line.returned - line.lost;
         if leg.qty > in_transit {
-            return Err(AppError::conflict(
-                "return exceeds the undelivered in-transit remainder",
-            ));
+            return Err(AppError::conflict("That is more than is still on its way."));
         }
         match (&leg.device_id, device_id) {
             (None, None) => {
@@ -1019,7 +1040,7 @@ pub async fn return_transfer(
                     super::stock::accessory_on_hand(&mut tx, &leg.variant_id, TRANSIT_LOCATION_ID)
                         .await?;
                 if leg.qty > t_qty {
-                    return Err(AppError::conflict("in-transit stock is insufficient"));
+                    return Err(AppError::conflict("Not enough stock is on its way."));
                 }
                 let value = allocate_leg_value(line, leg.qty);
                 let unit = if leg.qty.is_zero() {
@@ -1054,7 +1075,7 @@ pub async fn return_transfer(
                     "transfer_return",
                 )
                 .await
-                .map_err(|_| AppError::validation("invalid return quantity"))?;
+                .map_err(|_| AppError::validation("Enter a valid quantity returned."))?;
                 super::lots::move_transfer_lots(
                     &mut tx,
                     &leg.variant_id,
@@ -1092,9 +1113,11 @@ pub async fn return_transfer(
                 .bind(device_id)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or_else(|| AppError::validation("device not found"))?;
+                .ok_or_else(|| AppError::validation("Device not found."))?;
                 if device.try_get::<String, _>("status")? != "in_transit" {
-                    return Err(AppError::conflict("device is not in transit"));
+                    return Err(AppError::conflict(
+                        "This device is not on its way between locations.",
+                    ));
                 }
                 let cost: Decimal = device.try_get("current_cost")?;
                 super::stock::insert_stock_event_no_doc(
@@ -1142,7 +1165,11 @@ pub async fn return_transfer(
                 .execute(&mut *tx)
                 .await?;
             }
-            _ => return Err(AppError::validation("line identity mismatch")),
+            _ => {
+                return Err(AppError::validation(
+                    "That line does not match the transfer. Reload and try again.",
+                ));
+            }
         }
     }
     advance_transfer_status(&mut tx, id).await?;
@@ -1199,13 +1226,13 @@ pub async fn loss_transfer(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("transfer not found"))?;
+        .ok_or_else(|| AppError::not_found("Transfer not found."))?;
     match header.try_get::<String, _>("status")?.as_str() {
         "dispatched" | "partially_received" => {}
-        "draft" => return Err(AppError::conflict("transfer has not been dispatched")),
+        "draft" => return Err(AppError::conflict("This transfer has not been sent yet.")),
         _ => {
             return Err(AppError::conflict(
-                "received legs are final; use a new reverse-direction transfer",
+                "Received stock cannot be changed. Make a new transfer in the other direction.",
             ));
         }
     }
@@ -1233,11 +1260,11 @@ pub async fn loss_transfer(
             .find(|(line, device_id)| {
                 line.variant_id == leg.variant_id && *device_id == leg.device_id
             })
-            .ok_or_else(|| AppError::validation("line is not part of this transfer"))?;
+            .ok_or_else(|| AppError::validation("That line is not on this transfer."))?;
         let in_transit = line.dispatched - line.received - line.returned - line.lost;
         if leg.qty > in_transit {
             return Err(AppError::conflict(
-                "loss exceeds the undelivered in-transit remainder",
+                "The loss is more than what is still on its way.",
             ));
         }
         match &leg.device_id {
@@ -1246,7 +1273,7 @@ pub async fn loss_transfer(
                     super::stock::accessory_on_hand(&mut tx, &leg.variant_id, TRANSIT_LOCATION_ID)
                         .await?;
                 if leg.qty > t_qty {
-                    return Err(AppError::conflict("in-transit stock is insufficient"));
+                    return Err(AppError::conflict("Not enough stock is on its way."));
                 }
                 let value = allocate_leg_value(line, leg.qty);
                 loss_total += value;
@@ -1269,9 +1296,11 @@ pub async fn loss_transfer(
                 .bind(device_id)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or_else(|| AppError::validation("device not found"))?;
+                .ok_or_else(|| AppError::validation("Device not found."))?;
                 if device.try_get::<String, _>("status")? != "in_transit" {
-                    return Err(AppError::conflict("device is not in transit"));
+                    return Err(AppError::conflict(
+                        "This device is not on its way between locations.",
+                    ));
                 }
                 let cost: Decimal = device.try_get("current_cost")?;
                 device_total += cost;
@@ -1553,7 +1582,7 @@ async fn record_action(
     .bind(fingerprint)
     .execute(&mut **tx)
     .await
-    .map_err(|_| AppError::conflict("transfer action key already used"))?;
+    .map_err(|_| AppError::conflict("This step was already done."))?;
     Ok(())
 }
 
@@ -1637,7 +1666,7 @@ async fn load_transfer_tx(
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("transfer not found"))?;
+    .ok_or_else(|| AppError::not_found("Transfer not found."))?;
     let rows = sqlx::query(
         "SELECT id, variant_id, device_id, requested_quantity, dispatched_quantity,
                 received_quantity, returned_quantity, lost_quantity,

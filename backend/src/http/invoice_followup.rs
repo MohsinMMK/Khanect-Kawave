@@ -105,7 +105,7 @@ async fn require_sale_invoice(pool: &sqlx::PgPool, id: &str) -> Result<(), AppEr
         .await?;
     match kind.as_deref() {
         Some("sale") => Ok(()),
-        _ => Err(AppError::not_found("invoice not found")),
+        _ => Err(AppError::not_found("Invoice not found.")),
     }
 }
 
@@ -319,7 +319,7 @@ fn pdf_unavailable() -> AppError {
     AppError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "document_delivery_unavailable",
-        "the invoice PDF is unavailable; retry later",
+        "The invoice PDF is not available right now. Try again later.",
     )
 }
 

@@ -336,8 +336,9 @@ pub async fn allocate_document_number(
         .bind(prefix)
         .fetch_optional(&mut **tx)
         .await?;
-        let sequence =
-            sequence.ok_or_else(|| AppError::conflict("document series prefix changed"))?;
+        let sequence = sequence.ok_or_else(|| {
+            AppError::conflict("The invoice number prefix changed. Reload and try again.")
+        })?;
         let number = match &custom_prefix {
             Some(custom) => format!("{custom}-{sequence:08}"),
             None => format!("KW-{prefix}-{sequence:08}"),
@@ -417,7 +418,7 @@ pub async fn capture_issue_identity_with_override(
             .await?;
         if result.rows_affected() != 1 {
             return Err(AppError::conflict(
-                "accepted quotation identity does not match sale",
+                "The accepted quote does not match this sale.",
             ));
         }
         return Ok(());
@@ -468,7 +469,7 @@ pub async fn load_render_document(
     .bind(document_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("document not found"))?;
+    .ok_or_else(|| AppError::not_found("Document not found."))?;
     serde_json::from_value(value).map_err(|error| {
         tracing::error!(%error, document_id, "invalid stored render document");
         AppError::internal()

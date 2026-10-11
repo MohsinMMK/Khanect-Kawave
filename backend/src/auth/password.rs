@@ -42,25 +42,29 @@ pub fn verify_password_or_dummy(password: &str, password_hash: Option<&str>) -> 
 pub fn validate_new_password(password: &str) -> Result<(), AppError> {
     if password.len() < 12 || password.len() > 200 {
         return Err(AppError::validation(
-            "password must be between 12 and 200 characters",
+            "The password must be 12 to 200 characters long.",
         ));
     }
     if password.chars().any(|ch| ch.is_control()) {
-        return Err(AppError::validation("password contains invalid characters"));
+        return Err(AppError::validation(
+            "The password contains characters that are not allowed.",
+        ));
     }
     Ok(())
 }
 
 pub fn validate_username(username: &str) -> Result<(), AppError> {
     if username.len() < 3 || username.len() > 32 {
-        return Err(AppError::validation("username must be 3 to 32 characters"));
+        return Err(AppError::validation(
+            "The username must be 3 to 32 characters long.",
+        ));
     }
     if !username
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     {
         return Err(AppError::validation(
-            "username must be alphanumeric or underscore",
+            "Use only letters, numbers and underscores in the username.",
         ));
     }
     Ok(())

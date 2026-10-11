@@ -46,7 +46,9 @@ pub async fn page(
     staff(&user)?;
     user.require_capability(Capability::SalesDocumentRead)?;
     let pool = user.tenant_pool(&state)?;
-    let Query(query) = query.map_err(|_| AppError::validation("invalid POS held cart query"))?;
+    let Query(query) = query.map_err(|_| {
+        AppError::validation("This request could not be read. Reload and try again.")
+    })?;
     Ok(Json(
         list_pos_held_cart_page(
             &pool,
@@ -68,8 +70,9 @@ pub async fn create(
     staff(&user)?;
     user.require_capability(Capability::SalesDocumentWrite)?;
     let pool = user.tenant_pool(&state)?;
-    let Json(request) =
-        request.map_err(|_| AppError::validation("invalid POS held cart request"))?;
+    let Json(request) = request.map_err(|_| {
+        AppError::validation("This request could not be read. Reload and try again.")
+    })?;
     let view = create_pos_held_cart(&pool, actor(&user), request).await?;
     Ok((StatusCode::CREATED, Json(view)))
 }
@@ -94,8 +97,9 @@ pub async fn update(
     staff(&user)?;
     user.require_capability(Capability::SalesDocumentWrite)?;
     let pool = user.tenant_pool(&state)?;
-    let Json(request) =
-        request.map_err(|_| AppError::validation("invalid POS held cart request"))?;
+    let Json(request) = request.map_err(|_| {
+        AppError::validation("This request could not be read. Reload and try again.")
+    })?;
     Ok(Json(
         update_pos_held_cart(&pool, actor(&user), &id, request).await?,
     ))
@@ -110,7 +114,9 @@ pub async fn discard(
     staff(&user)?;
     user.require_capability(Capability::SalesDocumentWrite)?;
     let pool = user.tenant_pool(&state)?;
-    let Query(query) = query.map_err(|_| AppError::validation("invalid POS held cart query"))?;
+    let Query(query) = query.map_err(|_| {
+        AppError::validation("This request could not be read. Reload and try again.")
+    })?;
     discard_pos_held_cart(&pool, actor(&user), &id, query.expected_version).await?;
     Ok(StatusCode::NO_CONTENT)
 }

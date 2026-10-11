@@ -65,7 +65,7 @@ pub fn link_unavailable() -> AppError {
     AppError::new(
         axum::http::StatusCode::NOT_FOUND,
         "quote_link_unavailable",
-        "quotation link is unavailable",
+        "This quote link is not available.",
     )
 }
 
@@ -73,7 +73,7 @@ fn revision_conflict() -> AppError {
     AppError::new(
         axum::http::StatusCode::CONFLICT,
         "quote_revision_conflict",
-        "quotation changed; request its current revision",
+        "This quote changed. Reload and try again.",
     )
 }
 
@@ -154,7 +154,7 @@ pub fn normalize_recipient(email: &str) -> Result<String, AppError> {
     let email = email.trim();
     let (local, domain) = email
         .split_once('@')
-        .ok_or_else(|| AppError::validation("recipient email must be a valid address"))?;
+        .ok_or_else(|| AppError::validation("Enter a valid email address for the recipient."))?;
     if email.len() > 254
         || local.is_empty()
         || local.len() > 64
@@ -169,7 +169,7 @@ pub fn normalize_recipient(email: &str) -> Result<String, AppError> {
         || domain.contains('@')
     {
         return Err(AppError::validation(
-            "recipient email must be a valid address",
+            "Enter a valid email address for the recipient.",
         ));
     }
     Ok(email.to_ascii_lowercase())
@@ -197,7 +197,9 @@ impl CustomerQuoteApprove {
             || self.snapshot_hash.len() != 64
             || !self.snapshot_hash.bytes().all(|c| c.is_ascii_hexdigit())
         {
-            return Err(AppError::validation("invalid quotation revision"));
+            return Err(AppError::validation(
+                "This quote version is not valid. Reload the quote.",
+            ));
         }
         if self.revision_id != binding.revision_id || self.snapshot_hash != binding.snapshot_hash {
             return Err(revision_conflict());
@@ -207,9 +209,7 @@ impl CustomerQuoteApprove {
         }
         validate_signer_name(&self.signer_name)?;
         if !self.consent || self.consent_version != APPROVAL_CONSENT_VERSION {
-            return Err(AppError::validation(
-                "confirm the displayed quotation terms",
-            ));
+            return Err(AppError::validation("Confirm the quote terms shown."));
         }
         Ok(())
     }
@@ -260,7 +260,7 @@ impl CustomerQuoteDecline {
                 .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
         {
             return Err(AppError::validation(
-                "decline reason must be at most 1000 characters",
+                "The reason must be at most 1000 characters.",
             ));
         }
         Ok(Some(reason.to_string()))
@@ -274,7 +274,9 @@ impl CustomerQuoteDecline {
             || self.snapshot_hash.len() != 64
             || !self.snapshot_hash.bytes().all(|c| c.is_ascii_hexdigit())
         {
-            return Err(AppError::validation("invalid quotation revision"));
+            return Err(AppError::validation(
+                "This quote version is not valid. Reload the quote.",
+            ));
         }
         if self.revision_id != binding.revision_id || self.snapshot_hash != binding.snapshot_hash {
             return Err(revision_conflict());
@@ -321,7 +323,7 @@ pub fn validate_signer_name(name: &str) -> Result<(), AppError> {
     let name = name.trim();
     if name.is_empty() || name.len() > 200 || name.chars().any(char::is_control) {
         return Err(AppError::validation(
-            "signer name is required and must be at most 200 bytes",
+            "Enter your name (up to 200 characters).",
         ));
     }
     Ok(())
@@ -359,7 +361,9 @@ impl QuoteApprovalEvidence {
         request.validate(binding)?;
         if user_agent.is_some_and(|value| value.len() > 500 || value.chars().any(char::is_control))
         {
-            return Err(AppError::validation("user agent is invalid"));
+            return Err(AppError::validation(
+                "Your browser could not be identified. Try again.",
+            ));
         }
         Ok(Self {
             actor: QuoteApprovalActor::CustomerRecipient {
@@ -459,30 +463,43 @@ impl QuotePublicSnapshot {
                 .as_ref()
                 .is_some_and(|value| value.len() > 200)
         {
-            return Err(AppError::validation("invalid quotation snapshot"));
+            return Err(AppError::validation(
+                "This quote's saved details are not valid. Contact support.",
+            ));
         }
         if let Some(presentation) = &self.issuer_presentation
             && (presentation.validate().is_err() || presentation.receipt_shows_reference_notes)
         {
-            return Err(AppError::validation("invalid quotation presentation"));
+            return Err(AppError::validation(
+                "This quote's layout details are not valid. Contact support.",
+            ));
         }
         let mut gross = Decimal::ZERO;
         let mut discount = Decimal::ZERO;
         let mut net = Decimal::ZERO;
         for (index, line) in self.lines.iter().enumerate() {
-            let quantity = crate::money::parse_quantity(&line.quantity)
-                .map_err(|_| AppError::validation("invalid quotation quantity"))?;
+            let quantity = crate::money::parse_quantity(&line.quantity).map_err(|_| {
+                AppError::validation(
+                    "This quote has a quantity that is not valid. Contact support.",
+                )
+            })?;
             if line.line_no != (index + 1) as i32
                 || line.description.trim().is_empty()
                 || quantity <= Decimal::ZERO
                 || crate::money::quantity_string(quantity) != line.quantity
                 || canonical_money(&line.unit_price)? <= Decimal::ZERO
             {
-                return Err(AppError::validation("invalid quotation line"));
+                return Err(AppError::validation(
+                    "This quote has a line that is not valid. Contact support.",
+                ));
             }
             let canonical = &line.render_line;
-            let canonical_quantity = crate::money::parse_quantity(&canonical.quantity)
-                .map_err(|_| AppError::validation("invalid canonical quotation quantity"))?;
+            let canonical_quantity =
+                crate::money::parse_quantity(&canonical.quantity).map_err(|_| {
+                    AppError::validation(
+                        "This quote has a quantity that is not valid. Contact support.",
+                    )
+                })?;
             if canonical.line_no != line.line_no
                 || !matches!(
                     canonical.line_kind.as_str(),
@@ -515,7 +532,7 @@ impl QuotePublicSnapshot {
                     != line.unit_symbol.as_ref()
             {
                 return Err(AppError::validation(
-                    "quotation display and canonical facts differ",
+                    "This quote's details do not match. Contact support.",
                 ));
             }
             let line_gross = canonical_money(&line.gross)?;
@@ -526,7 +543,7 @@ impl QuotePublicSnapshot {
                 || line_gross.checked_sub(line_discount) != Some(line_net)
             {
                 return Err(AppError::validation(
-                    "quotation line amounts do not reconcile",
+                    "The line amounts on this quote do not add up. Contact support.",
                 ));
             }
             gross = gross
@@ -542,7 +559,9 @@ impl QuotePublicSnapshot {
             || canonical_money(&self.net)? != net
             || gross.checked_sub(discount) != Some(net)
         {
-            return Err(AppError::validation("quotation totals do not reconcile"));
+            return Err(AppError::validation(
+                "The quote totals do not add up. Contact support.",
+            ));
         }
         Ok(())
     }
@@ -670,11 +689,12 @@ pub(super) fn quote_render_line_identity(
 }
 
 fn canonical_money(value: &str) -> Result<Decimal, AppError> {
-    let amount = crate::money::parse_money(value)
-        .map_err(|_| AppError::validation("invalid quotation amount"))?;
+    let amount = crate::money::parse_money(value).map_err(|_| {
+        AppError::validation("This quote has an amount that is not valid. Contact support.")
+    })?;
     if amount < Decimal::ZERO || crate::money::money_string(amount) != value {
         return Err(AppError::validation(
-            "quotation amounts must be canonical decimal strings",
+            "This quote has an amount that is not valid. Contact support.",
         ));
     }
     Ok(amount)
@@ -941,9 +961,7 @@ async fn capture_quote_presentation_tx(
                 .chars()
                 .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
     }) {
-        return Err(AppError::validation(
-            "quotation terms must be at most 4000 bytes",
-        ));
+        return Err(AppError::validation("The quote terms are too long."));
     }
     let customer_reference = request
         .customer_reference
@@ -955,9 +973,7 @@ async fn capture_quote_presentation_tx(
         .as_ref()
         .is_some_and(|value| value.len() > 200 || value.chars().any(char::is_control))
     {
-        return Err(AppError::validation(
-            "customer reference must be at most 200 bytes",
-        ));
+        return Err(AppError::validation("The customer reference is too long."));
     }
     // Payment details, footer, return policy and logo reference as configured
     // at this freeze; the receipt flag is a sales-only option.
@@ -1031,7 +1047,7 @@ pub async fn issue_quote_revision(
         return Ok(result);
     }
     let work=sqlx::query("SELECT kind,status,version,work_number,party_id,quote_revision_id FROM sales_work_items WHERE id=$1 FOR UPDATE")
-        .bind(quote_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("quotation not found"))?;
+        .bind(quote_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("Quote not found."))?;
     let version: i32 = work.try_get("version")?;
     if version != request.expected_version
         || work.try_get::<String, _>("kind")? != "quotation"
@@ -1044,7 +1060,7 @@ pub async fn issue_quote_revision(
             .is_some()
     {
         return Err(AppError::conflict(
-            "only an unaccepted quotation without a pending revision can be issued",
+            "Only a quote that is not accepted and has no change waiting can be sent.",
         ));
     }
     let (lines, totals) = crate::domain::sales_work::freeze_quote_lines_tx(
@@ -1085,9 +1101,7 @@ pub async fn issue_quote_revision(
         .fetch_one(&mut *tx)
         .await?;
     if request.expires_at <= issued_at {
-        return Err(AppError::validation(
-            "quotation expiry must be in the future",
-        ));
+        return Err(AppError::validation("The quote must expire in the future."));
     }
     // Present the stored timestamp: PostgreSQL retains microseconds, while
     // caller timestamps may contain nanoseconds. Reloaded artifacts must match
@@ -1096,9 +1110,7 @@ pub async fn issue_quote_revision(
         .bind(&revision_id).bind(quote_id).bind(scope.business_id).bind(revision_number).bind(version+1).bind(&snapshot_hash)
         .bind(serde_json::to_value(&snapshot).map_err(|_|AppError::internal())?).bind(request.expires_at).bind(actor_id).bind(issued_at).fetch_one(&mut *tx).await?;
     if expires_at <= issued_at {
-        return Err(AppError::validation(
-            "quotation expiry must be in the future",
-        ));
+        return Err(AppError::validation("The quote must expire in the future."));
     }
     sqlx::query("UPDATE sales_work_items SET quote_revision_id=$2 WHERE id=$1")
         .bind(quote_id)
@@ -1159,9 +1171,9 @@ pub async fn prepare_quote_grant_tx(
         .bind(quote_id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| AppError::not_found("quotation not found"))?;
+        .ok_or_else(|| AppError::not_found("Quote not found."))?;
     let row=sqlx::query("SELECT swi.kind,swi.status,swi.version,swi.quote_revision_id,qr.snapshot_hash,qr.expires_at,qr.state,clock_timestamp() AS observed_at FROM sales_work_items swi JOIN quote_revisions qr ON qr.id=swi.quote_revision_id WHERE swi.id=$1 AND qr.business_id=$2 FOR UPDATE OF swi,qr")
-        .bind(quote_id).bind(scope.business_id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("quotation revision not found"))?;
+        .bind(quote_id).bind(scope.business_id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("This quote version was not found. Reload the quote."))?;
     let expires_at: DateTime<Utc> = row.try_get("expires_at")?;
     let observed_at: DateTime<Utc> = row.try_get("observed_at")?;
     if row.try_get::<i32, _>("version")? != request.expected_version
@@ -1176,7 +1188,7 @@ pub async fn prepare_quote_grant_tx(
     }
     if request.expires_at <= observed_at || request.expires_at > expires_at {
         return Err(AppError::validation(
-            "link expiry must be in the future and within quotation expiry",
+            "The link must expire in the future and no later than the quote.",
         ));
     }
     let secret = NewQuoteGrant::generate()?;
@@ -1306,7 +1318,7 @@ pub async fn customer_quote_logo(
         .snapshot
         .issuer_presentation
         .and_then(|presentation| presentation.logo)
-        .ok_or_else(|| AppError::not_found("quotation has no logo"))?;
+        .ok_or_else(|| AppError::not_found("This quote has no logo."))?;
     let bytes = crate::domain::document_settings::logo_asset(
         scope.pool,
         &logo.asset_id,
@@ -1497,7 +1509,9 @@ pub async fn decline_customer_quote(
         &json!({"business_id":scope.business_id,"quote_id":quote_id,"operation":"customer_decline","grant_id":grant_id,"payload":request.payload_hash()?}),
     );
     if user_agent.is_some_and(|value| value.len() > 500 || value.chars().any(char::is_control)) {
-        return Err(AppError::validation("user agent is invalid"));
+        return Err(AppError::validation(
+            "Your browser could not be identified. Try again.",
+        ));
     }
     let mut tx = scope.pool.begin().await?;
     lock_request_tx(
@@ -1699,7 +1713,7 @@ pub async fn revise_quote(
     let reason = request.reason.trim();
     if reason.is_empty() || reason.len() > 1000 || reason.chars().any(char::is_control) {
         return Err(AppError::validation(
-            "revision reason is required and must be at most 1000 bytes",
+            "Enter a reason of up to 1000 characters.",
         ));
     }
     let request_hash = hash_payload(
@@ -1733,9 +1747,9 @@ pub async fn revise_quote(
         .bind(quote_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("quotation not found"))?;
+        .ok_or_else(|| AppError::not_found("Quote not found."))?;
     let row=sqlx::query("SELECT swi.kind,swi.status,swi.version,swi.quote_revision_id,qr.snapshot_hash,qr.state FROM sales_work_items swi JOIN quote_revisions qr ON qr.id=swi.quote_revision_id WHERE swi.id=$1 AND qr.business_id=$2 FOR UPDATE OF swi,qr")
-        .bind(quote_id).bind(scope.business_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("quotation revision not found"))?;
+        .bind(quote_id).bind(scope.business_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("This quote version was not found. Reload the quote."))?;
     let from_state: String = row.try_get("state")?;
     if row.try_get::<i32, _>("version")? != request.expected_version
         || row.try_get::<String, _>("kind")? != "quotation"
@@ -1816,7 +1830,7 @@ pub async fn approve_staff_quote(
     let reason = request.reason.trim();
     if reason.is_empty() || reason.len() > 1000 || reason.chars().any(char::is_control) {
         return Err(AppError::validation(
-            "approval reason is required and must be at most 1000 bytes",
+            "Enter a reason of up to 1000 characters.",
         ));
     }
     let request_hash = hash_payload(
@@ -1852,9 +1866,9 @@ pub async fn approve_staff_quote(
     .bind(quote_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("quotation not found"))?;
+    .ok_or_else(|| AppError::not_found("Quote not found."))?;
     let revision=sqlx::query("SELECT snapshot_hash,state,expires_at,clock_timestamp() AS observed_at FROM quote_revisions WHERE id=$1 AND work_item_id=$2 AND business_id=$3 FOR UPDATE")
-        .bind(&request.revision_id).bind(quote_id).bind(scope.business_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("quotation revision not found"))?;
+        .bind(&request.revision_id).bind(quote_id).bind(scope.business_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("This quote version was not found. Reload the quote."))?;
     if work
         .try_get::<Option<String>, _>("quote_revision_id")?
         .as_deref()
@@ -1925,7 +1939,7 @@ pub async fn revoke_quote_grant(
     let reason = request.reason.trim();
     if reason.is_empty() || reason.len() > 1000 || reason.chars().any(char::is_control) {
         return Err(AppError::validation(
-            "revocation reason is required and must be at most 1000 bytes",
+            "Enter a reason of up to 1000 characters.",
         ));
     }
     let request_hash = hash_payload(
@@ -1961,9 +1975,9 @@ pub async fn revoke_quote_grant(
     .bind(quote_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("quotation not found"))?;
+    .ok_or_else(|| AppError::not_found("Quote not found."))?;
     let grant=sqlx::query("SELECT revision_id,snapshot_hash,revoked_at FROM quote_resource_grants WHERE id=$1 AND business_id=$2 AND work_item_id=$3 FOR UPDATE")
-        .bind(grant_id).bind(scope.business_id).bind(quote_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("quotation grant not found"))?;
+        .bind(grant_id).bind(scope.business_id).bind(quote_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("Quote link not found."))?;
     if work.try_get::<i32, _>("version")? != request.expected_version
         || work
             .try_get::<Option<String>, _>("quote_revision_id")?
@@ -2082,9 +2096,9 @@ pub async fn get_current_quote_revision_tx(
         .bind(quote_id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| AppError::not_found("quotation not found"))?;
+        .ok_or_else(|| AppError::not_found("Quote not found."))?;
     let row=sqlx::query("SELECT qr.*,swi.version,dr.declined_at AS decline_declined_at,dr.reason AS decline_reason,dr.recipient_email AS decline_recipient_email FROM quote_revisions qr JOIN sales_work_items swi ON swi.quote_revision_id=qr.id LEFT JOIN quote_decline_receipts dr ON dr.revision_id=qr.id WHERE swi.id=$1 AND qr.business_id=$2")
-        .bind(quote_id).bind(scope.business_id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("quotation revision not found"))?;
+        .bind(quote_id).bind(scope.business_id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("This quote version was not found. Reload the quote."))?;
     quote_revision_view(scope.business_id, quote_id, &row)
 }
 
@@ -2099,7 +2113,7 @@ pub async fn get_quote_revision_tx(
     let row = sqlx::query("SELECT qr.*,swi.version,dr.declined_at AS decline_declined_at,dr.reason AS decline_reason,dr.recipient_email AS decline_recipient_email FROM quote_revisions qr JOIN sales_work_items swi ON swi.id=qr.work_item_id LEFT JOIN quote_decline_receipts dr ON dr.revision_id=qr.id WHERE qr.business_id=$1 AND qr.work_item_id=$2 AND qr.id=$3")
         .bind(scope.business_id).bind(quote_id).bind(revision_id)
         .fetch_optional(&mut **tx).await?
-        .ok_or_else(|| AppError::not_found("quotation revision not found"))?;
+        .ok_or_else(|| AppError::not_found("This quote version was not found. Reload the quote."))?;
     quote_revision_view(scope.business_id, quote_id, &row)
 }
 
@@ -2175,7 +2189,7 @@ pub async fn load_accepted_quote_commercial_facts_tx(
     .bind(quote_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("sales order not found"))?;
+    .ok_or_else(|| AppError::not_found("Sales order not found."))?;
     let Some(revision_id): Option<String> = work.try_get("quote_revision_id")? else {
         return Ok(None);
     };

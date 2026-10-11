@@ -147,7 +147,7 @@ pub struct DevicePageQuery {
 fn device_variant_filter(value: Option<&str>) -> Result<Option<&str>, AppError> {
     match value {
         Some(id) if id.is_empty() || id.len() > 128 || id.chars().any(char::is_control) => {
-            Err(AppError::validation("invalid variant_id"))
+            Err(AppError::validation("Choose a valid item."))
         }
         other => Ok(other),
     }
@@ -577,14 +577,18 @@ pub async fn devices_page(
     staff(&user)?;
     let limit = query.limit.unwrap_or(50);
     if !(1..=100).contains(&limit) {
-        return Err(AppError::validation("limit must be between 1 and 100"));
+        return Err(AppError::validation(
+            "Choose between 1 and 100 rows per page.",
+        ));
     }
     if query
         .cursor
         .as_ref()
         .is_some_and(|cursor| cursor.is_empty() || cursor.len() > 128)
     {
-        return Err(AppError::validation("invalid device cursor"));
+        return Err(AppError::validation(
+            "The list could not be loaded further. Reload and try again.",
+        ));
     }
     let mut page = list_device_page_filtered(
         &__tenant_pool,
@@ -962,7 +966,7 @@ pub async fn stock_movements(
             .into_response());
     }
     if format.is_some() {
-        return Err(AppError::validation("format must be csv when provided"));
+        return Err(AppError::validation("Only CSV exports are available."));
     }
     Ok(Json(page).into_response())
 }
@@ -1009,16 +1013,18 @@ pub async fn operational_report_get(
     let include_books = user.role != Role::Cashier;
     let format = query.format.as_deref();
     if format.is_some() && format != Some("csv") {
-        return Err(AppError::validation("format must be csv when provided"));
+        return Err(AppError::validation("Only CSV exports are available."));
     }
     if format == Some("csv") && query.cursor.is_some() {
         return Err(AppError::validation(
-            "cursor is not accepted for full CSV export",
+            "A full export cannot be paged. Reload and try again.",
         ));
     }
     let requested_limit = query.limit.unwrap_or(50);
     if format.is_none() && !(1..=100).contains(&requested_limit) {
-        return Err(AppError::validation("limit must be between 1 and 100"));
+        return Err(AppError::validation(
+            "Choose between 1 and 100 rows per page.",
+        ));
     }
     let report = operational_report(
         pool,
@@ -1043,7 +1049,7 @@ pub async fn operational_report_get(
     if format == Some("csv") {
         if report.next_cursor.is_some() || report.rows.len() > 5000 {
             return Err(AppError::conflict(
-                "filtered export exceeds 5000 rows; narrow the filters",
+                "This export has more than 5000 rows. Narrow the filters and try again.",
             ));
         }
         return Ok((
@@ -1094,9 +1100,7 @@ pub async fn open_documents(
         kind,
         "receivable" | "payable" | "customer_deposit" | "supplier_advance"
     ) {
-        return Err(AppError::validation(
-            "entry_kind must be receivable, payable, customer_deposit, or supplier_advance",
-        ));
+        return Err(AppError::validation("Choose what kind of amount this is."));
     }
     if user.role == Role::Cashier && !matches!(kind, "receivable" | "customer_deposit") {
         return Err(AppError::forbidden());

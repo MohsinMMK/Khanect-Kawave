@@ -149,19 +149,19 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
     let (doc_type, prefix) = match request.source.as_str() {
         "supplier" => {
             if !is_supplier {
-                return Err(AppError::validation("party must be a supplier"));
+                return Err(AppError::validation("Choose a supplier."));
             }
             ("supplier_purchase", "PO")
         }
         "individual" => {
             if !is_supplier && !is_customer {
-                return Err(AppError::validation("party must be a supplier or customer"));
+                return Err(AppError::validation("Choose a customer or supplier."));
             }
             ("customer_purchase", "BP")
         }
         _ => {
             return Err(AppError::validation(
-                "source must be supplier or individual",
+                "Choose whether this is from a supplier or a customer.",
             ));
         }
     };
@@ -172,7 +172,7 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
     let accessories = request.accessories.clone().unwrap_or_default();
     if devices.is_empty() && accessories.is_empty() {
         return Err(AppError::validation(
-            "purchase needs devices or accessories",
+            "Add at least one device or accessory.",
         ));
     }
     reject_duplicate_values(
@@ -193,9 +193,7 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
         let (tracking, required_kind, _) = lock_variant(tx, &device.variant_id).await?;
         super::transaction_date::reject_historical_lot(tx, &device.variant_id).await?;
         if tracking != "serialized" {
-            return Err(AppError::validation(
-                "serialized variant required for device intake",
-            ));
+            return Err(AppError::validation("Choose a device."));
         }
         let condition = parse_condition(&device.condition)?.to_string();
         let cost = device_specific_cost(money_positive(&device.unit_cost, "unit_cost")?);
@@ -224,14 +222,12 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
             return Err(AppError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "transaction_date_unsupported",
-                "historical lot intake fields are unsupported",
+                "Batch details cannot be entered for back-dated stock.",
             ));
         }
 
         if tracking != "quantity" {
-            return Err(AppError::validation(
-                "quantity variant required for accessory intake",
-            ));
+            return Err(AppError::validation("Choose an accessory."));
         }
         let resolved = if let Some(override_value) = value_overrides
             .iter()
@@ -311,20 +307,16 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
 
     if settlements_total(&settlements) != total {
         return Err(AppError::validation(
-            "settlements must equal purchase total",
+            "The payments must add up to the purchase total.",
         ));
     }
     let (pay_lines, on_account) =
         settlement_gl_lines(tx, &settlements, Some(&request.party_id), false, "ap").await?;
     if on_account > Decimal::ZERO && !is_supplier && request.source != "individual" {
-        return Err(AppError::validation(
-            "on-account purchase requires a supplier party",
-        ));
+        return Err(AppError::validation("Choose a supplier to buy on account."));
     }
     if on_account > Decimal::ZERO && request.source == "individual" && !is_supplier {
-        return Err(AppError::validation(
-            "on-account buyback requires party is_supplier",
-        ));
+        return Err(AppError::validation("Choose a supplier to buy on account."));
     }
     gl.extend(pay_lines);
 

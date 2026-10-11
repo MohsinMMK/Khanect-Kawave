@@ -92,7 +92,7 @@ impl BusinessContext {
             return Err(AppError::new(
                 axum::http::StatusCode::CONFLICT,
                 "business_context_changed",
-                "business context changed; reload and retry",
+                "Your shop changed. Reload the page and try again.",
             ));
         }
         Ok(())

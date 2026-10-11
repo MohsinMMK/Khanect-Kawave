@@ -17,10 +17,16 @@ pub fn parse_limit(value: Option<&str>, field: &str) -> Result<Option<Decimal>, 
     value
         .map(|value| {
             let value = parse_money(value).map_err(|_| {
-                AppError::validation(format!("{field} must have at most 2 decimals"))
+                AppError::validation(format!(
+                    "The {field} can have at most 2 decimal places.",
+                    field = crate::error::field_label(field)
+                ))
             })?;
             if value < Decimal::ZERO {
-                return Err(AppError::validation(format!("{field} cannot be negative")));
+                return Err(AppError::validation(format!(
+                    "The {field} cannot be below zero.",
+                    field = crate::error::field_label(field)
+                )));
             }
             Ok(value)
         })
@@ -39,7 +45,7 @@ fn override_reason(value: Option<&str>) -> Result<Option<String>, AppError> {
     let value = value.trim();
     if value.is_empty() || value.chars().count() > 500 {
         return Err(AppError::validation(
-            "credit_override_reason must be 1 to 500 characters",
+            "The reason must be 1 to 500 characters.",
         ));
     }
     Ok(Some(value.to_owned()))
@@ -73,10 +79,10 @@ pub async fn decide(
     .bind(party_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("party not found"))?;
+    .ok_or_else(|| AppError::not_found("Customer or supplier not found."))?;
     if !row.try_get::<bool, _>("is_customer")? {
         return Err(AppError::validation(
-            "on-account sale requires a customer party",
+            "Choose a customer to put this sale on account.",
         ));
     }
     let limit: Option<Decimal> = row.try_get("credit_limit")?;
@@ -92,18 +98,20 @@ pub async fn decide(
     let breached = limit.is_some_and(|limit| exposure + proposed > limit);
     if !breached && reason.is_some() {
         return Err(AppError::validation(
-            "credit override is only allowed for a limit breach",
+            "A reason is only needed when the sale is over the credit limit.",
         ));
     }
     if breached {
         if !can_override {
             return Err(AppError::conflict(format!(
-                "credit limit exceeded; available credit is {}",
+                "This is over the customer's credit limit. Available credit is {}.",
                 money_string((limit.unwrap_or_default() - exposure).max(Decimal::ZERO))
             )));
         }
         if reason.is_none() {
-            return Err(AppError::validation("credit override reason is required"));
+            return Err(AppError::validation(
+                "Give a reason for going over the credit limit.",
+            ));
         }
     }
     Ok(CreditDecision {

@@ -982,7 +982,8 @@ describe("PurchaseOrdersWorkspace", () => {
             {
               error: {
                 code: "validation_failed",
-                message: "active supplier not found",
+                message:
+                  "That supplier is not active. Choose an active supplier.",
               },
             },
             400
@@ -1024,7 +1025,8 @@ describe("PurchaseOrdersWorkspace", () => {
             {
               error: {
                 code: "conflict",
-                message: "purchase order changed; refresh and retry",
+                message:
+                  "This purchase order changed. Reload it and try again.",
               },
             },
             409

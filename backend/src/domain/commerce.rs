@@ -74,9 +74,7 @@ pub struct ParsedSettlement {
 pub fn parse_condition(value: &str) -> Result<&str, AppError> {
     match value {
         "new" | "used" | "refurbished" => Ok(value),
-        _ => Err(AppError::validation(
-            "condition must be new, used, or refurbished",
-        )),
+        _ => Err(AppError::validation("Choose new, used or refurbished.")),
     }
 }
 
@@ -85,14 +83,16 @@ pub fn parse_identifiers(
     identifiers: &[IdentifierInput],
 ) -> Result<Vec<IdentifierInput>, AppError> {
     if identifiers.is_empty() {
-        return Err(AppError::validation("device identifiers are required"));
+        return Err(AppError::validation(
+            "Enter an IMEI or serial number for each device.",
+        ));
     }
     let mut parsed = Vec::new();
     let mut has_required = false;
     for item in identifiers {
         let value = item.value.trim();
         if value.is_empty() || value.len() > 64 {
-            return Err(AppError::validation("identifier value is required"));
+            return Err(AppError::validation("Enter the IMEI or serial number."));
         }
         match item.identifier_type.as_str() {
             "imei" => {
@@ -100,9 +100,7 @@ pub fn parse_identifiers(
                     || value.len() < 8
                     || value.len() > 16
                 {
-                    return Err(AppError::validation(
-                        "IMEI must be 8 to 16 digits; uniqueness is not authenticity",
-                    ));
+                    return Err(AppError::validation("An IMEI must be 8 to 16 digits."));
                 }
                 if item
                     .manufacturer_scope
@@ -110,7 +108,7 @@ pub fn parse_identifiers(
                     .is_some_and(|s| !s.is_empty())
                 {
                     return Err(AppError::validation(
-                        "IMEI must not have manufacturer_scope",
+                        "An IMEI does not need a manufacturer. Remove it.",
                     ));
                 }
                 if required_kind == "imei" {
@@ -128,7 +126,11 @@ pub fn parse_identifiers(
                     .as_deref()
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
-                    .ok_or_else(|| AppError::validation("serial requires manufacturer_scope"))?;
+                    .ok_or_else(|| {
+                        AppError::validation(
+                            "A serial number needs the make or brand it belongs to.",
+                        )
+                    })?;
                 if required_kind == "serial" {
                     has_required = true;
                 }
@@ -139,36 +141,37 @@ pub fn parse_identifiers(
                 });
             }
             _ => {
-                return Err(AppError::validation(
-                    "identifier_type must be imei or serial",
-                ));
+                return Err(AppError::validation("Choose IMEI or serial number."));
             }
         }
     }
     if !has_required {
-        return Err(AppError::validation(format!(
-            "device requires a {required_kind} identifier"
-        )));
+        let needed = if required_kind == "imei" {
+            "an IMEI"
+        } else {
+            "a serial number"
+        };
+        return Err(AppError::validation(format!("This device needs {needed}.")));
     }
     Ok(parsed)
 }
 
 pub fn parse_settlements(input: &[SettlementInput]) -> Result<Vec<ParsedSettlement>, AppError> {
     if input.is_empty() {
-        return Err(AppError::validation("at least one settlement is required"));
+        return Err(AppError::validation("Add at least one payment."));
     }
     let mut parsed = Vec::new();
     let mut total = Decimal::ZERO;
     for item in input {
         let amount = parse_money_field(&item.amount, "settlement amount")?;
         if amount <= Decimal::ZERO {
-            return Err(AppError::validation("settlement amount must be positive"));
+            return Err(AppError::validation("Each payment must be above zero."));
         }
         match item.method.as_str() {
             "cash" | "bank_transfer" | "on_account" | "card_terminal" => {}
             _ => {
                 return Err(AppError::validation(
-                    "settlement method must be cash, card_terminal, bank_transfer, or on_account",
+                    "Choose cash, card, bank transfer or on account for each payment.",
                 ));
             }
         }
@@ -179,10 +182,14 @@ pub fn parse_settlements(input: &[SettlementInput]) -> Result<Vec<ParsedSettleme
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| {
-                    AppError::validation("card_terminal requires terminal_reference (never PAN)")
+                    AppError::validation(
+                        "Enter the card terminal reference. Do not enter the card number.",
+                    )
                 })?;
             if reference.len() > 80 {
-                return Err(AppError::validation("terminal_reference is too long"));
+                return Err(AppError::validation(
+                    "The card terminal reference is too long.",
+                ));
             }
         }
         total += amount;
@@ -224,8 +231,8 @@ pub async fn require_open_cash_session(
             .await?;
     match status.as_deref() {
         Some("open") => Ok(()),
-        Some(_) => Err(AppError::conflict("cash session is closed")),
-        None => Err(AppError::not_found("cash session not found")),
+        Some(_) => Err(AppError::conflict("This till is closed.")),
+        None => Err(AppError::not_found("Till not found.")),
     }
 }
 
@@ -247,7 +254,7 @@ pub async fn record_settlements(
         if let Some(session_id) = item.cash_session_id.as_deref() {
             if item.method != "cash" {
                 return Err(AppError::validation(
-                    "cash_session_id is only valid for cash settlements",
+                    "A till can only be chosen for cash payments.",
                 ));
             }
             require_open_cash_session(tx, session_id).await?;
@@ -325,10 +332,12 @@ pub async fn load_party_flags(
         .bind(party_id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| AppError::validation("party not found"))?;
+        .ok_or_else(|| AppError::validation("Customer or supplier not found."))?;
     let active: bool = row.try_get("is_active")?;
     if !active {
-        return Err(AppError::validation("party is inactive"));
+        return Err(AppError::validation(
+            "This customer or supplier is archived.",
+        ));
     }
     Ok((
         row.try_get("is_customer")?,
@@ -350,7 +359,7 @@ pub async fn require_service(
     if exists {
         Ok(())
     } else {
-        Err(AppError::validation("service not found"))
+        Err(AppError::validation("Service not found."))
     }
 }
 
@@ -365,7 +374,8 @@ pub fn reject_duplicate_values<'a>(
         }
         if !seen.insert(value) {
             return Err(AppError::validation(format!(
-                "duplicate {field} in request"
+                "The same {field} is entered more than once.",
+                field = crate::error::field_label(field)
             )));
         }
     }
@@ -375,7 +385,7 @@ pub fn reject_duplicate_values<'a>(
 pub fn accessory_qty(value: &str) -> Result<Decimal, AppError> {
     let qty = parse_qty_field(value, "quantity")?;
     if qty <= Decimal::ZERO {
-        return Err(AppError::validation("quantity must be positive"));
+        return Err(AppError::validation("Enter a quantity above zero."));
     }
     Ok(qty)
 }
@@ -383,7 +393,10 @@ pub fn accessory_qty(value: &str) -> Result<Decimal, AppError> {
 pub fn money_positive(value: &str, field: &str) -> Result<Decimal, AppError> {
     let amount = parse_money_field(value, field)?;
     if amount < Decimal::ZERO {
-        return Err(AppError::validation(format!("{field} cannot be negative")));
+        return Err(AppError::validation(format!(
+            "The {field} cannot be below zero.",
+            field = crate::error::field_label(field)
+        )));
     }
     Ok(round_money(amount))
 }
@@ -408,7 +421,8 @@ mod tests {
     fn rejects_duplicate_ids_in_request() {
         let error = reject_duplicate_values(["a", "b", "a"], "device_id").unwrap_err();
         assert_eq!(error.code, "validation_failed");
-        assert!(error.message.contains("device_id"));
+        assert!(error.message.contains("device"));
+        assert!(!error.message.contains("device_id"));
         reject_duplicate_values(["a", "b"], "device_id").unwrap();
     }
 
@@ -421,6 +435,6 @@ mod tests {
             cash_session_id: None,
         }])
         .unwrap_err();
-        assert!(error.message.contains("terminal_reference"));
+        assert!(error.message.contains("terminal reference"));
     }
 }

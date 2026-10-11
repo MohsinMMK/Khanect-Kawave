@@ -39,14 +39,16 @@ impl From<AppError> for DeliveryHttpError {
 impl From<DeliveryError> for DeliveryHttpError {
     fn from(error: DeliveryError) -> Self {
         Self(match error {
-            DeliveryError::Validation(message) => AppError::validation(message),
+            DeliveryError::Validation(reason) => {
+                AppError::validation(crate::error::delivery_validation_message(reason))
+            }
             DeliveryError::Forbidden => AppError::forbidden(),
-            DeliveryError::NotFound => AppError::not_found("document delivery not found"),
+            DeliveryError::NotFound => AppError::not_found("Sending record not found."),
             DeliveryError::IdempotencyMismatch => AppError::idempotency_mismatch(),
             DeliveryError::VersionConflict | DeliveryError::StaleLease => AppError::new(
                 StatusCode::CONFLICT,
                 "version_conflict",
-                "resource changed; reload and retry",
+                "This changed. Reload and try again.",
             ),
             DeliveryError::Database(error) => AppError::from(error),
             DeliveryError::Render
@@ -55,7 +57,7 @@ impl From<DeliveryError> for DeliveryHttpError {
             | DeliveryError::Integrity => AppError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "document_delivery_unavailable",
-                "document delivery is unavailable; retry later",
+                "Sending is not available right now. Try again later.",
             ),
         })
     }
@@ -81,7 +83,7 @@ async fn authorized_document(
         .fetch_optional(&pool)
         .await
         .map_err(AppError::from)?;
-    let kind = kind.ok_or_else(|| AppError::not_found("document not found"))?;
+    let kind = kind.ok_or_else(|| AppError::not_found("Document not found."))?;
     if user.role == Role::Cashier
         && !matches!(
             kind.as_str(),
@@ -92,10 +94,12 @@ async fn authorized_document(
                 | "customer_deposit_refund"
         )
     {
-        return Err(AppError::not_found("document not found").into());
+        return Err(AppError::not_found("Document not found.").into());
     }
     if !crate::document_delivery::snapshot_adapter::supported_document_type(&kind) {
-        return Err(AppError::validation("this record is not a commercial document").into());
+        return Err(
+            AppError::validation("This record cannot be sent as an invoice or quote.").into(),
+        );
     }
     let business_id = match (&user.tenant, &user.business_id) {
         (crate::tenancy::TenantSelection::Legacy, None) => "legacy-public".to_owned(),

@@ -43,8 +43,7 @@ export function isStalePromotionPreview(error: unknown): boolean {
     error instanceof ApiRequestError &&
     error.status === 409 &&
     error.code === "conflict" &&
-    error.message ===
-      "promotion preview changed; refresh promotion review and retry"
+    error.message === "The discounts changed. Review them and try again."
   )
 }
 

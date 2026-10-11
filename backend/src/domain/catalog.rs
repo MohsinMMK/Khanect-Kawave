@@ -200,7 +200,8 @@ fn require_name(name: &str, field: &str) -> Result<(), AppError> {
     let name = name.trim();
     if name.is_empty() || name.len() > 200 {
         return Err(AppError::validation(format!(
-            "{field} must be 1 to 200 characters"
+            "The {field} must be 1 to 200 characters.",
+            field = crate::error::field_label(field)
         )));
     }
     Ok(())
@@ -284,7 +285,9 @@ pub async fn create_product(
     require_name(&write.name, "name")?;
     validate_category(pool, write.category_id.as_deref()).await?;
     if write.brand_id.is_some() && write.brand.is_some() {
-        return Err(AppError::validation("provide brand_id or brand, not both"));
+        return Err(AppError::validation(
+            "Choose an existing brand or enter a new one, not both.",
+        ));
     }
     let attributes = normalize_attributes(write.attributes)?;
     let (brand_id, brand) =
@@ -312,7 +315,7 @@ pub async fn get_product(pool: &PgPool, id: &str) -> Result<Product, AppError> {
         .bind(id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::not_found("product not found"))?;
+        .ok_or_else(|| AppError::not_found("Product not found."))?;
     map_product(row)
 }
 
@@ -328,11 +331,13 @@ pub async fn update_product(
         validate_category(pool, category_id.as_deref()).await?;
     }
     if write.brand_id.is_some() && write.brand.is_some() {
-        return Err(AppError::validation("provide brand_id or brand, not both"));
+        return Err(AppError::validation(
+            "Choose an existing brand or enter a new one, not both.",
+        ));
     }
     let attributes = write.attributes.map(normalize_attributes).transpose()?;
     if write.brand_id == Some(None) {
-        return Err(AppError::validation("brand cannot be removed"));
+        return Err(AppError::validation("A product must keep its brand."));
     }
     let resolved = if write.brand.is_some() || write.brand_id.is_some() {
         Some(
@@ -375,7 +380,7 @@ pub async fn update_product(
     .execute(pool)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("product not found"));
+        return Err(AppError::not_found("Product not found."));
     }
     get_product(pool, id).await
 }
@@ -385,7 +390,7 @@ pub(crate) fn normalize_attributes(
 ) -> Result<Vec<CatalogAttribute>, AppError> {
     if attributes.len() > 20 {
         return Err(AppError::validation(
-            "attributes must contain at most 20 entries",
+            "A product can have at most 20 attributes.",
         ));
     }
     let mut names = std::collections::HashSet::new();
@@ -394,7 +399,9 @@ pub(crate) fn normalize_attributes(
         require_name(&attribute.name, "attribute name")?;
         require_name(&attribute.value, "attribute value")?;
         if !names.insert(attribute.name.trim().to_lowercase()) {
-            return Err(AppError::validation("attribute names must be unique"));
+            return Err(AppError::validation(
+                "Each attribute name can only be used once.",
+            ));
         }
         normalized.push(CatalogAttribute {
             name: attribute.name.trim().to_owned(),
@@ -430,7 +437,7 @@ async fn get_category(pool: &PgPool, id: &str) -> Result<CatalogCategory, AppErr
         .bind(id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::not_found("category not found"))?;
+        .ok_or_else(|| AppError::not_found("Category not found."))?;
     map_category(row)
 }
 
@@ -443,11 +450,9 @@ async fn validate_category(pool: &PgPool, category_id: Option<&str>) -> Result<(
             .bind(category_id)
             .fetch_optional(pool)
             .await?
-            .ok_or_else(|| AppError::validation("category_id must reference an active category"))?;
+            .ok_or_else(|| AppError::validation("Choose an active category."))?;
     if !active {
-        return Err(AppError::validation(
-            "category_id must reference an active category",
-        ));
+        return Err(AppError::validation("Choose an active category."));
     }
     Ok(())
 }
@@ -456,7 +461,8 @@ fn require_base_unit_value(value: &str, field: &str, max: usize) -> Result<(), A
     let value = value.trim();
     if value.is_empty() || value.chars().count() > max {
         return Err(AppError::validation(format!(
-            "{field} must be 1 to {max} characters"
+            "The {field} must be 1 to {max} characters.",
+            field = crate::error::field_label(field)
         )));
     }
     Ok(())
@@ -502,7 +508,7 @@ pub async fn update_base_unit(
         .await?;
         if referenced {
             return Err(AppError::conflict(
-                "a unit assigned to catalog variants cannot be deactivated",
+                "A unit that items use cannot be turned off.",
             ));
         }
     }
@@ -514,7 +520,7 @@ pub async fn update_base_unit(
     .execute(pool)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("base unit not found"));
+        return Err(AppError::not_found("Unit not found."));
     }
     get_base_unit(pool, id).await
 }
@@ -525,7 +531,7 @@ async fn get_base_unit(pool: &PgPool, id: &str) -> Result<CatalogBaseUnit, AppEr
             .bind(id)
             .fetch_optional(pool)
             .await?
-            .ok_or_else(|| AppError::not_found("base unit not found"))?;
+            .ok_or_else(|| AppError::not_found("Unit not found."))?;
     map_base_unit(row)
 }
 
@@ -535,11 +541,9 @@ async fn validate_active_base_unit(pool: &PgPool, id: &str) -> Result<(), AppErr
             .bind(id)
             .fetch_optional(pool)
             .await?
-            .ok_or_else(|| AppError::validation("base_unit_id must reference an active unit"))?;
+            .ok_or_else(|| AppError::validation("Choose an active unit."))?;
     if !active {
-        return Err(AppError::validation(
-            "base_unit_id must reference an active unit",
-        ));
+        return Err(AppError::validation("Choose an active unit."));
     }
     Ok(())
 }
@@ -601,9 +605,7 @@ pub async fn create_variant(
         .as_ref()
         .and_then(|value| value.as_deref());
     if tracking_mode == "serialized" && base_unit_id.is_some() {
-        return Err(AppError::validation(
-            "serialized variants cannot have a base unit",
-        ));
+        return Err(AppError::validation("Devices cannot have a unit."));
     }
     if let Some(base_unit_id) = base_unit_id {
         validate_active_base_unit(pool, base_unit_id).await?;
@@ -649,13 +651,13 @@ pub async fn get_variant(pool: &PgPool, id: &str) -> Result<Variant, AppError> {
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("variant not found"))?;
+    .ok_or_else(|| AppError::not_found("Item not found."))?;
     map_variant(row)
 }
 
 pub async fn get_variant_by_barcode(pool: &PgPool, barcode: &str) -> Result<Variant, AppError> {
     let barcode = normalize_barcode(Some(barcode))?
-        .ok_or_else(|| AppError::validation("barcode is required"))?;
+        .ok_or_else(|| AppError::validation("Enter a barcode."))?;
     let row = sqlx::query(
         "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                 v.condition_default, v.required_identifier_kind, v.base_unit_id,
@@ -669,7 +671,7 @@ pub async fn get_variant_by_barcode(pool: &PgPool, barcode: &str) -> Result<Vari
     .bind(barcode)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("variant barcode not found"))?;
+    .ok_or_else(|| AppError::not_found("No item has this barcode."))?;
     map_variant(row)
 }
 
@@ -683,7 +685,7 @@ pub async fn update_variant(
         .bind(id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::not_found("variant not found"))?;
+        .ok_or_else(|| AppError::not_found("Item not found."))?;
     use sqlx::Row;
     let current_tracking_mode: String = current.try_get("tracking_mode")?;
     let current_base_unit_id: Option<String> = current.try_get("base_unit_id")?;
@@ -693,9 +695,7 @@ pub async fn update_variant(
         .map(|value| value.as_deref())
         .unwrap_or(current_base_unit_id.as_deref());
     if tracking_mode == "serialized" && desired_base_unit_id.is_some() {
-        return Err(AppError::validation(
-            "serialized variants cannot have a base unit",
-        ));
+        return Err(AppError::validation("Devices cannot have a unit."));
     }
     let has_history = if tracking_mode != current_tracking_mode
         || desired_base_unit_id != current_base_unit_id.as_deref()
@@ -706,13 +706,13 @@ pub async fn update_variant(
     };
     if tracking_mode != current_tracking_mode && has_history {
         return Err(AppError::conflict(
-            "tracking mode cannot change after stock or document history exists",
+            "How an item is tracked cannot change once it has stock or sales history.",
         ));
     }
     if desired_base_unit_id != current_base_unit_id.as_deref() {
         if has_history {
             return Err(AppError::conflict(
-                "base unit cannot change after stock or document history exists",
+                "The unit cannot change once the item has stock or sales history.",
             ));
         }
         if let Some(base_unit_id) = desired_base_unit_id {
@@ -758,7 +758,7 @@ pub async fn update_variant(
     .execute(pool)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("variant not found"));
+        return Err(AppError::not_found("Item not found."));
     }
     get_variant(pool, id).await
 }
@@ -772,19 +772,19 @@ pub async fn assign_variant_base_unit(
         .bind(id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::not_found("variant not found"))?;
+        .ok_or_else(|| AppError::not_found("Item not found."))?;
     use sqlx::Row;
     let tracking_mode: String = row.try_get("tracking_mode")?;
     let current_base_unit_id: Option<String> = row.try_get("base_unit_id")?;
     if tracking_mode != "quantity" {
         return Err(AppError::validation(
-            "base units can only be assigned to quantity-tracked variants",
+            "Only accessories (counted by quantity) can have a unit.",
         ));
     }
     if write.base_unit_id.as_deref() != current_base_unit_id.as_deref() {
         if variant_has_quantity_history(pool, id).await? {
             return Err(AppError::conflict(
-                "base unit cannot change after stock or document history exists",
+                "The unit cannot change once the item has stock or sales history.",
             ));
         }
         if let Some(base_unit_id) = write.base_unit_id.as_deref() {
@@ -807,14 +807,14 @@ fn validate_variant(
     let condition = write.condition_default.as_str();
     if !matches!(condition, "new" | "used" | "refurbished") {
         return Err(AppError::validation(
-            "condition_default must be new, used, or refurbished",
+            "Choose new, used or refurbished as the usual condition.",
         ));
     }
     match write.tracking_mode.as_str() {
         "quantity" => {
             if write.required_identifier_kind.is_some() {
                 return Err(AppError::validation(
-                    "quantity tracking must not require device identifiers",
+                    "An accessory counted by quantity cannot require an IMEI or serial number.",
                 ));
             }
             Ok(("quantity", None))
@@ -825,15 +825,13 @@ fn validate_variant(
                 "imei" => "imei",
                 "serial" => "serial",
                 _ => {
-                    return Err(AppError::validation(
-                        "required_identifier_kind must be imei or serial",
-                    ));
+                    return Err(AppError::validation("Choose IMEI or serial number."));
                 }
             };
             Ok(("serialized", Some(kind)))
         }
         _ => Err(AppError::validation(
-            "tracking_mode must be serialized or quantity",
+            "Choose whether the item is a device or an accessory.",
         )),
     }
 }
@@ -845,7 +843,7 @@ pub(crate) fn normalize_barcode(value: Option<&str>) -> Result<Option<String>, A
     let barcode = value.trim();
     if barcode.is_empty() || barcode.chars().count() > 80 || barcode.chars().any(char::is_control) {
         return Err(AppError::validation(
-            "barcode must be 1 to 80 characters without control characters",
+            "The barcode must be 1 to 80 characters with no hidden characters.",
         ));
     }
     Ok(Some(barcode.to_owned()))
@@ -884,7 +882,7 @@ pub async fn get_service(pool: &PgPool, id: &str) -> Result<Service, AppError> {
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("service not found"))?;
+    .ok_or_else(|| AppError::not_found("Service not found."))?;
     map_service(row)
 }
 
@@ -904,7 +902,7 @@ pub async fn update_service(
     .execute(pool)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("service not found"));
+        return Err(AppError::not_found("Service not found."));
     }
     get_service(pool, id).await
 }
@@ -967,7 +965,7 @@ pub async fn create_trim(
     .await?;
     if inserted.is_none() {
         return Err(AppError::conflict(
-            "a trim with this name already exists for the product",
+            "This product already has a trim with this name.",
         ));
     }
     get_trim(pool, &id).await
@@ -980,7 +978,7 @@ pub async fn get_trim(pool: &PgPool, id: &str) -> Result<ProductTrim, AppError> 
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("trim not found"))?;
+    .ok_or_else(|| AppError::not_found("Trim not found."))?;
     map_trim(row)
 }
 
@@ -1000,9 +998,9 @@ pub async fn update_trim(
     .bind(write.is_active)
     .execute(pool)
     .await
-    .map_err(|_| AppError::conflict("a trim with this name already exists for the product"))?;
+    .map_err(|_| AppError::conflict("This product already has a trim with this name."))?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("trim not found"));
+        return Err(AppError::not_found("Trim not found."));
     }
     get_trim(pool, id).await
 }
@@ -1013,7 +1011,7 @@ pub async fn delete_trim(pool: &PgPool, id: &str) -> Result<(), AppError> {
         .execute(pool)
         .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("trim not found"));
+        return Err(AppError::not_found("Trim not found."));
     }
     Ok(())
 }
@@ -1023,13 +1021,13 @@ async fn validate_trim(pool: &PgPool, product_id: &str, trim_id: &str) -> Result
         .bind(trim_id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::validation("trim_id must reference a trim of this product"))?;
+        .ok_or_else(|| AppError::validation("Choose a trim of this product."))?;
     use sqlx::Row;
     let owner: String = row.try_get("product_id")?;
     let active: bool = row.try_get("is_active")?;
     if owner != product_id || !active {
         return Err(AppError::validation(
-            "trim_id must reference an active trim of this product",
+            "Choose an active trim of this product.",
         ));
     }
     Ok(())
@@ -1056,17 +1054,15 @@ async fn resolve_brand(
             .bind(id)
             .fetch_optional(pool)
             .await?
-            .ok_or_else(|| AppError::validation("brand_id must reference an active brand"))?;
+            .ok_or_else(|| AppError::validation("Choose an active brand."))?;
         if !row.try_get::<bool, _>("is_active")? {
-            return Err(AppError::validation(
-                "brand_id must reference an active brand",
-            ));
+            return Err(AppError::validation("Choose an active brand."));
         }
         return Ok((Some(id.to_owned()), row.try_get("name")?));
     }
     let brand = brand.unwrap_or("").trim();
     if brand.is_empty() {
-        return Err(AppError::validation("brand is required"));
+        return Err(AppError::validation("Choose a brand."));
     }
     let found = sqlx::query_scalar::<_, String>(
         "SELECT id FROM brands WHERE lower(name) = lower($1) AND is_active",
@@ -1089,7 +1085,7 @@ fn map_product(row: sqlx::postgres::PgRow) -> Result<Product, AppError> {
         category_id: row.try_get("category_id")?,
         category_name: row.try_get("category_name")?,
         attributes: serde_json::from_value(row.try_get("attributes")?)
-            .map_err(|_| AppError::validation("stored product attributes are invalid"))?,
+            .map_err(|_| AppError::validation("This product's saved attributes are not valid. Open the product and save it again."))?,
         notes: row.try_get("notes")?,
         is_active: row.try_get("is_active")?,
     })

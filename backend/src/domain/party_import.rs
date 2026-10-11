@@ -50,7 +50,9 @@ fn validate_rows(
     existing: Vec<String>,
 ) -> Result<Vec<ImportIssue>, AppError> {
     if rows.is_empty() || rows.len() > 500 {
-        return Err(AppError::validation("Choose between 1 and 500 parties"));
+        return Err(AppError::validation(
+            "Choose between 1 and 500 customers or suppliers.",
+        ));
     }
     let existing: HashSet<String> = existing
         .into_iter()
@@ -61,15 +63,15 @@ fn validate_rows(
     for row in rows {
         let name = row.display_name.trim();
         let message = if name.is_empty() || name.len() > 200 {
-            Some("Name must contain 1–200 bytes")
+            Some("The name must be 1 to 200 characters")
         } else if !row.is_customer && !row.is_supplier {
-            Some("Choose customer, supplier, or both")
+            Some("Choose customer, supplier or both")
         } else if row.notes.len() > 2000 {
-            Some("Notes must not exceed 2,000 bytes")
+            Some("The notes are too long")
         } else if !names.insert(name.to_lowercase()) {
-            Some("Name appears more than once in this file")
+            Some("This name appears more than once in the file")
         } else if existing.contains(&name.to_lowercase()) {
-            Some("A party with this name already exists; edit it instead")
+            Some("A customer or supplier with this name already exists. Edit that one instead")
         } else {
             None
         };
@@ -117,7 +119,9 @@ pub async fn commit(
     require_idempotency_key(key)?;
     let payload_hash = hash_payload(&json!(request.rows));
     if payload_hash != request.preview_token {
-        return Err(AppError::conflict("File changed; preview the import again"));
+        return Err(AppError::conflict(
+            "The file changed. Preview the import again.",
+        ));
     }
     let mut transaction = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))")
@@ -140,7 +144,7 @@ pub async fn commit(
     let preview = validate(&mut transaction, &request.rows).await?;
     if let Some(issue) = preview.issues.first() {
         return Err(AppError::validation(format!(
-            "Row {}: {}. No parties were imported.",
+            "Row {}: {}. Nothing was imported.",
             issue.row_number, issue.message
         )));
     }

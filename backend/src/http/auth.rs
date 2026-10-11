@@ -95,7 +95,7 @@ pub async fn login(
 ) -> Result<Response, AppError> {
     let identifier = body.username.trim();
     if identifier.is_empty() || body.password.is_empty() {
-        return Err(AppError::validation("username and password are required"));
+        return Err(AppError::validation("Enter your username and password."));
     }
     // Canonical email identifiers take the managed path exclusively and
     // never consult the legacy user table.
@@ -439,7 +439,7 @@ pub async fn revoke_session_route(
     Path(session_id): Path<String>,
 ) -> Result<Response, AppError> {
     if session_id.is_empty() || session_id.len() > 128 {
-        return Err(AppError::not_found("session not found"));
+        return Err(AppError::not_found("Sign-in not found."));
     }
     let current = session_id == user.session_id;
     let revoked = match &user.tenant {
@@ -453,7 +453,7 @@ pub async fn revoke_session_route(
             .fetch_optional(pool)
             .await?;
             if owned.is_none() {
-                return Err(AppError::not_found("session not found"));
+                return Err(AppError::not_found("Sign-in not found."));
             }
             revoke_session(pool, &session_id).await?;
             true
@@ -465,7 +465,7 @@ pub async fn revoke_session_route(
                 .clone()
                 .ok_or_else(AppError::unauthenticated)?;
             if !revoke_own_session(control, &identity_id, &session_id).await? {
-                return Err(AppError::not_found("session not found"));
+                return Err(AppError::not_found("Sign-in not found."));
             }
             true
         }
@@ -544,7 +544,7 @@ pub async fn switch_business_route(
 ) -> Result<Response, AppError> {
     let identity_id = user.identity_id.clone().ok_or_else(AppError::forbidden)?;
     if body.business_id.trim().is_empty() || body.business_id.len() > 128 {
-        return Err(AppError::validation("business_id is required"));
+        return Err(AppError::validation("Choose a shop."));
     }
     // Legacy sessions have no second business to switch to.
     if matches!(&user.tenant, crate::tenancy::TenantSelection::Legacy) {
@@ -647,7 +647,7 @@ pub async fn password_change(
 ) -> Result<Response, AppError> {
     if body.current_password.is_empty() || body.new_password.is_empty() {
         return Err(AppError::validation(
-            "current_password and new_password are required",
+            "Enter your current password and a new password.",
         ));
     }
     validate_managed_password(&body.new_password)?;

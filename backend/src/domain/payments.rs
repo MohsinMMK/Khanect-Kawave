@@ -296,7 +296,7 @@ async fn post_money(
     let settlements = parse_settlements(&request.settlements)?;
     if settlements.iter().any(|item| item.method == "on_account") {
         return Err(AppError::validation(
-            "money documents cannot use on_account; allocate to bills instead",
+            "A payment cannot be put on account. Choose the invoices or purchases it pays.",
         ));
     }
     let total: Decimal = settlements.iter().map(|item| item.amount).sum();
@@ -349,7 +349,7 @@ async fn post_money(
         })?;
         if total > available {
             return Err(AppError::conflict(
-                "refund exceeds unallocated deposit/advance",
+                "The refund is more than the deposit or advance still available.",
             ));
         }
         if allocations.is_empty() {
@@ -373,16 +373,16 @@ async fn post_money(
         })?;
         if alloc_total != total {
             return Err(AppError::validation(
-                "refund allocations must equal the refund amount",
+                "The amounts you chose must add up to the refund.",
             ));
         }
     }
     let (is_customer, is_supplier, _) = load_party_flags(&mut tx, &request.party_id).await?;
     if kind.require_customer && !is_customer {
-        return Err(AppError::validation("party must be a customer"));
+        return Err(AppError::validation("Choose a customer."));
     }
     if kind.require_supplier && !is_supplier {
-        return Err(AppError::validation("party must be a supplier"));
+        return Err(AppError::validation("Choose a supplier."));
     }
     let (pay_lines, _) = settlement_gl_lines(
         &mut tx,
@@ -446,7 +446,9 @@ async fn post_money(
     for item in allocations {
         let amount = parse_money_field(&item.amount, "allocation amount")?;
         if amount <= Decimal::ZERO {
-            return Err(AppError::validation("allocation amount must be positive"));
+            return Err(AppError::validation(
+                "Enter an amount above zero for each document.",
+            ));
         }
         let (target_id, _) = entry_for_document(
             &mut tx,
@@ -491,7 +493,9 @@ async fn post_money(
         allocated += amount;
     }
     if allocated > total {
-        return Err(AppError::conflict("allocations exceed document amount"));
+        return Err(AppError::conflict(
+            "The amounts are more than the document total.",
+        ));
     }
 
     record_idempotency(
@@ -597,16 +601,18 @@ pub async fn post_expense(
     super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let amount = money_positive(&request.amount, "amount")?;
     if amount <= Decimal::ZERO {
-        return Err(AppError::validation("amount must be positive"));
+        return Err(AppError::validation("Enter an amount above zero."));
     }
     let settlements = parse_settlements(&request.settlements)?;
     if settlements.iter().map(|item| item.amount).sum::<Decimal>() != amount {
         return Err(AppError::validation(
-            "settlements must equal expense amount",
+            "The payments must add up to the expense amount.",
         ));
     }
     if settlements.iter().any(|item| item.method == "on_account") {
-        return Err(AppError::validation("cash expense cannot be on_account"));
+        return Err(AppError::validation(
+            "A cash expense cannot be put on account.",
+        ));
     }
     let category = if let Some(category_id) = request.category_id.as_deref() {
         Some(
@@ -617,7 +623,7 @@ pub async fn post_expense(
             .bind(category_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::validation("expense category not found or inactive"))?,
+            .ok_or_else(|| AppError::validation("Choose an active expense category."))?,
         )
     } else {
         None
@@ -631,7 +637,7 @@ pub async fn post_expense(
         && requested != categorized
     {
         return Err(AppError::validation(
-            "account_id must match the expense category account",
+            "The account must be the one for the expense category.",
         ));
     }
     let selected_account = category_account
@@ -647,7 +653,7 @@ pub async fn post_expense(
         match allowed {
             Some(true) => account_id.to_string(),
             Some(false) => return Err(AppError::forbidden()),
-            None => return Err(AppError::validation("account not found")),
+            None => return Err(AppError::validation("Account not found.")),
         }
     } else {
         account_by_purpose(&mut tx, "opex").await?

@@ -142,7 +142,9 @@ pub async fn activity(
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
     let offset = query.offset.unwrap_or(0);
     if !(0..=100_000).contains(&offset) {
-        return Err(AppError::validation("offset must be between 0 and 100000"));
+        return Err(AppError::validation(
+            "The list could not be loaded further. Reload and try again.",
+        ));
     }
     let pool = &__tenant_pool;
     get_party(pool, &id).await?;

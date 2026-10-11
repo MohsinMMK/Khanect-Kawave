@@ -87,15 +87,15 @@ fn validate_name(name: &str) -> Result<&str, AppError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 200 {
         return Err(AppError::validation(
-            "brand name must be 1 to 200 characters",
+            "The brand name must be 1 to 200 characters.",
         ));
     }
     Ok(name)
 }
 
 fn sanitized_svg(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
-    let source =
-        std::str::from_utf8(bytes).map_err(|_| AppError::validation("SVG must be UTF-8"))?;
+    let source = std::str::from_utf8(bytes)
+        .map_err(|_| AppError::validation("This SVG file could not be read."))?;
     let mut reader = Reader::from_str(source);
     let mut writer = Writer::new(Vec::new());
     let mut skipped_depth = 0usize;
@@ -105,7 +105,7 @@ fn sanitized_svg(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
     loop {
         let event = reader
             .read_event()
-            .map_err(|_| AppError::validation("invalid SVG XML"))?;
+            .map_err(|_| AppError::validation("This SVG file is not valid."))?;
         let is_empty = matches!(&event, Event::Empty(_));
         match event {
             Event::Start(start) | Event::Empty(start) => {
@@ -131,15 +131,15 @@ fn sanitized_svg(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
                 }
                 if depth == 0 {
                     if root_seen || local != "svg" {
-                        return Err(AppError::validation("invalid SVG XML"));
+                        return Err(AppError::validation("This SVG file is not valid."));
                     }
                     root_seen = true;
                 }
                 let name = start.name();
                 let mut clean = BytesStart::new(name.as_ref());
                 for attribute in start.attributes() {
-                    let attribute =
-                        attribute.map_err(|_| AppError::validation("invalid SVG XML"))?;
+                    let attribute = attribute
+                        .map_err(|_| AppError::validation("This SVG file is not valid."))?;
                     let key = attribute.key.as_ref();
                     let local_key = attribute.key.local_name().as_ref().to_ascii_lowercase();
                     if local_key.starts_with("on") || local_key == "style" {
@@ -147,7 +147,7 @@ fn sanitized_svg(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
                     }
                     let value = attribute
                         .normalized_value(XmlVersion::Implicit1_0)
-                        .map_err(|_| AppError::validation("invalid SVG XML"))?;
+                        .map_err(|_| AppError::validation("This SVG file is not valid."))?;
                     let normalized_url: String = value
                         .chars()
                         .filter(|char| !char.is_ascii_control() && !char.is_whitespace())
@@ -166,7 +166,7 @@ fn sanitized_svg(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
                     } else {
                         Event::Start(clean)
                     })
-                    .map_err(|_| AppError::validation("invalid SVG XML"))?;
+                    .map_err(|_| AppError::validation("This SVG file is not valid."))?;
                 if !is_empty {
                     depth += 1;
                 }
@@ -177,12 +177,12 @@ fn sanitized_svg(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
                     continue;
                 }
                 if depth == 0 {
-                    return Err(AppError::validation("invalid SVG XML"));
+                    return Err(AppError::validation("This SVG file is not valid."));
                 }
                 depth -= 1;
                 writer
                     .write_event(Event::End(end))
-                    .map_err(|_| AppError::validation("invalid SVG XML"))?;
+                    .map_err(|_| AppError::validation("This SVG file is not valid."))?;
             }
             // External DTDs are never emitted or resolved. Internal subsets (including
             // entity declarations) are rejected rather than interpreted.
@@ -197,7 +197,9 @@ fn sanitized_svg(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
                         .windows(8)
                         .any(|part| part.eq_ignore_ascii_case(b"<!ENTITY"))
                 {
-                    return Err(AppError::validation("SVG entities are not allowed"));
+                    return Err(AppError::validation(
+                        "This SVG file contains content that is not allowed.",
+                    ));
                 }
                 doctype_seen = true;
             }
@@ -208,35 +210,37 @@ fn sanitized_svg(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
             {
                 writer
                     .write_event(Event::GeneralRef(reference))
-                    .map_err(|_| AppError::validation("invalid SVG XML"))?;
+                    .map_err(|_| AppError::validation("This SVG file is not valid."))?;
             }
             Event::GeneralRef(_) => {
-                return Err(AppError::validation("SVG entities are not allowed"));
+                return Err(AppError::validation(
+                    "This SVG file contains content that is not allowed.",
+                ));
             }
             Event::Eof => break,
             Event::Text(_) | Event::CData(_) if skipped_depth > 0 => {}
             Event::Text(text) if depth > 0 && skipped_depth == 0 => {
                 writer
                     .write_event(Event::Text(text))
-                    .map_err(|_| AppError::validation("invalid SVG XML"))?;
+                    .map_err(|_| AppError::validation("This SVG file is not valid."))?;
             }
             Event::CData(text) if depth > 0 && skipped_depth == 0 => {
                 writer
                     .write_event(Event::CData(text))
-                    .map_err(|_| AppError::validation("invalid SVG XML"))?;
+                    .map_err(|_| AppError::validation("This SVG file is not valid."))?;
             }
             Event::Text(text) if !text.as_ref().trim().is_empty() => {
-                return Err(AppError::validation("invalid SVG XML"));
+                return Err(AppError::validation("This SVG file is not valid."));
             }
             _ => {}
         }
     }
     if !root_seen || depth != 0 || skipped_depth != 0 {
-        return Err(AppError::validation("invalid SVG XML"));
+        return Err(AppError::validation("This SVG file is not valid."));
     }
     let clean = writer.into_inner();
     if clean.len() > LOGO_MAX_BYTES {
-        return Err(AppError::validation("image exceeds byte limit"));
+        return Err(AppError::validation("The image is too large."));
     }
     Ok(clean)
 }
@@ -250,17 +254,17 @@ fn decode_image(encoded: &str, mime: &str, logo: bool) -> Result<Vec<u8>, AppErr
     let allowed = matches!(mime, "image/png" | "image/webp" | "image/jpeg")
         || (logo && mime == "image/svg+xml");
     if !allowed {
-        return Err(AppError::validation("unsupported image MIME type"));
+        return Err(AppError::validation("This image type is not supported."));
     }
     if encoded.len() > (max.div_ceil(3) * 4) {
-        return Err(AppError::validation("image exceeds byte limit"));
+        return Err(AppError::validation("The image is too large."));
     }
     let bytes = STANDARD
         .decode(encoded)
-        .map_err(|_| AppError::validation("invalid base64 image"))?;
+        .map_err(|_| AppError::validation("The image could not be read. Choose the file again."))?;
     if bytes.is_empty() || bytes.len() > max {
         return Err(AppError::validation(
-            "image must be non-empty and within byte limit",
+            "Choose an image that is not empty and not too large.",
         ));
     }
     if mime == "image/svg+xml" {
@@ -273,7 +277,9 @@ fn decode_image(encoded: &str, mime: &str, logo: bool) -> Result<Vec<u8>, AppErr
         _ => false,
     };
     if !valid {
-        return Err(AppError::validation("image bytes do not match MIME type"));
+        return Err(AppError::validation(
+            "The image file does not match its type. Choose a different file.",
+        ));
     }
     Ok(bytes)
 }
@@ -323,7 +329,7 @@ pub async fn get_brand(pool: &PgPool, id: &str) -> Result<Brand, AppError> {
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("brand not found"))?;
+    .ok_or_else(|| AppError::not_found("Brand not found."))?;
     map_brand(row)
 }
 
@@ -338,7 +344,7 @@ pub async fn create_brand(
         (Some(bytes), Some(mime)) => Some(decode_image(bytes, mime, true)?),
         _ => {
             return Err(AppError::validation(
-                "logo_base64 and logo_mime must be supplied together",
+                "The logo could not be read. Choose the file again.",
             ));
         }
     };
@@ -360,21 +366,22 @@ pub async fn update_brand(
 ) -> Result<Brand, AppError> {
     let name = write.name.as_deref().map(validate_name).transpose()?;
     if write.logo_base64.is_none() && write.logo_mime.is_some() {
-        return Err(AppError::validation("logo_mime requires logo_base64"));
+        return Err(AppError::validation(
+            "The logo could not be read. Choose the file again.",
+        ));
     }
     let logo = match write.logo_base64.as_ref() {
         Some(Some(bytes)) => Some(Some(decode_image(
             bytes,
-            write
-                .logo_mime
-                .as_deref()
-                .ok_or_else(|| AppError::validation("logo_mime is required"))?,
+            write.logo_mime.as_deref().ok_or_else(|| {
+                AppError::validation("The logo could not be read. Choose the file again.")
+            })?,
             true,
         )?)),
         Some(None) if write.logo_mime.is_none() => Some(None),
         Some(None) => {
             return Err(AppError::validation(
-                "logo_mime must be omitted when clearing logo",
+                "The logo could not be removed. Reload and try again.",
             ));
         }
         None => None,
@@ -394,7 +401,7 @@ pub async fn update_brand(
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("brand not found"));
+        return Err(AppError::not_found("Brand not found."));
     }
     audit(&mut tx, actor_id, "brand.update", "brand", id).await?;
     tx.commit().await?;
@@ -406,11 +413,11 @@ pub async fn brand_logo(pool: &PgPool, id: &str) -> Result<BinaryImage, AppError
         .bind(id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::not_found("brand not found"))?;
+        .ok_or_else(|| AppError::not_found("Brand not found."))?;
     let bytes: Option<Vec<u8>> = row.try_get("logo")?;
     let mime: Option<String> = row.try_get("logo_mime")?;
     Ok(image_response(
-        bytes.ok_or_else(|| AppError::not_found("brand logo not found"))?,
+        bytes.ok_or_else(|| AppError::not_found("Brand logo not found."))?,
         mime.ok_or_else(AppError::internal)?,
     ))
 }
@@ -432,7 +439,7 @@ pub async fn list_images(pool: &PgPool, variant_id: &str) -> Result<Vec<ProductI
         .fetch_one(pool)
         .await?
     {
-        return Err(AppError::not_found("variant not found"));
+        return Err(AppError::not_found("Item not found."));
     }
     sqlx::query("SELECT id, variant_id, mime, position, is_primary, is_active FROM product_images WHERE variant_id = $1 ORDER BY position, id")
         .bind(variant_id).fetch_all(pool).await?.into_iter().map(map_image).collect()
@@ -448,7 +455,7 @@ async fn lock_variant(
         .await?
         .is_none()
     {
-        return Err(AppError::not_found("variant not found"));
+        return Err(AppError::not_found("Item not found."));
     }
     Ok(())
 }
@@ -473,7 +480,9 @@ pub async fn create_image(
     write: ImageCreate,
 ) -> Result<ProductImage, AppError> {
     if write.position < 0 {
-        return Err(AppError::validation("position must be nonnegative"));
+        return Err(AppError::validation(
+            "The image position cannot be below zero.",
+        ));
     }
     let bytes = decode_image(&write.bytes_base64, &write.mime, false)?;
     let id = new_id();
@@ -506,7 +515,7 @@ pub async fn get_image(
 ) -> Result<ProductImage, AppError> {
     let row = sqlx::query("SELECT id, variant_id, mime, position, is_primary, is_active FROM product_images WHERE variant_id = $1 AND id = $2")
         .bind(variant_id).bind(id).fetch_optional(pool).await?
-        .ok_or_else(|| AppError::not_found("product image not found"))?;
+        .ok_or_else(|| AppError::not_found("Product image not found."))?;
     map_image(row)
 }
 
@@ -522,7 +531,7 @@ pub async fn image_bytes(
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("product image not found"))?;
+    .ok_or_else(|| AppError::not_found("Product image not found."))?;
     Ok(image_response(row.try_get("bytes")?, row.try_get("mime")?))
 }
 
@@ -534,11 +543,13 @@ pub async fn update_image(
     write: ImagePatch,
 ) -> Result<ProductImage, AppError> {
     if write.position.is_some_and(|value| value < 0) {
-        return Err(AppError::validation("position must be nonnegative"));
+        return Err(AppError::validation(
+            "The image position cannot be below zero.",
+        ));
     }
     if write.bytes_base64.is_some() != write.mime.is_some() {
         return Err(AppError::validation(
-            "bytes_base64 and mime must be supplied together",
+            "The image could not be read. Choose the file again.",
         ));
     }
     let bytes = write
@@ -547,7 +558,9 @@ pub async fn update_image(
         .map(|encoded| decode_image(encoded, write.mime.as_deref().unwrap_or_default(), false))
         .transpose()?;
     if write.is_primary == Some(true) && write.is_active == Some(false) {
-        return Err(AppError::validation("inactive image cannot be primary"));
+        return Err(AppError::validation(
+            "An image that is turned off cannot be the main image.",
+        ));
     }
     let mut tx = pool.begin().await?;
     lock_variant(&mut tx, variant_id).await?;
@@ -557,10 +570,12 @@ pub async fn update_image(
             .bind(variant_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("product image not found"))?;
+            .ok_or_else(|| AppError::not_found("Product image not found."))?;
     let active: bool = current.try_get("is_active")?;
     if write.is_primary == Some(true) && !write.is_active.unwrap_or(active) {
-        return Err(AppError::validation("inactive image cannot be primary"));
+        return Err(AppError::validation(
+            "An image that is turned off cannot be the main image.",
+        ));
     }
     if write.is_primary == Some(true) {
         sqlx::query("UPDATE product_images SET is_primary = FALSE, updated_at = now() WHERE variant_id = $1 AND is_primary")
@@ -599,7 +614,7 @@ pub async fn delete_image(
         .execute(&mut *tx)
         .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("product image not found"));
+        return Err(AppError::not_found("Product image not found."));
     }
     ensure_primary(&mut tx, variant_id).await?;
     audit(

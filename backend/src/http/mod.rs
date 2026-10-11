@@ -634,14 +634,16 @@ async fn reject_unmounted_transaction_dates(
         MAX_BODY_BYTES
     };
     let (parts, body) = request.into_parts();
-    let bytes = axum::body::to_bytes(body, body_limit)
-        .await
-        .map_err(|_| crate::error::AppError::validation("request body exceeds allowed size"))?;
+    let bytes = axum::body::to_bytes(body, body_limit).await.map_err(|_| {
+        crate::error::AppError::validation(
+            "This is too large to send. Reduce its size and try again.",
+        )
+    })?;
     if let Ok(serde_json::Value::Object(fields)) = serde_json::from_slice(&bytes)
         && (fields.contains_key("transaction_date") || fields.contains_key("backdate_reason"))
     {
         return Err(crate::error::AppError::validation(
-            "transaction_date is not enabled for this workflow",
+            "A back-dated entry is not available here.",
         ));
     }
     Ok(next

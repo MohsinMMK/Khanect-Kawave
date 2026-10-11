@@ -116,10 +116,10 @@ pub async fn attribute_route(
     // would otherwise round (releasing more quarantine than requested) or
     // raise constraint errors on smaller positive quantities.
     let quantity = crate::money::parse_quantity(&body.quantity).map_err(|_| {
-        AppError::validation("quantity must be a positive decimal with at most 4 places")
+        AppError::validation("Enter a quantity above zero with at most 4 decimal places.")
     })?;
     let code = normalize_lot_code(Some(&body.supplier_lot_code))?
-        .ok_or_else(|| AppError::validation("supplier lot identifier is required"))?;
+        .ok_or_else(|| AppError::validation("Enter the batch number."))?;
     let hash = crate::domain::ledger::hash_payload(&serde_json::json!({
         "variant_id": variant_id,
         "location_id": body.location_id.trim(),
@@ -143,9 +143,7 @@ pub async fn attribute_route(
     }
     let settings = get_settings(&mut tx, &variant_id).await?;
     if settings.expiry_tracking && body.expiry_date.is_none() {
-        return Err(AppError::validation(
-            "expiry date is required for expiry-tracked variants",
-        ));
+        return Err(AppError::validation("Enter an expiry date for this item."));
     }
     let lot_id = ensure_lot(
         &mut tx,

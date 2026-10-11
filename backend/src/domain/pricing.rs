@@ -209,17 +209,25 @@ fn require_name<'a>(value: &'a str, field: &str) -> Result<&'a str, AppError> {
     let value = value.trim();
     if value.is_empty() || value.len() > 120 {
         return Err(AppError::validation(format!(
-            "{field} must be 1 to 120 characters"
+            "The {field} must be 1 to 120 characters.",
+            field = crate::error::field_label(field)
         )));
     }
     Ok(value)
 }
 
 fn positive_price(value: &str, field: &str) -> Result<Decimal, AppError> {
-    let amount = parse_money(value)
-        .map_err(|_| AppError::validation(format!("{field} must have at most 2 decimals")))?;
+    let amount = parse_money(value).map_err(|_| {
+        AppError::validation(format!(
+            "The {field} can have at most 2 decimal places.",
+            field = crate::error::field_label(field)
+        ))
+    })?;
     if amount <= Decimal::ZERO {
-        return Err(AppError::validation(format!("{field} must be positive")));
+        return Err(AppError::validation(format!(
+            "The {field} must be above zero.",
+            field = crate::error::field_label(field)
+        )));
     }
     Ok(amount)
 }
@@ -227,7 +235,7 @@ fn positive_price(value: &str, field: &str) -> Result<Decimal, AppError> {
 fn validate_terms(days: i32) -> Result<(), AppError> {
     if !(0..=3650).contains(&days) {
         return Err(AppError::validation(
-            "payment_terms_days must be between 0 and 3650",
+            "Payment terms must be 0 to 3650 days.",
         ));
     }
     Ok(())
@@ -317,7 +325,7 @@ pub async fn update_price_group(
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("price group not found"));
+        return Err(AppError::not_found("Price group not found."));
     }
     let group = load_price_group(&mut tx, id).await?;
     write_audit(
@@ -419,7 +427,7 @@ pub async fn update_customer_group(
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("customer group not found"));
+        return Err(AppError::not_found("Customer group not found."));
     }
     let group = load_customer_group(&mut tx, id).await?;
     write_audit(
@@ -468,7 +476,7 @@ async fn load_item_pricing(
                 .fetch_one(&mut **tx)
                 .await?
         }
-        _ => return Err(AppError::validation("item_kind must be variant or service")),
+        _ => return Err(AppError::validation("Choose an item, device or service.")),
     };
     let rows = sqlx::query(
         "SELECT pgp.price_group_id, pg.name AS price_group_name, pgp.selling_price
@@ -515,7 +523,9 @@ pub async fn replace_item_pricing(
     let mut group_prices = Vec::with_capacity(write.group_prices.len());
     for group_price in write.group_prices {
         if !seen.insert(group_price.price_group_id.clone()) {
-            return Err(AppError::validation("duplicate price_group_id"));
+            return Err(AppError::validation(
+                "The same price group is listed twice.",
+            ));
         }
         group_prices.push((
             group_price.price_group_id,
@@ -534,7 +544,7 @@ pub async fn replace_item_pricing(
                 .fetch_one(&mut *tx)
                 .await?;
         if !exists {
-            return Err(AppError::validation("price group not found"));
+            return Err(AppError::validation("Price group not found."));
         }
     }
     match item_kind {
@@ -564,7 +574,7 @@ pub async fn replace_item_pricing(
                 .execute(&mut *tx)
                 .await?;
         }
-        _ => return Err(AppError::validation("item_kind must be variant or service")),
+        _ => return Err(AppError::validation("Choose an item, device or service.")),
     }
     for (group_id, price) in group_prices {
         sqlx::query(
@@ -617,7 +627,7 @@ pub async fn resolve_price(
     item_id: &str,
 ) -> Result<ResolvedPrice, AppError> {
     if !matches!(item_kind, "variant" | "service") {
-        return Err(AppError::validation("item_kind must be variant or service"));
+        return Err(AppError::validation("Choose an item, device or service."));
     }
     let party_group = if let Some(party_id) = party_id {
         sqlx::query(
@@ -738,7 +748,7 @@ async fn validate_price_group(pool: &PgPool, id: Option<&str>) -> Result<(), App
             .fetch_one(pool)
             .await?;
     if !exists {
-        return Err(AppError::validation("price group not found"));
+        return Err(AppError::validation("Price group not found."));
     }
     Ok(())
 }
@@ -761,10 +771,10 @@ async fn validate_item_tx(
                 .fetch_one(&mut **tx)
                 .await?
         }
-        _ => return Err(AppError::validation("item_kind must be variant or service")),
+        _ => return Err(AppError::validation("Choose an item, device or service.")),
     };
     if !exists {
-        return Err(AppError::not_found("priced item not found"));
+        return Err(AppError::not_found("Item not found."));
     }
     Ok(())
 }
@@ -787,10 +797,10 @@ async fn lock_item_tx(
                 .fetch_optional(&mut **tx)
                 .await?
         }
-        _ => return Err(AppError::validation("item_kind must be variant or service")),
+        _ => return Err(AppError::validation("Choose an item, device or service.")),
     };
     if found.is_none() {
-        return Err(AppError::not_found("priced item not found"));
+        return Err(AppError::not_found("Item not found."));
     }
     Ok(())
 }
@@ -806,7 +816,7 @@ async fn load_price_group(
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("price group not found"))?;
+    .ok_or_else(|| AppError::not_found("Price group not found."))?;
     map_price_group(row)
 }
 
@@ -823,7 +833,7 @@ async fn load_customer_group(
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("customer group not found"))?;
+    .ok_or_else(|| AppError::not_found("Customer group not found."))?;
     map_customer_group(row)
 }
 

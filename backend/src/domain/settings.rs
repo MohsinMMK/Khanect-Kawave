@@ -262,7 +262,7 @@ pub async fn patch_settings_tx(
         .map(|email| email.to_ascii_lowercase());
     if let Some(email) = &business_email {
         crate::email::validate_email_address(email)
-            .map_err(|_| AppError::validation("invalid business_email"))?;
+            .map_err(|_| AppError::validation("Enter a valid shop email address."))?;
     }
     let template = patch
         .document_template_default
@@ -274,7 +274,7 @@ pub async fn patch_settings_tx(
         || !matches!(paper.as_str(), "a4" | "a5" | "thermal")
     {
         return Err(AppError::validation(
-            "invalid document template or paper default",
+            "Choose a valid document layout and paper size.",
         ));
     }
     let business_profile = patch.business_profile.unwrap_or(current.business_profile);
@@ -301,7 +301,7 @@ pub async fn patch_settings_tx(
             let value = value.trim().to_string();
             if value.is_empty() || value.len() > 80 {
                 return Err(AppError::validation(
-                    "tax_treatment must be 1 to 80 characters",
+                    "The tax note must be 1 to 80 characters.",
                 ));
             }
             value
@@ -313,7 +313,7 @@ pub async fn patch_settings_tx(
         .warranty_terms_text
         .unwrap_or(current.warranty_terms_text);
     if warranty_terms_text.len() > 4000 {
-        return Err(AppError::validation("warranty_terms_text is too long"));
+        return Err(AppError::validation("The warranty terms are too long."));
     }
     let warranty_duration_days = match patch.warranty_duration_days {
         Some(value) => value,
@@ -323,7 +323,7 @@ pub async fn patch_settings_tx(
         && days < 0
     {
         return Err(AppError::validation(
-            "warranty_duration_days cannot be negative",
+            "Warranty length cannot be below zero days.",
         ));
     }
 
@@ -407,7 +407,7 @@ fn merge_contact(
             .chars()
             .any(|c| c.is_control() && !(multiline && matches!(c, '\n' | '\r')))
     {
-        return Err(AppError::validation("invalid business contact field"));
+        return Err(AppError::validation("A shop contact detail is not valid."));
     }
     Ok((!value.is_empty()).then(|| value.to_owned()))
 }
@@ -422,7 +422,7 @@ pub fn shop_name_limit_message() -> &'static str {
 pub fn normalize_shop_name(raw: &str) -> Result<String, AppError> {
     let name = raw.trim();
     if name.is_empty() {
-        return Err(AppError::validation("shop_name is required"));
+        return Err(AppError::validation("Enter the shop name."));
     }
     if name.len() > SHOP_NAME_MAX_BYTES {
         return Err(AppError::validation(shop_name_limit_message()));
@@ -436,12 +436,12 @@ fn validate_capabilities(
 ) -> Result<(), AppError> {
     if business_profile == BusinessProfile::Electronics && !capabilities.device_identity {
         return Err(AppError::validation(
-            "electronics profile requires device identity tracking",
+            "The electronics shop type needs IMEI or serial number tracking turned on.",
         ));
     }
     if !capabilities.device_identity && (capabilities.trade_ins || capabilities.warranties) {
         return Err(AppError::validation(
-            "trade-ins and warranties require device identity tracking",
+            "Trade-ins and warranties need IMEI or serial number tracking turned on.",
         ));
     }
     Ok(())
@@ -488,7 +488,7 @@ mod tests {
         assert!(normalize_shop_name(&"店".repeat(41)).is_err());
         assert_eq!(
             normalize_shop_name("   ").unwrap_err().message,
-            "shop_name is required"
+            "Enter the shop name."
         );
     }
 

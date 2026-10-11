@@ -145,12 +145,16 @@ pub async fn list_stock_movements(
 
 fn validate_filter(filter: &StockMovementFilter) -> Result<(), AppError> {
     if matches!((filter.from_date, filter.to_date), (Some(from), Some(to)) if from > to) {
-        return Err(AppError::validation("from_date cannot be after to_date"));
+        return Err(AppError::validation(
+            "The start date cannot be after the end date.",
+        ));
     }
     if let Some(limit) = filter.limit
         && !(1..=MAX_LIMIT).contains(&limit)
     {
-        return Err(AppError::validation("limit must be between 1 and 100"));
+        return Err(AppError::validation(
+            "Choose between 1 and 100 rows per page.",
+        ));
     }
     if let Some(kind) = filter.event_kind.as_deref()
         && !matches!(
@@ -158,7 +162,7 @@ fn validate_filter(filter: &StockMovementFilter) -> Result<(), AppError> {
             "receipt" | "sale" | "return_in" | "return_out" | "adjustment" | "opening"
         )
     {
-        return Err(AppError::validation("unknown stock event kind"));
+        return Err(AppError::validation("Choose a valid kind of stock change."));
     }
     Ok(())
 }
@@ -167,9 +171,13 @@ fn parse_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppError> {
     let (timestamp, id) = value
         .rsplit_once('~')
         .filter(|(_, id)| !id.is_empty())
-        .ok_or_else(|| AppError::validation("invalid stock movement cursor"))?;
+        .ok_or_else(|| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?;
     let timestamp = DateTime::parse_from_rfc3339(timestamp)
-        .map_err(|_| AppError::validation("invalid stock movement cursor"))?
+        .map_err(|_| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?
         .with_timezone(&Utc);
     Ok((timestamp, id.to_string()))
 }

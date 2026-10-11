@@ -206,7 +206,7 @@ pub async fn get_device(pool: &PgPool, id: &str) -> Result<DeviceView, AppError>
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("device not found"))?;
+    .ok_or_else(|| AppError::not_found("Device not found."))?;
     let identifiers = sqlx::query(
         "SELECT id, identifier_type, value, manufacturer_scope
          FROM device_identifiers WHERE device_id = $1 ORDER BY identifier_type, value",
@@ -266,11 +266,11 @@ pub async fn correct_identifier(
     body: IdentifierCorrection,
 ) -> Result<DeviceView, AppError> {
     if body.reason.trim().is_empty() || body.reason.len() > 500 {
-        return Err(AppError::validation("reason is required"));
+        return Err(AppError::validation("Enter a reason."));
     }
     let new_value = body.new_value.trim();
     if new_value.is_empty() {
-        return Err(AppError::validation("new_value is required"));
+        return Err(AppError::validation("Enter the new IMEI or serial number."));
     }
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
@@ -281,7 +281,7 @@ pub async fn correct_identifier(
     .bind(device_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("identifier not found"))?;
+    .ok_or_else(|| AppError::not_found("IMEI or serial number not found."))?;
     let identifier_type: String = row.try_get("identifier_type")?;
     let old_value: String = row.try_get("value")?;
     let scope: Option<String> = if identifier_type == "serial" {
@@ -293,7 +293,9 @@ pub async fn correct_identifier(
                 .or(row
                     .try_get::<Option<String>, _>("manufacturer_scope")?
                     .as_deref())
-                .ok_or_else(|| AppError::validation("serial requires manufacturer_scope"))?
+                .ok_or_else(|| {
+                    AppError::validation("A serial number needs the make or brand it belongs to.")
+                })?
                 .to_string(),
         )
     } else {
@@ -348,7 +350,9 @@ pub async fn release_hold(
     .execute(pool)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::conflict("device is not on return hold"));
+        return Err(AppError::conflict(
+            "This device is not awaiting inspection.",
+        ));
     }
     sqlx::query(
         "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
@@ -403,11 +407,11 @@ pub async fn write_off(
     .bind(device_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("device not found"))?;
+    .ok_or_else(|| AppError::not_found("Device not found."))?;
     let status: String = row.try_get("status")?;
     if status != "return_hold" && status != "available" {
         return Err(AppError::conflict(
-            "write-off allowed from available or return_hold only",
+            "Only devices that are in stock or awaiting inspection can be written off.",
         ));
     }
     let cost: Decimal = row.try_get("current_cost")?;

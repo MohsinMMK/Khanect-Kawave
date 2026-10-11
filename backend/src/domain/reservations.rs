@@ -60,7 +60,7 @@ fn validate_reason(reason: &str) -> Result<String, AppError> {
     let reason = reason.trim().to_string();
     if reason.is_empty() || reason.chars().count() > 500 {
         return Err(AppError::validation(
-            "reason is required and must be 500 characters or fewer",
+            "Enter a reason of 500 characters or fewer.",
         ));
     }
     Ok(reason)
@@ -80,9 +80,9 @@ pub fn parse_optional_expires_at(
     // boundaries (frontend). Accept RFC3339; require a future instant.
     let instant: chrono::DateTime<chrono::Utc> = value
         .parse()
-        .map_err(|_| AppError::validation("expires_at must be an RFC3339 instant"))?;
+        .map_err(|_| AppError::validation("Enter a valid expiry date and time."))?;
     if instant <= chrono::Utc::now() {
-        return Err(AppError::validation("expires_at must be in the future"));
+        return Err(AppError::validation("The expiry must be in the future."));
     }
     Ok(Some(instant))
 }
@@ -274,7 +274,7 @@ pub async fn check_quantity_atp_excluding(
             .await?;
     if quantity + already_planned > on_hand - reserved {
         return Err(AppError::conflict(
-            "insufficient available quantity (reserved by sales orders)",
+            "Not enough free stock. The rest is reserved for other orders.",
         ));
     }
     Ok(())
@@ -310,7 +310,7 @@ pub async fn check_sellable_atp_excluding(
     let expired = super::lots::expired_balance_at(tx, variant_id, location_id).await?;
     if quantity + already_planned > (sellable - reserved).max(Decimal::ZERO) + expired {
         return Err(AppError::conflict(
-            "insufficient unreserved sellable quantity (reserved by sales orders)",
+            "Not enough free stock. The rest is reserved for other orders.",
         ));
     }
     Ok(())
@@ -326,7 +326,7 @@ pub async fn check_device_atp(
         && requesting_work_item_id.is_none_or(|want| want != owner)
     {
         return Err(AppError::conflict(
-            "device is reserved by another sales order",
+            "This device is reserved for another order.",
         ));
     }
     Ok(())
@@ -335,14 +335,14 @@ pub async fn check_device_atp(
 fn parse_reserve_quantity(value: Option<&str>) -> Result<Decimal, AppError> {
     let raw = value.unwrap_or("").trim();
     if raw.is_empty() {
-        return Err(AppError::validation("quantity is required"));
+        return Err(AppError::validation("Enter a quantity."));
     }
     let quantity: Decimal = raw
         .parse()
-        .map_err(|_| AppError::validation("quantity must be a positive decimal"))?;
+        .map_err(|_| AppError::validation("Enter a quantity above zero."))?;
     if quantity <= Decimal::ZERO || quantity.scale() > 4 {
         return Err(AppError::validation(
-            "quantity must be positive with at most 4 decimal places",
+            "Enter a quantity above zero with at most 4 decimal places.",
         ));
     }
     Ok(quantity)
@@ -375,7 +375,7 @@ pub async fn reserve(
     use super::ledger::require_idempotency_key;
     require_idempotency_key(&request.idempotency_key)?;
     if request.lines.is_empty() {
-        return Err(AppError::validation("reservation requires lines"));
+        return Err(AppError::validation("Choose at least one line to reserve."));
     }
     // The payload fingerprint covers the owning order, so a key reused on
     // a different order can never replay another order's holds.
@@ -390,7 +390,7 @@ pub async fn reserve(
         .bind(work_item_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("sales order not found"))?;
+        .ok_or_else(|| AppError::not_found("Sales order not found."))?;
     // Authenticated, payload-and-order-matched replays resolve before any
     // mutable lifecycle or location validation, so an exact retry still
     // returns the prior result after cancellation, complete fulfillment,
@@ -431,7 +431,7 @@ pub async fn reserve(
         != "sales_order"
     {
         return Err(AppError::conflict(
-            "only accepted sales orders can be reserved",
+            "Stock can only be reserved for an accepted order.",
         ));
     }
     if !matches!(
@@ -442,7 +442,7 @@ pub async fn reserve(
         "accepted" | "partially_fulfilled"
     ) {
         return Err(AppError::conflict(
-            "only accepted sales orders can be reserved",
+            "Stock can only be reserved for an accepted order.",
         ));
     }
     let location_id = match request.location_id.as_deref() {
@@ -477,7 +477,7 @@ pub async fn reserve(
     let mut seen_lines = std::collections::HashSet::new();
     for line in &request.lines {
         if !seen_lines.insert(line.work_line_id.clone()) {
-            return Err(AppError::validation("duplicate work_line_id"));
+            return Err(AppError::validation("The same order line is listed twice."));
         }
     }
     for line in &request.lines {
@@ -486,24 +486,22 @@ pub async fn reserve(
             .find(|r| {
                 r.try_get::<String, _>("id").ok().as_deref() == Some(line.work_line_id.as_str())
             })
-            .ok_or_else(|| {
-                AppError::validation("reservation line does not belong to sales order")
-            })?;
+            .ok_or_else(|| AppError::validation("That reserved stock is not on this order."))?;
         let kind: String = found.try_get("kind").map_err(|_| AppError::internal())?;
         if kind == "service" {
-            return Err(AppError::validation("services cannot be reserved"));
+            return Err(AppError::validation("Services cannot be reserved."));
         }
         if kind == "device" {
             let want = line
                 .device_id
                 .as_deref()
-                .ok_or_else(|| AppError::validation("device_id is required for device lines"))?;
+                .ok_or_else(|| AppError::validation("Choose the device to reserve."))?;
             let expected: Option<String> = found
                 .try_get("device_id")
                 .map_err(|_| AppError::internal())?;
             if expected.as_deref() != Some(want) {
                 return Err(AppError::validation(
-                    "device_id must match the sales order line",
+                    "That device is not the one on the order line.",
                 ));
             }
             device_ids.push(want.to_string());
@@ -537,7 +535,7 @@ pub async fn reserve(
         .fetch_one(&mut *tx)
         .await?;
     if expires_at.is_some_and(|deadline| deadline <= wall) {
-        return Err(AppError::validation("expires_at must be in the future"));
+        return Err(AppError::validation("The expiry must be in the future."));
     }
     // All-or-fail validation against live ATP before writing any hold.
     struct Validated {
@@ -567,7 +565,7 @@ pub async fn reserve(
             let device_id = line.device_id.clone().ok_or_else(AppError::internal)?;
             if fulfilled + held + Decimal::ONE > ordered {
                 return Err(AppError::conflict(
-                    "reservation exceeds the sales order remainder",
+                    "That is more than is left to reserve on this order.",
                 ));
             }
             if line
@@ -575,16 +573,16 @@ pub async fn reserve(
                 .as_deref()
                 .is_some_and(|q| q.trim() != "1" && !q.trim().is_empty())
             {
-                return Err(AppError::validation("device quantity must be 1"));
+                return Err(AppError::validation("A device is reserved one at a time."));
             }
             let status: Option<String> =
                 sqlx::query_scalar("SELECT status FROM devices WHERE id = $1")
                     .bind(&device_id)
                     .fetch_optional(&mut *tx)
                     .await?
-                    .ok_or_else(|| AppError::validation("device not found"))?;
+                    .ok_or_else(|| AppError::validation("Device not found."))?;
             if status.as_deref() != Some("available") {
-                return Err(AppError::conflict("device is not available to reserve"));
+                return Err(AppError::conflict("Device is not available to reserve."));
             }
             let device_location: Option<String> =
                 sqlx::query_scalar("SELECT location_id FROM devices WHERE id = $1")
@@ -593,7 +591,7 @@ pub async fn reserve(
                     .await?;
             if device_location.as_deref() != Some(location_id.as_str()) {
                 return Err(AppError::conflict(
-                    "device is not at the reservation location",
+                    "This device is not at the location where stock is being reserved.",
                 ));
             }
             check_device_atp(&mut tx, &device_id, Some(work_item_id)).await?;
@@ -607,7 +605,7 @@ pub async fn reserve(
             let quantity = parse_reserve_quantity(line.quantity.as_deref())?;
             if fulfilled + held + quantity > ordered {
                 return Err(AppError::conflict(
-                    "reservation exceeds the sales order remainder",
+                    "That is more than is left to reserve on this order.",
                 ));
             }
             let variant_id: String = found
@@ -623,7 +621,7 @@ pub async fn reserve(
                 let reserved = active_reserved_quantity(&mut tx, &variant_id, &location_id).await?;
                 if quantity + already > sellable - reserved {
                     return Err(AppError::conflict(
-                        "insufficient sellable lot quantity (quarantined or expired stock is not reservable)",
+                        "Not enough sellable stock in batches. Expired stock and stock on hold cannot be reserved.",
                     ));
                 }
             }
@@ -699,7 +697,7 @@ pub async fn release_reservation(
         .bind(reservation_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("reservation not found"))?;
+        .ok_or_else(|| AppError::not_found("Reserved stock not found."))?;
     let status: String = row.try_get("status").map_err(|_| AppError::internal())?;
     let work_item_id: String = row
         .try_get("work_item_id")
@@ -709,14 +707,16 @@ pub async fn release_reservation(
             .try_get("release_reason")
             .map_err(|_| AppError::internal())?;
         if existing != reason {
-            return Err(AppError::conflict("reservation was already released"));
+            return Err(AppError::conflict(
+                "This reserved stock was already released.",
+            ));
         }
         tx.rollback().await?;
         return get_reservation(pool, reservation_id).await;
     }
     if status != "active" {
         return Err(AppError::conflict(
-            "only active reservations can be released",
+            "Only active reserved stock can be released.",
         ));
     }
     sqlx::query(
@@ -763,7 +763,7 @@ pub async fn extend_reservation(
     .bind(reservation_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("reservation not found"))?;
+    .ok_or_else(|| AppError::not_found("Reserved stock not found."))?;
     // Revalidate under the row lock with the wall clock: this transaction
     // may have waited across the deadline, and `now()` would still read
     // the stale transaction-start time. An elapsed hold expires here
@@ -792,7 +792,7 @@ pub async fn extend_reservation(
         .await?;
         tx.commit().await?;
         return Err(AppError::conflict(
-            "only active reservations can be extended",
+            "Only active reserved stock can be extended.",
         ));
     }
     if row
@@ -801,7 +801,7 @@ pub async fn extend_reservation(
         != "active"
     {
         return Err(AppError::conflict(
-            "only active reservations can be extended",
+            "Only active reserved stock can be extended.",
         ));
     }
     // The new deadline was validated against transaction-start time on
@@ -810,7 +810,7 @@ pub async fn extend_reservation(
         .fetch_one(&mut *tx)
         .await?;
     if expires_at.is_some_and(|deadline| deadline <= wall) {
-        return Err(AppError::validation("expires_at must be in the future"));
+        return Err(AppError::validation("The expiry must be in the future."));
     }
     let work_item_id: String = row
         .try_get("work_item_id")
@@ -853,7 +853,7 @@ pub async fn get_reservation(
     .bind(reservation_id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("reservation not found"))?;
+    .ok_or_else(|| AppError::not_found("Reserved stock not found."))?;
     map_reservation(&row)
 }
 

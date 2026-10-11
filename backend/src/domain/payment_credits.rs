@@ -96,12 +96,12 @@ fn normalize_draft(mut request: CreditDraftRequest) -> Result<CreditDraftRequest
     request.reason = request.reason.trim().to_owned();
     if request.reason.is_empty() || request.reason.chars().count() > 500 {
         return Err(AppError::validation(
-            "credit reason must be 1 to 500 characters",
+            "The reason must be 1 to 500 characters.",
         ));
     }
     if request.lines.is_empty() || request.lines.len() > 200 {
         return Err(AppError::validation(
-            "credit requires 1 to 200 original lines",
+            "Choose 1 to 200 invoice lines to credit.",
         ));
     }
     request.lines.sort_by_key(|line| line.original_line_no);
@@ -109,13 +109,14 @@ fn normalize_draft(mut request: CreditDraftRequest) -> Result<CreditDraftRequest
     for line in &mut request.lines {
         if line.original_line_no <= 0 || last == Some(line.original_line_no) {
             return Err(AppError::validation(
-                "credit original line numbers must be positive and unique",
+                "Each invoice line can only be credited once.",
             ));
         }
-        let amount = parse_money(&line.amount)
-            .map_err(|_| AppError::validation("credit amount must be exact QAR money"))?;
+        let amount = parse_money(&line.amount).map_err(|_| {
+            AppError::validation("The credit amount must be in QAR with at most 2 decimal places.")
+        })?;
         if amount <= Decimal::ZERO {
-            return Err(AppError::validation("credit amount must be positive"));
+            return Err(AppError::validation("Enter a credit amount above zero."));
         }
         line.amount = money_string(amount);
         last = Some(line.original_line_no);
@@ -134,7 +135,7 @@ pub fn remaining_credit_entitlement(
         || returned + issued_credit > original
     {
         return Err(AppError::conflict(
-            "original line correction entitlement is inconsistent",
+            "The amounts on the original invoice line do not add up. Contact support.",
         ));
     }
     Ok(original - returned - issued_credit)
@@ -205,7 +206,7 @@ async fn load_note(
         .bind(id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| AppError::not_found("credit note not found"))?;
+        .ok_or_else(|| AppError::not_found("Credit note not found."))?;
     let lines = sqlx::query(
         "SELECT * FROM sale_credit_note_lines WHERE credit_note_id=$1 ORDER BY original_line_no",
     )
@@ -270,7 +271,9 @@ pub async fn list_credit_notes(
 ) -> Result<CreditNotePage, AppError> {
     correction_actor(role)?;
     if !(1..=100).contains(&limit) {
-        return Err(AppError::validation("credit page limit must be 1 to 100"));
+        return Err(AppError::validation(
+            "Choose between 1 and 100 rows per page.",
+        ));
     }
     let mut tx = pool.begin().await?;
     if let Some(before_id) = before_id {
@@ -282,7 +285,9 @@ pub async fn list_credit_notes(
         .fetch_one(&mut *tx)
         .await?;
         if !valid {
-            return Err(AppError::validation("invalid credit note cursor"));
+            return Err(AppError::validation(
+                "The list could not be loaded further. Reload and try again.",
+            ));
         }
     }
     let mut ids:Vec<String>=sqlx::query_scalar("SELECT id FROM sale_credit_notes WHERE original_sale_id=$1 AND ($2::text IS NULL OR (created_at,id)<(SELECT created_at,id FROM sale_credit_notes WHERE id=$2 AND original_sale_id=$1)) ORDER BY created_at DESC,id DESC LIMIT $3")
@@ -311,10 +316,16 @@ async fn original_party(tx: &mut Transaction<'_, Postgres>, id: &str) -> Result<
         || row.try_get::<String, _>("currency")? != "QAR"
     {
         return Err(AppError::validation(
-            "credit original must be a posted QAR sale",
+            "A credit note can only be given for a saved QAR invoice.",
         ));
     }
-    let party = row.try_get::<Option<String>,_>("party_id")?.ok_or_else(||AppError::validation("standalone credit requires an original customer; use linked returns for walk-in refunds"))?;
+    let party = row
+        .try_get::<Option<String>, _>("party_id")?
+        .ok_or_else(|| {
+            AppError::validation(
+                "A credit needs the original customer. For a walk-in sale, use a return to refund.",
+            )
+        })?;
     lock_subledger_party(tx, &party).await?;
     Ok(party)
 }
@@ -325,11 +336,11 @@ async fn line_entitlement(
     line_no: i32,
 ) -> Result<(Decimal, serde_json::Value, Decimal), AppError> {
     let row=sqlx::query("SELECT line_kind,variant_id,device_id,service_id,identity_snapshot,pricing_snapshot FROM document_lines WHERE document_id=$1 AND line_no=$2")
-        .bind(sale).bind(line_no).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::validation("credit line is not on original sale"))?;
+        .bind(sale).bind(line_no).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::validation("That line is not on the original invoice."))?;
     let kind: String = row.try_get("line_kind")?;
     if !matches!(kind.as_str(), "device" | "accessory" | "service") {
         return Err(AppError::validation(
-            "credit must reference an original item or service line",
+            "Choose an item or service line from the original invoice.",
         ));
     }
     let pricing: Option<serde_json::Value> = row.try_get("pricing_snapshot")?;
@@ -339,11 +350,14 @@ async fn line_entitlement(
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| {
             AppError::conflict(
-                "legacy original has no recorded line net entitlement; use existing returns",
+                "This older invoice has no saved line amounts. Use a return instead of a credit note.",
             )
         })?;
-    let original = parse_money(net)
-        .map_err(|_| AppError::conflict("stored original net entitlement is invalid"))?;
+    let original = parse_money(net).map_err(|_| {
+        AppError::conflict(
+            "The saved amounts on the original invoice cannot be read. Contact support.",
+        )
+    })?;
     let item: Option<String> = match kind.as_str() {
         "device" => row.try_get("device_id")?,
         "accessory" => row.try_get("variant_id")?,
@@ -361,14 +375,14 @@ async fn line_entitlement(
     .await?;
     if matching_lines != 1 {
         return Err(AppError::conflict(
-            "original item has ambiguous lines for linked returns",
+            "This item appears on more than one invoice line. Return it from the invoice instead.",
         ));
     }
     let returned=sqlx::query("SELECT COALESCE(SUM(COALESCE(dl.pricing_snapshot->>'return_net_entitlement',dl.pricing_snapshot->>'net_entitlement')::numeric),0) AS amount, COALESCE(BOOL_OR(COALESCE(dl.pricing_snapshot->>'return_net_entitlement',dl.pricing_snapshot->>'net_entitlement') IS NULL),FALSE) AS unknown_net FROM document_lines dl JOIN documents d ON d.id=dl.document_id WHERE d.originating_document_id=$1 AND d.doc_type='sale_return' AND d.status='posted' AND dl.line_kind=$2 AND (dl.variant_id=$3 OR dl.device_id=$3 OR dl.service_id=$3)")
         .bind(sale).bind(&kind).bind(item).fetch_one(&mut **tx).await?;
     if returned.try_get::<bool, _>("unknown_net")? {
         return Err(AppError::conflict(
-            "a prior return has no recorded line net entitlement; allowance is unavailable",
+            "An earlier return on this invoice has no saved line amounts, so a credit note cannot be given.",
         ));
     }
     let returned: Decimal = returned.try_get("amount")?;
@@ -426,7 +440,7 @@ pub async fn create_credit_draft(
         let amount = parse_money(&line.amount).map_err(|_| AppError::internal())?;
         if amount > remaining {
             return Err(AppError::conflict(
-                "credit exceeds remaining original line amount",
+                "The credit is more than what is left on that invoice line.",
             ));
         }
         total += amount;
@@ -485,7 +499,9 @@ async fn transition_credit_note(
     request.idempotency_key = request.idempotency_key.trim().to_owned();
     require_idempotency_key(&request.idempotency_key)?;
     if request.expected_version <= 0 {
-        return Err(AppError::validation("expected_version must be positive"));
+        return Err(AppError::validation(
+            "Something is out of date. Reload and try again.",
+        ));
     }
     let operation = if issue { "issue" } else { "cancel" };
     let mut tx = pool.begin().await?;
@@ -508,7 +524,7 @@ async fn transition_credit_note(
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("credit note not found"))?;
+            .ok_or_else(|| AppError::not_found("Credit note not found."))?;
     if issue {
         original_party(&mut tx, &sale).await?;
     } else {
@@ -526,12 +542,12 @@ async fn transition_credit_note(
         return Err(AppError::new(
             axum::http::StatusCode::CONFLICT,
             "version_conflict",
-            "credit note changed; reload and retry",
+            "This credit note changed. Reload and try again.",
         ));
     }
     if note.status != "draft" {
         return Err(AppError::conflict(
-            "only draft credit notes may be issued or cancelled",
+            "Only a draft credit note can be given or cancelled.",
         ));
     }
     let mut document_id = None;
@@ -543,12 +559,14 @@ async fn transition_credit_note(
             if money_string(original) != line.original_net_amount
                 || snapshot != line.original_snapshot
             {
-                return Err(AppError::conflict("original line snapshot changed"));
+                return Err(AppError::conflict(
+                    "This invoice line changed. Reload and try again.",
+                ));
             }
             let line_amount = parse_money(&line.amount).map_err(|_| AppError::internal())?;
             if line_amount > remaining {
                 return Err(AppError::conflict(
-                    "credit exceeds remaining original line amount",
+                    "The credit is more than what is left on that invoice line.",
                 ));
             }
             line_total += line_amount;
@@ -556,7 +574,7 @@ async fn transition_credit_note(
         let amount = parse_money(&note.amount).map_err(|_| AppError::internal())?;
         if line_total != amount {
             return Err(AppError::conflict(
-                "credit total differs from recorded lines",
+                "The credit total does not match its lines. Reload and try again.",
             ));
         }
         let target = if note.disposition == CreditDisposition::ReduceReceivable {
@@ -564,7 +582,7 @@ async fn transition_credit_note(
                 entry_for_document(&mut tx, &sale, "receivable", &note.party_id).await?;
             if amount > open {
                 return Err(AppError::conflict(
-                    "credit exceeds current residual receivable; choose customer credit disposition",
+                    "The credit is more than the customer still owes on this invoice. Give the rest as customer credit instead.",
                 ));
             }
             Some(entry)
@@ -667,7 +685,9 @@ async fn transition_credit_note(
             .execute(&mut *tx)
             .await?;
             if inherited.rows_affected() != 1 {
-                return Err(AppError::conflict("original credit terms are unavailable"));
+                return Err(AppError::conflict(
+                    "The credit terms of the original invoice are not available.",
+                ));
             }
             allocate(
                 &mut tx,
@@ -687,7 +707,7 @@ async fn transition_credit_note(
         .bind(id).bind(if issue{"issued"}else{"cancelled"}).bind(document_id).bind(request.expected_version).execute(&mut *tx).await?;
     if result.rows_affected() != 1 {
         return Err(AppError::conflict(
-            "credit note transition lost its version guard",
+            "This credit note changed. Reload and try again.",
         ));
     }
     let view = load_note(&mut tx, id).await?;

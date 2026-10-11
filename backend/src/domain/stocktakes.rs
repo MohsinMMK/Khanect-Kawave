@@ -202,7 +202,7 @@ pub async fn record_counts(
     request: RecordStocktakeCounts,
 ) -> Result<StocktakeSession, AppError> {
     if request.lines.is_empty() || request.lines.len() > 500 {
-        return Err(AppError::validation("counts must contain 1 to 500 lines"));
+        return Err(AppError::validation("Count between 1 and 500 lines."));
     }
     let recount_confirmed = request.recount_confirmed.unwrap_or(false);
     let mut tx = pool.begin().await?;
@@ -210,18 +210,18 @@ pub async fn record_counts(
     let header = load_header_for_update(&mut tx, id).await?;
     require_version(header.version, request.expected_version)?;
     if header.status != "draft" {
-        return Err(AppError::conflict("stocktake session is not a draft"));
+        return Err(AppError::conflict("This stock count is no longer open."));
     }
     require_unposted(&header)?;
     let stale = compute_stale(&mut tx, id, &header.location_id).await?;
     if stale && !recount_confirmed {
         return Err(AppError::conflict(
-            "stock moved since the snapshot; rebase the session and confirm the recount",
+            "Stock moved since the count started. Refresh the count and confirm the recount.",
         ));
     }
     if header.recount_outstanding && !recount_confirmed {
         return Err(AppError::conflict(
-            "a rebased recount is outstanding; review every line and confirm the recount",
+            "Stock moved during this count. Review every line and confirm the recount.",
         ));
     }
     let mut normalized = Vec::with_capacity(request.lines.len());
@@ -303,7 +303,7 @@ pub async fn rebase_session(
     let header = load_header_for_update(&mut tx, id).await?;
     require_version(header.version, request.expected_version)?;
     if header.status != "draft" {
-        return Err(AppError::conflict("stocktake session is not a draft"));
+        return Err(AppError::conflict("This stock count is no longer open."));
     }
     require_unposted(&header)?;
     sqlx::query("DELETE FROM stocktake_expected_lines WHERE session_id = $1")
@@ -407,9 +407,11 @@ pub async fn approve_and_post(
         std::collections::BTreeMap::new();
     for input in request.surplus_costs.unwrap_or_default() {
         let cost = crate::money::parse_money(&input.unit_cost)
-            .map_err(|_| AppError::validation("invalid surplus unit_cost"))?;
+            .map_err(|_| AppError::validation("Enter a valid cost for the extra stock."))?;
         if cost <= Decimal::ZERO {
-            return Err(AppError::validation("surplus unit_cost must be positive"));
+            return Err(AppError::validation(
+                "Enter a cost above zero for the extra stock.",
+            ));
         }
         surplus_costs.insert(input.variant_id.trim().to_string(), cost);
         if input.supplier_lot_code.is_some()
@@ -457,19 +459,19 @@ pub async fn approve_and_post(
     let header = load_header_for_update(&mut tx, id).await?;
     require_version(header.version, request.expected_version)?;
     if header.status != "draft" {
-        return Err(AppError::conflict("stocktake session is not a draft"));
+        return Err(AppError::conflict("This stock count is no longer open."));
     }
     require_unposted(&header)?;
     if compute_stale(&mut tx, id, &header.location_id).await? {
         return Err(AppError::conflict(
-            "stock moved since the snapshot; rebase the session and confirm the recount",
+            "Stock moved since the count started. Refresh the count and confirm the recount.",
         ));
     }
     // The flag is maintained from all retained rows on every save, so the
     // header value already reflects partial confirmations.
     if header.recount_outstanding {
         return Err(AppError::conflict(
-            "a rebased recount is outstanding; review every line and confirm the recount",
+            "Stock moved during this count. Review every line and confirm the recount.",
         ));
     }
     // Gather counted variances: expected rows plus found-stock extras.
@@ -529,7 +531,7 @@ pub async fn approve_and_post(
     }
     if variances.is_empty() {
         return Err(AppError::validation(
-            "count at least one line before approval",
+            "Count at least one line before approving.",
         ));
     }
     variances.sort_by(|a, b| {
@@ -557,7 +559,7 @@ pub async fn approve_and_post(
             }
             ("quantity", Some(_)) => {
                 return Err(AppError::validation(
-                    "quantity lines carry no device identity",
+                    "Accessories are counted by quantity, not by device.",
                 ));
             }
             ("serialized", Some(device_id)) => {
@@ -566,12 +568,12 @@ pub async fn approve_and_post(
                     // unknown surplus: it must enter through
                     // identifier-validated intake, never adjustment.
                     return Err(AppError::validation(
-                        "unknown serialized surplus must enter through identifier-validated intake",
+                        "A device that is not in the system must be received with its IMEI or serial number.",
                     ));
                 }
                 if delta != -Decimal::ONE {
                     return Err(AppError::validation(
-                        "serialized variance must be -1, 0, or 1",
+                        "A device difference must be -1, 0 or 1.",
                     ));
                 }
                 device_shortages.push((variance.variant_id.clone(), device_id.to_string()));
@@ -579,14 +581,16 @@ pub async fn approve_and_post(
             ("serialized", None) => {
                 if delta > Decimal::ZERO {
                     return Err(AppError::validation(
-                        "surplus on tracked variants requires real lot facts; serialized surplus enters through identifier-validated intake",
+                        "Extra stock of an item that tracks batches needs batch details. Extra devices must be received with their IMEI or serial number.",
                     ));
                 }
+                return Err(AppError::validation("Choose the device that differs."));
+            }
+            _ => {
                 return Err(AppError::validation(
-                    "serialized variance needs a device id",
+                    "This item's tracking setting is not recognised. Check the product.",
                 ));
             }
-            _ => return Err(AppError::validation("unknown variant tracking mode")),
         }
     }
     // Resolve quantity deltas against the live pool (fresh snapshot, so this
@@ -610,16 +614,20 @@ pub async fn approve_and_post(
         .bind(device_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::conflict("counted device left stock; rebase the session"))?;
+        .ok_or_else(|| {
+            AppError::conflict(
+                "A counted device has left stock. Refresh the count and count again.",
+            )
+        })?;
         if device.try_get::<String, _>("variant_id")? != *variant_id {
             return Err(AppError::validation(
-                "device does not belong to this variant",
+                "This device is not part of the selected item.",
             ));
         }
         let status: String = device.try_get("status")?;
         if status != "available" && status != "return_hold" {
             return Err(AppError::conflict(
-                "counted device left stock; rebase the session",
+                "A counted device has left stock. Refresh the count and count again.",
             ));
         }
         if device
@@ -628,7 +636,7 @@ pub async fn approve_and_post(
             != Some(header.location_id.as_str())
         {
             return Err(AppError::conflict(
-                "counted device left stock; rebase the session",
+                "A counted device has left stock. Refresh the count and count again.",
             ));
         }
         // R1=A: stocktake shortages respect other orders' device holds.
@@ -700,7 +708,7 @@ pub async fn approve_and_post(
             let (code, expiry, supplier) =
                 super::lots::require_intake_lot(&mut tx, &delta.variant_id, &input, None).await?;
             let supplier = supplier
-                .ok_or_else(|| AppError::validation("supplier is required for lot intake"))?;
+                .ok_or_else(|| AppError::validation("Choose a supplier for the new batch."))?;
             surplus_lots.insert(
                 delta.variant_id.clone(),
                 super::lots::ensure_lot(
@@ -737,7 +745,7 @@ pub async fn approve_and_post(
     for allocation in request.shortage_lots.unwrap_or_default() {
         let variant_id = allocation.variant_id.trim().to_string();
         if variant_id.is_empty() {
-            return Err(AppError::validation("shortage lot variant_id is required"));
+            return Err(AppError::validation("Choose the item for the batch."));
         }
         let lot_id = allocation
             .lot_id
@@ -746,7 +754,7 @@ pub async fn approve_and_post(
             .filter(|value| !value.is_empty())
             .map(str::to_string);
         let quantity = crate::money::parse_quantity(&allocation.quantity).map_err(|_| {
-            AppError::validation("shortage lot quantity must have at most 4 decimals")
+            AppError::validation("The batch quantity can have at most 4 decimal places.")
         })?;
         shortage_allocations
             .entry(variant_id)
@@ -759,7 +767,7 @@ pub async fn approve_and_post(
             .any(|delta| &delta.variant_id == variant_id && delta.qty_delta < Decimal::ZERO)
         {
             return Err(AppError::validation(
-                "shortage lots require a quantity shortage for the same variant",
+                "Batches can only be used when the stock of the same accessory is short.",
             ));
         }
     }
@@ -771,7 +779,7 @@ pub async fn approve_and_post(
                 Some(allocations) => {
                     if !enforcing {
                         return Err(AppError::validation(
-                            "shortage lots are only accepted for lot-tracked variants",
+                            "Batches can only be used for items that track batches.",
                         ));
                     }
                     super::lots::consume_shortage_lots(
@@ -790,7 +798,7 @@ pub async fn approve_and_post(
                 None => {
                     if enforcing {
                         return Err(AppError::validation(
-                            "shortage on a lot-tracked variant requires explicit lot allocations",
+                            "Choose which batches the missing stock comes from.",
                         ));
                     }
                     super::lots::consume_identified(
@@ -872,7 +880,7 @@ struct SessionHeader {
 fn require_unposted(header: &SessionHeader) -> Result<(), AppError> {
     if header.posted {
         return Err(AppError::conflict(
-            "stocktake session is already posted; counts and snapshots are immutable",
+            "This stock count is already finished and cannot be changed.",
         ));
     }
     Ok(())
@@ -887,7 +895,9 @@ struct NormalizedCount {
 fn normalize_note(note: Option<String>) -> Result<String, AppError> {
     let note = note.unwrap_or_default().trim().to_string();
     if note.chars().count() > 500 {
-        return Err(AppError::validation("note must be 500 characters or fewer"));
+        return Err(AppError::validation(
+            "Note must be 500 characters or fewer.",
+        ));
     }
     Ok(note)
 }
@@ -898,7 +908,7 @@ fn normalize_key(key: Option<String>) -> Result<Option<String>, AppError> {
         Some(value) => {
             if value.len() > 128 {
                 return Err(AppError::validation(
-                    "idempotency key must be 128 characters or fewer",
+                    "Something went wrong with this request. Reload the page and try again.",
                 ));
             }
             Ok(Some(value))
@@ -934,7 +944,7 @@ fn preview_variance_value(
 fn require_version(current: i32, expected: i32) -> Result<(), AppError> {
     if current != expected {
         return Err(AppError::conflict(
-            "stocktake session changed; refresh and try again",
+            "This stock count changed. Reload and try again.",
         ));
     }
     Ok(())
@@ -986,7 +996,7 @@ async fn load_header_for_update(
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("stocktake session not found"))?;
+    .ok_or_else(|| AppError::not_found("Stock count not found."))?;
     Ok(SessionHeader {
         location_id: row.try_get("location_id")?,
         status: row.try_get("status")?,
@@ -1002,10 +1012,13 @@ async fn normalize_count_line(
     location_id: &str,
     line: &StocktakeCountLine,
 ) -> Result<NormalizedCount, AppError> {
-    let counted = parse_quantity(&line.counted_quantity)
-        .map_err(|_| AppError::validation("counted_quantity must have at most 4 decimal places"))?;
+    let counted = parse_quantity(&line.counted_quantity).map_err(|_| {
+        AppError::validation("A counted quantity can have at most 4 decimal places.")
+    })?;
     if counted < Decimal::ZERO {
-        return Err(AppError::validation("counted_quantity cannot be negative"));
+        return Err(AppError::validation(
+            "A counted quantity cannot be below zero.",
+        ));
     }
     // Inactive variants stay countable: deactivation is permitted with
     // remaining stock, and a non-posting draft must reflect physical inventory.
@@ -1013,7 +1026,7 @@ async fn normalize_count_line(
         .bind(line.variant_id.trim())
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| AppError::validation("variant not found"))?;
+        .ok_or_else(|| AppError::validation("Item not found."))?;
     let tracking_mode: String = variant.try_get("tracking_mode")?;
     match (tracking_mode.as_str(), line.device_id.as_deref()) {
         ("quantity", None) => Ok(NormalizedCount {
@@ -1022,13 +1035,11 @@ async fn normalize_count_line(
             counted_quantity: counted,
         }),
         ("quantity", Some(_)) => Err(AppError::validation(
-            "quantity variants are counted without a device id",
+            "Accessories are counted by quantity, not by device.",
         )),
         ("serialized", Some(device_id)) => {
             if counted != Decimal::ZERO && counted != Decimal::ONE {
-                return Err(AppError::validation(
-                    "serialized devices are counted as 0 or 1",
-                ));
+                return Err(AppError::validation("A device is counted as 0 or 1."));
             }
             let device =
                 sqlx::query("SELECT variant_id, status, location_id FROM devices WHERE id = $1")
@@ -1037,13 +1048,13 @@ async fn normalize_count_line(
                     .await?
                     .ok_or_else(|| {
                         AppError::validation(
-                            "unknown device at this location; use identifier-validated intake",
+                            "This device is not in the system. Receive it with its IMEI or serial number first.",
                         )
                     })?;
             let device_variant: String = device.try_get("variant_id")?;
             if device_variant != line.variant_id.trim() {
                 return Err(AppError::validation(
-                    "device does not belong to this variant",
+                    "This device is not part of the selected item.",
                 ));
             }
             let status: String = device.try_get("status")?;
@@ -1073,7 +1084,7 @@ async fn normalize_count_line(
                 .await?;
                 if !belongs_to_session || counted != Decimal::ZERO {
                     return Err(AppError::validation(
-                        "only available or return-hold devices can be counted",
+                        "Only devices in stock or awaiting inspection can be counted.",
                     ));
                 }
             }
@@ -1084,9 +1095,11 @@ async fn normalize_count_line(
             })
         }
         ("serialized", None) => Err(AppError::validation(
-            "serialized variants are counted per device id",
+            "Count each device by its IMEI or serial number.",
         )),
-        _ => Err(AppError::validation("unknown variant tracking mode")),
+        _ => Err(AppError::validation(
+            "This item's tracking setting is not recognised. Check the product.",
+        )),
     }
 }
 
@@ -1181,7 +1194,7 @@ async fn compute_stale(
             .bind(session_id)
             .fetch_optional(&mut **tx)
             .await?
-            .ok_or_else(|| AppError::not_found("stocktake session not found"))?;
+            .ok_or_else(|| AppError::not_found("Stock count not found."))?;
     // Watermark first: a sale followed by an equivalent replenishment restores
     // aggregate equality but must still read stale.
     let mutated: bool = sqlx::query_scalar(
@@ -1272,7 +1285,7 @@ async fn is_stale(pool: &PgPool, session_id: &str) -> Result<bool, AppError> {
             .fetch_optional(pool)
             .await?;
     let Some((location_id,)) = header else {
-        return Err(AppError::not_found("stocktake session not found"));
+        return Err(AppError::not_found("Stock count not found."));
     };
     let mut tx = pool.begin().await?;
     super::locations::lock_location_state(&mut tx).await?;
@@ -1293,7 +1306,7 @@ async fn load_session(pool: &PgPool, id: &str) -> Result<StocktakeSession, AppEr
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("stocktake session not found"))?;
+    .ok_or_else(|| AppError::not_found("Stock count not found."))?;
     let location_id: String = header.try_get("location_id")?;
     let stale = is_stale(pool, id).await?;
     let rows = sqlx::query(

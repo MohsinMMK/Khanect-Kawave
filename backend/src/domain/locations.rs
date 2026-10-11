@@ -98,7 +98,7 @@ pub async fn update_location(
 ) -> Result<InventoryLocation, AppError> {
     if write.is_current == Some(false) {
         return Err(AppError::validation(
-            "choose another current location instead of unsetting the current location",
+            "Choose another main location instead of removing it.",
         ));
     }
     let mut tx = pool.begin().await?;
@@ -114,7 +114,7 @@ pub async fn update_location(
     };
     let is_active = write.is_active.unwrap_or(before.is_active);
     if write.is_current == Some(true) && !is_active {
-        return Err(AppError::validation("current location must be active"));
+        return Err(AppError::validation("The main location must stay active."));
     }
     sqlx::query(
         "UPDATE inventory_locations SET code = $2, name = $3, is_active = $4,
@@ -154,7 +154,7 @@ fn normalize_code(value: &str) -> Result<String, AppError> {
         })
     {
         return Err(AppError::validation(
-            "location code must be 2 to 24 letters, numbers, or hyphens",
+            "Location code must be 2 to 24 letters, numbers, or hyphens.",
         ));
     }
     Ok(code)
@@ -164,7 +164,7 @@ fn normalize_name(value: &str) -> Result<String, AppError> {
     let name = value.trim().to_string();
     if name.is_empty() || name.chars().count() > 120 {
         return Err(AppError::validation(
-            "location name must be 1 to 120 characters",
+            "Location name must be 1 to 120 characters.",
         ));
     }
     Ok(name)
@@ -202,7 +202,7 @@ async fn load_location(
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("inventory location not found"))?;
+    .ok_or_else(|| AppError::not_found("Location not found."))?;
     map_location(row)
 }
 
@@ -214,7 +214,7 @@ async fn load_location_for_update(
         .bind(id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| AppError::not_found("inventory location not found"))?;
+        .ok_or_else(|| AppError::not_found("Location not found."))?;
     load_location(tx, id).await
 }
 
@@ -241,13 +241,13 @@ pub(crate) async fn current_stock_location(
     )
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::conflict("current stock location is unavailable"))
+    .ok_or_else(|| AppError::conflict("The main stock location is not available."))
 }
 
 async fn set_current(tx: &mut Transaction<'_, Postgres>, id: &str) -> Result<(), AppError> {
     if id == "loc_transit" {
         return Err(AppError::validation(
-            "transit cannot be the current location",
+            "The in-transit location cannot be the main location.",
         ));
     }
     let is_active: bool =
@@ -255,9 +255,9 @@ async fn set_current(tx: &mut Transaction<'_, Postgres>, id: &str) -> Result<(),
             .bind(id)
             .fetch_optional(&mut **tx)
             .await?
-            .ok_or_else(|| AppError::not_found("inventory location not found"))?;
+            .ok_or_else(|| AppError::not_found("Location not found."))?;
     if !is_active {
-        return Err(AppError::validation("current location must be active"));
+        return Err(AppError::validation("The main location must stay active."));
     }
     let current_id: String =
         sqlx::query_scalar("SELECT current_location_id FROM shop_settings WHERE id = 1 FOR UPDATE")

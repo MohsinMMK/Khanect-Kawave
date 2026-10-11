@@ -59,7 +59,9 @@ pub struct BalancedLine {
 
 pub fn validate_balanced_lines(lines: &[JournalLineInput]) -> Result<Vec<BalancedLine>, AppError> {
     if lines.len() < 2 {
-        return Err(AppError::validation("journal requires at least two lines"));
+        return Err(AppError::validation(
+            "A journal entry needs at least two lines.",
+        ));
     }
     parse_journal_lines_allow_unbalanced(lines, true)
 }
@@ -73,19 +75,22 @@ pub fn parse_journal_lines_allow_unbalanced(
     let mut credit_total = Decimal::ZERO;
     for line in lines {
         if line.account_id.trim().is_empty() {
-            return Err(AppError::validation("account_id is required"));
+            return Err(AppError::validation("Choose an account for each line."));
         }
-        let debit = parse_money(&line.debit).map_err(|_| AppError::validation("invalid debit"))?;
-        let credit =
-            parse_money(&line.credit).map_err(|_| AppError::validation("invalid credit"))?;
+        let debit = parse_money(&line.debit)
+            .map_err(|_| AppError::validation("Enter a valid debit amount."))?;
+        let credit = parse_money(&line.credit)
+            .map_err(|_| AppError::validation("Enter a valid credit amount."))?;
         if debit < Decimal::ZERO || credit < Decimal::ZERO {
-            return Err(AppError::validation("debit and credit cannot be negative"));
+            return Err(AppError::validation(
+                "Debit and credit amounts cannot be below zero.",
+            ));
         }
         let debit_pos = debit > Decimal::ZERO;
         let credit_pos = credit > Decimal::ZERO;
         if debit_pos == credit_pos {
             return Err(AppError::validation(
-                "each line needs a debit or a credit, not both",
+                "Each line needs a debit or a credit, not both.",
             ));
         }
         debit_total += debit;
@@ -129,7 +134,7 @@ pub async fn post_accountant_journal(
 ) -> Result<JournalView, AppError> {
     if request.idempotency_key.trim().is_empty() || request.idempotency_key.len() > 80 {
         return Err(AppError::validation(
-            "idempotency_key must be 1 to 80 characters",
+            "Something went wrong with this request. Reload the page and try again.",
         ));
     }
     let lines = validate_balanced_lines(&request.lines)?;
@@ -278,12 +283,12 @@ async fn assert_manual_accounts(
                 .bind(&line.account_id)
                 .fetch_optional(&mut **tx)
                 .await?
-                .ok_or_else(|| AppError::validation("account not found"))?;
+                .ok_or_else(|| AppError::validation("Account not found."))?;
         use sqlx::Row;
         let is_active: bool = row.try_get("is_active")?;
         let allowed: bool = row.try_get("manual_posting_allowed")?;
         if !is_active {
-            return Err(AppError::validation("account is inactive"));
+            return Err(AppError::validation("This account is not active."));
         }
         if !allowed {
             return Err(AppError::forbidden());
@@ -295,7 +300,7 @@ async fn assert_manual_accounts(
                     .fetch_one(&mut **tx)
                     .await?;
             if !exists {
-                return Err(AppError::validation("party not found"));
+                return Err(AppError::validation("Customer or supplier not found."));
             }
         }
     }

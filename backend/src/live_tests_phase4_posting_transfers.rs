@@ -1079,7 +1079,7 @@ async fn device_transfers_move_atomically_with_location() {
         json_body(remote_sale)
             .await
             .to_string()
-            .contains("current shop")
+            .contains("not at this location")
     );
     let remote_fulfillment = fulfill_sales_work(
         &pool,
@@ -1096,7 +1096,7 @@ async fn device_transfers_move_atomically_with_location() {
     .await
     .expect_err("remote device fulfillment rejected");
     assert_eq!(remote_fulfillment.status, StatusCode::CONFLICT);
-    assert!(format!("{remote_fulfillment:?}").contains("current shop"));
+    assert!(format!("{remote_fulfillment:?}").contains("not at this location"));
     let unchanged_order = get_sales_work(&pool, &order.id).await.unwrap();
     assert_eq!(unchanged_order.version, accepted.version);
     assert_eq!(unchanged_order.status, "accepted");
@@ -1119,7 +1119,7 @@ async fn device_transfers_move_atomically_with_location() {
         json_body(supplier_return)
             .await
             .to_string()
-            .contains("original purchase location")
+            .contains("location it was bought into")
     );
     let documents_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM documents")
         .fetch_one(&pool)
@@ -1138,7 +1138,7 @@ async fn device_transfers_move_atomically_with_location() {
         json_body(reversal)
             .await
             .to_string()
-            .contains("dependent device stock movement")
+            .contains("devices were already moved or sold")
     );
     let after: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM stock_cost_events), (SELECT COUNT(*) FROM journals)",
