@@ -151,7 +151,7 @@ function DetailsBody({
         <section aria-label="Product details">
           <h4 className="border-b pb-2 font-semibold">Product details</h4>
           <dl>
-            <DetailRow label="Product code">{sku || "Unavailable"}</DetailRow>
+            <DetailRow label="Item code">{sku || "Unavailable"}</DetailRow>
             <DetailRow label="Condition">
               {staffLabel(device.condition_at_acquisition)}
             </DetailRow>

@@ -20,7 +20,7 @@ function balanceLabel(row: {
   quantity: string
 }): string {
   if (row.lot_id === null) return `Batch not recorded · ${row.quantity}`
-  const code = row.supplier_lot_code ?? row.lot_id.slice(0, 8)
+  const code = row.supplier_lot_code ?? "Batch without a number"
   const expiry = row.expiry_date ? ` · expires ${row.expiry_date}` : ""
   return `${code}${expiry} · ${row.quantity}`
 }
@@ -66,7 +66,7 @@ export function ShortageLotEditor({
       </FieldLabel>
       {balances.isError ? (
         <p className="text-xs text-destructive">
-          Could not load lot balances.{" "}
+          Could not load batches.{" "}
           <button
             type="button"
             className="underline"
@@ -93,7 +93,7 @@ export function ShortageLotEditor({
             }
           >
             <NativeSelectOption value="">
-              Legacy unattributed (not explicit quarantine)
+              Older stock with no batch
             </NativeSelectOption>
             {options.map((option) => (
               <NativeSelectOption

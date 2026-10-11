@@ -34,7 +34,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { download } from "@/features/accounting/accounting-model"
@@ -48,6 +48,7 @@ import {
 import { businessQueryKey } from "@/lib/session-runtime"
 import { useAuth } from "@/lib/auth"
 import { keys } from "@/lib/query-keys"
+import { staffLabel } from "@/lib/staff-labels"
 import type {
   InventoryLocation,
   StockMovement,
@@ -110,6 +111,9 @@ type FilterFieldsProps = {
   onRetryLocations: () => void
   onRetryVariants: () => void
   onUpdate: (key: keyof StockMovementFilters, value: string) => void
+  deviceQuery: string
+  deviceError: string | null
+  onDeviceQuery: (value: string) => void
 }
 
 function FilterFields({
@@ -125,6 +129,9 @@ function FilterFields({
   onRetryLocations,
   onRetryVariants,
   onUpdate,
+  deviceQuery,
+  deviceError,
+  onDeviceQuery,
 }: FilterFieldsProps) {
   return (
     <div className="grid min-w-0 gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -176,7 +183,7 @@ function FilterFields({
         />
       </Field>
       <Field className="min-w-0">
-        <FieldLabel htmlFor={`${idPrefix}-kind`}>Movement type</FieldLabel>
+        <FieldLabel htmlFor={`${idPrefix}-kind`}>Type</FieldLabel>
         <AppSelect
           id={`${idPrefix}-kind`}
           value={draft.event_kind ?? ""}
@@ -201,14 +208,24 @@ function FilterFields({
           }))}
         />
       </Field>
-      <Field className="min-w-0">
-        <FieldLabel htmlFor={`${idPrefix}-device`}>Device ID</FieldLabel>
+      <Field className="min-w-0" data-invalid={Boolean(deviceError)}>
+        <FieldLabel htmlFor={`${idPrefix}-device`}>
+          IMEI or serial number
+        </FieldLabel>
         <Input
           id={`${idPrefix}-device`}
-          value={draft.device_id ?? ""}
-          onChange={(event) => onUpdate("device_id", event.target.value.trim())}
-          placeholder="Exact device ID"
+          value={deviceQuery}
+          onChange={(event) => onDeviceQuery(event.target.value)}
+          placeholder="Full IMEI or serial number"
+          dir="ltr"
+          aria-invalid={Boolean(deviceError)}
+          aria-describedby={
+            deviceError ? `${idPrefix}-device-error` : undefined
+          }
         />
+        {deviceError ? (
+          <FieldError id={`${idPrefix}-device-error`}>{deviceError}</FieldError>
+        ) : null}
       </Field>
       {dateRangeInvalid ? (
         <p className="text-sm text-destructive md:col-span-2 lg:col-span-4">
@@ -245,7 +262,7 @@ function MovementRegister({
             <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
           </EmptyMedia>
           <EmptyTitle>
-            {filtered ? "No matching movements" : "No stock history yet"}
+            {filtered ? "No matching stock history" : "No stock history yet"}
           </EmptyTitle>
           <EmptyDescription>
             {filtered
@@ -272,7 +289,7 @@ function MovementRegister({
     >
       <div className="hidden grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_5.5rem] gap-2 border-b px-3 py-3 text-xs font-medium text-muted-foreground xl:grid 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_5.5rem]">
         <span>Date</span>
-        <span>Movement</span>
+        <span>Type</span>
         <span>Item</span>
         <span className="hidden 2xl:block">Location</span>
         <span className="text-end">Quantity</span>
@@ -297,7 +314,7 @@ function MovementRegister({
                 <button
                   type="button"
                   className="absolute inset-0 z-10 rounded-sm focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
-                  aria-label={`View movement details for ${itemName} on ${formatOccurredAt(row.occurred_at)}`}
+                  aria-label={`View stock history details for ${itemName} on ${formatOccurredAt(row.occurred_at)}`}
                   aria-pressed={selected}
                   onClick={() => onSelect(row)}
                 />
@@ -371,7 +388,11 @@ function MovementRegister({
                       {row.document_number ?? "Document"}
                     </Link>
                   ) : (
-                    <span>{row.document_type ?? "No document"}</span>
+                    <span>
+                      {row.document_type
+                        ? staffLabel(row.document_type)
+                        : "No document"}
+                    </span>
                   )}
                   <span className="ms-2 xl:hidden" dir="auto">
                     · {row.location_name}
@@ -407,6 +428,10 @@ export function StockMovementsWorkspace() {
   )
   const [exportError, setExportError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
+  // Staff filter by IMEI or serial number; the request still sends the
+  // matching device's record (device_id), found among the loaded devices.
+  const [deviceQuery, setDeviceQuery] = useState("")
+  const [deviceError, setDeviceError] = useState<string | null>(null)
   const dateRangeInvalid = Boolean(
     draft.from_date && draft.to_date && draft.from_date > draft.to_date
   )
@@ -491,12 +516,44 @@ export function StockMovementsWorkspace() {
     onRetryVariants: () => void variants.refetch(),
     onUpdate: (key: keyof StockMovementFilters, value: string) =>
       setDraft((current) => ({ ...current, [key]: value || undefined })),
+    deviceQuery,
+    deviceError,
+    onDeviceQuery: (value: string) => {
+      setDeviceQuery(value)
+      setDeviceError(null)
+    },
+  }
+
+  const findDeviceId = (): string | undefined | null => {
+    const wanted = deviceQuery.replace(/\s+/g, "").toLowerCase()
+    if (!wanted) return undefined
+    if (!devices.data) {
+      setDeviceError(
+        devices.isError
+          ? "Devices could not be loaded. Reload the page and try again."
+          : "Devices are still loading. Try again in a moment."
+      )
+      return null
+    }
+    const match = devices.data.find((device) =>
+      device.identifiers.some(
+        (identifier) =>
+          identifier.value.replace(/\s+/g, "").toLowerCase() === wanted
+      )
+    )
+    if (!match) {
+      setDeviceError("No device has this IMEI or serial number.")
+      return null
+    }
+    return match.id
   }
 
   const applyFilters = () => {
     if (dateRangeInvalid) return
+    const deviceId = findDeviceId()
+    if (deviceId === null) return
     setCursor(undefined)
-    setApplied(draft)
+    setApplied({ ...draft, device_id: deviceId })
     setSelectedMovementId(null)
     setDetailDrawerOpen(false)
     setFilterDrawerOpen(false)
@@ -504,6 +561,8 @@ export function StockMovementsWorkspace() {
 
   const clearFilters = () => {
     setDraft(emptyFilters)
+    setDeviceQuery("")
+    setDeviceError(null)
     setApplied(emptyFilters)
     setCursor(undefined)
     setSelectedMovementId(null)
@@ -516,12 +575,14 @@ export function StockMovementsWorkspace() {
     setExporting(true)
     try {
       download(
-        "stock-movements.csv",
+        "stock-history.csv",
         await fetchStockMovementsCsv({ ...applied, limit: 100 })
       )
     } catch (error) {
       setExportError(
-        error instanceof Error ? error.message : "Could not export movements."
+        error instanceof Error
+          ? error.message
+          : "Could not export stock history."
       )
     } finally {
       setExporting(false)
@@ -573,7 +634,7 @@ export function StockMovementsWorkspace() {
       </div>
 
       {hasDesktopFilters && filterDrawerOpen ? (
-        <section aria-label="Movement filters" className="min-w-0">
+        <section aria-label="Stock history filters" className="min-w-0">
           <FilterFields idPrefix="movement" {...filterFields} />
           <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
             <Button
@@ -599,7 +660,9 @@ export function StockMovementsWorkspace() {
           <DrawerContent className="max-h-[90dvh] min-h-0 w-full [--drawer-inset:0px]">
             <DrawerHeader variant="toolbar">
               <div>
-                <DrawerTitle variant="toolbar">Filter movements</DrawerTitle>
+                <DrawerTitle variant="toolbar">
+                  Filter stock history
+                </DrawerTitle>
                 <DrawerDescription className="sr-only">
                   Choose filters for the stock history.
                 </DrawerDescription>
@@ -676,8 +739,8 @@ export function StockMovementsWorkspace() {
             {rows.length > 0 ? (
               <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">
                 <span>
-                  {rows.length} {rows.length === 1 ? "movement" : "movements"}{" "}
-                  on this page
+                  {rows.length} {rows.length === 1 ? "entry" : "entries"} on
+                  this page
                 </span>
                 <RegisterPagination
                   label="Stock history pages"
@@ -699,6 +762,7 @@ export function StockMovementsWorkspace() {
               wide
               open={false}
               onClose={() => setDetailDrawerOpen(false)}
+              deviceLabel={deviceLabel}
             />
           ) : null}
         </div>
@@ -709,6 +773,7 @@ export function StockMovementsWorkspace() {
           wide={false}
           open={detailDrawerOpen}
           onClose={() => setDetailDrawerOpen(false)}
+          deviceLabel={deviceLabel}
         />
       ) : null}
     </div>

@@ -7,6 +7,7 @@ import type { ReactNode } from "react"
 import { MoneyText } from "@/components/money-text"
 import { ReadOnlyDetailDrawer } from "@/components/read-only-detail-drawer"
 import { buttonVariants } from "@/components/ui/button"
+import { staffLabel } from "@/lib/staff-labels"
 import type { StockMovement } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -33,7 +34,13 @@ function DetailRow({
   )
 }
 
-function DetailsBody({ movement }: { movement: StockMovement }) {
+function DetailsBody({
+  movement,
+  deviceLabel,
+}: {
+  movement: StockMovement
+  deviceLabel: (deviceId: string) => string
+}) {
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 text-sm">
@@ -59,7 +66,7 @@ function DetailsBody({ movement }: { movement: StockMovement }) {
           </div>
         </div>
         <dl>
-          <DetailRow label="Movement">{movementLabel(movement)}</DetailRow>
+          <DetailRow label="Type">{movementLabel(movement)}</DetailRow>
           <DetailRow label="Date">
             <span className="tabular-nums" dir="ltr">
               {formatOccurredAt(movement.occurred_at)}
@@ -80,12 +87,15 @@ function DetailsBody({ movement }: { movement: StockMovement }) {
             <MoneyText value={movement.unit_cost} />
           </DetailRow>
           {movement.device_id ? (
-            <DetailRow label="Device ID">{movement.device_id}</DetailRow>
+            <DetailRow label="Device">
+              {deviceLabel(movement.device_id)}
+            </DetailRow>
           ) : null}
           <DetailRow label="Source">
             {movement.document_number ??
-              movement.document_type ??
-              "No document"}
+              (movement.document_type
+                ? staffLabel(movement.document_type)
+                : "No document")}
           </DetailRow>
           <DetailRow label="By">
             {movement.actor_username || "System"}
@@ -101,7 +111,7 @@ function DetailsBody({ movement }: { movement: StockMovement }) {
         </dl>
         {movement.location_provenance === "legacy_current_shop_backfill" ? (
           <p className="mt-4 rounded-lg bg-warning/10 p-3 text-xs leading-relaxed text-warning-foreground">
-            Assigned during upgrade; historical warehouse was not recorded.
+            Added during an upgrade. The original location was not recorded.
           </p>
         ) : null}
       </div>
@@ -135,25 +145,26 @@ export function StockMovementDetails({
   wide,
   open,
   onClose,
+  deviceLabel,
 }: {
   movement: StockMovement | null
   wide: boolean
   open: boolean
   onClose: () => void
+  /** Names a device by IMEI or serial number, never its record id. */
+  deviceLabel: (deviceId: string) => string
 }) {
   if (wide) {
     return movement ? (
       <RecordPanel
-        aria-label="Selected movement details"
+        aria-label="Selected stock history details"
         render={<aside />}
         className="flex h-[38rem] min-w-0 flex-col"
       >
         <div className="shrink-0 border-b px-5 py-4">
-          <h2 className="font-heading text-lg font-semibold">
-            Movement details
-          </h2>
+          <h2 className="font-heading text-lg font-semibold">Details</h2>
         </div>
-        <DetailsBody movement={movement} />
+        <DetailsBody movement={movement} deviceLabel={deviceLabel} />
       </RecordPanel>
     ) : null
   }
@@ -162,12 +173,14 @@ export function StockMovementDetails({
     <ReadOnlyDetailDrawer
       open={open && movement !== null}
       onOpenChange={(nextOpen) => !nextOpen && onClose()}
-      title="Movement details"
-      description="Stock movement and source details."
-      closeLabel="Close movement details"
+      title="Stock history details"
+      description="What changed and the record it came from."
+      closeLabel="Close details"
       height="compact"
     >
-      {movement ? <DetailsBody movement={movement} /> : null}
+      {movement ? (
+        <DetailsBody movement={movement} deviceLabel={deviceLabel} />
+      ) : null}
     </ReadOnlyDetailDrawer>
   )
 }

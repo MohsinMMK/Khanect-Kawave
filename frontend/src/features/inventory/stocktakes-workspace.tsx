@@ -49,6 +49,7 @@ import { newIdempotencyKey } from "@/lib/idempotency"
 import {
   approveStocktake,
   createStocktake,
+  fetchDevices,
   fetchStocktake,
   fetchStocktakes,
   rebaseStocktake,
@@ -56,7 +57,14 @@ import {
 } from "@/lib/api"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
-import type { StocktakeSession } from "@/lib/types"
+import { businessQueryKey } from "@/lib/session-runtime"
+import type { StocktakeLine, StocktakeSession } from "@/lib/types"
+import {
+  EMPTY_EXTRA_STOCK_COST,
+  type ExtraStockCost,
+  type ExtraStockItem,
+} from "./extra-stock-cost"
+import { ExtraStockCostEditor } from "./extra-stock-cost-editor"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
 import { StocktakeBrowser } from "./stocktake-browser"
 import { isStocktakeApproved } from "./stocktake-state"
@@ -74,6 +82,26 @@ const REASON_OPTIONS = [
   { value: "found_stock", label: "Found stock" },
   { value: "other", label: "Other (note required)" },
 ]
+
+function lineItemName(line: StocktakeLine) {
+  return line.variant_name !== line.product_name
+    ? `${line.product_name} · ${line.variant_name}`
+    : line.product_name
+}
+
+/** Items counted above what was expected, once each, in count order. */
+function extraStockItems(session: StocktakeSession): ExtraStockItem[] {
+  const items = new Map<string, ExtraStockItem>()
+  for (const line of session.lines) {
+    if (items.has(line.variant_id)) continue
+    if (!(Number((line.variance_quantity ?? "").trim()) > 0)) continue
+    items.set(line.variant_id, {
+      variantId: line.variant_id,
+      name: lineItemName(line),
+    })
+  }
+  return [...items.values()]
+}
 
 function CountCell({
   session,
@@ -144,7 +172,9 @@ export function StocktakesWorkspace({
   const [approveReason, setApproveReason] = useState("count_correction")
   const [approveNote, setApproveNote] = useState("")
   const [approvePeriod, setApprovePeriod] = useState("")
-  const [surplusInput, setSurplusInput] = useState("")
+  const [extraStockCosts, setExtraStockCosts] = useState<
+    Record<string, ExtraStockCost>
+  >({})
   const [shortageLots, setShortageLots] = useState<
     Record<string, ShortageLotRow[]>
   >({})
@@ -164,6 +194,21 @@ export function StocktakesWorkspace({
     queryFn: () => fetchStocktake(previewId ?? ""),
     enabled: user?.role !== "cashier" && previewId !== null,
   })
+  const hasDeviceLines =
+    detail.data?.lines.some((line) => line.device_id !== null) ?? false
+  const devices = useQuery({
+    queryKey: businessQueryKey(["devices", "stocktake-lines"]),
+    queryFn: () => fetchDevices(),
+    enabled: user?.role !== "cashier" && hasDeviceLines,
+  })
+  const deviceLabel = (deviceId: string) => {
+    const device = devices.data?.find((candidate) => candidate.id === deviceId)
+    if (!device) return "Device"
+    return (
+      device.identifiers.map((identifier) => identifier.value).join(" · ") ||
+      "No IMEI or serial number"
+    )
+  }
 
   useEffect(() => {
     const onResize = () => {
@@ -284,45 +329,33 @@ export function StocktakesWorkspace({
       if (!approvePeriod) {
         throw new Error("Choose an open accounting period before applying.")
       }
-      const surplusCosts = new Map<string, string>()
-      const sessionVariants = new Set(
-        session.lines.map((line) => line.variant_id)
-      )
-      for (const [index, raw] of surplusInput.split(/\n|,/).entries()) {
-        if (!raw.trim()) continue
-        const [variant, ...facts] = raw.split(":").map((part) => part.trim())
-        if (!variant || !facts[0] || facts.length > 4) {
+      const extraItems = extraStockItems(session)
+      const extraVariants = new Set(extraItems.map((item) => item.variantId))
+      for (const item of extraItems) {
+        const entry = extraStockCosts[item.variantId] ?? EMPTY_EXTRA_STOCK_COST
+        const hasFacts =
+          entry.supplier_lot_code.trim() !== "" ||
+          entry.expiry_date.trim() !== "" ||
+          entry.supplier_id.trim() !== ""
+        if (hasFacts && !entry.unit_cost.trim()) {
           throw new Error(
-            "Extra stock needs one line each: item-id:cost[:batch[:expiry[:supplier]]]."
+            `Enter the cost of each extra ${item.name}, or clear its batch number, expiry date and supplier.`
           )
         }
-        if (!sessionVariants.has(variant)) {
-          throw new Error(
-            `Extra stock line ${index + 1}: unknown item ID "${variant}" for this stock count.`
-          )
-        }
-        if (surplusCosts.has(variant)) {
-          throw new Error(
-            `Extra stock line ${index + 1}: duplicate item ID "${variant}".`
-          )
-        }
-        surplusCosts.set(variant, facts.join(":"))
       }
       const surplus_costs = session.lines.flatMap((line) => {
-        const entered = (surplusCosts.get(line.variant_id) ?? "").trim()
-        if (!entered) return []
-        // cost[:lot[:expiry[:supplier]]] — lot facts required for
-        // surpluses on lot-tracked variants.
-        const [unit_cost, lot, expiry, supplier] = entered
-          .split(":")
-          .map((part) => part.trim())
+        if (!extraVariants.has(line.variant_id)) return []
+        const entry = extraStockCosts[line.variant_id] ?? EMPTY_EXTRA_STOCK_COST
+        const unit_cost = entry.unit_cost.trim()
+        if (!unit_cost) return []
+        // Batch facts are required for extra stock on batch-tracked items.
         return [
           {
             variant_id: line.variant_id,
             unit_cost,
-            supplier_lot_code: lot || null,
-            expiry_date: expiry || null,
-            supplier_id: supplier || null,
+            supplier_lot_code: entry.supplier_lot_code.trim() || null,
+            expiry_date: entry.expiry_date.trim() || null,
+            supplier_id: entry.supplier_id.trim() || null,
           },
         ]
       })
@@ -341,7 +374,7 @@ export function StocktakesWorkspace({
         for (const row of rows) {
           if (!row.quantity.trim()) {
             throw new Error(
-              `Short batches for ${line.variant_id} have a batch without a quantity.`
+              `Enter a quantity for each short batch of ${lineItemName(line)}.`
             )
           }
         }
@@ -352,7 +385,7 @@ export function StocktakesWorkspace({
         )
         if (Math.abs(allocated - shortage) > 1e-9) {
           throw new Error(
-            `Short batches for ${line.variant_id} must add up to the shortage (${String(shortage)}).`
+            `Short batches of ${lineItemName(line)} must add up to the missing quantity (${String(shortage)}).`
           )
         }
         for (const row of rows) {
@@ -404,7 +437,7 @@ export function StocktakesWorkspace({
       setFormError(null)
       setCounts({})
       setRecountConfirmed(false)
-      setSurplusInput("")
+      setExtraStockCosts({})
       setShortageLots({})
       setEditVersion(null)
     },
@@ -448,7 +481,7 @@ export function StocktakesWorkspace({
     setApproveReason("count_correction")
     setApproveNote("")
     setApprovePeriod("")
-    setSurplusInput("")
+    setExtraStockCosts({})
     setShortageLots({})
   }
 
@@ -638,6 +671,7 @@ export function StocktakesWorkspace({
           onMobileDrawerOpenChange={setMobileDrawerOpen}
           editorOpen={editorOpen}
           wide={wide}
+          deviceLabel={deviceLabel}
         />
       </QueryGate>
 
@@ -742,7 +776,9 @@ export function StocktakesWorkspace({
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {row.sku}
-                            {row.device_id ? ` · Device ${row.device_id}` : ""}
+                            {row.device_id
+                              ? ` · ${deviceLabel(row.device_id)}`
+                              : ""}
                           </p>
                         </div>
                       ),
@@ -898,19 +934,16 @@ export function StocktakesWorkspace({
                       maxLength={500}
                     />
                   </Field>
-                  <Field>
-                    <FieldLabel htmlFor="stocktake-surplus-cost">
-                      Cost of extra stock when none is in stock
-                      (item-id:cost[:batch[:expiry[:supplier]]] per line, comma
-                      separated)
-                    </FieldLabel>
-                    <Input
-                      id="stocktake-surplus-cost"
-                      value={surplusInput}
-                      onChange={(event) => setSurplusInput(event.target.value)}
-                      placeholder="e.g. <item-id>:4.00 (only used when no stock is left)"
-                    />
-                  </Field>
+                  <ExtraStockCostEditor
+                    items={extraStockItems(session)}
+                    value={extraStockCosts}
+                    onChange={(variantId, next) =>
+                      setExtraStockCosts((current) => ({
+                        ...current,
+                        [variantId]: next,
+                      }))
+                    }
+                  />
                   {session.lines
                     .filter(
                       (line) =>
@@ -920,7 +953,7 @@ export function StocktakesWorkspace({
                     .map((line) => (
                       <ShortageLotEditor
                         key={line.id}
-                        idPrefix={`Shortage ${line.variant_id}`}
+                        idPrefix={`Shortage of ${lineItemName(line)}`}
                         variantId={line.variant_id}
                         locationId={session.location_id}
                         value={shortageLots[line.variant_id] ?? []}

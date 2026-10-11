@@ -162,22 +162,22 @@ function formatIdentifier(
   identifier: DeviceView["identifiers"][number]
 ): string {
   const scope = identifier.manufacturer_scope?.trim()
-  return `${identifier.identifier_type.toUpperCase()} ${identifier.value}${scope ? ` · ${scope}` : ""}`
+  return `${staffLabel(identifier.identifier_type)} ${identifier.value}${scope ? ` · ${scope}` : ""}`
 }
 
 function deviceLabel(device: DeviceIdentity | null): string {
   if (!device) return "Unknown device"
   return device.identifiers.length
     ? device.identifiers.map(formatIdentifier).join(" / ")
-    : "Unlabelled device"
+    : "Device with no IMEI or serial number"
 }
 
 function primaryDeviceLabel(device: DeviceIdentity | null): string {
   const identifier = device?.identifiers[0]
   return identifier
-    ? `${identifier.identifier_type.toUpperCase()} ${identifier.value}`
+    ? `${staffLabel(identifier.identifier_type)} ${identifier.value}`
     : device
-      ? "Unlabelled device"
+      ? "Device with no IMEI or serial number"
       : "Unknown device"
 }
 
@@ -460,13 +460,13 @@ function ClaimDetail({
               {claim.notes.trim() || "No note recorded"}
             </p>
             <div className="mt-3">
-              <CopyableId value={claim.id} label="Claim ID">
+              <CopyableId value={claim.id} label="Support reference">
                 {device?.identifiers.length ? (
                   <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
                     {device.identifiers.map((identifier) => (
                       <div key={identifier.id} className="min-w-0">
                         <dt className="text-xs tracking-wide text-muted-foreground uppercase">
-                          {identifier.identifier_type}
+                          {staffLabel(identifier.identifier_type)}
                         </dt>
                         <dd className="mt-1 font-medium break-all">
                           <bdi>{identifier.value}</bdi>
@@ -1887,7 +1887,7 @@ function ClaimStatusSheet({
             <p className="text-sm whitespace-pre-wrap">
               {selected.notes.trim() || "No note recorded"}
             </p>
-            <CopyableId value={selected.id} label="Claim ID" />
+            <CopyableId value={selected.id} label="Support reference" />
           </RecordPanel>
           <Field>
             <FieldLabel htmlFor="cl-status">Claim status</FieldLabel>

@@ -226,14 +226,14 @@ describe("TransfersWorkspace", () => {
       )
     ).toBeInTheDocument()
     expect(
-      screen.queryByLabelText("Move quantity for variant-q")
+      screen.queryByLabelText("Quantity to move for Cable")
     ).not.toBeInTheDocument()
     const dispatchQuantity = screen.getByText("4.0000", { exact: true })
     expect(dispatchQuantity.tagName).toBe("BDI")
     expect(dispatchQuantity).toHaveAttribute("dir", "ltr")
     expect(
       screen.getByText(
-        "requested 4.0000 · dispatched 0.0000 · received 0.0000 · returned 0.0000 · lost 0.0000"
+        "Asked for 4.0000 · Sent 0.0000 · Received 0.0000 · Sent back 0.0000 · Lost 0.0000"
       )
     ).toBeInTheDocument()
     await user.click(
@@ -248,7 +248,7 @@ describe("TransfersWorkspace", () => {
     expect(JSON.parse(dispatch!.body)).toEqual({
       idempotency_key: expect.any(String),
     })
-    expect(await screen.findAllByText("dispatched")).toHaveLength(2)
+    expect(await screen.findAllByText("On its way")).toHaveLength(2)
   })
 
   it.each(["receive", "return", "loss"] as const)(
@@ -300,7 +300,7 @@ describe("TransfersWorkspace", () => {
       const { router, queryClient } = renderWorkspace()
       await user.click(await screen.findByRole("button", { name: "Open" }))
       await user.type(
-        await screen.findByLabelText("Move quantity for variant-q"),
+        await screen.findByLabelText("Quantity to move for Cable"),
         "1"
       )
       if (action === "loss") {
@@ -322,9 +322,7 @@ describe("TransfersWorkspace", () => {
       expect(
         await screen.findByText("Transfer action failed")
       ).toBeInTheDocument()
-      expect(
-        screen.getByLabelText("Move quantity for variant-q")
-      ).toBeDisabled()
+      expect(screen.getByLabelText("Quantity to move for Cable")).toBeDisabled()
       expect(screen.getByRole("button", { name: "Selected" })).toBeDisabled()
       expect(screen.getByRole("button", { name: "Receive" })).toBeDisabled()
       expect(
@@ -475,13 +473,13 @@ describe("TransfersWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
-    const qty = await screen.findByLabelText("Move quantity for variant-q")
+    const qty = await screen.findByLabelText("Quantity to move for Cable")
     await user.type(qty, "1")
     await user.click(screen.getByRole("button", { name: "Receive" }))
     await waitFor(() => expect(attempts).toHaveLength(1))
     // Success clears inputs and the key; the next attempt is a new operation.
     await user.type(
-      await screen.findByLabelText("Move quantity for variant-q"),
+      await screen.findByLabelText("Quantity to move for Cable"),
       "0.5"
     )
     await user.click(screen.getByRole("button", { name: "Receive" }))
@@ -517,7 +515,7 @@ describe("TransfersWorkspace", () => {
     await user.click(await screen.findByRole("button", { name: "Open" }))
     await waitFor(() => expect(deviceReads).toBe(1))
     await user.type(
-      await screen.findByLabelText("Move quantity for variant-q"),
+      await screen.findByLabelText("Quantity to move for Cable"),
       "1"
     )
     await user.click(screen.getByRole("button", { name: "Receive" }))
@@ -606,17 +604,17 @@ describe("TransfersWorkspace", () => {
       renderWorkspace()
       await user.click(await screen.findByRole("button", { name: "Open" }))
       expect(
-        await screen.findByText("Cancelled draft. No stock was moved.")
+        await screen.findByText("Draft discarded. No stock was moved.")
       ).toBeInTheDocument()
       expect(
         screen.getByText(
-          "requested 4.0000 · dispatched 0.0000 · received 0.0000 · returned 0.0000 · lost 0.0000"
+          "Asked for 4.0000 · Sent 0.0000 · Received 0.0000 · Sent back 0.0000 · Lost 0.0000"
         )
       ).toBeInTheDocument()
       expect(screen.queryByLabelText(/Move quantity/)).not.toBeInTheDocument()
       for (const name of [
         "Send transfer",
-        "Cancel draft",
+        "Discard draft",
         "Receive",
         "Send the rest back",
         "Write off lost stock",
@@ -676,7 +674,7 @@ describe("TransfersWorkspace", () => {
       renderWorkspace()
       await user.click(await screen.findByRole("button", { name: "Open" }))
       const quantity = await screen.findByLabelText(
-        "Move quantity for variant-q"
+        "Quantity to move for Cable"
       )
       expect(quantity).toHaveAttribute(
         "placeholder",
@@ -686,7 +684,7 @@ describe("TransfersWorkspace", () => {
         screen.queryByRole("button", { name: "Send transfer" })
       ).not.toBeInTheDocument()
       expect(
-        screen.queryByRole("button", { name: "Cancel draft" })
+        screen.queryByRole("button", { name: "Discard draft" })
       ).not.toBeInTheDocument()
       expect(
         screen.queryByRole("button", { name: "Write off lost stock" }) !== null

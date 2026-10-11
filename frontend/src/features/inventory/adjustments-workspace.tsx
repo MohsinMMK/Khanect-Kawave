@@ -61,6 +61,7 @@ import {
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
 
 const REASONS = [
@@ -315,7 +316,7 @@ export function AdjustmentsWorkspace({
   const reasonName = (code: string) =>
     REASONS.find((item) => item.value === code)?.label ?? code
   const locationName = (id: string) =>
-    locations.data?.find((item) => item.id === id)?.name ?? id
+    locations.data?.find((item) => item.id === id)?.name ?? "Unknown location"
   const supplierName = (id: string) =>
     parties.data?.find((item) => item.id === id)?.display_name ?? id
   const deviceLabel = (id: string) =>
@@ -410,8 +411,7 @@ export function AdjustmentsWorkspace({
                 <AlertTitle>Stock correction failed</AlertTitle>
                 <AlertDescription>
                   {formError}
-                  {uncertain &&
-                    " We couldn't confirm this was saved. Try again — it won't be saved twice."}
+                  {uncertain && ` ${UNCERTAIN_OUTCOME_MESSAGE}`}
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -494,7 +494,7 @@ export function AdjustmentsWorkspace({
                           <strong>
                             {variants.data?.find(
                               (item) => item.id === line.variant_id
-                            )?.name ?? line.variant_id}
+                            )?.name ?? "Unknown item"}
                           </strong>
                           <span className="tabular-nums">
                             {line.quantity_change}
@@ -503,7 +503,7 @@ export function AdjustmentsWorkspace({
                         <p className="mt-1 text-xs text-muted-foreground">
                           {variants.data?.find(
                             (item) => item.id === line.variant_id
-                          )?.sku ?? line.variant_id}
+                          )?.sku ?? "Item code unavailable"}
                         </p>
                         {line.device_id && (
                           <p>Device: {deviceLabel(line.device_id)}</p>

@@ -120,7 +120,7 @@ const DEVICE_STATUS_SECTIONS: DeviceStatusSection[] = [
   },
   {
     value: "written_off",
-    label: "Removed from stock",
+    label: "Written off",
     description: "Devices no longer in use.",
     indicatorClassName: "bg-destructive",
     defaultOpen: false,
@@ -160,8 +160,8 @@ function catalogIdentity(
   const product = variant ? productsById.get(variant.product_id) : undefined
   if (!variant || !product) {
     return {
-      name: "Catalog item unavailable",
-      context: `Item ID ${device.variant_id}`,
+      name: "Unknown item",
+      context: "",
     }
   }
   const itemName = [product.name, variant.name]
@@ -473,7 +473,7 @@ export function DevicesListPage() {
           <div className="flex flex-col gap-4">
             {catalogUnavailable ? (
               <p className="text-sm text-muted-foreground" role="status">
-                Catalog names are unavailable. Item IDs are shown instead.
+                Item names could not be loaded. Reload the page to see them.
               </p>
             ) : null}
             <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
@@ -481,7 +481,7 @@ export function DevicesListPage() {
                 <div className="hidden min-h-11 grid-cols-[minmax(0,1.2fr)_minmax(0,1.15fr)_minmax(0,.8fr)_minmax(0,.7fr)_1rem] items-center gap-3 border-b px-4 text-xs font-semibold xl:grid">
                   <span>Product / item</span>
                   <span>IMEI / serial</span>
-                  <span>Product code</span>
+                  <span>Item code</span>
                   <span>{canBooks ? "Condition / cost" : "Condition"}</span>
                   <span className="sr-only">Inspect</span>
                 </div>
@@ -538,7 +538,7 @@ export function DevicesListPage() {
                             const accessibleIdentifier =
                               device.identifiers.length > 0
                                 ? deviceIdentityLabel(device)
-                                : `Device ID ${device.id}`
+                                : "No IMEI or serial number"
                             const active = selectedDevice?.id === device.id
                             return (
                               <button
@@ -585,9 +585,7 @@ export function DevicesListPage() {
                                     : "No IMEI or serial number recorded"}
                                 </span>
                                 <span className="col-start-1 row-start-3 min-w-0 ps-12 text-xs break-all text-muted-foreground xl:col-auto xl:row-auto xl:ps-0">
-                                  <span className="xl:hidden">
-                                    Product code:{" "}
-                                  </span>
+                                  <span className="xl:hidden">Item code: </span>
                                   <bdi>{identity.context || "Unavailable"}</bdi>
                                 </span>
                                 <span className="col-start-1 row-start-4 flex min-w-0 flex-wrap gap-x-2 ps-12 text-xs text-muted-foreground xl:col-auto xl:row-auto xl:block xl:ps-0 xl:text-sm">
@@ -797,7 +795,7 @@ export function DeviceDetailPage() {
                 </li>
               ))}
             </ul>
-            <CopyableId value={device.data.id} label="Device ID" />
+            <CopyableId value={device.data.id} label="Support reference" />
             <div className="text-sm">
               <p className="font-medium">Warranty history</p>
               {(device.data.warranties ?? []).length === 0 ? (
@@ -808,7 +806,7 @@ export function DeviceDetailPage() {
                     <li key={row.id}>
                       <StatusBadge value={row.status} /> {row.starts_on ?? "—"}–
                       {row.ends_on ?? "—"}
-                      <CopyableId value={row.id} label="Warranty ID" />
+                      <CopyableId value={row.id} label="Support reference" />
                     </li>
                   ))}
                 </ul>

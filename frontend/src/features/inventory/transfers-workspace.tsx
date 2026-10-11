@@ -40,7 +40,22 @@ import {
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
+import { deviceStatusLabel } from "@/lib/staff-labels"
 import type { InventoryTransfer } from "@/lib/types"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
+
+const TRANSFER_STATUS_LABELS: Record<string, string> = {
+  draft: "Draft",
+  dispatched: "On its way",
+  partially_received: "Partly received",
+  received: "Received",
+  closed: "Closed",
+  cancelled: "Discarded",
+}
+
+function transferStatusLabel(status: string) {
+  return TRANSFER_STATUS_LABELS[status] ?? "Unknown status"
+}
 
 function requestErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiRequestError) return error.message
@@ -212,10 +227,7 @@ export function TransfersWorkspace() {
   const create = useMutation({
     mutationFn: async (command: Parameters<typeof createTransfer>[0]) => {
       const transfer = await createTransfer(command)
-      if (!transfer?.id)
-        throw new Error(
-          "We couldn't confirm this was saved. Try again — it won't be saved twice."
-        )
+      if (!transfer?.id) throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
       return transfer
     },
     onSuccess: async (transfer) => {
@@ -282,10 +294,7 @@ export function TransfersWorkspace() {
           : command.action === "receive"
             ? await receiveTransfer(command.transferId, command.payload)
             : await returnTransfer(command.transferId, command.payload)
-      if (!transfer?.id)
-        throw new Error(
-          "We couldn't confirm this was saved. Try again — it won't be saved twice."
-        )
+      if (!transfer?.id) throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
       return transfer
     },
     onSuccess: async () => {
@@ -306,7 +315,7 @@ export function TransfersWorkspace() {
         setRetainedAction(null)
       }
       setMovementUncertain(keepCommand)
-      fail(error, "Could not complete transfer movement.")
+      fail(error, "Could not update the transfer.")
     },
   })
 
@@ -319,8 +328,8 @@ export function TransfersWorkspace() {
     const lines = legLines(transfer)
     if (lines.length === 0) {
       fail(
-        new Error("Enter a movement quantity per line."),
-        "Check movement quantities."
+        new Error("Enter a quantity for each line."),
+        "Check the quantities."
       )
       return
     }
@@ -370,7 +379,7 @@ export function TransfersWorkspace() {
       setFormError(null)
       await invalidate(transfer.id)
     },
-    onError: (error) => fail(error, "Could not cancel transfer."),
+    onError: (error) => fail(error, "Could not discard the draft."),
   })
   const postingLocked =
     create.isPending ||
@@ -394,8 +403,11 @@ export function TransfersWorkspace() {
 
   const locationName = (id: string) => {
     const found = (locations.data ?? []).find((location) => location.id === id)
-    return found ? `${found.code} · ${found.name}` : id.slice(0, 8)
+    return found ? `${found.code} · ${found.name}` : "Unknown location"
   }
+  const itemName = (variantId: string) =>
+    variants.data?.find((variant) => variant.id === variantId)?.name ??
+    "Unknown item"
   const selectable = (locations.data ?? []).filter(
     (location) => location.id !== "loc_transit"
   )
@@ -616,7 +628,7 @@ export function TransfersWorkspace() {
                       )
                       .map((device) => ({
                         value: device.id,
-                        label: `${device.identifiers.map((identifier) => identifier.value).join(" · ") || "Device without identifier"} · ${device.status}`,
+                        label: `${device.identifiers.map((identifier) => identifier.value).join(" · ") || "No IMEI or serial number"} · ${deviceStatusLabel(device.status)}`,
                       }))}
                     onChange={(value) =>
                       setDraftLines((current) =>
@@ -771,7 +783,11 @@ export function TransfersWorkspace() {
                 {
                   id: "status",
                   header: "Status",
-                  cell: (row) => <Badge variant="outline">{row.status}</Badge>,
+                  cell: (row) => (
+                    <Badge variant="outline">
+                      {transferStatusLabel(row.status)}
+                    </Badge>
+                  ),
                 },
                 {
                   id: "open",
@@ -813,7 +829,9 @@ export function TransfersWorkspace() {
                   {locationName(transfer.source_location_id)} →{" "}
                   {locationName(transfer.dest_location_id)}
                 </h2>
-                <Badge variant="outline">{transfer.status}</Badge>
+                <Badge variant="outline">
+                  {transferStatusLabel(transfer.status)}
+                </Badge>
               </div>
               <div className="min-w-0 overflow-x-auto">
                 <RecordsTable
@@ -831,7 +849,7 @@ export function TransfersWorkspace() {
                           <p className="text-xs text-muted-foreground">
                             {variants.data?.find(
                               (variant) => variant.id === row.variant_id
-                            )?.name ?? row.variant_id}
+                            )?.name ?? "Unknown item"}
                             {row.device_id
                               ? ` · ${
                                   devices.data
@@ -846,10 +864,10 @@ export function TransfersWorkspace() {
                               : ""}
                           </p>
                           <p>
-                            requested {row.requested_quantity} · dispatched{" "}
-                            {row.dispatched_quantity} · received{" "}
-                            {row.received_quantity} · returned{" "}
-                            {row.returned_quantity} · lost {row.lost_quantity}
+                            Asked for {row.requested_quantity} · Sent{" "}
+                            {row.dispatched_quantity} · Received{" "}
+                            {row.received_quantity} · Sent back{" "}
+                            {row.returned_quantity} · Lost {row.lost_quantity}
                           </p>
                         </div>
                       ),
@@ -864,14 +882,14 @@ export function TransfersWorkspace() {
                       cell: (row) =>
                         settled ? (
                           <span className="text-xs text-muted-foreground">
-                            final
+                            Done
                           </span>
                         ) : transfer.status === "draft" ? (
                           <bdi dir="ltr">{row.requested_quantity}</bdi>
                         ) : (
                           <Input
                             disabled={postingLocked}
-                            aria-label={`Move quantity for ${row.variant_id}`}
+                            aria-label={`Quantity to move for ${itemName(row.variant_id)}`}
                             placeholder={remaining(row)}
                             inputMode="decimal"
                             value={legQty[row.id] ?? ""}
@@ -911,7 +929,7 @@ export function TransfersWorkspace() {
                           onClick={() => cancel.mutate(transfer)}
                           disabled={cancel.isPending || postingLocked}
                         >
-                          Cancel draft
+                          Discard draft
                         </Button>
                       </>
                     ) : (
@@ -998,7 +1016,7 @@ export function TransfersWorkspace() {
               ) : (
                 <p className="text-xs text-muted-foreground">
                   {transfer.status === "cancelled"
-                    ? "Cancelled draft. No stock was moved."
+                    ? "Draft discarded. No stock was moved."
                     : "Received transfers cannot change. To move stock back, create a new transfer from the other location."}
                 </p>
               )}

@@ -227,7 +227,7 @@ export function LotsWorkspace() {
           <FieldLabel htmlFor="lot-variant-search">Search items</FieldLabel>
           <SearchField
             id="lot-variant-search"
-            placeholder="Search name or product code"
+            placeholder="Search name or item code"
             value={variantSearch}
             onValueChange={setVariantSearch}
             disabled={variants.isPending || variants.isError}
@@ -288,14 +288,8 @@ export function LotsWorkspace() {
             Loaded item:{" "}
             <bdi>
               {loadedIdentity.name.trim() || "Item name unavailable"} ·{" "}
-              {loadedIdentity.sku.trim() || "Product code unavailable"}
+              {loadedIdentity.sku.trim() || "Item code unavailable"}
             </bdi>
-            {!loadedIdentity.name.trim() || !loadedIdentity.sku.trim() ? (
-              <>
-                {" "}
-                (item ID: <bdi>{activeVariant}</bdi>)
-              </>
-            ) : null}
           </p>
           {!currentLoadedVariant ? (
             <p className="text-muted-foreground">
@@ -583,7 +577,7 @@ export function LotsWorkspace() {
                 },
                 {
                   id: "sku",
-                  header: "Product code",
+                  header: "Item code",
                   cell: (row) => row.variant_sku ?? "—",
                 },
                 {

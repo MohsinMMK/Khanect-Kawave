@@ -255,6 +255,14 @@ describe("StocktakesWorkspace", () => {
           counted_quantity: "8",
           variance_quantity: "-2",
         },
+        {
+          ...detail().lines[0],
+          id: "variant-2~",
+          variant_id: "variant-2",
+          variant_name: "Spare stock",
+          counted_quantity: "11",
+          variance_quantity: "1",
+        },
       ],
     })
     const next = { ...saved, id: "stocktake-2" }
@@ -303,12 +311,15 @@ describe("StocktakesWorkspace", () => {
     await user.clear(count)
     await user.type(count, "12.375")
     await user.type(screen.getByLabelText(/Note/), "B facts")
-    await user.type(
-      screen.getByLabelText(/Cost of extra stock/),
-      "variant-q:4.00:B-LOT"
-    )
+    await user.type(screen.getByLabelText("Cost of each (optional)"), "4.00")
+    await user.type(screen.getByLabelText("Batch number (optional)"), "B-LOT")
     await user.click(screen.getByRole("button", { name: "Add batch" }))
-    await user.type(screen.getByLabelText("Shortage variant-q quantity 1"), "2")
+    await user.type(
+      screen.getByLabelText(
+        "Shortage of Counter product · Quantity stock quantity 1"
+      ),
+      "2"
+    )
     resolveApproval(
       json({
         ...saved,
@@ -323,12 +334,15 @@ describe("StocktakesWorkspace", () => {
       screen.getByLabelText("Counted quantity for variant-q~")
     ).toHaveValue("12.375")
     expect(screen.getByLabelText(/Note/)).toHaveValue("B facts")
-    expect(screen.getByLabelText(/Cost of extra stock/)).toHaveValue(
-      "variant-q:4.00:B-LOT"
+    expect(screen.getByLabelText("Cost of each (optional)")).toHaveValue("4.00")
+    expect(screen.getByLabelText("Batch number (optional)")).toHaveValue(
+      "B-LOT"
     )
-    expect(screen.getByLabelText("Shortage variant-q quantity 1")).toHaveValue(
-      "2"
-    )
+    expect(
+      screen.getByLabelText(
+        "Shortage of Counter product · Quantity stock quantity 1"
+      )
+    ).toHaveValue("2")
     expect(screen.getByRole("button", { name: "Apply count" })).toBeDisabled()
     await user.click(
       screen.getByRole("button", { name: "Save counts (stock unchanged)" })
@@ -470,6 +484,14 @@ describe("StocktakesWorkspace", () => {
           counted_quantity: "8",
           variance_quantity: "-2",
         },
+        {
+          ...detail().lines[0],
+          id: "variant-2~",
+          variant_id: "variant-2",
+          variant_name: "Spare stock",
+          counted_quantity: "11",
+          variance_quantity: "1",
+        },
       ],
     })
     const next = { ...saved, id: "stocktake-2", note: "Second draft" }
@@ -496,10 +518,8 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
     await user.type(await screen.findByLabelText(/Note/), "Old approval")
-    await user.type(
-      screen.getByLabelText(/Cost of extra stock/),
-      "variant-q:4.00:OLD-LOT"
-    )
+    await user.type(screen.getByLabelText("Cost of each (optional)"), "4.00")
+    await user.type(screen.getByLabelText("Batch number (optional)"), "OLD-LOT")
     await user.click(
       screen.getByRole("combobox", { name: "Accounting period" })
     )
@@ -507,18 +527,26 @@ describe("StocktakesWorkspace", () => {
     await user.click(screen.getByRole("combobox", { name: "Reason" }))
     await user.click(await screen.findByRole("option", { name: "Damage" }))
     await user.click(screen.getByRole("button", { name: "Add batch" }))
-    await user.type(screen.getByLabelText("Shortage variant-q quantity 1"), "2")
+    await user.type(
+      screen.getByLabelText(
+        "Shortage of Counter product · Quantity stock quantity 1"
+      ),
+      "2"
+    )
     await user.click(screen.getByRole("button", { name: "Start new draft" }))
     await user.click(
       screen.getByRole("button", { name: "Start draft at current location" })
     )
     await waitFor(() => expect(screen.getByLabelText(/Note/)).toHaveValue(""))
-    expect(screen.getByLabelText(/Cost of extra stock/)).toHaveValue("")
+    expect(screen.getByLabelText("Cost of each (optional)")).toHaveValue("")
+    expect(screen.getByLabelText("Batch number (optional)")).toHaveValue("")
     expect(screen.getByRole("combobox", { name: "Reason" })).toHaveTextContent(
       "Stock count correction"
     )
     expect(
-      screen.queryByLabelText("Shortage variant-q quantity 1")
+      screen.queryByLabelText(
+        "Shortage of Counter product · Quantity stock quantity 1"
+      )
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Apply count" }))
     expect(
@@ -541,7 +569,7 @@ describe("StocktakesWorkspace", () => {
   })
 
   it.each(["typing", "paste"])(
-    "preserves surplus text and tracked facts on %s",
+    "sends the extra stock cost and batch facts for the named item on %s",
     async (mode) => {
       authMock.user = { id: "u1", username: "owner", role: "owner" }
       const posts: { body: string }[] = []
@@ -565,6 +593,23 @@ describe("StocktakesWorkspace", () => {
             return json([
               { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
             ])
+          if (input.endsWith("/api/parties"))
+            return json([
+              {
+                id: "supplier-1",
+                display_name: "Gulf Traders",
+                is_customer: false,
+                is_supplier: true,
+                notes: "",
+              },
+              {
+                id: "customer-1",
+                display_name: "Walk-in Customer",
+                is_customer: true,
+                is_supplier: false,
+                notes: "",
+              },
+            ])
           if (input.endsWith("/api/stocktakes/stocktake-1/approve")) {
             posts.push({ body: init?.body as string })
             return json(counted)
@@ -575,17 +620,38 @@ describe("StocktakesWorkspace", () => {
       const user = userEvent.setup()
       renderWorkspace()
       await user.click(await screen.findByRole("button", { name: "Open" }))
-      const input = await screen.findByLabelText(/Cost of extra stock/)
-      const text = "variant-q:4.00:LOT-REAL:2027-01-31:supplier-1"
+      const section = await screen.findByRole("region", {
+        name: "Cost of extra stock",
+      })
+      expect(
+        within(section).getByRole("group", {
+          name: "Counter product · Quantity stock",
+        })
+      ).toBeInTheDocument()
+      const cost = within(section).getByLabelText("Cost of each (optional)")
       if (mode === "typing") {
-        await user.type(input, "v")
-        expect(input).toHaveValue("v")
-        await user.type(input, text.slice(1))
+        await user.type(cost, "4.00")
       } else {
-        await user.click(input)
-        await user.paste(text)
+        await user.click(cost)
+        await user.paste("4.00")
       }
-      expect(input).toHaveValue(text)
+      await user.type(
+        within(section).getByLabelText("Batch number (optional)"),
+        "LOT-REAL"
+      )
+      await user.type(
+        within(section).getByLabelText("Expiry date (optional)"),
+        "2027-01-31"
+      )
+      await user.click(
+        within(section).getByRole("combobox", { name: "Supplier (optional)" })
+      )
+      expect(
+        screen.queryByRole("option", { name: "Walk-in Customer" })
+      ).not.toBeInTheDocument()
+      await user.click(
+        await screen.findByRole("option", { name: "Gulf Traders" })
+      )
       await user.click(
         screen.getByRole("combobox", { name: "Accounting period" })
       )
@@ -604,60 +670,83 @@ describe("StocktakesWorkspace", () => {
     }
   )
 
-  it.each([
-    [
-      "variant-q:4.00,unknown-id:5.00",
-      'Extra stock line 2: unknown item ID "unknown-id" for this stock count.',
-    ],
-    [
-      "variant-q:4.00,variant-q:5.00",
-      'Extra stock line 2: duplicate item ID "variant-q".',
-    ],
-  ])(
-    "rejects invalid surplus entries before approval: %s",
-    async (text, error) => {
-      authMock.user = { id: "u1", username: "owner", role: "owner" }
-      const posts: unknown[] = []
-      const counted = detail({
-        lines: [
-          {
-            ...detail().lines[0],
-            counted_quantity: "11",
-            variance_quantity: "1",
-          },
-        ],
+  it("asks for the cost before sending batch facts for extra stock", async () => {
+    authMock.user = { id: "u1", username: "owner", role: "owner" }
+    const posts: unknown[] = []
+    const counted = detail({
+      lines: [
+        {
+          ...detail().lines[0],
+          counted_quantity: "11",
+          variance_quantity: "1",
+        },
+      ],
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(counted)
+        if (input.endsWith("/api/periods/open"))
+          return json([
+            { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
+          ])
+        if (input.endsWith("/approve")) {
+          posts.push(init?.body)
+          return json(counted)
+        }
+        return json([])
       })
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string, init?: RequestInit) => {
-          if (input.endsWith("/api/stocktakes")) return json([summary()])
-          if (input.endsWith("/api/stocktakes/stocktake-1"))
-            return json(counted)
-          if (input.endsWith("/api/periods/open"))
-            return json([
-              { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
-            ])
-          if (input.endsWith("/approve")) {
-            posts.push(init?.body)
-            return json(counted)
-          }
-          return json([])
-        })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await user.type(
+      await screen.findByLabelText("Batch number (optional)"),
+      "LOT-1"
+    )
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
+    await user.click(await screen.findByRole("option", { name: /2026-09/ }))
+    await user.click(screen.getByRole("button", { name: "Apply count" }))
+    expect(
+      await screen.findByText(
+        "Enter the cost of each extra Counter product · Quantity stock, or clear its batch number, expiry date and supplier."
       )
-      const user = userEvent.setup()
-      renderWorkspace()
-      await user.click(await screen.findByRole("button", { name: "Open" }))
-      await user.click(await screen.findByLabelText(/Cost of extra stock/))
-      await user.paste(text)
-      await user.click(
-        screen.getByRole("combobox", { name: "Accounting period" })
-      )
-      await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-      await user.click(screen.getByRole("button", { name: "Apply count" }))
-      expect(await screen.findByText(error)).toBeInTheDocument()
-      expect(posts).toHaveLength(0)
-    }
-  )
+    ).toBeInTheDocument()
+    expect(posts).toHaveLength(0)
+  })
+
+  it("asks for extra stock costs only for items counted above expected", async () => {
+    authMock.user = { id: "u1", username: "owner", role: "owner" }
+    const counted = detail({
+      lines: [
+        {
+          ...detail().lines[0],
+          counted_quantity: "8",
+          variance_quantity: "-2",
+        },
+      ],
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(counted)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open" }))
+    expect(
+      await screen.findByRole("button", { name: "Apply count" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("region", { name: "Cost of extra stock" })
+    ).not.toBeInTheDocument()
+  })
 
   it("requires saving dirty counts and refreshed variance review before approval", async () => {
     authMock.user = { id: "u1", username: "owner", role: "owner" }
@@ -991,6 +1080,7 @@ describe("StocktakesWorkspace", () => {
           ...detail().lines[0],
           id: "variant-other~",
           variant_id: "variant-other",
+          variance_quantity: "1",
         },
       ],
     })
@@ -1022,12 +1112,14 @@ describe("StocktakesWorkspace", () => {
       })
     )
     await user.type(screen.getByLabelText(/Note/), "Keep this review")
-    await user.type(
-      screen.getByLabelText(/Cost of extra stock/),
-      "variant-q:4.00"
-    )
+    await user.type(screen.getByLabelText("Cost of each (optional)"), "4.00")
     await user.click(screen.getByRole("button", { name: "Add batch" }))
-    await user.type(screen.getByLabelText("Shortage variant-q quantity 1"), "2")
+    await user.type(
+      screen.getByLabelText(
+        "Shortage of Counter product · Quantity stock quantity 1"
+      ),
+      "2"
+    )
 
     await user.click(screen.getByRole("button", { name: "Refresh count" }))
     const dialog = await screen.findByRole("alertdialog")
@@ -1072,12 +1164,12 @@ describe("StocktakesWorkspace", () => {
       })
     ).toBeChecked()
     expect(screen.getByLabelText(/Note/)).toHaveValue("Keep this review")
-    expect(screen.getByLabelText(/Cost of extra stock/)).toHaveValue(
-      "variant-q:4.00"
-    )
-    expect(screen.getByLabelText("Shortage variant-q quantity 1")).toHaveValue(
-      "2"
-    )
+    expect(screen.getByLabelText("Cost of each (optional)")).toHaveValue("4.00")
+    expect(
+      screen.getByLabelText(
+        "Shortage of Counter product · Quantity stock quantity 1"
+      )
+    ).toHaveValue("2")
     expect(rebases).toHaveLength(0)
   })
 
@@ -1167,6 +1259,7 @@ describe("StocktakesWorkspace", () => {
           ...detail().lines[0],
           id: "variant-other~",
           variant_id: "variant-other",
+          variance_quantity: "1",
         },
       ],
     })
@@ -1213,10 +1306,7 @@ describe("StocktakesWorkspace", () => {
       })
     )
     await user.type(screen.getByLabelText(/Note/), "Review facts")
-    await user.type(
-      screen.getByLabelText(/Cost of extra stock/),
-      "variant-q:4.00"
-    )
+    await user.type(screen.getByLabelText("Cost of each (optional)"), "4.00")
     await user.click(screen.getByRole("button", { name: "Refresh count" }))
     await user.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
@@ -1238,9 +1328,7 @@ describe("StocktakesWorkspace", () => {
       })
     ).not.toBeChecked()
     expect(screen.getByLabelText(/Note/)).toHaveValue("Review facts")
-    expect(screen.getByLabelText(/Cost of extra stock/)).toHaveValue(
-      "variant-q:4.00"
-    )
+    expect(screen.getByLabelText("Cost of each (optional)")).toHaveValue("4.00")
     expect(mutations).toHaveLength(1)
     expect(mutations[0]).toMatch(/\/rebase$/)
   })

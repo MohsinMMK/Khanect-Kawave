@@ -546,7 +546,7 @@ describe("lots workspace", () => {
       requests.some((request) => request.url.includes("/variants/v-2/"))
     ).toBe(false)
   })
-  it("shows explicit missing name and SKU fallbacks with the loaded item ID", async () => {
+  it("shows explicit missing name and item code fallbacks", async () => {
     const user = (await import("@testing-library/user-event")).default.setup()
     stubCatalog([], () => [{ ...variantList[0]!, name: "", sku: "" }])
     render(
@@ -560,7 +560,7 @@ describe("lots workspace", () => {
     await user.click(await screen.findByRole("option", { name: "·" }))
     await user.click(screen.getByRole("button", { name: "Load" }))
     expect(screen.getByText(/Loaded item:/)).toHaveTextContent(
-      "Loaded item: Item name unavailable · Product code unavailable (item ID: v-1)"
+      "Loaded item: Item name unavailable · Item code unavailable"
     )
     await screen.findByRole("button", { name: "Save settings" })
   })

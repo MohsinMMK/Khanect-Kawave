@@ -114,7 +114,15 @@ function mockDependencies(movementResponse: Response | (() => Response)) {
     vi.fn(async (input: string) => {
       if (input.endsWith("/api/inventory/locations")) return json([])
       if (input.endsWith("/api/variants")) return json([])
-      if (input.endsWith("/api/devices")) return json([])
+      if (input.endsWith("/api/devices"))
+        return json([
+          {
+            id: "dev-7",
+            identifiers: [
+              { identifier_type: "imei", value: "490154203237518" },
+            ],
+          },
+        ])
       if (input.includes("/api/inventory/stock-movements")) {
         return typeof movementResponse === "function"
           ? movementResponse()
@@ -159,15 +167,13 @@ describe("StockMovementsWorkspace", () => {
     )
     await user.click(
       screen.getByRole("button", {
-        name: /View movement details for Movement product/,
+        name: /View stock history details for Movement product/,
       })
     )
     expect(
-      screen.getByText(/historical warehouse was not recorded/i)
+      screen.getByText(/original location was not recorded/i)
     ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Close movement details" })
-    )
+    await user.click(screen.getByRole("button", { name: "Close details" }))
 
     await user.click(screen.getByRole("button", { name: "Next page" }))
     await waitFor(() =>
@@ -200,13 +206,42 @@ describe("StockMovementsWorkspace", () => {
     expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: /Filters/ }))
     await user.type(
-      await screen.findByLabelText("Device ID"),
+      await screen.findByLabelText("IMEI or serial number"),
       "490154203237518"
     )
     await user.click(screen.getByRole("button", { name: "Apply filters" }))
-    expect(await screen.findByText("No matching movements")).toBeInTheDocument()
+    expect(
+      await screen.findByText("No matching stock history")
+    ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
+  })
+
+  it("explains an IMEI or serial number that matches no device", async () => {
+    const urls: string[] = []
+    mockDependencies(json({ rows: [], next_cursor: null, limit: 50 }))
+    const recorded = vi.mocked(fetch)
+    const user = userEvent.setup()
+    renderWorkspace()
+    expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: /Filters/ }))
+    await user.type(
+      await screen.findByLabelText("IMEI or serial number"),
+      "000000000000000"
+    )
+    await user.click(screen.getByRole("button", { name: "Apply filters" }))
+    expect(
+      await screen.findByText("No device has this IMEI or serial number.")
+    ).toBeInTheDocument()
+    for (const [input] of recorded.mock.calls)
+      urls.push(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url
+      )
+    expect(urls.some((url) => url.includes("device_id="))).toBe(false)
   })
 
   it("does not expose values to cashiers", async () => {
@@ -283,8 +318,10 @@ describe("StockMovementsWorkspace", () => {
     )
     renderWorkspace()
 
-    expect(await screen.findByText("Stock in · reversal")).toBeInTheDocument()
-    expect(screen.getByText("Stock out · reversal")).toBeInTheDocument()
+    expect(
+      await screen.findByText("Stock in · cancellation")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Stock out · cancellation")).toBeInTheDocument()
     expect(screen.getByText("Customer return in")).toBeInTheDocument()
     expect(screen.getByText("Supplier return out")).toBeInTheDocument()
   })
@@ -318,7 +355,7 @@ describe("StockMovementsWorkspace", () => {
     expect(await screen.findByText("Transfer out")).toBeInTheDocument()
     expect(screen.getByText("Transfer in")).toBeInTheDocument()
     expect(screen.getByText("Transfer returned")).toBeInTheDocument()
-    expect(screen.queryByText("Adjustment")).not.toBeInTheDocument()
+    expect(screen.queryByText("Stock correction")).not.toBeInTheDocument()
   })
 
   it("renders a near-midnight instant in Qatar shop time", async () => {
@@ -409,12 +446,12 @@ describe("StockMovementsWorkspace", () => {
     renderWorkspace()
 
     const details = await screen.findByRole("complementary", {
-      name: "Selected movement details",
+      name: "Selected stock history details",
     })
     expect(within(details).getByText("SALE-0001")).toBeInTheDocument()
     await user.click(
       screen.getByRole("button", {
-        name: /View movement details for Second product/,
+        name: /View stock history details for Second product/,
       })
     )
     expect(within(details).getByText("PUR-0002")).toBeInTheDocument()
@@ -435,7 +472,13 @@ describe("StockMovementsWorkspace", () => {
         urls.push(input)
         if (input.endsWith("/api/inventory/locations")) return json([])
         if (input.endsWith("/api/variants")) return json([])
-        if (input.endsWith("/api/devices")) return json([])
+        if (input.endsWith("/api/devices"))
+          return json([
+            {
+              id: "dev-7",
+              identifiers: [{ identifier_type: "serial", value: "SN-ABC-7" }],
+            },
+          ])
         if (input.includes("/api/inventory/stock-movements")) {
           return json({ rows: [], next_cursor: null, limit: 50 })
         }
@@ -447,11 +490,13 @@ describe("StockMovementsWorkspace", () => {
 
     await user.click(await screen.findByRole("button", { name: "Filters" }))
     const filterDrawer = screen.getByRole("dialog", {
-      name: "Filter movements",
+      name: "Filter stock history",
     })
     await user.type(
-      within(filterDrawer).getByRole("textbox", { name: "Device ID" }),
-      "dev-7"
+      within(filterDrawer).getByRole("textbox", {
+        name: "IMEI or serial number",
+      }),
+      "sn-abc-7"
     )
     await user.click(
       within(filterDrawer).getByRole("button", { name: "Apply filters" })

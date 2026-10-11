@@ -161,6 +161,11 @@ function renderBrowser(
     onMobileDrawerOpenChange: vi.fn(),
     editorOpen: false,
     wide: true,
+    deviceLabel: (deviceId: string) =>
+      ({
+        "0012ab34-0000-4000-8000-000000000001": "356000000000011",
+        "0012ab34-0000-4000-8000-000000000002": "SN-PHONE-2",
+      })[deviceId] ?? "Device",
   }
   return render(<StocktakeBrowser {...props} />)
 }
@@ -246,7 +251,7 @@ describe("StocktakeBrowser line review", () => {
     expect(review().getByText(/SHELF-9/)).toBeInTheDocument()
   })
 
-  it("tells device units of one SKU apart by their full device reference", () => {
+  it("tells device units of one item apart by IMEI or serial number", () => {
     renderBrowser(
       session({
         lines: [
@@ -273,13 +278,10 @@ describe("StocktakeBrowser line review", () => {
 
     const rows = reviewList()
     expect(rows).toHaveLength(3)
-    expect(
-      within(rows[0]).getByText("Device 0012ab34-0000-4000-8000-000000000001")
-    ).toBeInTheDocument()
-    expect(
-      within(rows[1]).getByText("Device 0012ab34-0000-4000-8000-000000000002")
-    ).toBeInTheDocument()
-    expect(within(rows[2]).queryByText(/^Device /)).toBeNull()
+    expect(within(rows[0]).getByText("356000000000011")).toBeInTheDocument()
+    expect(within(rows[1]).getByText("SN-PHONE-2")).toBeInTheDocument()
+    expect(within(rows[2]).queryByText(/0012ab34/)).toBeNull()
+    expect(screen.queryByText(/0012ab34/)).toBeNull()
   })
 
   it("treats zero counts as counted and only exact non-zero variance as variance", async () => {
@@ -335,7 +337,7 @@ describe("StocktakeBrowser line review", () => {
     renderBrowser(session())
 
     const search = screen.getByRole("textbox", { name: "Search count lines" })
-    expect(search).toHaveAttribute("placeholder", "Search name or product code")
+    expect(search).toHaveAttribute("placeholder", "Search name or item code")
     expect(
       screen.getByRole("tablist", { name: "Filter count lines" })
     ).toBeInTheDocument()

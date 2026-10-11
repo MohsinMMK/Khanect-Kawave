@@ -72,7 +72,13 @@ function hasVariance(value: string | null) {
 
 type CountLineFilter = "all" | "uncounted" | "variance"
 
-function LineReview({ session }: { session: StocktakeSession }) {
+function LineReview({
+  session,
+  deviceLabel,
+}: {
+  session: StocktakeSession
+  deviceLabel: (deviceId: string) => string
+}) {
   // Mounted with key={session.id}, so switching sessions resets
   // search and filter without effects.
   const [query, setQuery] = useState("")
@@ -106,7 +112,7 @@ function LineReview({ session }: { session: StocktakeSession }) {
       <div className="flex min-w-0 flex-col gap-2 pt-3">
         <SearchField
           aria-label="Search count lines"
-          placeholder="Search name or product code"
+          placeholder="Search name or item code"
           value={query}
           onValueChange={setQuery}
         />
@@ -145,7 +151,7 @@ function LineReview({ session }: { session: StocktakeSession }) {
         <div className="flex flex-col items-start gap-2 py-4">
           <p className="text-xs font-medium">No matching lines</p>
           <p className="text-xs text-muted-foreground">
-            Try another name or product code, or clear the search and filters.
+            Try another name or item code, or clear the search and filters.
           </p>
           <Button
             type="button"
@@ -183,11 +189,10 @@ function LineReview({ session }: { session: StocktakeSession }) {
                   {line.sku}
                 </p>
                 {line.device_id ? (
-                  // Distinguishes units of one device-tracked SKU. The line
-                  // carries no IMEI/serial, so show the full device reference
-                  // verbatim (display only; it stays unsearchable).
+                  // Distinguishes units of one device-tracked item by its
+                  // IMEI or serial number (display only; never the record id).
                   <p className="mt-0.5 text-xs break-all text-muted-foreground">
-                    <bdi dir="ltr">Device {line.device_id}</bdi>
+                    <bdi dir="ltr">{deviceLabel(line.device_id)}</bdi>
                   </p>
                 ) : null}
                 <dl className="mt-1 grid gap-0.5 text-xs tabular-nums">
@@ -233,12 +238,14 @@ function SessionPreview({
   error,
   onRetry,
   onContinue,
+  deviceLabel,
 }: {
   session: StocktakeSession | null
   pending: boolean
   error: unknown
   onRetry: () => void
   onContinue: () => void
+  deviceLabel: (deviceId: string) => string
 }) {
   if (error) {
     return (
@@ -344,7 +351,11 @@ function SessionPreview({
           </AlertDescription>
         </Alert>
 
-        <LineReview key={session.id} session={session} />
+        <LineReview
+          key={session.id}
+          session={session}
+          deviceLabel={deviceLabel}
+        />
       </div>
       <div className="shrink-0 border-t bg-background p-4">
         <Button
@@ -380,6 +391,7 @@ export function StocktakeBrowser({
   onMobileDrawerOpenChange,
   editorOpen,
   wide,
+  deviceLabel = () => "Device",
 }: {
   sessions: StocktakeSummary[]
   selectedId: string | null
@@ -394,6 +406,8 @@ export function StocktakeBrowser({
   onMobileDrawerOpenChange: (open: boolean) => void
   editorOpen: boolean
   wide: boolean
+  /** Names a counted device by IMEI or serial number, never its record id. */
+  deviceLabel?: (deviceId: string) => string
 }) {
   if (sessions.length === 0) {
     return (
@@ -548,6 +562,7 @@ export function StocktakeBrowser({
             error={detailError}
             onRetry={onRetryDetail}
             onContinue={onContinue}
+            deviceLabel={deviceLabel}
           />
         </RecordPanel>
       ) : (
@@ -565,6 +580,7 @@ export function StocktakeBrowser({
             error={detailError}
             onRetry={onRetryDetail}
             onContinue={onContinue}
+            deviceLabel={deviceLabel}
           />
         </ReadOnlyDetailDrawer>
       )}
