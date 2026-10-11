@@ -117,6 +117,27 @@ const STAFF_ONLY_PHRASES: readonly string[] = [
   "Add model and options",
   "Customer PO",
   "Stock precision",
+  // October 2026 browser check.
+  "Sell › Held",
+  "configured Enter or Tab suffix",
+  "Manufacturer scope",
+  "Start new draft",
+  "Start draft at current location",
+  "Stock count correction",
+  "record the expected stock",
+  "Post a pilot",
+  "audit row(s)",
+  "serialized variant(s)",
+  "Not covered by this checklist",
+  "Create user",
+  "Review user",
+  "snapshot version",
+  "Record supplier payment",
+  "Cash received QAR",
+  "Receive money",
+  "Send money",
+  "Till and card payouts",
+  "does not close the accounting period",
 ]
 
 const ACCOUNTING_SCREENS = /^features[\\/]accounting[\\/]/
