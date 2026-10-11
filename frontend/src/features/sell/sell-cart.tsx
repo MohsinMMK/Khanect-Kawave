@@ -56,6 +56,8 @@ export type CartLine = CartLineDiscount & {
         kind: "accessory"
         variant_id: string
         label: string
+        /** Secondary to the title; display only, never sent. */
+        item_code?: string
         quantity: string
         base_unit_symbol: string | null
         stock_precision_class: "whole" | "measured" | null
@@ -315,8 +317,11 @@ export const SellCart = memo(function SellCart({
                   IMEI / serial: {line.identifier}
                 </p>
               ) : (
-                <p className="mt-1 text-xs text-foreground/70 capitalize">
-                  {line.kind}
+                <p className="mt-1 text-xs text-foreground/70">
+                  {line.kind === "accessory" ? "Accessory" : "Service"}
+                  {line.kind === "accessory" && line.item_code
+                    ? ` · Item code ${line.item_code}`
+                    : ""}
                 </p>
               )}
               <p className="mt-1 text-xs text-foreground/65">

@@ -2,12 +2,14 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import type { QueryClient } from "@tanstack/react-query"
 import {
   fetchCashSessions,
+  fetchProducts,
   fetchServices,
   fetchVariants,
   fetchVariantUnitProfiles,
   validateCatalogConversion,
 } from "@/lib/api"
 import { hydrateInvoiceDraftLines } from "@/features/invoices/invoice-draft-hydration"
+import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import { keys } from "@/lib/query-keys"
 import { EMPTY_SETTLEMENT, type SettlementDraft } from "@/lib/settlement"
 import type {
@@ -115,12 +117,17 @@ export async function resumeHeldCart(
   queryClient: QueryClient
 ) {
   const authority = sessionRuntime.capture()
-  const [variants, services, profiles, sessions] = await Promise.all([
+  const [variants, services, profiles, sessions, products] = await Promise.all([
     fetchVariants(),
     fetchServices(),
     fetchVariantUnitProfiles(),
     fetchCashSessions(),
+    // Product names only enrich titles; a failed read leaves item names.
+    fetchProducts().catch(() => []),
   ])
+  const productNames = new Map(
+    products.map((product) => [product.id, product.name])
+  )
   authority.assertCurrent()
   const hydrated = await hydrateInvoiceDraftLines(
     cart.content.lines,
@@ -132,7 +139,7 @@ export async function resumeHeldCart(
       variantTitles: new Map(
         variants.map((variant) => [
           variant.id,
-          `${variant.sku} ${variant.name}`,
+          variantTitle(variant, productNames),
         ])
       ),
     }
@@ -142,11 +149,7 @@ export async function resumeHeldCart(
       const saved = cart.content.lines[index]!
       const common = {
         key: line.key,
-        label:
-          line.kind === "device"
-            ? (variants.find((variant) => variant.id === line.variant_id)
-                ?.name ?? line.title)
-            : line.title,
+        label: line.title,
         unit_price: line.unit_price,
         price_source: line.price_source ?? UNKNOWN_PRICE,
         price_overridden: line.price_overridden,
@@ -184,10 +187,14 @@ export async function resumeHeldCart(
           kind: "service",
           service_id: saved.service_id ?? "",
         }
+      const accessoryCode = variants.find(
+        (variant) => variant.id === saved.variant_id
+      )?.sku
       const accessory: CartLine = {
         ...common,
         kind: "accessory",
         variant_id: saved.variant_id ?? "",
+        ...(accessoryCode ? { item_code: accessoryCode } : {}),
         quantity: line.quantity,
         base_unit_symbol: line.base_unit_symbol,
         stock_precision_class:

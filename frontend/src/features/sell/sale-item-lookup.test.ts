@@ -344,7 +344,8 @@ describe("line preparation", () => {
     expect(prepared.conversion?.stock_quantity).toBe("24")
     expect(prepared.line).toMatchObject({
       key: "k",
-      label: "CASE Case",
+      label: "Case",
+      item_code: "CASE",
       pack_version_id: "pack-1",
       transaction_unit_symbol: "pack",
       unit_price: "100.00",

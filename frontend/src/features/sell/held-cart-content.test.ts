@@ -4,10 +4,16 @@ import { heldCartContent, resumeHeldCart } from "./held-cart-content"
 import { EMPTY_SETTLEMENT } from "@/lib/settlement"
 import type { CartLine } from "./sell-cart"
 import { prepareAccessoryLine } from "./sale-item-lookup"
-import type { CashSessionView, PosHeldCartView, Variant } from "@/lib/types"
+import type {
+  CashSessionView,
+  PosHeldCartView,
+  Product,
+  Variant,
+} from "@/lib/types"
 import {
   fetchCashSessions,
   fetchServices,
+  fetchProducts,
   fetchVariants,
   fetchVariantUnitProfiles,
   resolvePrice,
@@ -16,6 +22,7 @@ import {
 } from "@/lib/api"
 vi.mock("@/lib/api", () => ({
   fetchCashSessions: vi.fn(),
+  fetchProducts: vi.fn(async () => []),
   fetchServices: vi.fn(),
   fetchVariants: vi.fn(),
   fetchVariantUnitProfiles: vi.fn(),
@@ -187,6 +194,9 @@ describe("held content boundaries and fresh resume", () => {
         required_identifier_kind: null,
       }
       vi.mocked(fetchVariants).mockResolvedValue([variant])
+      vi.mocked(fetchProducts).mockResolvedValueOnce([
+        { id: "product", name: "Cable" } as Product,
+      ])
       vi.mocked(fetchServices).mockResolvedValue([])
       vi.mocked(fetchVariantUnitProfiles).mockResolvedValue([])
       vi.mocked(fetchCashSessions).mockResolvedValue([])
@@ -199,6 +209,7 @@ describe("held content boundaries and fresh resume", () => {
         customerId: "",
         canOverridePrice: true,
         variant,
+        title: "Cable · 1 metre",
         stockPrecisionClass: "measured",
         packSymbol: undefined,
         key: "cable",
@@ -210,7 +221,8 @@ describe("held content boundaries and fresh resume", () => {
         new QueryClient()
       )
       expect(result.lines[0]?.label).toBe(added.line.label)
-      expect(result.lines[0]?.label).toBe("DEMO-007 1 metre")
+      expect(result.lines[0]?.label).toBe("Cable · 1 metre")
+      expect(result.lines[0]).toMatchObject({ item_code: "DEMO-007" })
       if (pack) expect(validateCatalogConversion).not.toHaveBeenCalled()
     }
   )

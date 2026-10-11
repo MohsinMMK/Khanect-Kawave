@@ -295,6 +295,7 @@ export async function prepareAccessoryLine({
   customerId,
   canOverridePrice,
   variant,
+  title,
   stockPrecisionClass,
   packSymbol,
   key = crypto.randomUUID(),
@@ -308,6 +309,8 @@ export async function prepareAccessoryLine({
   variant:
     | { sku: string; name: string; base_unit_symbol?: string | null }
     | undefined
+  /** Product and edition title; falls back to the item name. */
+  title?: string
   stockPrecisionClass: "whole" | "measured" | null
   packSymbol: string | undefined
   key?: string
@@ -337,7 +340,8 @@ export async function prepareAccessoryLine({
       key,
       kind: "accessory",
       variant_id: variantId,
-      label: variant ? `${variant.sku} ${variant.name}` : variantId,
+      label: title ?? variant?.name ?? variantId,
+      ...(variant ? { item_code: variant.sku } : {}),
       quantity,
       base_unit_symbol: variant?.base_unit_symbol ?? null,
       stock_precision_class: stockPrecisionClass,
