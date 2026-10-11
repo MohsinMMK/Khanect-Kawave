@@ -51,6 +51,19 @@ Khanect Kawave is a browser-based staff POS and accounting product for independe
 - Normal checks include `pnpm run design:lint` (Google DESIGN.md linter + token check against `frontend/src/index.css`) and `pnpm run lint` (shadcn rules, zero warnings) in `frontend/`. Keep exceptions narrow and explained at their source.
 - Report the base, selected lanes, failures and skipped checks honestly.
 
+## Before pushing or deploying (important)
+
+Pushing `main` deploys production: CI builds the release and the [automatic deployer](docs/operations.md#automatic-deploys) installs any migration-free release within minutes. A green CI run only proves the build and tests; it does not make a release production ready. Commit locally at any time, but push or deploy only when every step below is done, in this order:
+
+1. **Merge.** Every work branch is merged into `main`, conflicts are resolved by keeping both sides' intent, and no needed work is left on another branch.
+2. **Clean up.** Remove agent and task worktrees (`git worktree list` shows only the main checkout), delete merged branches locally and on the remote, and leave no stashes. Remove temporary, scratch, debug and unused files from the tree and any staging files on the VPS. Containers you did not create stay.
+3. **Review.** Read the whole change against the production commit (`git diff <production sha>..main`; the production commit is in [status](docs/status.md#current-production-release)). For large changes, use reviewer subagents per area. Check it against the [invariants](docs/architecture.md#data-invariants), [policies](docs/policies.md) and DESIGN.md, and fix findings before pushing.
+4. **Test.** `./scripts/verify-local.sh full` passes on the final commit; rerun it after any fix. Explain any rerun of a flaky test.
+5. **Verify.** Check changed screens and flows in the [isolated runtime](docs/development.md#isolated-manual-runtime) at desktop and phone sizes. Report anything not checked.
+6. **Document.** Update the owning docs and the status backlog, then push once.
+
+A release that adds or changes a migration still follows the [manual release](docs/operations.md#manual-release) after these steps.
+
 ## Keeping docs current
 
 - Update the doc that owns the topic when behavior or procedures change; do not create new plan, evidence or handoff files. Open work goes in the [status backlog](docs/status.md#open-backlog); a release adds one row to [release history](docs/status.md#release-history).
