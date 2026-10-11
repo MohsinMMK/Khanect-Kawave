@@ -641,7 +641,7 @@ describe("AccountingWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "Opening balances" })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(screen.getByLabelText("Account 1"))
@@ -655,7 +655,7 @@ describe("AccountingWorkspace", () => {
     await waitFor(() => expect(openings).toHaveLength(1))
     const retry = await screen.findByRole("button", { name: "Retry opening" })
     expect(
-      screen.getByText(/We could not confirm this opening/)
+      screen.getByText(/We couldn.t confirm this was saved/)
     ).toBeInTheDocument()
     // The attempt cannot be abandoned or edited while its outcome is unknown.
     expect(

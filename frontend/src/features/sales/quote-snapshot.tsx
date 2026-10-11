@@ -1,6 +1,15 @@
 import { MoneyText } from "@/components/money-text"
 import { Badge } from "@/components/ui/badge"
 import type { QuoteRevision } from "@/lib/quote-approval"
+
+const QUOTE_STATE_LABELS: Record<QuoteRevision["state"], string> = {
+  pending: "Waiting for reply",
+  accepted: "Accepted",
+  superseded: "Replaced by a newer version",
+  cancelled: "Cancelled",
+  declined: "Declined",
+}
+
 export function QuoteSnapshotView({
   quote,
 }: {
@@ -11,21 +20,21 @@ export function QuoteSnapshotView({
   const presentation =
     snapshot.issuer_presentation ?? quote.render_document?.issuer_presentation
   const parties: { label: string; party: typeof snapshot.customer }[] = [
-    { label: "Business", party: snapshot.business },
+    { label: "From", party: snapshot.business },
     { label: "Customer", party: snapshot.customer },
   ]
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-heading text-lg font-semibold">
-          Quotation {snapshot.quote_number}
+          Quote {snapshot.quote_number}
         </h2>
         <Badge variant="outline">
-          Revision {quote.revision_number} · {quote.state}
+          Version {quote.revision_number} · {QUOTE_STATE_LABELS[quote.state]}
         </Badge>
       </div>
       <p className="text-sm text-muted-foreground">
-        Frozen at issue · valid until{" "}
+        Prices fixed when sent · valid until{" "}
         {new Date(quote.expires_at).toLocaleString()} · {snapshot.tax_label}
       </p>
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">

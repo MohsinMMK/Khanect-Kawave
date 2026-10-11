@@ -1952,7 +1952,7 @@ function ReceiptFlow({
                   >
                     <Field>
                       <FieldLabel htmlFor={`receipt-lot-${line.id}`}>
-                        Supplier lot (if lot-tracked)
+                        Supplier batch number (if the item tracks batches)
                       </FieldLabel>
                       <Input
                         id={`receipt-lot-${line.id}`}

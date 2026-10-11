@@ -256,7 +256,9 @@ describe("Stocktake approval", () => {
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
     await screen.findByText("Draft at MAIN · Current location")
-    await user.click(await screen.findByRole("combobox", { name: "Accounting period" }))
+    await user.click(
+      await screen.findByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Apply count" }))
     await waitFor(() => expect(posts).toHaveLength(1))
@@ -308,7 +310,9 @@ describe("Stocktake approval", () => {
   async function openAndChoosePeriod(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByRole("button", { name: "Open" }))
     await screen.findByText("Draft at MAIN · Current location")
-    await user.click(await screen.findByRole("combobox", { name: "Accounting period" }))
+    await user.click(
+      await screen.findByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
   }
 
@@ -330,15 +334,13 @@ describe("Stocktake approval", () => {
     renderWorkspace()
     await openAndChoosePeriod(user)
     const readsBefore = counters.detailReads
-    await user.click(screen.getByRole("button", { name: "Approve and post" }))
+    await user.click(screen.getByRole("button", { name: "Apply count" }))
     await waitFor(() => expect(keys).toHaveLength(1))
     // The failed attempt refreshes the session instead of leaving it stale.
     await waitFor(() =>
       expect(counters.detailReads).toBeGreaterThan(readsBefore)
     )
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and post" })
-    )
+    await user.click(await screen.findByRole("button", { name: "Apply count" }))
     await waitFor(() => expect(keys).toHaveLength(2))
     expect(keys[1]).toBe(keys[0])
   })
@@ -358,11 +360,9 @@ describe("Stocktake approval", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await openAndChoosePeriod(user)
-    await user.click(screen.getByRole("button", { name: "Approve and post" }))
+    await user.click(screen.getByRole("button", { name: "Apply count" }))
     await waitFor(() => expect(keys).toHaveLength(1))
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and post" })
-    )
+    await user.click(await screen.findByRole("button", { name: "Apply count" }))
     await waitFor(() => expect(keys).toHaveLength(2))
     expect(keys[1]).not.toBe(keys[0])
   })
@@ -383,7 +383,7 @@ describe("Stocktake approval", () => {
     const { queryClient } = renderWorkspace()
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     await openAndChoosePeriod(user)
-    await user.click(screen.getByRole("button", { name: "Approve and post" }))
+    await user.click(screen.getByRole("button", { name: "Apply count" }))
     await waitFor(() => {
       const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
       expect(keys).toContainEqual(businessQueryKey(["inventory"]))

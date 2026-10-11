@@ -168,7 +168,7 @@ export function TransfersWorkspace() {
   const refreshAfterMovement = async (what: string) => {
     const refreshed = await refreshAfterPosting(queryClient)
     if (!refreshed)
-      toast.error(`${what} Some displayed data could not refresh.`)
+      toast.warning(`${what} Reload the page to see the latest details.`)
   }
 
   const fail = (error: unknown, fallback: string) =>

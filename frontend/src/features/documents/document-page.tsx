@@ -71,6 +71,7 @@ export function DocumentPage() {
   const [reverseOpen, setReverseOpen] = useState(false)
   const reverseKey = useIdempotencyKey("rv")
   const canReverse = Boolean(user && isBooksRole(user.role))
+  const isInvoice = document.data?.doc_type === "sale"
 
   const reverse = useMutation({
     mutationFn: () =>
@@ -79,7 +80,9 @@ export function DocumentPage() {
         period_id: periodId,
       }),
     onSuccess: (result) => {
-      toast.success(`Reversal ${result.doc_number}`)
+      toast.success(
+        `${isInvoice ? "Invoice cancelled" : "Undone"}. Record ${result.doc_number} added.`
+      )
       reverseKey.rotate()
       setReverseOpen(false)
       setPeriodId("")
@@ -128,16 +131,16 @@ export function DocumentPage() {
     supplier_purchase: { label: "Purchases", to: "/purchases" },
     customer_purchase: { label: "Purchases", to: "/purchases" },
     purchase_return: { label: "Purchases", to: "/purchases" },
-    customer_receipt: { label: "Money", to: "/money" },
-    supplier_payment: { label: "Money", to: "/money" },
-    customer_deposit: { label: "Money", to: "/money" },
-    customer_deposit_refund: { label: "Money", to: "/money" },
-    supplier_advance: { label: "Money", to: "/money" },
-    supplier_advance_refund: { label: "Money", to: "/money" },
-    cash_expense: { label: "Money", to: "/money" },
-    card_settlement: { label: "Money", to: "/money" },
-    cash_movement: { label: "Money", to: "/money" },
-    cash_variance: { label: "Money", to: "/money" },
+    customer_receipt: { label: "Cash & payments", to: "/money" },
+    supplier_payment: { label: "Cash & payments", to: "/money" },
+    customer_deposit: { label: "Cash & payments", to: "/money" },
+    customer_deposit_refund: { label: "Cash & payments", to: "/money" },
+    supplier_advance: { label: "Cash & payments", to: "/money" },
+    supplier_advance_refund: { label: "Cash & payments", to: "/money" },
+    cash_expense: { label: "Cash & payments", to: "/money" },
+    card_settlement: { label: "Cash & payments", to: "/money" },
+    cash_movement: { label: "Cash & payments", to: "/money" },
+    cash_variance: { label: "Cash & payments", to: "/money" },
     trade_in_offset: { label: "Trade-ins", to: "/trade-ins" },
     opening_balance: { label: "Accounting", to: "/accounting" },
     inventory_adjustment: { label: "Accounting", to: "/accounting" },
@@ -149,7 +152,7 @@ export function DocumentPage() {
   const dates = doc ? documentDateFacts(doc) : null
   const humanDescription =
     doc && dates
-      ? `Transaction date: ${dates.transactionDate} · Recorded at (Qatar): ${dates.recordedAt}${partyName ? ` · ${partyName}` : ""}.`
+      ? `Date: ${dates.transactionDate} · Saved at (Qatar time): ${dates.recordedAt}${partyName ? ` · ${partyName}` : ""}.`
       : undefined
   const printDefaults =
     settings.data?.document_template_default &&
@@ -231,7 +234,7 @@ export function DocumentPage() {
                           />
                         }
                       >
-                        View party
+                        View customer or supplier
                       </DropdownMenuItem>
                       {doc.doc_type === "supplier_purchase" && canReverse ? (
                         <DropdownMenuItem
@@ -255,7 +258,7 @@ export function DocumentPage() {
                           variant="destructive"
                           onClick={() => setReverseOpen(true)}
                         >
-                          Reverse
+                          {isInvoice ? "Cancel invoice" : "Undo"}
                         </DropdownMenuItem>
                       </DropdownMenuGroup>
                     </>
@@ -365,8 +368,8 @@ export function DocumentPage() {
               <FormSheet
                 open={reverseOpen}
                 onOpenChange={setReverseOpen}
-                title={`Reverse ${doc.doc_number}`}
-                description="Rejected when allocations, returns, consumed devices, or partial settlement exist. Use return or refund instead."
+                title={`${isInvoice ? "Cancel invoice" : "Undo"} ${doc.doc_number}`}
+                description="Not possible once payments, returns or credits are applied to it, or its devices were sold. Use a return or refund instead."
                 dirty={periodId !== ""}
                 pending={reverse.isPending}
                 onDiscard={() => setPeriodId("")}
@@ -378,7 +381,7 @@ export function DocumentPage() {
                       disabled={reverse.isPending}
                       onClick={() => setReverseOpen(false)}
                     >
-                      Cancel
+                      Go back
                     </Button>
                     <Button
                       type="button"
@@ -389,10 +392,12 @@ export function DocumentPage() {
                       {reverse.isPending ? (
                         <>
                           <Spinner data-icon="inline-start" />
-                          Posting…
+                          Saving…
                         </>
+                      ) : isInvoice ? (
+                        "Cancel invoice"
                       ) : (
-                        "Post linked reversal"
+                        "Undo"
                       )}
                     </Button>
                   </>
@@ -412,22 +417,22 @@ export function DocumentPage() {
                         value: staffLabel(doc.doc_type),
                       },
                       {
-                        label: "What posting does",
+                        label: "What happens",
                         value:
-                          "Original stays unchanged. The reversal copies its lines and saved details.",
+                          "The original stays as it is. A new record cancels it out, line by line.",
                       },
                     ]}
                     warning={
                       !periodId ? (
                         <p className="text-sm text-muted-foreground">
-                          Open period required before post.
+                          Choose an open accounting period first.
                         </p>
                       ) : undefined
                     }
                   />
                   {reverse.error ? <ErrorAlert error={reverse.error} /> : null}
                   <p className="text-xs text-muted-foreground">
-                    Retrying sends the same reversal again until it succeeds.
+                    If saving fails, you can safely try again.
                   </p>
                 </div>
               </FormSheet>

@@ -28,6 +28,7 @@ import {
 } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { isDefiniteRejection } from "@/lib/http"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { parseStaffMoney } from "@/lib/money"
 import { positiveAmount, validJournalSide } from "./accounting-model"
@@ -189,7 +190,9 @@ export function OpeningPanel({
       // Opening stock and balances change inventory, reports and Home totals.
       void refreshAfterPosting(queryClient).then((refreshed) => {
         if (!refreshed)
-          toast.error("Opening posted. Some displayed data could not refresh.")
+          toast.warning(
+            "Opening balances posted. Reload the page to see the latest details."
+          )
       })
     } catch (error) {
       if (current) {
@@ -484,8 +487,7 @@ export function OpeningPanel({
           ) : null}
           {uncertain ? (
             <p role="status" className="text-sm text-muted-foreground">
-              We could not confirm this opening. Retry the same opening before
-              leaving; it will not be posted twice.
+              {UNCERTAIN_OUTCOME_MESSAGE}
             </p>
           ) : null}
           <PostingDateNotice date={transactionDate} />

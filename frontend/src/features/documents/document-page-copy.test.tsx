@@ -103,9 +103,9 @@ describe("DocumentPage plain words", () => {
     await user.click(
       await screen.findByRole("button", { name: "More document actions" })
     )
-    await user.click(await screen.findByRole("menuitem", { name: "Reverse" }))
-    const sheet = await screen.findByRole("dialog", { name: "Reverse PO-1" })
-    expect(sheet).toHaveTextContent("What posting does")
+    await user.click(await screen.findByRole("menuitem", { name: "Undo" }))
+    const sheet = await screen.findByRole("dialog", { name: "Undo PO-1" })
+    expect(sheet).toHaveTextContent("What happens")
     expect(sheet).not.toHaveTextContent("Server truth")
     expect(sheet).not.toHaveTextContent("Idempotency")
   })
@@ -125,8 +125,8 @@ describe("DocumentPage reverse action", () => {
     await user.click(
       await screen.findByRole("button", { name: "More document actions" })
     )
-    await screen.findByRole("menuitem", { name: "View party" })
-    expect(screen.queryByRole("menuitem", { name: "Reverse" })).toBeNull()
+    await screen.findByRole("menuitem", { name: "View customer or supplier" })
+    expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
   })
 })
 

@@ -52,6 +52,7 @@ import {
 } from "@/lib/money"
 import { formatPostedOn } from "@/lib/posted-on"
 import { isDefiniteRejection } from "@/lib/http"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import {
   saleReturnNetPreview,
@@ -269,7 +270,9 @@ export function SaleReturnSheet({
       setIdempotencyKey(newIdempotencyKey("sr"))
       void refreshAfterPosting(queryClient).then((refreshed) => {
         if (!refreshed)
-          toast.error("Return saved. Some of this screen could not refresh.")
+          toast.warning(
+            "Return saved. Reload the page to see the latest details."
+          )
       })
       await navigate({
         to: "/documents/$documentId",
@@ -840,8 +843,7 @@ export function SaleReturnSheet({
               </div>
               {uncertain ? (
                 <p role="status" className="text-sm text-muted-foreground">
-                  We couldn&apos;t confirm this was saved. Try again — it
-                  won&apos;t be saved twice.
+                  {UNCERTAIN_OUTCOME_MESSAGE}
                 </p>
               ) : null}
               {mutation.error ? <ErrorAlert error={mutation.error} /> : null}

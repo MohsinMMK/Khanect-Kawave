@@ -397,8 +397,8 @@ export function StocktakesWorkspace({
       // Stock, ledger and reports changed, not only the stocktake itself.
       const refreshed = await refreshAfterPosting(queryClient)
       if (!refreshed)
-        toast.error(
-          "Stocktake approved. Some displayed data could not refresh."
+        toast.warning(
+          "Stock count applied. Reload the page to see the latest details."
         )
       if (selectedIdRef.current !== session.id) return
       setFormError(null)

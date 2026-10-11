@@ -47,15 +47,57 @@ const BANNED_PHRASES: readonly string[] = [
   "server",
 ]
 
+/**
+ * Shop words from the plain-language glossary (DESIGN.md "Words on screen").
+ * Staff screens use the new name; Accounting screens (`features/accounting/`)
+ * are exempt because accountants work in these terms.
+ */
+const STAFF_ONLY_PHRASES: readonly string[] = [
+  "Quotation",
+  "Stocktake",
+  "Cash shift",
+  "Cash movement",
+  "Tender",
+  "Serialized variant",
+  "Quantity variant",
+  "Sellable option",
+  "Individual buyback",
+  "Lot tracking",
+  "Lots & expiry",
+  "Supplier lot",
+  "Reverse invoice",
+  "Command palette",
+  "Party ID",
+  "Add party",
+  "Stock movements",
+  "Return hold",
+  "Hold stock",
+  "Stock holds",
+  "Till & clearing",
+  "Card settlement",
+  "Estimated gross",
+  "Transaction date",
+  "Recorded at (Qatar)",
+  "Approve and post",
+  "Issue quotation",
+  "Issue revision",
+  "Record acceptance",
+]
+
+const ACCOUNTING_SCREENS = /^features[\\/]accounting[\\/]/
+
 function isWordChar(value: string | undefined): boolean {
   return value !== undefined && /[A-Za-z0-9_$]/.test(value)
 }
 
 /** Whole-word (plus plural) matches of every banned phrase, in phrase order. */
-function matchPhrases(text: string): string[] {
+function matchPhrases(
+  text: string,
+  phrases: readonly string[] = BANNED_PHRASES
+): string[] {
   const found: string[] = []
   const lower = text.toLowerCase()
-  for (const phrase of BANNED_PHRASES) {
+  for (const phrase of phrases) {
     const wanted = phrase.toLowerCase()
     let at = lower.indexOf(wanted)
     while (at !== -1) {
@@ -170,6 +212,10 @@ function pullTokens(source: string): CopyToken[] {
         // template head token, so levels stay put while the template text
         // (which may itself hold `{`/`}` characters) is re-scanned.
         templateStack.pop()
+        // The re-scanned template token starts at this same `}`, so drop the
+        // plain close brace; keeping both would unbalance brace matching for
+        // an enclosing JSX attribute such as {`id-${value}`}.
+        tokens.pop()
         const resumed = scanner.reScanTemplateToken(false)
         const resumedStart = scanner.getTokenStart()
         const resumedText = scanner.getTokenText()
@@ -725,7 +771,14 @@ class CopyScan {
   private checkString(token: CopyToken): void {
     const normalised = token.value.replace(/\s+/g, " ").trim()
     if (normalised === "") return
-    for (const phrase of matchPhrases(normalised)) {
+    // Lowercase single tokens (`"quotation"`, `"stocktake-note"`) are API
+    // values and test ids, not words on screen.
+    const codeValue = /^[a-z0-9_-]+$/.test(normalised)
+    const phrases =
+      codeValue || ACCOUNTING_SCREENS.test(this.file)
+        ? BANNED_PHRASES
+        : [...BANNED_PHRASES, ...STAFF_ONLY_PHRASES]
+    for (const phrase of matchPhrases(normalised, phrases)) {
       this.hits.push({
         file: this.file,
         line: lineAt(this.starts, token.start),
@@ -745,7 +798,14 @@ class CopyScan {
       .replace(/\s+/g, " ")
       .trim()
     if (normalised === "") return
-    for (const phrase of matchPhrases(normalised)) {
+    // Lowercase single tokens (`"quotation"`, `"stocktake-note"`) are API
+    // values and test ids, not words on screen.
+    const codeValue = /^[a-z0-9_-]+$/.test(normalised)
+    const phrases =
+      codeValue || ACCOUNTING_SCREENS.test(this.file)
+        ? BANNED_PHRASES
+        : [...BANNED_PHRASES, ...STAFF_ONLY_PHRASES]
+    for (const phrase of matchPhrases(normalised, phrases)) {
       this.hits.push({
         file: this.file,
         line: lineAt(this.starts, startPos),
@@ -989,6 +1049,32 @@ describe("plain-copy scanner", () => {
     expect(hits.map((hit) => `${hit.line} [${hit.phrase}]`)).toEqual([
       "4 [server]",
     ])
+  })
+
+  it("catches staff-only words after a template-literal attribute", () => {
+    const hits = scanSource(
+      "features/purchases/fixture.tsx",
+      `export function Panel({ id }: { id: string }) {
+  return (
+    <label htmlFor={\`receipt-lot-\${id}\`}>
+      Supplier lot (if lot-tracked)
+    </label>
+  )
+}
+`
+    )
+    expect(hits.map((hit) => `${hit.line} [${hit.phrase}]`)).toEqual([
+      "4 [Supplier lot]",
+    ])
+  })
+
+  it("lets Accounting screens keep accounting words", () => {
+    const source = `export const label = "Transaction date"
+`
+    expect(scanSource("features/accounting/fixture.tsx", source)).toEqual([])
+    expect(
+      scanSource("features/money/fixture.tsx", source).map((hit) => hit.phrase)
+    ).toEqual(["Transaction date"])
   })
 
   it("ignores comments and URLs without missing later hits", () => {

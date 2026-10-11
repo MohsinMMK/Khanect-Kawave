@@ -682,7 +682,9 @@ function PurchaseForm() {
       purchaseKey.rotate()
       // Stock, balances, payables and reports changed, not only the registers.
       if (!(await refreshAfterPosting(queryClient)))
-        toast.error("Purchase posted. Some displayed data could not refresh.")
+        toast.warning(
+          "Purchase saved. Reload the page to see the latest details."
+        )
     },
   })
 
@@ -1341,7 +1343,8 @@ function PurchaseForm() {
                       </Field>
                       <Field>
                         <FieldLabel htmlFor="po-alot">
-                          Supplier lot (required if lot-tracked)
+                          Supplier batch number (needed if the item tracks
+                          batches)
                         </FieldLabel>
                         <Input
                           id="po-alot"
@@ -1786,7 +1789,9 @@ function PurchaseReturnForm({
       returnKey.rotate()
       void refreshAfterPosting(queryClient).then((refreshed) => {
         if (!refreshed)
-          toast.error("Return posted. Some displayed data could not refresh.")
+          toast.warning(
+            "Return saved. Reload the page to see the latest details."
+          )
       })
       await navigate({
         to: "/documents/$documentId",

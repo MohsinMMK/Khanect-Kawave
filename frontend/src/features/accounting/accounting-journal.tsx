@@ -312,7 +312,9 @@ export function JournalPanel({
       // Reports, statements and Home totals now include the journal.
       void refreshAfterPosting(queryClient).then((refreshed) => {
         if (!refreshed)
-          toast.error("Journal posted. Some displayed data could not refresh.")
+          toast.warning(
+            "Journal posted. Reload the page to see the latest details."
+          )
       })
     } catch (error) {
       if (!isCurrent() || attemptRef.current !== activeAttempt) return

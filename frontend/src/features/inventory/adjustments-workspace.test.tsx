@@ -335,7 +335,9 @@ describe("AdjustmentsWorkspace", () => {
     await user.click(
       screen.getByRole("button", { name: "New stock correction" })
     )
-    await user.click(screen.getByRole("combobox", { name: "Accounting period" }))
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(
@@ -442,7 +444,9 @@ describe("AdjustmentsWorkspace", () => {
     await user.click(
       screen.getByRole("button", { name: "New stock correction" })
     )
-    await user.click(screen.getByRole("combobox", { name: "Accounting period" }))
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(
@@ -533,7 +537,9 @@ describe("AdjustmentsWorkspace", () => {
     await user.click(
       screen.getByRole("button", { name: "New stock correction" })
     )
-    await user.click(screen.getByRole("combobox", { name: "Accounting period" }))
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(
@@ -646,7 +652,9 @@ describe("AdjustmentsWorkspace", () => {
       await user.click(
         screen.getByRole("button", { name: "New stock correction" })
       )
-      await user.click(screen.getByRole("combobox", { name: "Accounting period" }))
+      await user.click(
+        screen.getByRole("combobox", { name: "Accounting period" })
+      )
       await user.click(await screen.findByRole("option", { name: /2026-09/ }))
       await user.click(screen.getByRole("button", { name: "Continue" }))
       await user.click(
@@ -770,7 +778,9 @@ describe("AdjustmentsWorkspace", () => {
     await user.click(
       screen.getByRole("button", { name: "New stock correction" })
     )
-    await user.click(screen.getByRole("combobox", { name: "Accounting period" }))
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(await screen.findByRole("combobox", { name: "Item" }))
@@ -851,7 +861,9 @@ describe("adjustment review safeguards", () => {
     await user.click(
       screen.getByRole("button", { name: "New stock correction" })
     )
-    await user.click(screen.getByRole("combobox", { name: "Accounting period" }))
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /September/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(await screen.findByRole("combobox", { name: "Item" }))
