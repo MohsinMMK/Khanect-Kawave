@@ -66,25 +66,21 @@ export type MoneyAction = {
 export const MONEY_DIRECTIONS: {
   value: MoneyDirection
   label: string
-  heading: string
   description: string
 }[] = [
   {
     value: "money-in",
     label: "Money in",
-    heading: "Receive money",
     description: "Choose a task to record money coming into the shop.",
   },
   {
     value: "money-out",
     label: "Money out",
-    heading: "Send money",
     description: "Choose a task to record money leaving the shop.",
   },
   {
     value: "till-clearing",
     label: "Till & card payouts",
-    heading: "Till and card payouts",
     description:
       "Open or close the till, add or remove cash, or record card payouts.",
   },

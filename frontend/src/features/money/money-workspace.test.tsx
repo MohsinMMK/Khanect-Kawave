@@ -64,11 +64,7 @@ describe("MoneyWorkspace", () => {
     renderMoney()
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument()
     expect(screen.queryByRole("tabpanel")).not.toBeInTheDocument()
-    for (const name of [
-      "Receive money",
-      "Send money",
-      "Till and card payouts",
-    ]) {
+    for (const name of ["Money in", "Money out", "Till & card payouts"]) {
       expect(screen.getByRole("heading", { name })).toBeVisible()
     }
     await user.type(
@@ -386,14 +382,16 @@ describe("MoneyWorkspace", () => {
     expect(screen.getByText("Cash paid out").parentElement).toHaveTextContent(
       "25.00"
     )
-    expect(screen.getAllByText("Pending")).toHaveLength(2)
+    // An open till has no saved count yet; the close step shows the live one.
+    expect(screen.queryByText("Pending")).not.toBeInTheDocument()
+    expect(screen.queryByText(/Variance/)).not.toBeInTheDocument()
     expect(
       screen.getByText("Waiting for the bank").parentElement
     ).toHaveTextContent("15.00")
     expect(screen.getByText(/separate from this till/)).toBeInTheDocument()
     expect(
-      screen.getByText(/does not close the accounting period/)
-    ).toBeInTheDocument()
+      screen.queryByText(/does not close the accounting period/)
+    ).not.toBeInTheDocument()
   })
 
   it("shows current due amounts and switches to the protected supplier queue", async () => {

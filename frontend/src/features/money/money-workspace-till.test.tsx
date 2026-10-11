@@ -509,7 +509,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(ledger.posts).toEqual([])
   })
 
-  it("defaults one till and requires the close period control before canonical zero count", async () => {
+  it("defaults one till and the only open period before canonical zero count", async () => {
     const ledger = stubTillLifecycle([tillA])
     const user = userEvent.setup()
     renderMoney("cash-shift")
@@ -523,11 +523,20 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
       "id",
       "close-period"
     )
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(
       screen.queryByRole("button", { name: "Close and print" })
     ).not.toBeInTheDocument()
-    await chooseTillPeriod(user)
+    // The only open period for today is preselected, visible and changeable.
+    await waitFor(() =>
+      expect(screen.getByLabelText("Accounting period")).toHaveTextContent(
+        "January"
+      )
+    )
+    // While the close is under way the step shows the live count, so the
+    // till history and its "Should be —" cells step aside.
+    expect(
+      screen.queryByRole("columnheader", { name: "Should be" })
+    ).not.toBeInTheDocument()
     const comparison = screen.getByRole("region", {
       name: "Count compared with what should be in the till",
     })
@@ -1378,6 +1387,33 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     ).toBeVisible()
   })
 
+  it("leads Cash in or out with its form and keeps the till summary collapsed", async () => {
+    stubTillLifecycle([tillA])
+    const user = userEvent.setup()
+    renderMoney("cash-movement")
+    await waitFor(() =>
+      expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
+    )
+    await waitFor(() =>
+      expect(screen.getByLabelText("Accounting period")).toHaveTextContent(
+        "January"
+      )
+    )
+    expect(screen.getByLabelText("Amount")).toHaveAccessibleDescription(
+      "Amount in QAR."
+    )
+    expect(
+      screen.queryByRole("heading", { name: "Daily cash check" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("columnheader", { name: "Start cash" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Till summary" }))
+    expect(
+      await screen.findByRole("heading", { name: "Daily cash check" })
+    ).toBeVisible()
+  })
+
   it("sends a cash movement reason and retries that same command", async () => {
     const ledger = stubTillLifecycle([tillA])
     const user = userEvent.setup()
@@ -1457,8 +1493,9 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
         expect(screen.getByLabelText(tillLabel)).toHaveValue(tillB.id)
       )
       expect(screen.getByLabelText("Amount")).toHaveValue("")
+      // Business B preselects its own only open period afresh.
       expect(screen.getByLabelText("Accounting period")).toHaveTextContent(
-        "Open period"
+        "January"
       )
       const clientB = activeClient
       expect(clientB).not.toBe(clientA)

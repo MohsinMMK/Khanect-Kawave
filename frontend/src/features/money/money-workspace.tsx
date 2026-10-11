@@ -13,7 +13,14 @@ import {
 import { FormSheet } from "@/components/form-sheet"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { StepFlow, StepPanel } from "@/components/step-flow"
-import { useContext, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
@@ -58,6 +65,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import {
   Field,
   FieldDescription,
   FieldError,
@@ -73,6 +85,7 @@ import {
   fetchCashSessions,
   fetchDueQueue,
   fetchExpenseCategories,
+  fetchOpenPeriods,
   moveCash,
   openCashSession,
   postAdvance,
@@ -98,6 +111,8 @@ import type { OpenPeriod } from "@/lib/types"
 import { addMoney, formatQar, parseStaffMoney, subMoney } from "@/lib/money"
 import { formatQatar } from "@/lib/qatar"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
+import { useDefaultPeriod } from "@/lib/use-default-period"
+import { fetchTransactionDateReadiness } from "@/lib/transaction-date-api"
 import {
   closedTillSummary,
   nonnegativeMoney,
@@ -282,6 +297,47 @@ export function MoneyWorkspace({
   const closePeriodName = queryClient
     .getQueryData<OpenPeriod[]>(keys.openPeriods)
     ?.find((period) => period.id === closePeriod)?.name
+  // Till actions use today's Qatar business date: preselect the only open
+  // period that contains it, kept visible and changeable (calm-flow rule 4).
+  const tillActionOpen =
+    selectedActionId === "cash-movement" || selectedActionId === "cash-shift"
+  const tillPeriods = useQuery({
+    queryKey: keys.openPeriods,
+    queryFn: fetchOpenPeriods,
+    enabled: tillActionOpen,
+  })
+  const tillBusinessDate = useQuery({
+    queryKey: keys.transactionDate,
+    queryFn: fetchTransactionDateReadiness,
+    enabled: tillActionOpen,
+  })
+  const {
+    markTouched: markMovePeriodTouched,
+    reset: resetMovePeriodDefault,
+    isDefault: movePeriodIsDefault,
+  } = useDefaultPeriod({
+    periods: tillPeriods.data,
+    effectiveDate: tillBusinessDate.data?.today,
+    value: movePeriod,
+    onChange: setMovePeriod,
+    locked:
+      selectedActionId !== "cash-movement" || lifecycleLocked || movePending,
+  })
+  const {
+    markTouched: markClosePeriodTouched,
+    reset: resetClosePeriodDefault,
+    isDefault: closePeriodIsDefault,
+  } = useDefaultPeriod({
+    periods: tillPeriods.data,
+    effectiveDate: tillBusinessDate.data?.today,
+    value: closePeriod,
+    onChange: setClosePeriod,
+    locked:
+      selectedActionId !== "cash-shift" ||
+      lifecycleLocked ||
+      closePending ||
+      closeStep === 2,
+  })
   const validOpening = nonnegativeMoney(opening)
   const validMoveAmount = parseStaffMoney(moveAmount.trim())
   const trimmedMoveReason = moveReason.trim()
@@ -320,6 +376,12 @@ export function MoneyWorkspace({
   // Drop a close-confirmation step that no longer has a till. The ref is
   // cleared from the leave and open handlers, which run outside render.
   if (showingOpenTill && closeStep === 2) setCloseStep(0)
+  const showTillHistory = sessions.isError
+    ? !sharedOpenSession
+    : selectedActionId === "cash-shift" &&
+      closeStep === 0 &&
+      (!sharedOpenSession || sessions.isSuccess) &&
+      (!sessions.isSuccess || visibleCashSessions.length > 0)
   const confirmingClose =
     selectedActionId === "cash-shift" &&
     closeStep === 2 &&
@@ -413,6 +475,7 @@ export function MoneyWorkspace({
         setCloseStep(0)
         setCounted("")
         setClosePeriod("")
+        resetClosePeriodDefault()
         setNoteCounts({})
         setCompletion({
           actionId: "cash-shift",
@@ -505,12 +568,13 @@ export function MoneyWorkspace({
       setOpening("0.00")
       setCounted("")
       setClosePeriod("")
+      resetClosePeriodDefault()
       setCloseStep(0)
       setNoteCounts({})
       setCompletion({
         actionId: "cash-shift",
         title: "Till opened",
-        description: "The till is open.",
+        description: "Cash sales now go to this till.",
         shift: "opened",
       })
       toast.success("Till opened")
@@ -556,13 +620,16 @@ export function MoneyWorkspace({
         Boolean(
           opening !== "0.00" ||
           counted ||
-          closePeriod ||
+          (closePeriod && !closePeriodIsDefault) ||
           closeStep > 0 ||
           Object.values(noteCounts).some((count) => count.trim())
         )) ||
       (selectedActionId === "cash-movement" &&
         Boolean(
-          moveAmount || movePeriod || trimmedMoveReason || moveKind !== "in"
+          moveAmount ||
+          (movePeriod && !movePeriodIsDefault) ||
+          trimmedMoveReason ||
+          moveKind !== "in"
         )) ||
       (selectedActionId === "expense" &&
         Boolean(
@@ -656,6 +723,7 @@ export function MoneyWorkspace({
         setCounted("")
         setNoteCounts({})
         setClosePeriod("")
+        resetClosePeriodDefault()
         setCloseStep(0)
         break
       case "cash-movement":
@@ -663,6 +731,7 @@ export function MoneyWorkspace({
         setMoveAmount("")
         setMoveReason("")
         setMovePeriod("")
+        resetMovePeriodDefault()
         break
       case "expense":
         setExpenseAmount("")
@@ -847,9 +916,7 @@ export function MoneyWorkspace({
                         id={`money-${item.value}-heading`}
                         className="font-heading text-lg font-semibold"
                       >
-                        <bdi>
-                          {normalizedSearch ? item.label : item.heading}
-                        </bdi>
+                        <bdi>{item.label}</bdi>
                       </h2>
                     </header>
                     <div className="rounded-2xl bg-muted/50">
@@ -1249,19 +1316,12 @@ export function MoneyWorkspace({
                         </AlertDescription>
                       </Alert>
                     ) : null}
-                    {(!sharedOpenSession ||
-                      (sessions.isSuccess &&
-                        selectedAction.id === "cash-shift")) &&
-                    (selectedAction.id !== "cash-shift" ||
-                      !sessions.isSuccess ||
-                      visibleCashSessions.length > 0) ? (
-                      <div
-                        className={
-                          selectedAction.id === "cash-shift"
-                            ? "order-last"
-                            : undefined
-                        }
-                      >
+                    {/* Till history belongs to the till page; it steps aside
+                        while a close is under way (the step shows the live
+                        count) and on Cash in or out, where the form leads. A
+                        failed till list still shows here with its retry. */}
+                    {showTillHistory ? (
+                      <div className="order-last">
                         <QueryGate
                           isPending={sessions.isPending}
                           error={sessions.error}
@@ -1315,252 +1375,228 @@ export function MoneyWorkspace({
                         </QueryGate>
                       </div>
                     ) : null}
-                    {selectedSessionVerified && canManageSelectedSession ? (
-                      <QueryGate
-                        isPending={reconciliation.isPending}
-                        error={reconciliation.error}
-                        onRetry={() => void reconciliation.refetch()}
-                        isRetrying={reconciliation.isFetching}
+                    {selectedSessionVerified &&
+                    canManageSelectedSession &&
+                    !(selectedAction.id === "cash-shift" && closeStep > 0) ? (
+                      <TillSummaryDisclosure
+                        collapsed={selectedAction.id === "cash-movement"}
                       >
-                        {reconciliation.data ? (
-                          <RecordPanel
-                            aria-labelledby="daily-reconciliation-heading"
-                            render={<section />}
-                            padding="default"
-                          >
-                            <div className="flex flex-col gap-1">
+                        <QueryGate
+                          isPending={reconciliation.isPending}
+                          error={reconciliation.error}
+                          onRetry={() => void reconciliation.refetch()}
+                          isRetrying={reconciliation.isFetching}
+                        >
+                          {reconciliation.data ? (
+                            <RecordPanel
+                              aria-labelledby="daily-reconciliation-heading"
+                              render={<section />}
+                              padding="default"
+                            >
                               <h3
                                 id="daily-reconciliation-heading"
                                 className="font-heading font-semibold"
                               >
                                 Daily cash check
                               </h3>
-                              <p className="text-sm text-muted-foreground">
-                                Closing the till does not close the accounting
-                                period.
-                              </p>
-                            </div>
-                            <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                              {[
-                                [
-                                  "Starting cash",
-                                  reconciliation.data.opening_cash,
-                                ],
-                                [
-                                  "Cash put in",
-                                  reconciliation.data.cash_movements_in,
-                                ],
-                                [
-                                  "Cash taken out",
-                                  reconciliation.data.cash_movements_out,
-                                ],
-                                [
-                                  "Cash received",
-                                  reconciliation.data.cash_settlements_in,
-                                ],
-                                [
-                                  "Cash paid out",
-                                  reconciliation.data.cash_settlements_out,
-                                ],
-                                [
-                                  "Should be in the till",
-                                  reconciliation.data.expected_cash,
-                                ],
-                              ].map(([label, value]) => (
-                                <div
-                                  key={label}
-                                  className="rounded-lg bg-muted/50 p-3"
-                                >
-                                  <dt className="text-xs text-muted-foreground">
-                                    {label}
-                                  </dt>
-                                  <dd className="mt-1 font-medium">
-                                    <MoneyText value={value} />
-                                  </dd>
-                                </div>
-                              ))}
-                            </dl>
-                            <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
-                              <p>
-                                Counted:{" "}
-                                {reconciliation.data.counted_cash.amount ? (
-                                  <MoneyText
-                                    value={
-                                      reconciliation.data.counted_cash.amount
-                                    }
-                                  />
-                                ) : (
-                                  <Badge variant="outline">Pending</Badge>
-                                )}
-                              </p>
-                              <p>
-                                Variance:{" "}
-                                {reconciliation.data.variance.amount ? (
-                                  <MoneyText
-                                    value={reconciliation.data.variance.amount}
-                                  />
-                                ) : (
-                                  <Badge variant="outline">Pending</Badge>
-                                )}
-                              </p>
-                            </div>
-                            <section
-                              className="mt-4 border-t pt-4"
-                              aria-label="Card money waiting for the bank"
-                            >
-                              <div>
-                                <h4 className="text-sm font-medium">
-                                  Shop-wide card totals
-                                </h4>
-                                <p className="mt-1 text-xs text-muted-foreground">
-                                  Shop-wide card totals for the whole shop,
-                                  separate from this till. Card payments are not
-                                  cash in this drawer.
-                                </p>
-                              </div>
-                              <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+                              <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                                 {[
                                   [
-                                    "Collected",
-                                    reconciliation.data.card_collected,
+                                    "Starting cash",
+                                    reconciliation.data.opening_cash,
                                   ],
                                   [
-                                    "Paid out",
-                                    reconciliation.data.card_settled,
+                                    "Cash put in",
+                                    reconciliation.data.cash_movements_in,
                                   ],
                                   [
-                                    "Waiting for the bank",
-                                    reconciliation.data.card_outstanding,
+                                    "Cash taken out",
+                                    reconciliation.data.cash_movements_out,
                                   ],
-                                ].map(([label, amount]) => (
+                                  [
+                                    "Cash received",
+                                    reconciliation.data.cash_settlements_in,
+                                  ],
+                                  [
+                                    "Cash paid out",
+                                    reconciliation.data.cash_settlements_out,
+                                  ],
+                                  [
+                                    "Should be in the till",
+                                    reconciliation.data.expected_cash,
+                                  ],
+                                ].map(([label, value]) => (
                                   <div
-                                    key={label as string}
+                                    key={label}
                                     className="rounded-lg bg-muted/50 p-3"
                                   >
                                     <dt className="text-xs text-muted-foreground">
-                                      {label as string}
+                                      {label}
                                     </dt>
                                     <dd className="mt-1 font-medium">
-                                      {(
-                                        amount as typeof reconciliation.data.card_collected
-                                      ).amount ? (
-                                        <MoneyText
-                                          value={
-                                            (
-                                              amount as typeof reconciliation.data.card_collected
-                                            ).amount!
-                                          }
-                                        />
-                                      ) : (
-                                        <Badge variant="outline">
-                                          {plainAvailability(
-                                            (
-                                              amount as typeof reconciliation.data.card_collected
-                                            ).status
-                                          )}
-                                        </Badge>
-                                      )}
+                                      <MoneyText value={value} />
                                     </dd>
                                   </div>
                                 ))}
                               </dl>
-                            </section>
-                            {reconciliation.data.sources.length > 0 ? (
-                              <div className="mt-4 border-t pt-4">
-                                <h4 className="mb-2 text-sm font-medium">
-                                  Records in this till
-                                </h4>
-                                <RecordsTable
-                                  rows={reconciliation.data.sources.map(
-                                    (row, index) => ({
-                                      ...row,
-                                      id: `${row.document_id}-${row.method}-${row.direction}-${index}`,
-                                    })
-                                  )}
-                                  emptyTitle="Nothing recorded yet"
-                                  emptyDescription="Nothing has been recorded in this till yet."
-                                  columns={[
-                                    {
-                                      id: "document",
-                                      header: "Document",
-                                      cell: (row) => (
-                                        <a
-                                          href={`/documents/${row.document_id}`}
-                                          className="underline underline-offset-4"
-                                        >
-                                          {row.doc_number}
-                                        </a>
-                                      ),
-                                    },
-                                    {
-                                      id: "method",
-                                      header: "Method",
-                                      cell: (row) => plainMethod(row.method),
-                                    },
-                                    {
-                                      id: "direction",
-                                      header: "Direction",
-                                      cell: (row) =>
-                                        plainDirection(row.direction),
-                                    },
-                                    {
-                                      id: "amount",
-                                      header: "Amount",
-                                      cell: (row) => (
-                                        <MoneyText value={row.amount} />
-                                      ),
-                                    },
-                                  ]}
-                                />
-                              </div>
-                            ) : null}
-                            {reconciliation.data.card_sources.length > 0 ? (
-                              <div className="mt-4 border-t pt-4">
-                                <h4 className="mb-2 text-sm font-medium">
-                                  Card payments, whole shop
-                                </h4>
-                                <RecordsTable
-                                  rows={reconciliation.data.card_sources.map(
-                                    (row, index) => ({
-                                      ...row,
-                                      id: `${row.document_id}-${row.direction}-${index}`,
-                                    })
-                                  )}
-                                  emptyTitle="No card payments yet"
-                                  emptyDescription="No card payouts have been recorded yet."
-                                  columns={[
-                                    {
-                                      id: "document",
-                                      header: "Document",
-                                      cell: (row) => (
-                                        <a
-                                          href={`/documents/${row.document_id}`}
-                                          className="underline underline-offset-4"
-                                        >
-                                          {row.doc_number}
-                                        </a>
-                                      ),
-                                    },
-                                    {
-                                      id: "direction",
-                                      header: "Direction",
-                                      cell: (row) =>
-                                        plainDirection(row.direction),
-                                    },
-                                    {
-                                      id: "amount",
-                                      header: "Amount",
-                                      cell: (row) => (
-                                        <MoneyText value={row.amount} />
-                                      ),
-                                    },
-                                  ]}
-                                />
-                              </div>
-                            ) : null}
-                          </RecordPanel>
-                        ) : null}
-                      </QueryGate>
+                              <section
+                                className="mt-4 border-t pt-4"
+                                aria-label="Card money waiting for the bank"
+                              >
+                                <div>
+                                  <h4 className="text-sm font-medium">
+                                    Shop-wide card totals
+                                  </h4>
+                                  <p className="mt-1 text-xs text-muted-foreground">
+                                    Shop-wide card totals for the whole shop,
+                                    separate from this till. Card payments are
+                                    not cash in this drawer.
+                                  </p>
+                                </div>
+                                <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+                                  {[
+                                    [
+                                      "Collected",
+                                      reconciliation.data.card_collected,
+                                    ],
+                                    [
+                                      "Paid out",
+                                      reconciliation.data.card_settled,
+                                    ],
+                                    [
+                                      "Waiting for the bank",
+                                      reconciliation.data.card_outstanding,
+                                    ],
+                                  ].map(([label, amount]) => (
+                                    <div
+                                      key={label as string}
+                                      className="rounded-lg bg-muted/50 p-3"
+                                    >
+                                      <dt className="text-xs text-muted-foreground">
+                                        {label as string}
+                                      </dt>
+                                      <dd className="mt-1 font-medium">
+                                        {(
+                                          amount as typeof reconciliation.data.card_collected
+                                        ).amount ? (
+                                          <MoneyText
+                                            value={
+                                              (
+                                                amount as typeof reconciliation.data.card_collected
+                                              ).amount!
+                                            }
+                                          />
+                                        ) : (
+                                          <Badge variant="outline">
+                                            {plainAvailability(
+                                              (
+                                                amount as typeof reconciliation.data.card_collected
+                                              ).status
+                                            )}
+                                          </Badge>
+                                        )}
+                                      </dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              </section>
+                              {reconciliation.data.sources.length > 0 ? (
+                                <div className="mt-4 border-t pt-4">
+                                  <h4 className="mb-2 text-sm font-medium">
+                                    Records in this till
+                                  </h4>
+                                  <RecordsTable
+                                    rows={reconciliation.data.sources.map(
+                                      (row, index) => ({
+                                        ...row,
+                                        id: `${row.document_id}-${row.method}-${row.direction}-${index}`,
+                                      })
+                                    )}
+                                    emptyTitle="Nothing recorded yet"
+                                    emptyDescription="Nothing has been recorded in this till yet."
+                                    columns={[
+                                      {
+                                        id: "document",
+                                        header: "Document",
+                                        cell: (row) => (
+                                          <a
+                                            href={`/documents/${row.document_id}`}
+                                            className="underline underline-offset-4"
+                                          >
+                                            {row.doc_number}
+                                          </a>
+                                        ),
+                                      },
+                                      {
+                                        id: "method",
+                                        header: "Method",
+                                        cell: (row) => plainMethod(row.method),
+                                      },
+                                      {
+                                        id: "direction",
+                                        header: "Direction",
+                                        cell: (row) =>
+                                          plainDirection(row.direction),
+                                      },
+                                      {
+                                        id: "amount",
+                                        header: "Amount",
+                                        cell: (row) => (
+                                          <MoneyText value={row.amount} />
+                                        ),
+                                      },
+                                    ]}
+                                  />
+                                </div>
+                              ) : null}
+                              {reconciliation.data.card_sources.length > 0 ? (
+                                <div className="mt-4 border-t pt-4">
+                                  <h4 className="mb-2 text-sm font-medium">
+                                    Card payments, whole shop
+                                  </h4>
+                                  <RecordsTable
+                                    rows={reconciliation.data.card_sources.map(
+                                      (row, index) => ({
+                                        ...row,
+                                        id: `${row.document_id}-${row.direction}-${index}`,
+                                      })
+                                    )}
+                                    emptyTitle="No card payments yet"
+                                    emptyDescription="No card payouts have been recorded yet."
+                                    columns={[
+                                      {
+                                        id: "document",
+                                        header: "Document",
+                                        cell: (row) => (
+                                          <a
+                                            href={`/documents/${row.document_id}`}
+                                            className="underline underline-offset-4"
+                                          >
+                                            {row.doc_number}
+                                          </a>
+                                        ),
+                                      },
+                                      {
+                                        id: "direction",
+                                        header: "Direction",
+                                        cell: (row) =>
+                                          plainDirection(row.direction),
+                                      },
+                                      {
+                                        id: "amount",
+                                        header: "Amount",
+                                        cell: (row) => (
+                                          <MoneyText value={row.amount} />
+                                        ),
+                                      },
+                                    ]}
+                                  />
+                                </div>
+                              ) : null}
+                            </RecordPanel>
+                          ) : null}
+                        </QueryGate>
+                      </TillSummaryDisclosure>
                     ) : null}
                     {!sharedOpenSession &&
                     (sessions.isSuccess || lifecycleLocked) ? (
@@ -1702,7 +1738,11 @@ export function MoneyWorkspace({
                                 }}
                                 inputMode="decimal"
                                 autoComplete="off"
+                                aria-describedby="move-amt-hint"
                               />
+                              <FieldDescription id="move-amt-hint">
+                                Amount in QAR.
+                              </FieldDescription>
                             </Field>
                             <Field>
                               <FieldLabel htmlFor="move-reason">
@@ -1727,7 +1767,9 @@ export function MoneyWorkspace({
                                 id="move-period"
                                 value={movePeriod}
                                 onChange={(period) => {
-                                  if (!lifecycleGuarded()) setMovePeriod(period)
+                                  if (lifecycleGuarded()) return
+                                  markMovePeriodTouched()
+                                  setMovePeriod(period)
                                 }}
                               />
                             </fieldset>
@@ -1812,10 +1854,12 @@ export function MoneyWorkspace({
                           closePeriod={closePeriod}
                           onClosePeriodChange={(period) => {
                             if (
-                              !lifecycleGuarded() &&
-                              !closeConfirmationRef.current
+                              lifecycleGuarded() ||
+                              closeConfirmationRef.current
                             )
-                              setClosePeriod(period)
+                              return
+                            markClosePeriodTouched()
+                            setClosePeriod(period)
                           }}
                           closeStep={closeStep}
                           onCloseStepChange={(step) => {
@@ -2719,5 +2763,29 @@ function MoneyActionSurface({
     >
       {sheetNode}
     </MoneyFormTaskHost>
+  )
+}
+
+/**
+ * Cash in or out leads with its form; the till summary waits behind one
+ * collapsed disclosure (calm-flow rule 5). Other till tasks show it inline.
+ */
+function TillSummaryDisclosure({
+  collapsed,
+  children,
+}: {
+  collapsed: boolean
+  children: ReactNode
+}) {
+  if (!collapsed) return <>{children}</>
+  return (
+    <Collapsible className="order-last">
+      <CollapsibleTrigger
+        render={<Button type="button" variant="ghost" size="sm" />}
+      >
+        Till summary
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-2">{children}</CollapsibleContent>
+    </Collapsible>
   )
 }
