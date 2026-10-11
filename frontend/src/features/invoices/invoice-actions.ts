@@ -49,6 +49,12 @@ export type InvoiceActionContext = {
    * null when unavailable. Reminders need an open balance.
    */
   paymentState?: PaymentState | null | "pending"
+  /**
+   * True when a later payment or credit is applied to the invoice's balance.
+   * The server refuses to cancel it then; payment taken with the sale is
+   * cancelled with it.
+   */
+  appliedToBalance?: boolean
   handlers: InvoiceActionHandlers
 }
 
@@ -120,13 +126,18 @@ export function canIssueAllowanceCredits(
 /** Why the sale cannot be reversed here, or null when the reversal review may open. */
 export function reverseInvoiceReason(
   document: Pick<DocumentView, "sales_work_item_id">,
-  context: Pick<InvoiceActionContext, "role" | "reversed" | "fulfillment">
+  context: Pick<
+    InvoiceActionContext,
+    "role" | "reversed" | "fulfillment" | "appliedToBalance"
+  >
 ): string | null {
   if (!context.role || !isBooksRole(context.role))
     return "Only owner or accountant can cancel an invoice"
   if (context.reversed) return "This invoice is already cancelled"
   if (document.sales_work_item_id)
     return "Made from a sales order — use a return"
+  if (context.appliedToBalance)
+    return "A later payment or credit is applied — use a return or refund"
   if (context.fulfillment.state === "pending")
     return "Checking after-sales records…"
   if (context.fulfillment.state === "error")

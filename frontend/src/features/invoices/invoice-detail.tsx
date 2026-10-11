@@ -141,6 +141,14 @@ export function InvoiceDetail({
     today: qatarToday(),
   })
   const receivable = balances.data ? invoiceReceivable(balances.data) : null
+  // Mirrors the server's cancel guard: payment taken with the sale is
+  // cancelled with it, but a later payment or credit must be undone first.
+  const appliedToBalance =
+    balances.data?.balances.some(
+      (balance) =>
+        balance.allocations.length > 0 ||
+        !moneyEqual(balance.open_amount, balance.original_amount)
+    ) ?? false
   const balanceSummary = balances.isPending ? (
     "Current balance loading…"
   ) : balances.isError ? (
@@ -171,6 +179,7 @@ export function InvoiceDetail({
       : balances.isError
         ? null
         : paymentState,
+    appliedToBalance,
     handlers: {
       startReplacementSale: () => openSale(document.id),
       addFulfillmentRecord: () => setFulfillmentOpen(true),

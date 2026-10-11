@@ -19,6 +19,9 @@ import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
 import { PostingReview } from "@/components/posting-review"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { PeriodField } from "@/components/period-field"
+import { fetchOpenPeriods } from "@/lib/api"
+import { useDefaultPeriod } from "@/lib/use-default-period"
+import { qatarToday } from "@/features/invoices/invoice-terms"
 
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
@@ -68,9 +71,27 @@ export function DocumentPage() {
   })
   const [periodId, setPeriodId] = useState("")
   const [reverseOpen, setReverseOpen] = useState(false)
+  const openPeriods = useQuery({
+    queryKey: keys.openPeriods,
+    queryFn: fetchOpenPeriods,
+    enabled: reverseOpen,
+  })
   const reverseKey = useIdempotencyKey("rv")
   const canReverse = Boolean(user && isBooksRole(user.role))
   const isInvoice = document.data?.doc_type === "sale"
+
+  // Cancelling records today; the single open period covering it is chosen.
+  const {
+    markTouched: markPeriodTouched,
+    reset: resetPeriodDefault,
+    isDefault: periodIsDefault,
+  } = useDefaultPeriod({
+    periods: openPeriods.data,
+    effectiveDate: qatarToday(),
+    value: periodId,
+    onChange: setPeriodId,
+    locked: !reverseOpen,
+  })
 
   const reverse = useMutation({
     mutationFn: () =>
@@ -85,6 +106,7 @@ export function DocumentPage() {
       reverseKey.rotate()
       setReverseOpen(false)
       setPeriodId("")
+      resetPeriodDefault()
       queryClient.setQueryData(keys.document(result.id), result)
       // Cancelling moves stock, balances and reports back, not only the
       // document registers.
@@ -373,10 +395,17 @@ export function DocumentPage() {
                 open={reverseOpen}
                 onOpenChange={setReverseOpen}
                 title={`${isInvoice ? "Cancel invoice" : "Undo"} ${doc.doc_number}`}
-                description="Not possible once payments, returns or credits are applied to it, or its devices were sold. Use a return or refund instead."
-                dirty={periodId !== ""}
+                description={
+                  isInvoice
+                    ? "Payment taken with the sale is cancelled too. Not possible after a later payment, return or credit, once its till is closed or its card payments were paid out. Use a return or refund instead."
+                    : "Not possible once payments, returns or credits are applied to it, or its devices were sold. Use a return or refund instead."
+                }
+                dirty={periodId !== "" && !periodIsDefault}
                 pending={reverse.isPending}
-                onDiscard={() => setPeriodId("")}
+                onDiscard={() => {
+                  setPeriodId("")
+                  resetPeriodDefault()
+                }}
                 footer={
                   <>
                     <Button
@@ -411,7 +440,10 @@ export function DocumentPage() {
                   <PeriodField
                     id="rev-period"
                     value={periodId}
-                    onChange={setPeriodId}
+                    onChange={(value) => {
+                      markPeriodTouched()
+                      setPeriodId(value)
+                    }}
                   />
                   <PostingReview
                     items={[

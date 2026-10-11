@@ -473,6 +473,15 @@ describe("reverseInvoiceReason", () => {
       "Only owner or accountant can cancel an invoice"
     )
   })
+
+  it("refuses only a later payment or credit, not payment taken with the sale", () => {
+    expect(
+      reverseInvoiceReason(sale(), context({ appliedToBalance: false }))
+    ).toBeNull()
+    expect(
+      reverseInvoiceReason(sale(), context({ appliedToBalance: true }))
+    ).toBe("A later payment or credit is applied — use a return or refund")
+  })
 })
 
 describe("invoiceIsReversed", () => {
