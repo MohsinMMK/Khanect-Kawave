@@ -133,7 +133,7 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 | `BIND_ADDR` | `khanect-api` | `127.0.0.1:8080` | Listen address. Must be loopback; wildcard/LAN binds stop startup. Unparsable values fall back to the default. |
 | `ALLOWED_ORIGINS` | `khanect-api` | `http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8080,http://localhost:8080` | Comma-separated trusted origins. |
 | `COOKIE_SECURE` | `khanect-api` | false | Truthy sets Secure cookies. Local email capture requires false. |
-| `KHANECT_TRUST_LOOPBACK_PROXY` | `khanect-api` (`auth/extract.rs`) | false | Truthy (`1`, `true`, `TRUE`, `yes`) makes the client IP the right-most `X-Forwarded-For` entry, but only when the TCP peer is loopback. Set it only when the API sits behind a same-host reverse proxy (production Caddy) that overwrites `X-Forwarded-For`. Leave it off for local development and anywhere the API is reachable without that proxy. Drives the login throttle, pre-auth cooldowns and the public-route throttle. |
+| `KHANECT_TRUST_LOOPBACK_PROXY` | `khanect-api` (`auth/extract.rs`) | false | Truthy (`1`, `true`, `TRUE`, `yes`) makes the client IP the right-most `X-Forwarded-For` entry, but only when the TCP peer is loopback. Set it only when the API sits behind a same-host reverse proxy (production Caddy) that overwrites `X-Forwarded-For`. Leave it off for local development and anywhere the API is reachable without that proxy. Drives the login throttle, pre-auth cooldowns and the public-route throttle. Startup logs the effective setting and warns about any other value (such as `True`), which reads as off. |
 | `SESSION_TTL_SECS` | `khanect-api` | `43200` (12 h) | Session lifetime; non-positive or invalid falls back to default. |
 | `RUST_LOG` | `khanect-api` | tracing default | `tracing_subscriber` env filter. |
 | `KHANECT_BOOTSTRAP_USERNAME`, `KHANECT_BOOTSTRAP_PASSWORD` | `khanect-bootstrap` | required | First owner only. Secret password; unset it after bootstrap. |
@@ -261,7 +261,7 @@ Any full-fallback path overrides narrow selection; combined narrow changes selec
 
 ### Integration shards
 
-- `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard (currently 4 shards, 277 tests). Balancing uses approximate per-test seconds from a serial Linux run; they are estimates, not measured speedups.
+- `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard (currently 4 shards, 284 tests). Balancing uses approximate per-test seconds from a serial Linux run; they are estimates, not measured speedups.
 - `ci-shards.py prepare` compiles locked test executables once, lists ignored tests without running them, and rejects missing, obsolete or duplicate assignments. It also rejects ignored tests in bin/integration targets and ignored doctests until explicit shard support exists. Its artifact records source commit, binary SHA-256 and inventory.
 - Each shard runs on its own runner, validates the artifact and matrix coverage, and runs each test with `--ignored --exact <name> --test-threads=1`. Each invocation must report exactly one pass.
 - CI shards set `KHANECT_DOCUMENT_RENDERER_EXECUTABLE=/opt/google/chrome/chrome` and upload renderer evidence per shard.

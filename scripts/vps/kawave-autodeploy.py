@@ -5,10 +5,13 @@ Each run (systemd timer):
 1. finishes the previous run's work first: a leftover switch marker means a
    switch was interrupted, so the current release is re-checked for readiness
    and the running binary, and rolled back on failure (manual releases, which
-   have no marker, are never touched);
+   have no marker, are never touched); after a rollback whose previous
+   release was not ready, the marker stays and every run re-checks it and
+   deploys nothing until that release is ready again;
 2. finds the newest successful "Verify and package main" push run on main with
    a kawave-linux-<sha> artifact that is strictly ahead of the current release,
-   skipping runs that are current, diverged, behind or artifact-less;
+   skipping runs that are current, diverged, behind or artifact-less and
+   stopping after several consecutive runs behind the current release;
 3. downloads it with a read-only GitHub token, checks the artifact digest and
    verifies every manifest hash with no extra files; permanent artifact
    failures record `failed` so the broken release is not re-downloaded;
@@ -17,14 +20,16 @@ Each run (systemd timer):
    and every ready managed-schema ledger, so automatic releases never migrate
    the database and can always roll back; held releases are re-checked
    against the live ledgers on later runs;
-5. outside KAWAVE_DEPLOY_WINDOW (Qatar hours, off by default) still downloads
-   and checks the candidate but defers the switch;
+5. outside KAWAVE_DEPLOY_WINDOW (Qatar hours, off by default) defers the
+   download and switch to the next run inside the window;
 6. takes an encrypted backup, installs an immutable release directory, writes
    a switch marker, switches `current`, restarts only the API and checks
    readiness and the running binary;
 7. switches back to the previous release if any of those checks fail,
    including on SIGTERM, and clears the marker only after recording
-   the outcome.
+   the outcome and confirming the previous release is ready.
+
+`--dry-run` changes nothing: it skips recovery and reports what a run would do.
 
 No production secret leaves the VPS. Each commit's outcome is recorded under
 STATE_DIR/outcomes. Pause with `touch STATE_DIR/paused`.
@@ -51,6 +56,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 REPO = os.environ.get("KAWAVE_DEPLOY_REPO", "MohsinMMK/khanect-kawave")
@@ -71,6 +77,10 @@ READY_SECONDS = 120
 MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
 RUNS_PER_PAGE = 100
 MAX_RUN_PAGES = 10
+# Main only moves forward, so a run of consecutive runs behind the current
+# release means everything older is behind too. A few are tolerated so one
+# odd run (a re-run of an old commit) never hides a newer release.
+BEHIND_RUNS_BEFORE_STOP = 5
 INFLIGHT_NAME = "inflight.json"
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 RELEASE_NAME_RE = re.compile(r"\d{8}-main-[0-9a-f]{7}")
@@ -137,8 +147,12 @@ def find_candidate(token: str, current_commit: str) -> dict | None:
 
     A re-run of the current commit, a run without the artifact, or a run that
     is behind or diverged never hides an older run that is strictly ahead.
+    The ahead check comes before the artifact lookup, and the scan stops after
+    BEHIND_RUNS_BEFORE_STOP consecutive behind runs, so an up-to-date run
+    costs a handful of API calls however long the history is.
     """
     page = 1
+    behind_in_a_row = 0
     while True:
         runs = github(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs"
                       f"?branch=main&event=push&status=success&per_page={RUNS_PER_PAGE}&page={page}",
@@ -152,6 +166,14 @@ def find_candidate(token: str, current_commit: str) -> dict | None:
             if sha == current_commit:
                 log(f"skipping run {run['id']}: already the current release")
                 continue
+            status = compare_status(token, current_commit, sha)
+            behind_in_a_row = behind_in_a_row + 1 if status == "behind" else 0
+            if behind_in_a_row >= BEHIND_RUNS_BEFORE_STOP:
+                log(f"{behind_in_a_row} runs in a row are behind the current release; nothing newer")
+                return None
+            if status != "ahead":
+                log(f"skipping run {run['id']} ({sha[:7]}): {status} of the current release")
+                continue
             artifacts = github(f"/repos/{REPO}/actions/runs/{run['id']}/artifacts?per_page=100",
                                token)["artifacts"]
             artifact = next((a for a in artifacts
@@ -159,14 +181,20 @@ def find_candidate(token: str, current_commit: str) -> dict | None:
             if artifact is None:
                 log(f"skipping run {run['id']} ({sha[:7]}): no release artifact")
                 continue
-            status = github(f"/repos/{REPO}/compare/{current_commit}...{sha}", token).get("status")
-            if status != "ahead":
-                log(f"skipping run {run['id']} ({sha[:7]}): {status} of the current release")
-                continue
             return {"sha": sha, "run_id": run["id"], "artifact": artifact}
         if len(runs) < RUNS_PER_PAGE or page >= MAX_RUN_PAGES:
             return None
         page += 1
+
+
+def compare_status(token: str, current_commit: str, sha: str) -> str | None:
+    try:
+        return github(f"/repos/{REPO}/compare/{current_commit}...{sha}", token).get("status")
+    except DeployError as error:
+        if "HTTP 404" in str(error) or "HTTP 422" in str(error):
+            raise DeployError(f"GitHub cannot compare against the current release {current_commit[:7]}"
+                              " (not on GitHub?); deploy the next release manually") from None
+        raise
 
 
 def download_tarball(token: str, artifact: dict, sha: str) -> bytes:
@@ -174,11 +202,14 @@ def download_tarball(token: str, artifact: dict, sha: str) -> bytes:
     algorithm, _, expected = (artifact.get("digest") or "").partition(":")
     if algorithm != "sha256" or hashlib.sha256(archive).hexdigest() != expected:
         raise VerificationError("artifact archive digest does not match GitHub's record")
-    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
-        names = bundle.namelist()
-        if names != [f"kawave-linux-{sha}.tar.gz"]:
-            raise VerificationError(f"unexpected artifact contents: {names}")
-        return bundle.read(names[0])
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            names = bundle.namelist()
+            if names != [f"kawave-linux-{sha}.tar.gz"]:
+                raise VerificationError(f"unexpected artifact contents: {names}")
+            return bundle.read(names[0])
+    except (zipfile.BadZipFile, zlib.error, EOFError) as error:
+        raise VerificationError(f"artifact archive is unreadable ({error.__class__.__name__})") from None
 
 
 # ----------------------------------------------------------- release checks
@@ -186,6 +217,13 @@ def download_tarball(token: str, artifact: dict, sha: str) -> bytes:
 def extract_release(tarball: bytes, destination: Path) -> None:
     """Extract regular files and directories only; reject links and path escapes."""
     destination.mkdir(mode=0o755)
+    try:
+        _extract_members(tarball, destination)
+    except (tarfile.TarError, zlib.error, EOFError) as error:
+        raise VerificationError(f"release tarball is unreadable ({error.__class__.__name__})") from None
+
+
+def _extract_members(tarball: bytes, destination: Path) -> None:
     with tarfile.open(fileobj=io.BytesIO(tarball), mode="r:gz") as archive:
         for member in archive.getmembers():
             path = PurePosixPath(member.name)
@@ -199,15 +237,25 @@ def extract_release(tarball: bytes, destination: Path) -> None:
             elif member.isfile():
                 target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
                 source = archive.extractfile(member)
-                assert source is not None
-                with open(target, "xb") as output:
+                if source is None:
+                    raise VerificationError(f"release entry is unreadable: {member.name}")
+                try:
+                    output = open(target, "xb")
+                except FileExistsError:
+                    raise VerificationError(f"duplicate entry in release: {member.name}") from None
+                with output:
                     shutil.copyfileobj(source, output)
             else:
                 raise VerificationError(f"release contains a non-regular entry: {member.name}")
 
 
 def verify_manifest(root: Path, commit: str) -> dict:
-    manifest = json.loads((root / "manifest.json").read_text())
+    try:
+        manifest = json.loads((root / "manifest.json").read_text())
+    except FileNotFoundError:
+        raise VerificationError("release has no manifest.json") from None
+    except ValueError:
+        raise VerificationError("release manifest.json is not valid JSON") from None
     if not isinstance(manifest, dict) or manifest.get("source_commit") != commit:
         raise VerificationError(
             f"manifest source {manifest.get('source_commit') if isinstance(manifest, dict) else '?'}"
@@ -278,7 +326,9 @@ def same_application(manifest: dict, current: dict) -> bool:
 def run(command: list[str]) -> str:
     completed = subprocess.run(command, capture_output=True, text=True)
     if completed.returncode != 0:
-        raise DeployError(f"{' '.join(command[:2])} failed (exit {completed.returncode})")
+        lines = [line.strip() for line in completed.stderr.splitlines() if line.strip()]
+        reason = f": {lines[-1][:200]}" if lines else ""
+        raise DeployError(f"{' '.join(command[:2])} failed (exit {completed.returncode}){reason}")
     return completed.stdout
 
 
@@ -393,10 +443,21 @@ def public_check(manifest: dict) -> None:
         log(f"warning: public check skipped ({error.__class__.__name__})")
 
 
+def installed_at(release: Path) -> tuple[float, str]:
+    """Sort key: when the release was installed (its manifest's mtime), then its name.
+
+    Names only order releases by day; several releases a day sort by SHA.
+    """
+    try:
+        return ((release / "manifest.json").stat().st_mtime, release.name)
+    except OSError:
+        return (0.0, release.name)
+
+
 def prune(keep: set[Path]) -> None:
     releases = sorted((p for p in (APP_ROOT / "releases").iterdir()
                        if p.is_dir() and not p.is_symlink() and RELEASE_NAME_RE.fullmatch(p.name)),
-                      key=lambda p: p.name, reverse=True)
+                      key=installed_at, reverse=True)
     for old in releases[KEEP_RELEASES:]:
         if old.resolve() not in keep:
             shutil.rmtree(old)
@@ -443,13 +504,20 @@ def inflight_path() -> Path:
     return STATE_DIR / INFLIGHT_NAME
 
 
-def write_inflight(sha: str, target_name: str, previous_name: str) -> None:
-    """Durable marker for a switch in progress; cleared only after record()."""
+def write_inflight(sha: str, target_name: str, previous_name: str,
+                   restoring: bool = False) -> None:
+    """Durable marker for a switch in progress; cleared only after record().
+
+    `restoring` marks a rollback whose release was not ready: later runs keep
+    re-checking the current release and deploy nothing until it is ready.
+    """
     STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     tmp = STATE_DIR / (INFLIGHT_NAME + ".tmp")
-    tmp.write_text(json.dumps({"sha": sha, "target": target_name, "previous": previous_name,
-                               "at": datetime.datetime.now(datetime.timezone.utc)
-                               .isoformat(timespec="seconds")}) + "\n")
+    marker = {"sha": sha, "target": target_name, "previous": previous_name,
+              "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+    if restoring:
+        marker["restoring"] = True
+    tmp.write_text(json.dumps(marker) + "\n")
     os.replace(tmp, inflight_path())
 
 
@@ -482,7 +550,7 @@ def newest_release(except_path: Path) -> Path | None:
         return None
     if not entries:
         return None
-    return sorted(entries, key=lambda p: p.name, reverse=True)[0]
+    return sorted(entries, key=installed_at, reverse=True)[0]
 
 
 def roll_back_interrupted(current: Path, current_manifest: dict, marker: dict | None,
@@ -500,7 +568,7 @@ def roll_back_interrupted(current: Path, current_manifest: dict, marker: dict | 
         target = newest_release(current)
     if target is None or target.resolve() == current:
         record(sha, "failed", f"{error}; no previous release to restore")
-        clear_inflight()
+        write_inflight(sha, current.name, current.name, restoring=True)
         return 1
     log(f"rolling back to {target.name}: {error}")
     try:
@@ -511,8 +579,32 @@ def roll_back_interrupted(current: Path, current_manifest: dict, marker: dict | 
         recovered = False
     record(sha, "failed", f"{error}; rolled back to {target.name}"
            + ("" if recovered else "; PREVIOUS RELEASE IS NOT READY"))
-    clear_inflight()
+    settle_rollback(sha, target.name, recovered)
     return 1
+
+
+def settle_rollback(sha: str, restored_name: str, recovered: bool) -> None:
+    """Clear the marker after a good rollback; otherwise keep re-checking every run."""
+    if recovered:
+        clear_inflight()
+    else:
+        write_inflight(sha, restored_name, restored_name, restoring=True)
+
+
+def recheck_restoring(current: Path, current_manifest: dict, marker: dict) -> int | None:
+    """A rollback left a release that was not ready: re-check it, deploy nothing until it is."""
+    sha = marker.get("sha") if isinstance(marker.get("sha"), str) else ""
+    try:
+        verify_live_release(current_manifest)
+    except (DeployError, OSError) as error:
+        log(f"release {current.name} is still not ready after a rollback: {error};"
+            " no deploys until it is (see docs/operations.md#automatic-deploys)")
+        return 1
+    log(f"release {current.name} is ready again after the rollback")
+    if sha:
+        record(sha, "failed", f"rolled back to {current.name}, which is ready again")
+    clear_inflight()
+    return None
 
 
 def recover_interrupted(current: Path, current_manifest: dict) -> int | None:
@@ -523,6 +615,8 @@ def recover_interrupted(current: Path, current_manifest: dict) -> int | None:
     # brief readiness blip must never roll back a deliberate manual release.
     if marker is None:
         return None
+    if marker.get("restoring") is True:
+        return recheck_restoring(current, current_manifest, marker)
     try:
         verify_live_release(current_manifest)
     except (DeployError, OSError) as error:
@@ -651,9 +745,13 @@ def deploy(dry_run: bool) -> int:
     if not isinstance(current_commit, str) or not SHA_RE.fullmatch(current_commit):
         raise DeployError("current release manifest has no source commit")
     log(f"current release {current.name} ({current_commit[:7]})")
-    recovered = recover_interrupted(current, current_manifest)
-    if recovered is not None:
-        return recovered
+    if dry_run:
+        if read_inflight() is not None:
+            log("dry run: a switch marker is present; the next real run checks it first")
+    else:
+        recovered = recover_interrupted(current, current_manifest)
+        if recovered is not None:
+            return recovered
     token = TOKEN_FILE.read_text().strip()
     candidate = find_candidate(token, current_commit)
     if candidate is None:
@@ -672,6 +770,10 @@ def deploy(dry_run: bool) -> int:
             log(f"already handled {sha[:7]}: {outcome.get('outcome')}")
             return 0
     log(f"candidate {sha[:7]} from run {candidate['run_id']}")
+    if not dry_run and not inside_window():
+        now = datetime.datetime.now(QATAR).strftime("%H:%M")
+        log(f"outside deploy window {DEPLOY_WINDOW} (Qatar {now}); download and switch deferred")
+        return 0
 
     name = f"{datetime.datetime.now(datetime.timezone.utc):%Y%m%d}-main-{sha[:7]}"
     target = APP_ROOT / "releases" / name
@@ -687,10 +789,6 @@ def deploy(dry_run: bool) -> int:
             else:
                 log(f"dry run: {name} is releasable"
                     " but outside the deploy window; the switch would be deferred")
-            return 0
-        if not inside_window():
-            now = datetime.datetime.now(QATAR).strftime("%H:%M")
-            log(f"outside deploy window {DEPLOY_WINDOW} (Qatar {now}); switch deferred")
             return 0
         ensure_clean_target(target, sha, current)
         for path in [staging, *staging.rglob("*")]:
@@ -723,7 +821,7 @@ def deploy(dry_run: bool) -> int:
             recovered = False
         record(sha, "failed", f"{error}; rolled back to {current.name}"
                + ("" if recovered else "; PREVIOUS RELEASE IS NOT READY"))
-        clear_inflight()
+        settle_rollback(sha, current.name, recovered)
         return 1
     public_check(manifest)
     record(sha, "deployed", f"{name} from run {candidate['run_id']}; previous {current.name}")
@@ -735,7 +833,7 @@ def deploy(dry_run: bool) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true",
-                        help="download and check the newest release without installing it")
+                        help="download and check the newest release; changes nothing")
     arguments = parser.parse_args()
     signal.signal(signal.SIGTERM, _on_sigterm)
     if os.geteuid() != 0:

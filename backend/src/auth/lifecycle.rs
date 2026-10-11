@@ -465,8 +465,13 @@ async fn resolve_pending_intent_tx(
 }
 
 fn validate_signup_fields(name: &str, email: &str, business: &str) -> Result<(), AppError> {
-    if name.trim().is_empty() || name.trim().chars().count() > 200 {
+    if name.trim().is_empty() {
         return Err(AppError::validation("Enter your name."));
+    }
+    if name.trim().chars().count() > 200 {
+        return Err(AppError::validation(
+            "Use a shorter name (up to 200 characters).",
+        ));
     }
     validate_email_address(email)
         .map_err(|_| AppError::validation("Enter a valid email address."))?;
@@ -1473,6 +1478,19 @@ mod tests {
     #[test]
     fn signup_business_name_uses_the_shop_byte_limit() {
         assert!(validate_signup_fields("Alex Owner", "alex@example.test", "Al Noor").is_ok());
+        assert_eq!(
+            validate_signup_fields("   ", "alex@example.test", "Al Noor")
+                .unwrap_err()
+                .message,
+            "Enter your name."
+        );
+        assert!(validate_signup_fields(&"n".repeat(200), "alex@example.test", "Al Noor").is_ok());
+        assert_eq!(
+            validate_signup_fields(&"n".repeat(201), "alex@example.test", "Al Noor")
+                .unwrap_err()
+                .message,
+            "Use a shorter name (up to 200 characters)."
+        );
         assert!(validate_signup_fields("Alex Owner", "alex@example.test", "  Al Noor  ").is_ok());
         let empty = validate_signup_fields("Alex Owner", "alex@example.test", "   ").unwrap_err();
         assert_eq!(empty.message, "Enter the shop name.");

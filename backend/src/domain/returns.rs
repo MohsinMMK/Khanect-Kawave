@@ -178,7 +178,7 @@ pub async fn preview_sale_return(
             .as_ref()
             .and_then(|v| v.get("net_entitlement"))
             .and_then(serde_json::Value::as_str)
-            .map(crate::money::parse_money)
+            .map(crate::money::parse_money_uncapped)
             .transpose()
             .map_err(|_| {
                 AppError::validation(
@@ -233,7 +233,7 @@ pub async fn preview_sale_return(
             original - discount,
             prior,
             gross,
-        )),
+        )?),
         allocation_mode: "legacy_document".into(),
     })
 }
@@ -757,7 +757,7 @@ pub async fn post_sale_return(
     let returned_net = if all_returned_lines_have_entitlement {
         returned_line_net
     } else {
-        sale_return_net(original_gross, original_net, prior_returned, returned_gross)
+        sale_return_net(original_gross, original_net, prior_returned, returned_gross)?
     };
     let discount_back = returned_gross - returned_net;
     if discount_back > Decimal::ZERO {
@@ -1717,7 +1717,7 @@ fn net_entitlement_for_row(row: &sqlx::postgres::PgRow) -> Result<Option<Decimal
                 .map(str::to_owned)
         })
         .map(|value| {
-            crate::money::parse_money(&value).map_err(|_| {
+            crate::money::parse_money_uncapped(&value).map_err(|_| {
                 AppError::validation(
                     "The saved amounts on the original document cannot be read. Contact support.",
                 )
@@ -1731,15 +1731,26 @@ fn sale_return_net(
     original_net: Decimal,
     prior_returned: Decimal,
     returned_gross: Decimal,
-) -> Decimal {
-    if original_gross > Decimal::ZERO {
-        let prior_entitlement = round_money(prior_returned * original_net / original_gross);
-        let new_entitlement =
-            round_money((prior_returned + returned_gross) * original_net / original_gross);
-        new_entitlement - prior_entitlement
-    } else {
-        Decimal::ZERO
+) -> Result<Decimal, AppError> {
+    if original_gross <= Decimal::ZERO {
+        return Ok(Decimal::ZERO);
     }
+    let entitlement = |returned: Decimal| {
+        returned
+            .checked_mul(original_net)
+            .and_then(|value| value.checked_div(original_gross))
+            .map(round_money)
+    };
+    prior_returned
+        .checked_add(returned_gross)
+        .and_then(entitlement)
+        .zip(entitlement(prior_returned))
+        .and_then(|(new_entitlement, prior_entitlement)| {
+            new_entitlement.checked_sub(prior_entitlement)
+        })
+        .ok_or_else(|| {
+            AppError::validation("This return is too large to work out. Return fewer items.")
+        })
 }
 
 #[cfg(test)]
@@ -1845,10 +1856,24 @@ mod tests {
     fn partial_discounted_returns_do_not_exceed_original_net() {
         let gross = d("3.00");
         let net = d("2.00");
-        let first = sale_return_net(gross, net, d("0.00"), d("1.00"));
-        let second = sale_return_net(gross, net, d("1.00"), d("1.00"));
-        let third = sale_return_net(gross, net, d("2.00"), d("1.00"));
+        let first = sale_return_net(gross, net, d("0.00"), d("1.00")).unwrap();
+        let second = sale_return_net(gross, net, d("1.00"), d("1.00")).unwrap();
+        let third = sale_return_net(gross, net, d("2.00"), d("1.00")).unwrap();
         assert_eq!(first + second + third, net);
         assert_eq!(crate::money::money_string(first + second + third), "2.00");
+    }
+
+    #[test]
+    fn sale_return_net_overflow_is_a_plain_validation_error() {
+        let error = sale_return_net(d("0.01"), Decimal::MAX, Decimal::MAX, d("1.00")).unwrap_err();
+        assert_eq!(error.code, "validation_failed");
+        assert_eq!(
+            error.message,
+            "This return is too large to work out. Return fewer items."
+        );
+        assert_eq!(
+            sale_return_net(Decimal::ZERO, d("1.00"), d("1.00"), d("1.00")).unwrap(),
+            Decimal::ZERO
+        );
     }
 }

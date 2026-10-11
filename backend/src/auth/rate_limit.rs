@@ -121,6 +121,51 @@ pub async fn throttle_public_route(
     check_public_route_rate(crate::db::require_pool(&state.control)?, ip).await
 }
 
+/// Rows deleted per sweep statement, so one statement never scans or locks for long.
+pub const THROTTLE_SWEEP_BATCH: i64 = 500;
+/// Most batches one sweep runs; anything left waits for the next tick.
+pub const THROTTLE_SWEEP_MAX_BATCHES: u32 = 20;
+
+/// Delete throttle rows whose window and block have both expired, in bounded
+/// batches. Such a row no longer changes any decision: `reserve_attempt` restarts
+/// a finished window or an expired block at a fresh count, which is what a missing
+/// row gives too. The window bound uses the longest window that writes to the
+/// table (login), so a shorter public-route window is never cut short. Without
+/// this sweep only a successful login removes a row, so failed logins and
+/// public-route visits would grow the table without bound. `pool` decides the
+/// table: the legacy pool sweeps the business `login_throttle`, the control pool
+/// sweeps `kawave_control.login_throttle`. Returns the number of rows deleted.
+pub async fn sweep_expired_login_throttle(pool: &PgPool) -> Result<u64, AppError> {
+    let window_secs = LOGIN_WINDOW_SECS.max(PUBLIC_ROUTE_WINDOW_SECS);
+    let mut deleted = 0;
+    for _ in 0..THROTTLE_SWEEP_MAX_BATCHES {
+        let now = Utc::now();
+        let batch = sqlx::query(
+            "DELETE FROM login_throttle
+             WHERE throttle_key IN (
+                SELECT throttle_key FROM login_throttle
+                WHERE window_started_at < $1
+                  AND (blocked_until IS NULL OR blocked_until <= $2)
+                LIMIT $3
+                FOR UPDATE SKIP LOCKED
+             )
+               AND window_started_at < $1
+               AND (blocked_until IS NULL OR blocked_until <= $2)",
+        )
+        .bind(now - Duration::seconds(window_secs))
+        .bind(now)
+        .bind(THROTTLE_SWEEP_BATCH)
+        .execute(pool)
+        .await?
+        .rows_affected();
+        deleted += batch;
+        if batch < THROTTLE_SWEEP_BATCH as u64 {
+            break;
+        }
+    }
+    Ok(deleted)
+}
+
 pub async fn clear_login_failures(pool: &PgPool, key: &str) -> Result<(), AppError> {
     sqlx::query("DELETE FROM login_throttle WHERE throttle_key = $1")
         .bind(key)

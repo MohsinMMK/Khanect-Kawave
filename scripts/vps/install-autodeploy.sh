@@ -2,7 +2,7 @@
 # One-time install of the pull-based auto-deployer on the production VPS.
 # From the Mac repository root:
 #   scp -r scripts/vps khanect-vps:/tmp/kawave-autodeploy
-#   ssh -t khanect-vps 'sudo bash /tmp/kawave-autodeploy/install-autodeploy.sh && rm -rf /tmp/kawave-autodeploy'
+#   ssh -t khanect-vps 'sudo bash /tmp/kawave-autodeploy/install-autodeploy.sh; sudo rm -rf /tmp/kawave-autodeploy'
 # Asks for a fine-grained GitHub token (this repository only; Actions: read,
 # Contents: read) without echoing it, runs a dry run, then enables the timer.
 # Re-running updates the script and units and keeps the existing token.

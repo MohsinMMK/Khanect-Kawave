@@ -58,6 +58,24 @@ async fn run() {
     // a global default. Legacy public pool first, then each ready managed
     // business through its own pinned tenant pool (bounded cache).
     let state = AppState::from_env(database);
+    // Log the effective client-IP source once, so a mistyped proxy flag (for
+    // example `True`, which reads as off) is visible in the startup log.
+    if !khanect_api::trust_loopback_proxy_value_recognised(
+        env::var("KHANECT_TRUST_LOOPBACK_PROXY").ok().as_deref(),
+    ) {
+        tracing::warn!(
+            "KHANECT_TRUST_LOOPBACK_PROXY is not 1, true, TRUE or yes (on) or 0, false, FALSE or no (off); treating it as off"
+        );
+    }
+    tracing::info!(
+        trust_loopback_proxy = state.trust_loopback_proxy,
+        "client IP for throttles: {}",
+        if state.trust_loopback_proxy {
+            "right-most X-Forwarded-For entry when the TCP peer is loopback"
+        } else {
+            "TCP peer"
+        }
+    );
     // Validate once, before starting background jobs. Absent delivery flags
     // leave external transport disabled; renderer-only local exports still
     // receive the explicitly configured dependency.
@@ -97,10 +115,18 @@ async fn run() {
                 if let Some(actor) = actor {
                     let _ = khanect_api::reservations::sweep_expired(&pool, &actor).await;
                 }
+                // Expired login and public-route throttle rows: the legacy table here,
+                // the control-plane table below. Bounded batches per tick.
+                if let Err(error) = khanect_api::sweep_expired_login_throttle(&pool).await {
+                    tracing::warn!("login throttle sweep failed: {error:?}");
+                }
                 // Managed businesses via registry leases (fail-closed per
                 // business; one bad entry never blocks the rest). The lease
                 // lives in `context`, so eviction cannot close it mid-sweep.
                 if let khanect_api::DatabaseState::Configured(control) = &sweep_state.control {
+                    if let Err(error) = khanect_api::sweep_expired_login_throttle(control).await {
+                        tracing::warn!("control login throttle sweep failed: {error:?}");
+                    }
                     let ready: Vec<(String, String)> = sqlx::query_as(
                         "SELECT business_id, schema_name FROM kawave_control.businesses WHERE status = 'ready'",
                     )

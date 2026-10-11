@@ -173,7 +173,7 @@ pub async fn create_policy(
     write: PolicyWrite,
 ) -> Result<WarrantyPolicy, AppError> {
     if write.name.trim().is_empty() {
-        return Err(AppError::validation("Enter your name."));
+        return Err(AppError::validation("Enter a name for the warranty terms."));
     }
     let id = new_id();
     sqlx::query(

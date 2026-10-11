@@ -291,7 +291,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 271.027,
+      "estimated_seconds": 274.627,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -572,6 +572,10 @@
         {
           "name": "live_tests_ledger_money::period_changes_are_audited_and_creation_cannot_overlap",
           "estimated_seconds": 2.0
+        },
+        {
+          "name": "live_tests_daily_money::money_postings_lock_the_period_before_till_and_card_clearing",
+          "estimated_seconds": 3.6
         }
       ]
     },

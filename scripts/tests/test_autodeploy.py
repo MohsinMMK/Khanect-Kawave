@@ -74,6 +74,20 @@ class ExtractAndVerifyTests(unittest.TestCase):
             DEPLOY.extract_release(tarball({}, {"bin/env": "/etc/khanect/kawave.env"}),
                                    Path(str(self.root) + "2"))
 
+    def test_duplicate_entries_and_missing_manifest_are_verification_errors(self) -> None:
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+            for data in (b"one", b"two"):
+                info = tarfile.TarInfo("bin/khanect-api")
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        with self.assertRaisesRegex(DEPLOY.VerificationError, "duplicate entry"):
+            DEPLOY.extract_release(buffer.getvalue(), self.root)
+        bare = Path(str(self.root) + "-bare")
+        DEPLOY.extract_release(tarball({"bin/khanect-api": b"api"}), bare)
+        with self.assertRaisesRegex(DEPLOY.VerificationError, "no manifest.json"):
+            DEPLOY.verify_manifest(bare, SHA)
+
     def test_tampered_extra_or_wrong_commit_fail(self) -> None:
         entries = release()
         entries["bin/khanect-api"] = b"tampered"
@@ -303,6 +317,32 @@ class CandidateScanTests(unittest.TestCase):
         assert candidate is not None
         self.assertEqual((candidate["sha"], candidate["run_id"]), (SHA, 1))
 
+    def test_consecutive_behind_runs_end_the_scan_without_artifact_lookups(self) -> None:
+        behind = [self.row(100 + i, f"{i:040d}", f"2026-10-11T03:{i:02d}:00Z")
+                  for i in range(DEPLOY.BEHIND_RUNS_BEFORE_STOP)]
+        pages = [[*behind, self.row(1, SHA, "2026-10-11T01:00:00Z")]]
+        calls: list[str] = []
+        github = self.respond(pages, {1: [self.artifact(SHA)]},
+                              {row["head_sha"]: "behind" for row in behind})
+        def counting(path: str, token: str, raw: bool = False):
+            calls.append(path)
+            return github(path, token, raw)
+        with patch.object(DEPLOY, "github", counting), patch.object(DEPLOY, "log"):
+            self.assertIsNone(DEPLOY.find_candidate("token", CURRENT))
+        self.assertFalse(any("/artifacts" in path for path in calls))
+        self.assertEqual(sum("/compare/" in path for path in calls),
+                         DEPLOY.BEHIND_RUNS_BEFORE_STOP)
+
+    def test_unknown_current_commit_explains_itself(self) -> None:
+        pages = [[self.row(1, SHA, "2026-10-11T01:00:00Z")]]
+        def github(path: str, token: str, raw: bool = False):
+            if "/compare/" in path:
+                raise DEPLOY.DeployError("GitHub /repos/x/compare returned HTTP 404")
+            return self.respond(pages, {}, {})(path, token, raw)
+        with patch.object(DEPLOY, "github", github), patch.object(DEPLOY, "log"), \
+                self.assertRaisesRegex(DEPLOY.DeployError, "deploy the next release manually"):
+            DEPLOY.find_candidate("token", CURRENT)
+
     def test_no_usable_run_returns_none(self) -> None:
         pages = [[self.row(1, CURRENT, "2026-10-11T01:00:00Z")]]
         with patch.object(DEPLOY, "github", self.respond(pages, {}, {})), \
@@ -398,16 +438,107 @@ class PreSwitchFailureTests(unittest.TestCase):
             DEPLOY.deploy(False)
         self.assertFalse((self.state / "outcomes" / f"{SHA}.json").exists())
 
-    def test_deferred_switch_records_nothing(self) -> None:
-        manifest = {"source_commit": SHA, "files": {"bin/khanect-api": "x"}}
+    def test_deferred_switch_records_nothing_and_downloads_nothing(self) -> None:
         waiting, hashing, logging = self.healthy()
         with patch.object(DEPLOY, "find_candidate", return_value=self.candidate), \
-                patch.object(DEPLOY, "prepare", return_value=manifest), \
+                patch.object(DEPLOY, "prepare") as preparing, \
                 patch.object(DEPLOY, "inside_window", return_value=False), \
                 waiting, hashing, logging:
             result = DEPLOY.deploy(False)
         self.assertEqual(result, 0)
+        preparing.assert_not_called()
         self.assertFalse((self.state / "outcomes" / f"{SHA}.json").exists())
+
+    def test_unreadable_archives_are_permanent_failures(self) -> None:
+        cases = {
+            "not a zip": b"not a zip",
+            "not a tarball": None,
+        }
+        for label, archive in cases.items():
+            with self.subTest(label):
+                if archive is None:
+                    buffer = io.BytesIO()
+                    with zipfile.ZipFile(buffer, "w") as bundle:
+                        bundle.writestr(f"kawave-linux-{SHA}.tar.gz", b"not gzip")
+                    archive = buffer.getvalue()
+                digest = "sha256:" + hashlib.sha256(archive).hexdigest()
+                waiting, hashing, logging = self.healthy()
+                with patch.object(DEPLOY, "find_candidate",
+                                  return_value={**self.candidate,
+                                                "artifact": {"id": 9, "digest": digest}}), \
+                        patch.object(DEPLOY, "github", return_value=archive), \
+                        waiting, hashing, logging:
+                    self.assertEqual(DEPLOY.deploy(False), 1)
+                outcome = json.loads((self.state / "outcomes" / f"{SHA}.json").read_text())
+                self.assertEqual(outcome["outcome"], "failed")
+                self.assertIn("unreadable", outcome["detail"])
+                (self.state / "outcomes" / f"{SHA}.json").unlink()
+
+    def test_failed_switch_with_a_ready_rollback_clears_the_marker(self) -> None:
+        manifest = {"source_commit": SHA, "files": {"bin/khanect-api": "other"}}
+        with patch.object(DEPLOY, "find_candidate", return_value=self.candidate), \
+                patch.object(DEPLOY, "prepare", side_effect=self.stage(manifest)), \
+                patch.object(DEPLOY, "run"), patch.object(DEPLOY.os, "chown"), \
+                patch.object(DEPLOY, "switch_to") as switching, \
+                patch.object(DEPLOY, "wait_ready", return_value=True), \
+                patch.object(DEPLOY, "running_api_hash", return_value=self.api_hash), \
+                patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.deploy(False), 1)
+        self.assertEqual(switching.call_count, 2)
+        outcome = json.loads((self.state / "outcomes" / f"{SHA}.json").read_text())
+        self.assertEqual(outcome["outcome"], "failed")
+        self.assertNotIn("NOT READY", outcome["detail"])
+        self.assertFalse((self.state / DEPLOY.INFLIGHT_NAME).exists())
+
+    def test_failed_rollback_keeps_rechecking_and_blocks_deploys(self) -> None:
+        manifest = {"source_commit": SHA, "files": {"bin/khanect-api": "other"}}
+        with patch.object(DEPLOY, "find_candidate", return_value=self.candidate), \
+                patch.object(DEPLOY, "prepare", side_effect=self.stage(manifest)), \
+                patch.object(DEPLOY, "run"), patch.object(DEPLOY.os, "chown"), \
+                patch.object(DEPLOY, "switch_to"), \
+                patch.object(DEPLOY, "wait_ready", return_value=False), \
+                patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.deploy(False), 1)
+        marker = json.loads((self.state / DEPLOY.INFLIGHT_NAME).read_text())
+        self.assertTrue(marker["restoring"])
+        current = (DEPLOY.APP_ROOT / "current").resolve()
+        self.assertEqual(marker["target"], current.name)
+        # Still not ready: the next run re-checks, deploys nothing and keeps the marker.
+        with patch.object(DEPLOY, "find_candidate") as finding, \
+                patch.object(DEPLOY, "wait_ready", return_value=False), \
+                patch.object(DEPLOY, "switch_to") as switching, \
+                patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.deploy(False), 1)
+        finding.assert_not_called()
+        switching.assert_not_called()
+        self.assertTrue((self.state / DEPLOY.INFLIGHT_NAME).exists())
+        # Ready again: the marker clears and the run carries on.
+        with patch.object(DEPLOY, "find_candidate", return_value=None), \
+                patch.object(DEPLOY, "wait_ready", return_value=True), \
+                patch.object(DEPLOY, "running_api_hash", return_value=self.api_hash), \
+                patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.deploy(False), 0)
+        self.assertFalse((self.state / DEPLOY.INFLIGHT_NAME).exists())
+        outcome = json.loads((self.state / "outcomes" / f"{SHA}.json").read_text())
+        self.assertIn("ready again", outcome["detail"])
+
+    def test_dry_run_never_recovers_or_rolls_back(self) -> None:
+        DEPLOY.write_inflight(CURRENT, "20261011-main-aaaaaaa", "20261010-main-0000000")
+        with patch.object(DEPLOY, "find_candidate", return_value=None), \
+                patch.object(DEPLOY, "recover_interrupted") as recovering, \
+                patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.deploy(True), 0)
+        recovering.assert_not_called()
+        self.assertTrue((self.state / DEPLOY.INFLIGHT_NAME).exists())
+
+    def stage(self, manifest: dict):
+        """A prepare() stand-in that leaves a staged release behind."""
+        def prepare(token, candidate, current_manifest, staging, dry_run):  # noqa: ANN001
+            (staging / "bin").mkdir(parents=True)
+            (staging / "bin" / "khanect-api").write_bytes(b"new")
+            (staging / "manifest.json").write_text(json.dumps(manifest))
+            return manifest
+        return prepare
 
     def test_dry_run_reports_a_deferred_switch(self) -> None:
         manifest = {"source_commit": SHA, "files": {"bin/khanect-api": "x"}}
@@ -521,6 +652,24 @@ class InflightRecoveryTests(unittest.TestCase):
         waiting.assert_not_called()
         switching.assert_not_called()
         self.assertFalse((self.state / "outcomes" / f"{CURRENT}.json").exists())
+
+    def test_failed_restore_marker_is_kept_until_ready(self) -> None:
+        DEPLOY.write_inflight(CURRENT, self.current.name, "20261001-main-missing")
+        with patch.object(DEPLOY, "wait_ready", return_value=False), \
+                patch.object(DEPLOY, "switch_to"), \
+                patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.recover_interrupted(self.current, self.manifest), 1)
+        marker = json.loads((self.state / DEPLOY.INFLIGHT_NAME).read_text())
+        self.assertTrue(marker["restoring"])
+
+    def test_newest_release_follows_install_time_not_sha(self) -> None:
+        releases = self.app_root / "releases"
+        older, newer = releases / "20261011-main-fffffff", releases / "20261011-main-1111111"
+        for path, stamp in ((older, 1_000), (newer, 2_000)):
+            path.mkdir()
+            (path / "manifest.json").write_text("{}")
+            os.utime(path / "manifest.json", (stamp, stamp))
+        self.assertEqual(DEPLOY.newest_release(self.current), newer)
 
     def test_unhealthy_release_without_a_previous_records_failed(self) -> None:
         DEPLOY.write_inflight(CURRENT, self.current.name, "20261001-main-missing")

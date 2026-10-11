@@ -7,7 +7,7 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use crate::auth::extract::Role;
 use crate::error::AppError;
 use crate::ids::new_id;
-use crate::money::{money_string, parse_money};
+use crate::money::{money_string, parse_money, parse_money_uncapped};
 
 use super::super::ledger::{
     LedgerPost, account_by_purpose, credit, debit, hash_payload, insert_document_line_snapshot,
@@ -353,7 +353,7 @@ async fn line_entitlement(
                 "This older invoice has no saved line amounts. Use a return instead of a credit note.",
             )
         })?;
-    let original = parse_money(net).map_err(|_| {
+    let original = parse_money_uncapped(net).map_err(|_| {
         AppError::conflict(
             "The saved amounts on the original invoice cannot be read. Contact support.",
         )
@@ -563,7 +563,8 @@ async fn transition_credit_note(
                     "This invoice line changed. Reload and try again.",
                 ));
             }
-            let line_amount = parse_money(&line.amount).map_err(|_| AppError::internal())?;
+            let line_amount =
+                parse_money_uncapped(&line.amount).map_err(|_| AppError::internal())?;
             if line_amount > remaining {
                 return Err(AppError::conflict(
                     "The credit is more than what is left on that invoice line.",
@@ -571,7 +572,7 @@ async fn transition_credit_note(
             }
             line_total += line_amount;
         }
-        let amount = parse_money(&note.amount).map_err(|_| AppError::internal())?;
+        let amount = parse_money_uncapped(&note.amount).map_err(|_| AppError::internal())?;
         if line_total != amount {
             return Err(AppError::conflict(
                 "The credit total does not match its lines. Reload and try again.",
@@ -632,7 +633,7 @@ async fn transition_credit_note(
         .await?;
         for (i, line) in note.lines.iter().enumerate() {
             let snapshot = &line.original_snapshot;
-            let amount = parse_money(&line.amount).map_err(|_| AppError::internal())?;
+            let amount = parse_money_uncapped(&line.amount).map_err(|_| AppError::internal())?;
             insert_document_line_snapshot(
                 &mut tx,
                 &posted.document_id,

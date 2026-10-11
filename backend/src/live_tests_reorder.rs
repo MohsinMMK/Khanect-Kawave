@@ -521,8 +521,24 @@ async fn reorder_planning_is_explicit_authoritative_audited_and_non_posting() {
     });
     wait_for_advisory_waiters(&pool, 2).await;
     create_blocker.commit().await.unwrap();
-    first_create.await.unwrap().unwrap();
-    queued_update.await.unwrap().unwrap();
+    // Each writer answers with its own saved rule, read under its lock, never a
+    // later writer's values.
+    let created = first_create.await.unwrap().unwrap();
+    assert_eq!(
+        (
+            created.reorder_point.as_str(),
+            created.target_quantity.as_str()
+        ),
+        ("1.0000", "4.0000")
+    );
+    let updated = queued_update.await.unwrap().unwrap();
+    assert_eq!(
+        (
+            updated.reorder_point.as_str(),
+            updated.target_quantity.as_str()
+        ),
+        ("2.0000", "5.0000")
+    );
     let create_chain: Vec<(String, serde_json::Value)> = sqlx::query_as(
         "SELECT action, payload FROM audit_events
          WHERE entity_type = 'variant_reorder_policy' AND entity_id = 'reorder-race'
@@ -563,7 +579,16 @@ async fn reorder_planning_is_explicit_authoritative_audited_and_non_posting() {
         );
     wait_for_advisory_waiters(&pool, 2).await;
     update_blocker.commit().await.unwrap();
-    second_update.await.unwrap().unwrap();
+    // The queued delete runs as soon as this update commits; the update's answer
+    // must not depend on reading the rule again after that.
+    let second = second_update.await.unwrap().unwrap();
+    assert_eq!(
+        (
+            second.reorder_point.as_str(),
+            second.target_quantity.as_str()
+        ),
+        ("3.0000", "6.0000")
+    );
     queued_delete.await.unwrap().unwrap();
     let final_policy_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM variant_reorder_policies WHERE variant_id = 'reorder-race'",

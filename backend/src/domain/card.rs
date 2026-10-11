@@ -51,6 +51,8 @@ pub async fn post_card_settlement(
         return Ok(view);
     }
     super::transaction_date::admit_today(&mut tx, actor_id).await?;
+    // Period before `card_clearing`, the order card sales and returns use.
+    super::period::lock_period_row(&mut tx, &request.period_id).await?;
     super::business_lock::lock_business_key(&mut tx, "card_clearing").await?;
     let clearing = money_positive(&request.clearing_amount, "clearing_amount")?;
     let fee = money_positive(&request.fee_amount, "fee_amount")?;

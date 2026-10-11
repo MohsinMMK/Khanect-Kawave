@@ -116,7 +116,7 @@ pub async fn accept(
         ip.map_or_else(|| "unknown".into(), |ip| ip.to_string())
     );
     if !crate::auth::lifecycle::check_and_set_cooldown(control, &key, 2).await? {
-        return Err(AppError::rate_limited());
+        return Err(AppError::cooldown_limited());
     }
     // Pre-auth capability endpoint; write Origin middleware still applies.
     // Sender email/token/password are never logged or echoed.
@@ -140,7 +140,7 @@ pub async fn inspect(
         ip.map_or_else(|| "unknown".into(), |ip| ip.to_string())
     );
     if !crate::auth::lifecycle::check_and_set_cooldown(control, &key, 2).await? {
-        return Err(AppError::rate_limited());
+        return Err(AppError::cooldown_limited());
     }
     Ok(Json(
         business_access::inspect_invitation(&state, &body.token).await?,

@@ -1036,17 +1036,18 @@ async fn historical_opening_and_unsupported_policy_roots_leave_no_partial_effect
     .unwrap();
     assert_eq!(view.transaction_date, Some(day("2026-06-01")));
     let before = f.base.watermark().await;
+    let cash_opening_error = post_opening_dated(
+        &f.base.pool,
+        &f.base.actor,
+        opening("cash-opening-reject", &cash),
+        past("2026-06-02"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(cash_opening_error.code, "transaction_date_unsupported");
     assert_eq!(
-        post_opening_dated(
-            &f.base.pool,
-            &f.base.actor,
-            opening("cash-opening-reject", &cash),
-            past("2026-06-02")
-        )
-        .await
-        .unwrap_err()
-        .code,
-        "transaction_date_unsupported"
+        cash_opening_error.message,
+        "A cash opening balance can't use an earlier date. Enter it with today's date."
     );
     sqlx::query("INSERT INTO variant_lot_settings(variant_id,lot_tracking,expiry_tracking) VALUES($1,TRUE,TRUE)").bind(&f.variant).execute(&f.base.pool).await.unwrap();
     assert_eq!(

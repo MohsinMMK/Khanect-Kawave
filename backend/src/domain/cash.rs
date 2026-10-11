@@ -175,6 +175,8 @@ pub async fn move_cash(
         return Ok(view);
     }
     super::transaction_date::admit_today(&mut tx, actor_id).await?;
+    // Period before till, the order every sale and payment uses.
+    super::period::lock_period_row(&mut tx, &request.period_id).await?;
     let status: String =
         sqlx::query_scalar("SELECT status FROM cash_sessions WHERE id = $1 FOR UPDATE")
             .bind(session_id)
@@ -279,6 +281,9 @@ pub async fn close_session(
         return get_session(pool, session_id).await;
     }
     super::transaction_date::admit_today(&mut tx, actor_id).await?;
+    // Period before till, the order every sale and payment uses; the period is
+    // still checked below, after the till checks.
+    super::period::lock_period_row(&mut tx, &request.period_id).await?;
     let row =
         sqlx::query("SELECT status, opening_cash FROM cash_sessions WHERE id = $1 FOR UPDATE")
             .bind(session_id)
