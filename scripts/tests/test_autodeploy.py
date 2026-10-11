@@ -1,8 +1,12 @@
+import datetime
 import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import re
+import signal
 import tarfile
 import tempfile
 import unittest
@@ -166,6 +170,496 @@ class PruneTests(unittest.TestCase):
                 DEPLOY.prune({(releases / names[0]).resolve()})
             left = sorted(p.name for p in releases.iterdir())
         self.assertEqual(left, sorted([names[0], *names[-3:], "manual-backup"]))
+
+
+def file_hashes(entries: dict[str, bytes]) -> dict[str, str]:
+    return {name: hashlib.sha256(data).hexdigest() for name, data in entries.items()}
+
+
+def make_app_root(base: Path, commit: str = CURRENT,
+                  name: str = "20261011-main-aaaaaaa") -> tuple[Path, str]:
+    """Create an app root whose current release holds one binary and one page."""
+    current_dir = base / "app" / "releases" / name
+    (current_dir / "bin").mkdir(parents=True)
+    (current_dir / "frontend").mkdir(parents=True)
+    api_bytes, index_bytes = b"api", b"<html>"
+    (current_dir / "bin" / "khanect-api").write_bytes(api_bytes)
+    (current_dir / "frontend" / "index.html").write_bytes(index_bytes)
+    api_hash = hashlib.sha256(api_bytes).hexdigest()
+    (current_dir / "manifest.json").write_text(json.dumps({
+        "source_commit": commit,
+        "files": {"bin/khanect-api": api_hash,
+                  "frontend/index.html": hashlib.sha256(index_bytes).hexdigest()}}))
+    (base / "app" / "current").symlink_to(current_dir)
+    (base / "token").write_text("token\n")
+    return base / "app", api_hash
+
+
+class ManifestConfinementTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(prefix="kawave-deploy-test-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name) / "release"
+
+    def extract(self, files: dict[str, bytes], manifest: dict) -> Path:
+        DEPLOY.extract_release(
+            tarball({**files, "manifest.json": json.dumps(manifest).encode()}), self.root)
+        return self.root
+
+    def test_verification_errors_are_deploy_errors(self) -> None:
+        self.assertTrue(issubclass(DEPLOY.VerificationError, DEPLOY.DeployError))
+
+    def test_absolute_parent_and_empty_keys_are_rejected(self) -> None:
+        for index, key in enumerate(("/etc/hostname", "a/../../evil", "")):
+            root = Path(f"{self.root}-unsafe-{index}")
+            DEPLOY.extract_release(
+                tarball({"bin/khanect-api": b"api",
+                         "manifest.json": json.dumps(
+                             {"source_commit": SHA, "files": {key: "0" * 64}}).encode()}),
+                root)
+            with self.assertRaisesRegex(DEPLOY.VerificationError, "unsafe path"):
+                DEPLOY.verify_manifest(root, SHA)
+
+    def test_directory_symlink_missing_and_shapeless_keys_are_rejected(self) -> None:
+        entries = {"frontend/index.html": b"<html>"}
+        root = self.extract(entries, {"source_commit": SHA,
+                                      "files": {"frontend": "0" * 64, **file_hashes(entries)}})
+        with self.assertRaisesRegex(DEPLOY.VerificationError, "not a regular file"):
+            DEPLOY.verify_manifest(root, SHA)
+        missing = Path(str(self.root) + "-missing")
+        DEPLOY.extract_release(
+            tarball({"manifest.json": json.dumps(
+                {"source_commit": SHA, "files": {"bin/khanect-api": "0" * 64}}).encode()}),
+            missing)
+        with self.assertRaisesRegex(DEPLOY.VerificationError, "missing file"):
+            DEPLOY.verify_manifest(missing, SHA)
+        linked = Path(str(self.root) + "-link")
+        linked.mkdir(parents=True)
+        (linked / "real.bin").write_bytes(b"x")
+        os.symlink("real.bin", linked / "link")
+        (linked / "manifest.json").write_text(json.dumps(
+            {"source_commit": SHA, "files": file_hashes({"link": b"x"})}))
+        with self.assertRaisesRegex(DEPLOY.VerificationError, "not a regular file"):
+            DEPLOY.verify_manifest(linked, SHA)
+        shapeless = Path(str(self.root) + "-shapeless")
+        DEPLOY.extract_release(tarball(release()), shapeless)
+        (shapeless / "manifest.json").write_text(json.dumps(
+            {"source_commit": SHA, "files": ["nope"]}))
+        with self.assertRaisesRegex(DEPLOY.VerificationError, "lists no files"):
+            DEPLOY.verify_manifest(shapeless, SHA)
+
+
+class CandidateScanTests(unittest.TestCase):
+    def respond(self, pages: list, artifacts: dict, compare: dict):
+        def handler(path: str, token: str, raw: bool = False):
+            if "/workflows/" in path:
+                match = re.search(r"[?&]page=(\d+)", path)
+                page = int(match.group(1)) if match else 1
+                runs = pages[page - 1] if page - 1 < len(pages) else []
+                return {"workflow_runs": runs}
+            if "/artifacts" in path:
+                run_id = int(re.search(r"/runs/(\d+)/", path).group(1))  # type: ignore[union-attr]
+                return {"artifacts": artifacts.get(run_id, [])}
+            if "/compare/" in path:
+                return {"status": compare.get(path.rsplit("...", 1)[1], "ahead")}
+            raise AssertionError(path)
+        return handler
+
+    def row(self, run_id: int, sha: str, created: str) -> dict:
+        return {"id": run_id, "head_sha": sha, "conclusion": "success", "created_at": created}
+
+    def artifact(self, sha: str) -> dict:
+        return {"id": 9, "name": f"kawave-linux-{sha}", "expired": False}
+
+    def test_current_rerun_does_not_hide_an_older_ahead_run(self) -> None:
+        pages = [[self.row(2, CURRENT, "2026-10-11T02:00:00Z"),
+                  self.row(1, SHA, "2026-10-11T01:00:00Z")]]
+        github = self.respond(pages, {1: [self.artifact(SHA)]}, {SHA: "ahead"})
+        with patch.object(DEPLOY, "github", github), patch.object(DEPLOY, "log"):
+            candidate = DEPLOY.find_candidate("token", CURRENT)
+        assert candidate is not None
+        self.assertEqual((candidate["sha"], candidate["run_id"]), (SHA, 1))
+
+    def test_diverged_and_behind_runs_do_not_hide_an_older_ahead_run(self) -> None:
+        newer, middle = "c" * 40, "d" * 40
+        pages = [[self.row(3, newer, "2026-10-11T03:00:00Z"),
+                  self.row(2, middle, "2026-10-11T02:00:00Z"),
+                  self.row(1, SHA, "2026-10-11T01:00:00Z")]]
+        github = self.respond(pages, {3: [self.artifact(newer)], 2: [self.artifact(middle)],
+                                       1: [self.artifact(SHA)]},
+                              {newer: "diverged", middle: "behind", SHA: "ahead"})
+        with patch.object(DEPLOY, "github", github), patch.object(DEPLOY, "log"):
+            candidate = DEPLOY.find_candidate("token", CURRENT)
+        assert candidate is not None
+        self.assertEqual((candidate["sha"], candidate["run_id"]), (SHA, 1))
+
+    def test_scan_continues_to_later_pages(self) -> None:
+        fillers = [self.row(100 + i, f"{i:040d}", f"2026-10-11T03:{i:02d}:00Z")
+                   for i in range(DEPLOY.RUNS_PER_PAGE)]
+        pages = [fillers, [self.row(1, SHA, "2026-10-11T01:00:00Z")]]
+        github = self.respond(pages, {1: [self.artifact(SHA)]}, {SHA: "ahead"})
+        with patch.object(DEPLOY, "github", github), patch.object(DEPLOY, "log"):
+            candidate = DEPLOY.find_candidate("token", CURRENT)
+        assert candidate is not None
+        self.assertEqual((candidate["sha"], candidate["run_id"]), (SHA, 1))
+
+    def test_no_usable_run_returns_none(self) -> None:
+        pages = [[self.row(1, CURRENT, "2026-10-11T01:00:00Z")]]
+        with patch.object(DEPLOY, "github", self.respond(pages, {}, {})), \
+                patch.object(DEPLOY, "log"):
+            self.assertIsNone(DEPLOY.find_candidate("token", CURRENT))
+        with patch.object(DEPLOY, "github", self.respond([[]], {}, {})), \
+                patch.object(DEPLOY, "log"):
+            self.assertIsNone(DEPLOY.find_candidate("token", CURRENT))
+
+
+class HeldReevaluationTests(unittest.TestCase):
+    def inventory(self) -> dict:
+        return json.loads(release()["manifest.json"])["migrations"]
+
+    def test_cleared_hold_may_install(self) -> None:
+        outcome = {"outcome": "held", "migrations": self.inventory()}
+        applied = {"business": {82: "c82"}, "control": {6: "c6"}, "managed": {}, "failed": []}
+        with patch.object(DEPLOY, "applied_migrations", return_value=applied), \
+                patch.object(DEPLOY, "log"):
+            self.assertTrue(DEPLOY.reevaluate_held(SHA, outcome))
+
+    def test_live_blockers_keep_the_hold(self) -> None:
+        outcome = {"outcome": "held", "migrations": self.inventory()}
+        applied = {"business": {}, "control": {6: "c6"}, "managed": {}, "failed": []}
+        with patch.object(DEPLOY, "applied_migrations", return_value=applied), \
+                patch.object(DEPLOY, "log"):
+            self.assertFalse(DEPLOY.reevaluate_held(SHA, outcome))
+
+    def test_hold_without_an_inventory_rechecks_the_release(self) -> None:
+        with patch.object(DEPLOY, "applied_migrations") as ledgers, \
+                patch.object(DEPLOY, "log"):
+            self.assertTrue(DEPLOY.reevaluate_held(SHA, {"outcome": "held"}))
+        ledgers.assert_not_called()
+
+    def test_prepare_stores_the_inventory_in_the_held_record(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            state = base / "state"
+            staging = base / "staging"
+            current_manifest = {"source_commit": CURRENT, "files": {"other": "x"}}
+            applied = {"business": {}, "control": {6: "c6"}, "managed": {}, "failed": []}
+            with patch.object(DEPLOY, "STATE_DIR", state), \
+                    patch.object(DEPLOY, "download_tarball", return_value=tarball(release())), \
+                    patch.object(DEPLOY, "applied_migrations", return_value=applied), \
+                    patch.object(DEPLOY, "log"):
+                manifest = DEPLOY.prepare("token", {"sha": SHA, "run_id": 2,
+                                                    "artifact": {"id": 9}},
+                                          current_manifest, staging, False)
+            self.assertIsNone(manifest)
+            held = json.loads((state / "outcomes" / f"{SHA}.json").read_text())
+        self.assertEqual(held["outcome"], "held")
+        self.assertEqual(held["migrations"]["business"][0]["version"], 82)
+
+
+class PreSwitchFailureTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(prefix="kawave-deploy-test-")
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        app_root, self.api_hash = make_app_root(base)
+        for name, value in (("APP_ROOT", app_root), ("STATE_DIR", base / "state"),
+                            ("TOKEN_FILE", base / "token")):
+            patcher = patch.object(DEPLOY, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.state = base / "state"
+        self.candidate = {"sha": SHA, "run_id": 2, "artifact": {"id": 9}}
+
+    def healthy(self):
+        return (patch.object(DEPLOY, "wait_ready", return_value=True),
+                patch.object(DEPLOY, "running_api_hash", return_value=self.api_hash),
+                patch.object(DEPLOY, "log"))
+
+    def test_verification_error_records_failed(self) -> None:
+        waiting, hashing, logging = self.healthy()
+        with patch.object(DEPLOY, "find_candidate", return_value=self.candidate), \
+                patch.object(DEPLOY, "download_tarball",
+                             side_effect=DEPLOY.VerificationError("hash mismatch: bin/x")), \
+                waiting, hashing, logging:
+            result = DEPLOY.deploy(False)
+        self.assertEqual(result, 1)
+        outcome = json.loads((self.state / "outcomes" / f"{SHA}.json").read_text())
+        self.assertEqual(outcome["outcome"], "failed")
+        self.assertIn("hash mismatch", outcome["detail"])
+
+    def test_transient_error_records_nothing(self) -> None:
+        waiting, hashing, logging = self.healthy()
+        with patch.object(DEPLOY, "find_candidate", return_value=self.candidate), \
+                patch.object(DEPLOY, "download_tarball",
+                             side_effect=DEPLOY.DeployError("GitHub returned HTTP 500")), \
+                waiting, hashing, logging, \
+                self.assertRaises(DEPLOY.DeployError):
+            DEPLOY.deploy(False)
+        self.assertFalse((self.state / "outcomes" / f"{SHA}.json").exists())
+
+    def test_deferred_switch_records_nothing(self) -> None:
+        manifest = {"source_commit": SHA, "files": {"bin/khanect-api": "x"}}
+        waiting, hashing, logging = self.healthy()
+        with patch.object(DEPLOY, "find_candidate", return_value=self.candidate), \
+                patch.object(DEPLOY, "prepare", return_value=manifest), \
+                patch.object(DEPLOY, "inside_window", return_value=False), \
+                waiting, hashing, logging:
+            result = DEPLOY.deploy(False)
+        self.assertEqual(result, 0)
+        self.assertFalse((self.state / "outcomes" / f"{SHA}.json").exists())
+
+    def test_dry_run_reports_a_deferred_switch(self) -> None:
+        manifest = {"source_commit": SHA, "files": {"bin/khanect-api": "x"}}
+        waiting, hashing = self.healthy()[:2]
+        with patch.object(DEPLOY, "find_candidate", return_value=self.candidate), \
+                patch.object(DEPLOY, "prepare", return_value=manifest), \
+                patch.object(DEPLOY, "inside_window", return_value=False), \
+                waiting, hashing, patch.object(DEPLOY, "log") as log:
+            result = DEPLOY.deploy(True)
+        self.assertEqual(result, 0)
+        self.assertTrue(any("deferred" in str(call.args[0]) for call in log.call_args_list))
+
+
+class DeployWindowTests(unittest.TestCase):
+    def qatar(self, hour: int, minute: int) -> datetime.datetime:
+        return datetime.datetime(2026, 10, 11, hour, minute, tzinfo=DEPLOY.QATAR)
+
+    def test_no_window_means_always(self) -> None:
+        with patch.object(DEPLOY, "DEPLOY_WINDOW", ""):
+            self.assertTrue(DEPLOY.inside_window(self.qatar(15, 0)))
+        with patch.object(DEPLOY, "DEPLOY_WINDOW", "   "):
+            self.assertTrue(DEPLOY.inside_window(self.qatar(15, 0)))
+
+    def test_day_window(self) -> None:
+        with patch.object(DEPLOY, "DEPLOY_WINDOW", "02:00-04:00"):
+            self.assertFalse(DEPLOY.inside_window(self.qatar(1, 59)))
+            self.assertTrue(DEPLOY.inside_window(self.qatar(2, 0)))
+            self.assertTrue(DEPLOY.inside_window(self.qatar(3, 59)))
+            self.assertFalse(DEPLOY.inside_window(self.qatar(4, 0)))
+
+    def test_overnight_window(self) -> None:
+        with patch.object(DEPLOY, "DEPLOY_WINDOW", "22:00-04:00"):
+            self.assertFalse(DEPLOY.inside_window(self.qatar(21, 59)))
+            self.assertTrue(DEPLOY.inside_window(self.qatar(22, 0)))
+            self.assertTrue(DEPLOY.inside_window(self.qatar(0, 30)))
+            self.assertFalse(DEPLOY.inside_window(self.qatar(4, 0)))
+
+    def test_malformed_window_fails(self) -> None:
+        for value in ("2:00-04:00", "02:00", "02:00-25:00", "02:00-04:60",
+                      "off", "02:00 - 04:00"):
+            with self.assertRaises(DEPLOY.DeployError, msg=value):
+                DEPLOY.parse_window(value)
+
+
+class InflightRecoveryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(prefix="kawave-deploy-test-")
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        app_root, self.api_hash = make_app_root(self.base)
+        for name, value in (("APP_ROOT", app_root), ("STATE_DIR", self.base / "state"),
+                            ("TOKEN_FILE", self.base / "token")):
+            patcher = patch.object(DEPLOY, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.app_root = app_root
+        self.state = self.base / "state"
+        self.current = (app_root / "current").resolve()
+        self.manifest = json.loads((self.current / "manifest.json").read_text())
+
+    def test_verified_current_release_skips_recovery(self) -> None:
+        DEPLOY.record(CURRENT, "deployed", "earlier run")
+        with patch.object(DEPLOY, "wait_ready") as waiting, \
+                patch.object(DEPLOY, "running_api_hash") as hashing, \
+                patch.object(DEPLOY, "log"):
+            self.assertIsNone(DEPLOY.recover_interrupted(self.current, self.manifest))
+        waiting.assert_not_called()
+        hashing.assert_not_called()
+
+    def test_interrupted_switch_is_recorded_once_verified(self) -> None:
+        DEPLOY.write_inflight(CURRENT, self.current.name, "20261010-main-0000000")
+        with patch.object(DEPLOY, "wait_ready", return_value=True), \
+                patch.object(DEPLOY, "running_api_hash", return_value=self.api_hash), \
+                patch.object(DEPLOY, "log"):
+            self.assertIsNone(DEPLOY.recover_interrupted(self.current, self.manifest))
+        outcome = json.loads((self.state / "outcomes" / f"{CURRENT}.json").read_text())
+        self.assertEqual(outcome["outcome"], "deployed")
+        self.assertFalse((self.state / DEPLOY.INFLIGHT_NAME).exists())
+
+    def test_stale_marker_is_cleared_without_a_record(self) -> None:
+        DEPLOY.write_inflight(SHA, "20261011-main-bbbbbbb", self.current.name)
+        with patch.object(DEPLOY, "wait_ready", return_value=True), \
+                patch.object(DEPLOY, "running_api_hash", return_value=self.api_hash), \
+                patch.object(DEPLOY, "log"):
+            self.assertIsNone(DEPLOY.recover_interrupted(self.current, self.manifest))
+        self.assertFalse((self.state / DEPLOY.INFLIGHT_NAME).exists())
+        self.assertFalse((self.state / "outcomes" / f"{SHA}.json").exists())
+
+    def test_unhealthy_current_release_rolls_back(self) -> None:
+        previous = self.app_root / "releases" / "20261010-main-aaaaaaa"
+        previous.mkdir(parents=True)
+        (previous / "manifest.json").write_text(json.dumps({"source_commit": "c" * 40}))
+        DEPLOY.write_inflight(CURRENT, self.current.name, previous.name)
+        with patch.object(DEPLOY, "wait_ready", side_effect=[False, True]) as waiting, \
+                patch.object(DEPLOY, "switch_to") as switching, \
+                patch.object(DEPLOY, "log"):
+            result = DEPLOY.recover_interrupted(self.current, self.manifest)
+        self.assertEqual(result, 1)
+        switching.assert_called_once_with(previous)
+        self.assertEqual(waiting.call_count, 2)
+        outcome = json.loads((self.state / "outcomes" / f"{CURRENT}.json").read_text())
+        self.assertEqual(outcome["outcome"], "failed")
+        self.assertIn(previous.name, outcome["detail"])
+        self.assertFalse((self.state / DEPLOY.INFLIGHT_NAME).exists())
+
+    def test_manual_release_without_marker_is_left_alone(self) -> None:
+        with patch.object(DEPLOY, "wait_ready", return_value=False) as waiting, \
+                patch.object(DEPLOY, "switch_to") as switching, \
+                patch.object(DEPLOY, "log"):
+            self.assertIsNone(DEPLOY.recover_interrupted(self.current, self.manifest))
+        waiting.assert_not_called()
+        switching.assert_not_called()
+        self.assertFalse((self.state / "outcomes" / f"{CURRENT}.json").exists())
+
+    def test_unhealthy_release_without_a_previous_records_failed(self) -> None:
+        DEPLOY.write_inflight(CURRENT, self.current.name, "20261001-main-missing")
+        with patch.object(DEPLOY, "wait_ready", return_value=False), \
+                patch.object(DEPLOY, "switch_to") as switching, \
+                patch.object(DEPLOY, "log"):
+            result = DEPLOY.recover_interrupted(self.current, self.manifest)
+        self.assertEqual(result, 1)
+        switching.assert_not_called()
+        outcome = json.loads((self.state / "outcomes" / f"{CURRENT}.json").read_text())
+        self.assertIn("no previous release", outcome["detail"])
+
+    def test_corrupt_marker_is_treated_as_stale(self) -> None:
+        (self.state).mkdir(parents=True, exist_ok=True)
+        (self.state / DEPLOY.INFLIGHT_NAME).write_text("not json")
+        with patch.object(DEPLOY, "wait_ready", return_value=True), \
+                patch.object(DEPLOY, "running_api_hash", return_value=self.api_hash), \
+                patch.object(DEPLOY, "log"):
+            self.assertIsNone(DEPLOY.recover_interrupted(self.current, self.manifest))
+        self.assertFalse((self.state / DEPLOY.INFLIGHT_NAME).exists())
+
+    def test_sigterm_raises_deploy_error(self) -> None:
+        with self.assertRaisesRegex(DEPLOY.DeployError, "rolling back"):
+            DEPLOY._on_sigterm(signal.SIGTERM, None)
+
+
+class TargetAndPartialTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(prefix="kawave-deploy-test-")
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        app_root, _ = make_app_root(self.base)
+        for name, value in (("APP_ROOT", app_root), ("STATE_DIR", self.base / "state")):
+            patcher = patch.object(DEPLOY, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.app_root = app_root
+        self.state = self.base / "state"
+        self.current = (app_root / "current").resolve()
+
+    def test_interrupted_target_is_rebuilt(self) -> None:
+        target = self.app_root / "releases" / "20261011-main-bbbbbbb"
+        target.mkdir(parents=True)
+        (target / "manifest.json").write_text(json.dumps({"source_commit": SHA}))
+        with patch.object(DEPLOY, "log"):
+            DEPLOY.ensure_clean_target(target, SHA, self.current)
+        self.assertFalse(target.exists())
+
+    def test_deployed_and_live_targets_are_kept(self) -> None:
+        target = self.app_root / "releases" / "20261011-main-bbbbbbb"
+        target.mkdir(parents=True)
+        (target / "manifest.json").write_text(json.dumps({"source_commit": SHA}))
+        DEPLOY.record(SHA, "deployed", "earlier run")
+        with patch.object(DEPLOY, "log"):
+            with self.assertRaisesRegex(DEPLOY.DeployError, "already exists"):
+                DEPLOY.ensure_clean_target(target, SHA, self.current)
+        self.assertTrue(target.is_dir())
+        with patch.object(DEPLOY, "log"):
+            with self.assertRaisesRegex(DEPLOY.DeployError, "already exists"):
+                DEPLOY.ensure_clean_target(self.current, CURRENT, self.current)
+
+    def test_blocked_target_is_refused(self) -> None:
+        target = self.app_root / "releases" / "20261011-main-bbbbbbb"
+        target.write_text("not a directory")
+        with patch.object(DEPLOY, "log"):
+            with self.assertRaisesRegex(DEPLOY.DeployError, "blocked"):
+                DEPLOY.ensure_clean_target(target, SHA, self.current)
+
+    def test_prune_partials_removes_only_staging_dirs(self) -> None:
+        releases = self.app_root / "releases"
+        stale = releases / ".20261010-main-aaaaaaa.partial"
+        (stale / "bin").mkdir(parents=True)
+        (releases / "manual-backup").mkdir()
+        with patch.object(DEPLOY, "log"):
+            DEPLOY.prune_partials()
+        left = sorted(p.name for p in releases.iterdir())
+        self.assertEqual(left, ["20261011-main-aaaaaaa", "manual-backup"])
+
+
+class ManagedGateTests(unittest.TestCase):
+    def manifest(self) -> dict:
+        return json.loads(release()["manifest.json"])
+
+    def schema(self, char: str) -> str:
+        return "biz_" + char * 32
+
+    def test_current_and_complete_managed_schemas_pass(self) -> None:
+        applied = {"business": {82: "c82"}, "control": {6: "c6"},
+                   "managed": {self.schema("0"): {82: "c82"}}, "failed": []}
+        self.assertEqual(DEPLOY.migration_blockers(self.manifest(), applied), [])
+
+    def test_managed_new_changed_and_extra_migrations_hold(self) -> None:
+        applied = {"business": {82: "c82"}, "control": {6: "c6"},
+                   "managed": {self.schema("1"): {},
+                               self.schema("2"): {82: "edited"},
+                               self.schema("3"): {82: "c82", 83: "c83"}},
+                   "failed": []}
+        blockers = DEPLOY.migration_blockers(self.manifest(), applied)
+        self.assertIn(f"managed {self.schema('1')}: new migration 0082_pos_held_carts.sql",
+                      blockers)
+        self.assertIn(f"managed {self.schema('2')}: changed migration 0082_pos_held_carts.sql",
+                      blockers)
+        self.assertIn(f"managed {self.schema('3')}: production has migration 83"
+                      " that this release lacks", blockers)
+
+    def test_failed_ledger_rows_hold(self) -> None:
+        applied = {"business": {82: "c82"}, "control": {6: "c6"},
+                   "managed": {}, "failed": ["business: failed migration 83"]}
+        self.assertEqual(DEPLOY.migration_blockers(self.manifest(), applied),
+                         ["business: failed migration 83"])
+
+    def test_ledger_rows_split_success_and_failure(self) -> None:
+        with patch.object(DEPLOY, "run", return_value="82|abc|t\n83|def|f\n\n"):
+            applied, failed = DEPLOY.ledger_rows("public._sqlx_migrations", "business")
+        self.assertEqual(applied, {82: "abc"})
+        self.assertEqual(failed, ["business: failed migration 83"])
+        with patch.object(DEPLOY, "run", return_value="bogus"), \
+                self.assertRaises(DEPLOY.DeployError):
+            DEPLOY.ledger_rows("public._sqlx_migrations", "business")
+
+    def test_managed_schemas_validates_registry_names(self) -> None:
+        good = self.schema("0")
+        output = f"{good}\npublic\nbiz_{'z' * 32}\n\n"
+        with patch.object(DEPLOY, "run", return_value=output):
+            schemas, problems = DEPLOY.managed_schemas()
+        self.assertEqual(schemas, [good])
+        self.assertEqual(len(problems), 2)
+
+    def test_applied_migrations_folds_in_managed_ledgers(self) -> None:
+        schema = self.schema("0")
+        with patch.object(DEPLOY, "ledger_rows",
+                          side_effect=[({82: "c82"}, []), ({6: "c6"}, ["control: failed"]),
+                                        ({82: "c82"}, [])]) as rows, \
+                patch.object(DEPLOY, "managed_schemas", return_value=([schema], ["registry"])) :
+            result = DEPLOY.applied_migrations()
+        self.assertEqual(result["business"], {82: "c82"})
+        self.assertEqual(result["managed"], {schema: {82: "c82"}})
+        self.assertEqual(result["failed"], ["control: failed", "registry"])
+        self.assertEqual(rows.call_args_list[2].args[0], f'"{schema}"._sqlx_migrations')
 
 
 if __name__ == "__main__":

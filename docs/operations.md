@@ -46,15 +46,23 @@ CI builds; the VPS pulls. CI never receives production credentials and never mig
 
 `khanect-kawave-autodeploy.timer` runs `/usr/local/sbin/khanect-kawave-autodeploy` (source: `scripts/vps/kawave-autodeploy.py`) as root every 5 minutes. Each run:
 
-1. Asks GitHub, with a read-only fine-grained token in `/etc/khanect/kawave-autodeploy.token` (this repository only; Actions and Contents read), for the newest successful push run of "Verify and package main" on `main` that has a `kawave-linux-<sha>` artifact. It continues only if that commit is strictly ahead of the current release.
-2. Downloads the artifact without forwarding the token to the storage redirect, checks GitHub's SHA-256 digest, extracts regular files only (no links or path escapes) and verifies every manifest hash with no extra files.
-3. Records `unchanged` and stops if the application files equal the current release (for example a docs-only commit).
-4. Compares the manifest's `migrations` inventory (version and sqlx SHA-384 checksum, written by `package-release.py`) with both production ledgers. Any new, changed or missing migration, or a manifest without an inventory, records `held` and stops. Held releases need the manual procedure.
-5. Takes an encrypted backup with `khanect-kawave-backup`, installs a root-owned release directory, switches `current`, restarts only `khanect-kawave-api.service`, and requires `/api/ready` within 120 seconds and a running binary matching the manifest.
-6. On any failure it switches back to the previous release, restarts, and records `failed`. Without migrations this rollback is safe.
-7. Keeps the newest 5 release directories plus the current and previous ones.
+1. First finishes any interrupted switch: if an `inflight.json` marker is left over, the current release is re-checked for `/api/ready` and the running binary hash, and rolled back to the previous release on failure. A release installed by hand has no marker and is never touched.
+2. Asks GitHub, with a read-only fine-grained token in `/etc/khanect/kawave-autodeploy.token` (this repository only; Actions and Contents read), for successful push runs of "Verify and package main" on `main`, newest first across result pages. It skips runs that are already current, lack a `kawave-linux-<sha>` artifact, or are behind or diverged, and continues with the newest run strictly ahead of the current release.
+3. Downloads the artifact without forwarding the token to the storage redirect, checks GitHub's SHA-256 digest, extracts regular files only (no links or path escapes) and verifies every manifest hash with no extra files and no absolute, `..` or non-regular manifest paths. A permanently bad artifact records `failed` so it is not re-downloaded every run.
+4. Records `unchanged` and stops if the application files equal the current release (for example a docs-only commit).
+5. Compares the manifest's `migrations` inventory (version and sqlx SHA-384 checksum, written by `package-release.py`) with the production business (`public`), control and every ready managed-schema ledger (listed from `kawave_control.businesses`). Any new, changed or missing migration, any failed (`success = false`) ledger row, or a manifest without an inventory, records `held` (with the inventory) and stops. Held releases are re-checked against the live ledgers on later runs, so once the manual procedure has upgraded production the same release installs itself; `deployed`, `unchanged` and `failed` outcomes are never retried.
+6. Outside the optional `KAWAVE_DEPLOY_WINDOW` it still downloads, verifies and gates the candidate but defers the switch and records nothing.
+7. Takes an encrypted backup with `khanect-kawave-backup`, installs a root-owned release directory (rebuilding an interrupted dated directory that has no outcome), writes the switch marker, switches `current`, restarts only `khanect-kawave-api.service`, and requires `/api/ready` within 120 seconds and a running binary matching the manifest.
+8. On any failure — including SIGTERM, which runs the same rollback path — it switches back to the previous release, restarts, records `failed` and clears the marker only afterwards. Without migrations this rollback is safe.
+9. Keeps the newest 5 release directories plus the current and previous ones, and removes stale `.partial` staging directories.
 
-Each commit's outcome (`deployed`, `unchanged`, `held`, `failed`) is stored in `/var/lib/khanect-kawave-autodeploy/outcomes/<sha>.json` and never retried; the latest is in `last.json`. Fix a failed or held release by pushing a new commit or deploying manually.
+Each commit's outcome (`deployed`, `unchanged`, `held`, `failed`) is stored in `/var/lib/khanect-kawave-autodeploy/outcomes/<sha>.json`; the latest is in `last.json`. Fix a failed release by pushing a new commit or deploying manually; fix a held release with the manual procedure and let the timer pick it up, or deploy that commit manually.
+
+Optional settings live in `/etc/khanect/kawave-autodeploy.env` (read by the service when present; `KEY=value` lines):
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `KAWAVE_DEPLOY_WINDOW` | off (empty) | Quiet window for automatic switches as `HH:MM-HH:MM` in Qatar local time (UTC+3, no daylight saving), for example `02:00-04:00`. Overnight ranges such as `22:00-04:00` are allowed. Outside the window the timer still downloads, verifies and gates new releases but defers the switch. Rollbacks and held re-checks ignore the window. A malformed value fails the run without recording an outcome. |
 
 | Task | Command (on the VPS) |
 | --- | --- |
@@ -65,9 +73,11 @@ Each commit's outcome (`deployed`, `unchanged`, `held`, `failed`) is stored in `
 | Pause / resume | `sudo touch /var/lib/khanect-kawave-autodeploy/paused` / `sudo rm` it |
 | Replace the token | `sudo rm /etc/khanect/kawave-autodeploy.token`, then rerun the installer |
 
-The installer asks for the token without echoing it, runs a dry run and enables the timer only after confirmation. Failure visibility is local, like backups: the journal and `last.json`. Automatic deploys restart the API whenever a new release lands, including during shop hours.
+The installer asks for the token without echoing it, runs a dry run and enables the timer only after confirmation. Failure visibility is local, like backups: the journal and `last.json`. Without `KAWAVE_DEPLOY_WINDOW`, automatic deploys restart the API whenever a new release lands, including during shop hours.
 
 ### Manual release
+
+Pause the autodeployer first (`sudo touch /var/lib/khanect-kawave-autodeploy/paused`) and remove that file after recording the release below, so the timer cannot switch `current` while you work.
 
 1. **Verify source.** Merge reviewed work to `main`. Run `./scripts/verify-local.sh`, and `./scripts/verify-local.sh full` for business, auth, migration or posting changes. Push `main` (or a `v*` tag on `main` history).
 2. **Wait for the release job.** The workflow must pass `verify` and `release`. The artifact `kawave-linux-<sha>.tar.gz` contains `frontend/`, `bin/khanect-api`, `bin/khanect-bootstrap`, `bin/khanect-migrate-business` and `manifest.json` (`source_commit` plus SHA-256 of every file). It never contains environment files, dumps, uploads or review captures. `package-release.py` refuses symlinks, missing builds and existing destinations.
