@@ -69,7 +69,7 @@ export function TransactionDateFields({
             ? " Earlier date entry is unavailable for this action."
             : ""}
           {rules?.earliestAllowedDate
-            ? ` Earliest allowed date: ${rules.earliestAllowedDate}.`
+            ? ` The earliest date you can use is ${rules.earliestAllowedDate}.`
             : ""}
         </FieldDescription>
         {state.dateError ? (

@@ -12,7 +12,7 @@ export function PostingReview({
       aria-label="Check before saving"
       className="flex flex-col gap-3 rounded-lg border border-border p-3"
     >
-      <p className="font-medium">Check before posting</p>
+      <p className="font-medium">Check before saving</p>
       <dl className="grid gap-3 sm:grid-cols-2">
         {items.map((item) => (
           <div key={item.label} className="flex min-w-0 flex-col gap-0.5">

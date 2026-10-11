@@ -47,6 +47,8 @@ const BANNED_PHRASES: readonly string[] = [
   "server",
   "Commit import",
   "Retry original request",
+  "Check before posting",
+  "Earliest allowed date",
 ]
 
 /**
