@@ -6,14 +6,20 @@ import { cn } from "cn"
 function Table({
   className,
   density = "default",
+  scrollHint = false,
   ...props
 }: React.ComponentProps<"table"> & {
   density?: "default" | "compact" | "compact-mobile"
+  /** Fade the clipped edge while wide content scrolls sideways (phones). */
+  scrollHint?: boolean
 }) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      className={cn(
+        "relative w-full overflow-x-auto",
+        scrollHint && "max-md:scroll-fade-x"
+      )}
     >
       <table
         data-slot="table"

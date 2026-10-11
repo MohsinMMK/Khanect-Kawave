@@ -34,7 +34,9 @@ import {
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { keys } from "@/lib/query-keys"
+import { locationLabel } from "@/lib/location-label"
 import { isBooksRole } from "@/lib/roles"
+import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import type { OperationalReportKind, OperationalReportRow } from "@/lib/types"
 import { download } from "@/features/accounting/accounting-model"
 
@@ -60,10 +62,21 @@ function money(value: unknown) {
   return typeof value === "string" ? <MoneyText value={value} /> : "Unavailable"
 }
 
+function reportLocation(row: OperationalReportRow) {
+  if (!row.location_name && !row.location_code) return "Unavailable"
+  return locationLabel({
+    id: row.location_id,
+    code: row.location_code,
+    name: row.location_name,
+  })
+}
+
 function quantity(row: OperationalReportRow) {
-  const stock = `${text(row.quantity)}${row.base_unit_symbol ? ` ${row.base_unit_symbol}` : ""}`
+  const recorded =
+    typeof row.quantity === "string" ? displayQuantity(row.quantity) : undefined
+  const stock = `${text(recorded)}${row.base_unit_symbol ? ` ${row.base_unit_symbol}` : ""}`
   return row.transaction_quantity && row.pack_symbol
-    ? `${row.transaction_quantity} ${row.pack_symbol} → ${stock}`
+    ? `${displayQuantity(row.transaction_quantity)} ${row.pack_symbol} → ${stock}`
     : stock
 }
 
@@ -95,7 +108,7 @@ function columnsFor(
         id: "location",
         header: "Location",
         hideOnMobile: true,
-        cell: (row) => text(row.location_code),
+        cell: (row) => reportLocation(row),
       },
       {
         id: "quantity",
@@ -138,7 +151,7 @@ function columnsFor(
         id: "location",
         header: "Location",
         hideOnMobile: true,
-        cell: (row) => text(row.location_code),
+        cell: (row) => reportLocation(row),
       },
       {
         id: "quantity",
@@ -167,7 +180,7 @@ function columnsFor(
         id: "location",
         header: "Location",
         hideOnMobile: true,
-        cell: (row) => text(row.location_code),
+        cell: (row) => reportLocation(row),
       },
       {
         id: "quantity",
@@ -278,7 +291,7 @@ function columnsFor(
     {
       id: "location",
       header: "Location",
-      cell: (row) => text(row.location_code),
+      cell: (row) => reportLocation(row),
     },
     {
       id: "age",
@@ -441,7 +454,7 @@ export function OperationalReportsWorkspace() {
           aria-invalid={rangeInvalid}
         />
         <Field className="col-span-2 min-w-0 lg:col-span-1">
-          <FieldLabel htmlFor="operational-location">Stock location</FieldLabel>
+          <FieldLabel htmlFor="operational-location">Location</FieldLabel>
           <AppSelect
             id="operational-location"
             value={draftLocation}
@@ -450,7 +463,7 @@ export function OperationalReportsWorkspace() {
             clearLabel="All locations"
             options={(locations.data ?? []).map((location) => ({
               value: location.id,
-              label: `${location.code} · ${location.name}`,
+              label: locationLabel(location),
             }))}
           />
         </Field>
@@ -536,9 +549,14 @@ export function OperationalReportsWorkspace() {
                 : "All dates"}
               {" · "}
               {applied.location
-                ? (locations.data?.find(
-                    (location) => location.id === applied.location
-                  )?.name ?? "Selected location")
+                ? (() => {
+                    const selected = locations.data?.find(
+                      (location) => location.id === applied.location
+                    )
+                    return selected
+                      ? locationLabel(selected)
+                      : "Selected location"
+                  })()
                 : "All locations"}
             </p>
           </div>
@@ -597,6 +615,15 @@ export function OperationalReportsWorkspace() {
                   : "Try a different date range or location."
               }
               rowLink={rowLink}
+              scrollHint
+              rowLinkColumn={
+                kind === "stock_age"
+                  ? { header: "Details", label: () => "View device" }
+                  : {
+                      header: "Document",
+                      label: (row) => row.doc_number || "View document",
+                    }
+              }
             />
           )}
           <RegisterPagination

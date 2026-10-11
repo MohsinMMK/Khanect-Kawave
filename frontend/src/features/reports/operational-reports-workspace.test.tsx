@@ -327,9 +327,9 @@ describe("OperationalReportsWorkspace", () => {
     const renderCountBeforeEdit = salesRenders().length
 
     // Draft a location change without applying: render/export keep old scope.
-    await user.click(screen.getByRole("combobox", { name: "Stock location" }))
+    await user.click(screen.getByRole("combobox", { name: "Location" }))
     await user.click(
-      await screen.findByRole("option", { name: "MAIN · Current shop" })
+      await screen.findByRole("option", { name: "Current shop" })
     )
     // Old-scope rows stay on screen; the draft triggers no render request.
     expect(
@@ -589,6 +589,10 @@ describe("OperationalReportsWorkspace", () => {
     const user = userEvent.setup()
 
     expect(await screen.findByText("Report item · Each")).toBeInTheDocument()
+    expect(
+      screen.getByRole("columnheader", { name: "Document" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("cell", { name: "2" })).toBeInTheDocument()
     await user.click(screen.getByRole("combobox", { name: "Report" }))
     await user.click(
       await screen.findByRole("option", { name: "Stock age & expiry" })

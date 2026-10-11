@@ -48,9 +48,11 @@ export function RecordsTable<T extends { id: string }>({
   emptyAction,
   emptyKind,
   rowLink,
+  rowLinkColumn,
   rowActions,
   fixedLayout,
   density,
+  scrollHint,
 }: {
   rows: T[]
   columns: RecordsTableColumn<T>[]
@@ -60,10 +62,14 @@ export function RecordsTable<T extends { id: string }>({
   emptyAction?: ReactNode
   emptyKind?: "nothing-yet" | "no-results" | "read-only"
   rowLink?: (row: T) => RecordsTableRowLink
+  /** Header and link text for the row-link column (default "Open"). */
+  rowLinkColumn?: { header: string; label: (row: T) => string }
   rowActions?: (row: T) => ReactNode
   /** Fixed table layout with stable header widths across filtering. */
   fixedLayout?: boolean
   density?: "default" | "compact" | "compact-mobile"
+  /** Fade the clipped edge on phones when columns scroll sideways. */
+  scrollHint?: boolean
 }) {
   if (rows.length === 0)
     return (
@@ -82,12 +88,15 @@ export function RecordsTable<T extends { id: string }>({
   return (
     <Table
       density={density}
+      scrollHint={scrollHint}
       className={cn("min-w-full", fixedLayout && "md:table-fixed")}
     >
       {caption ? <caption className="sr-only">{caption}</caption> : null}
       <TableHeader>
         <TableRow>
-          {rowLink ? <TableHead>Open</TableHead> : null}
+          {rowLink ? (
+            <TableHead>{rowLinkColumn?.header ?? "Open"}</TableHead>
+          ) : null}
           {columns.map((column) => (
             <TableHead
               key={column.id}
@@ -113,9 +122,9 @@ export function RecordsTable<T extends { id: string }>({
                   <Link
                     to={link.to}
                     params={link.params}
-                    className="underline underline-offset-4"
+                    className="whitespace-nowrap underline underline-offset-4"
                   >
-                    Open
+                    {rowLinkColumn?.label(row) ?? "Open"}
                   </Link>
                 </TableCell>
               ) : null}

@@ -1525,7 +1525,9 @@ export type OperationalReportRow = {
   supplier_name?: string
   category_name?: string | null
   category_snapshot_source?: string
+  location_id?: string | null
   location_code?: string | null
+  location_name?: string | null
   quantity?: string
   base_unit_symbol?: string | null
   pack_version_id?: string | null
