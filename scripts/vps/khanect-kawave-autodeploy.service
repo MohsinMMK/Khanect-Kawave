@@ -12,6 +12,6 @@ UMask=0022
 Nice=10
 TimeoutStartSec=20min
 # SIGTERM runs the rollback path (restart plus up to 120 s of readiness);
-# give it room before SIGKILL. See systemd.kill(5) TimeoutStopSec.
+# give it room before SIGKILL. See TimeoutStopSec= in systemd.service(5).
 TimeoutStopSec=5min
 PrivateTmp=yes
