@@ -43,6 +43,8 @@ import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { deviceStatusLabel } from "@/lib/staff-labels"
 import type { InventoryTransfer } from "@/lib/types"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
+import { locationLabel } from "@/lib/location-label"
+import { Link } from "@tanstack/react-router"
 
 const TRANSFER_STATUS_LABELS: Record<string, string> = {
   draft: "Draft",
@@ -407,7 +409,7 @@ export function TransfersWorkspace() {
 
   const locationName = (id: string) => {
     const found = (locations.data ?? []).find((location) => location.id === id)
-    return found ? `${found.code} · ${found.name}` : "Unknown location"
+    return found ? locationLabel(found) : "Unknown location"
   }
   const itemName = (variantId: string) =>
     variants.data?.find((variant) => variant.id === variantId)?.name ??
@@ -415,6 +417,10 @@ export function TransfersWorkspace() {
   const selectable = (locations.data ?? []).filter(
     (location) => location.id !== "loc_transit"
   )
+  // A transfer needs two real locations; until then, point to Settings.
+  const needsSecondLocation =
+    locations.isSuccess &&
+    selectable.filter((location) => location.is_active).length < 2
   const transfer = detail.data
   const settled =
     transfer?.status === "received" ||
@@ -467,282 +473,304 @@ export function TransfersWorkspace() {
         </Alert>
       ) : null}
 
-      <RecordPanel
-        aria-label="New transfer"
-        render={<section />}
-        padding="default"
-        spacing="default"
-        className="@container grid"
-      >
-        <h2
-          id="transfer-draft-title"
-          className="font-heading text-lg font-semibold"
-        >
-          New transfer
-        </h2>
-        <StepFlow
-          pending={postingLocked}
-          steps={[
-            {
-              title: "From and to",
-              description: "Choose the two locations and an optional note.",
-              valid: routeValid,
-              hint: "Choose where the stock is moving from and to.",
-              inlineNavigation: true,
-            },
-            {
-              title: "Items",
-              description: "Enter the stock to move.",
-              valid: draftLinesValid,
-              hint: "Enter at least one item with a quantity.",
-              inlineNavigation: true,
-            },
-            {
-              title: "Review",
-              description: "Check the draft before creating it.",
-            },
-          ]}
-          finalAction={
-            <Button
-              type="button"
-              onClick={submitDraft}
-              disabled={
-                create.isPending || movement.isPending || movementUncertain
-              }
-            >
-              {create.isPending
-                ? "Creating"
-                : draftUncertain
-                  ? "Try again"
-                  : "Save draft"}
-            </Button>
-          }
-        >
-          <StepPanel step={0}>
-            <FieldGroup density="form" className="grid lg:grid-cols-3">
-              <Field>
-                <FieldLabel htmlFor="transfer-source">From</FieldLabel>
-                <AppSelect
-                  id="transfer-source"
-                  value={sourceId}
-                  onChange={(value) => {
-                    setSourceId(value)
-                    setDraftLines((current) =>
-                      current.map((line) => ({ ...line, device_id: "" }))
-                    )
-                  }}
-                  placeholder="From location"
-                  options={selectable.map((location) => ({
-                    value: location.id,
-                    label: `${location.code} · ${location.name}`,
-                  }))}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="transfer-dest">To</FieldLabel>
-                <AppSelect
-                  id="transfer-dest"
-                  value={destId}
-                  onChange={setDestId}
-                  placeholder="To location"
-                  options={selectable.map((location) => ({
-                    value: location.id,
-                    label: `${location.code} · ${location.name}`,
-                  }))}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="transfer-note">Note (optional)</FieldLabel>
-                <Input
-                  id="transfer-note"
-                  value={note}
-                  onChange={(event) => setNote(event.target.value)}
-                  maxLength={500}
-                />
-              </Field>
-            </FieldGroup>
-            <StepContinue />
-          </StepPanel>
-          <StepPanel step={1}>
-            {variants.isError || devices.isError ? (
-              <ErrorAlert
-                title="Transfer items unavailable"
-                error={variants.error ?? devices.error}
-                onRetry={() => {
-                  void variants.refetch()
-                  void devices.refetch()
-                }}
-              />
-            ) : null}
-            {draftLines.map((line, index) => (
-              <div
-                key={index}
-                className="grid min-w-0 items-end gap-4 @xl:grid-cols-2 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_auto]"
+      {needsSecondLocation ? (
+        <Empty kind="nothing-yet" className="min-h-48">
+          <EmptyHeader>
+            <EmptyTitle>Add a second location first</EmptyTitle>
+            <EmptyDescription>
+              Transfers move stock between two locations, and this shop has one.
+              Add another in{" "}
+              <Link
+                to="/settings"
+                search={{ section: "locations" }}
+                className="font-medium text-primary underline-offset-4 hover:underline focus-visible:underline"
               >
+                Settings › Locations
+              </Link>
+              .
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <RecordPanel
+          aria-label="New transfer"
+          render={<section />}
+          padding="default"
+          spacing="default"
+          className="@container grid"
+        >
+          <h2
+            id="transfer-draft-title"
+            className="font-heading text-lg font-semibold"
+          >
+            New transfer
+          </h2>
+          <StepFlow
+            pending={postingLocked}
+            steps={[
+              {
+                title: "From and to",
+                description: "Choose the two locations and an optional note.",
+                valid: routeValid,
+                hint: "Choose where the stock is moving from and to.",
+                inlineNavigation: true,
+              },
+              {
+                title: "Items",
+                description: "Enter the stock to move.",
+                valid: draftLinesValid,
+                hint: "Enter at least one item with a quantity.",
+                inlineNavigation: true,
+              },
+              {
+                title: "Review",
+                description: "Check the draft before creating it.",
+              },
+            ]}
+            finalAction={
+              <Button
+                type="button"
+                onClick={submitDraft}
+                disabled={
+                  create.isPending || movement.isPending || movementUncertain
+                }
+              >
+                {create.isPending
+                  ? "Creating"
+                  : draftUncertain
+                    ? "Try again"
+                    : "Save draft"}
+              </Button>
+            }
+          >
+            <StepPanel step={0}>
+              <FieldGroup density="form" className="grid lg:grid-cols-3">
                 <Field>
-                  <FieldLabel htmlFor={`transfer-variant-${index}`}>
-                    Item {index + 1}
-                  </FieldLabel>
+                  <FieldLabel htmlFor="transfer-source">From</FieldLabel>
                   <AppSelect
-                    id={`transfer-variant-${index}`}
-                    value={line.variant_id}
-                    placeholder={
-                      variants.isPending ? "Loading items…" : "Choose item"
-                    }
-                    disabled={variants.isPending || variants.isError}
-                    options={(variants.data ?? [])
-                      .filter((variant) => variant.is_active)
-                      .map((variant) => ({
-                        value: variant.id,
-                        label: `${variant.name} · ${variant.sku}`,
-                      }))}
-                    onChange={(value) =>
+                    id="transfer-source"
+                    value={sourceId}
+                    onChange={(value) => {
+                      setSourceId(value)
                       setDraftLines((current) =>
-                        current.map((row, rowIndex) =>
-                          rowIndex === index
-                            ? { ...row, variant_id: value, device_id: "" }
-                            : row
-                        )
+                        current.map((line) => ({ ...line, device_id: "" }))
                       )
-                    }
+                    }}
+                    placeholder="From location"
+                    options={selectable.map((location) => ({
+                      value: location.id,
+                      label: locationLabel(location),
+                    }))}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor={`transfer-device-${index}`}>
-                    Device {index + 1}
-                  </FieldLabel>
+                  <FieldLabel htmlFor="transfer-dest">To</FieldLabel>
                   <AppSelect
-                    id={`transfer-device-${index}`}
-                    value={line.device_id}
-                    placeholder="Select device"
-                    disabled={
-                      !sourceId ||
-                      !line.variant_id ||
-                      devices.isPending ||
-                      devices.isError ||
-                      variants.data?.find(
-                        (variant) => variant.id === line.variant_id
-                      )?.tracking_mode !== "serialized"
-                    }
-                    options={(devices.data ?? [])
-                      .filter(
-                        (device) =>
-                          device.variant_id === line.variant_id &&
-                          device.location_id === sourceId
-                      )
-                      .map((device) => ({
-                        value: device.id,
-                        label: `${device.identifiers.map((identifier) => identifier.value).join(" · ") || "No IMEI or serial number"} · ${deviceStatusLabel(device.status)}`,
-                      }))}
-                    onChange={(value) =>
-                      setDraftLines((current) =>
-                        current.map((row, rowIndex) =>
-                          rowIndex === index
-                            ? { ...row, device_id: value }
-                            : row
-                        )
-                      )
-                    }
+                    id="transfer-dest"
+                    value={destId}
+                    onChange={setDestId}
+                    placeholder="To location"
+                    options={selectable.map((location) => ({
+                      value: location.id,
+                      label: locationLabel(location),
+                    }))}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor={`transfer-quantity-${index}`}>
-                    Quantity {index + 1}
+                  <FieldLabel htmlFor="transfer-note">
+                    Note (optional)
                   </FieldLabel>
                   <Input
-                    id={`transfer-quantity-${index}`}
-                    aria-label={`Quantity row ${index + 1}`}
-                    placeholder="Quantity"
-                    inputMode="decimal"
-                    value={line.quantity}
-                    onChange={(event) =>
-                      setDraftLines((current) =>
-                        current.map((row, rowIndex) =>
-                          rowIndex === index
-                            ? { ...row, quantity: event.target.value }
-                            : row
-                        )
-                      )
-                    }
+                    id="transfer-note"
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
+                    maxLength={500}
                   />
                 </Field>
+              </FieldGroup>
+              <StepContinue />
+            </StepPanel>
+            <StepPanel step={1}>
+              {variants.isError || devices.isError ? (
+                <ErrorAlert
+                  title="Transfer items unavailable"
+                  error={variants.error ?? devices.error}
+                  onRetry={() => {
+                    void variants.refetch()
+                    void devices.refetch()
+                  }}
+                />
+              ) : null}
+              {draftLines.map((line, index) => (
+                <div
+                  key={index}
+                  className="grid min-w-0 items-end gap-4 @xl:grid-cols-2 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_auto]"
+                >
+                  <Field>
+                    <FieldLabel htmlFor={`transfer-variant-${index}`}>
+                      Item {index + 1}
+                    </FieldLabel>
+                    <AppSelect
+                      id={`transfer-variant-${index}`}
+                      value={line.variant_id}
+                      placeholder={
+                        variants.isPending ? "Loading items…" : "Choose item"
+                      }
+                      disabled={variants.isPending || variants.isError}
+                      options={(variants.data ?? [])
+                        .filter((variant) => variant.is_active)
+                        .map((variant) => ({
+                          value: variant.id,
+                          label: `${variant.name} · ${variant.sku}`,
+                        }))}
+                      onChange={(value) =>
+                        setDraftLines((current) =>
+                          current.map((row, rowIndex) =>
+                            rowIndex === index
+                              ? { ...row, variant_id: value, device_id: "" }
+                              : row
+                          )
+                        )
+                      }
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`transfer-device-${index}`}>
+                      Device {index + 1}
+                    </FieldLabel>
+                    <AppSelect
+                      id={`transfer-device-${index}`}
+                      value={line.device_id}
+                      placeholder="Select device"
+                      disabled={
+                        !sourceId ||
+                        !line.variant_id ||
+                        devices.isPending ||
+                        devices.isError ||
+                        variants.data?.find(
+                          (variant) => variant.id === line.variant_id
+                        )?.tracking_mode !== "serialized"
+                      }
+                      options={(devices.data ?? [])
+                        .filter(
+                          (device) =>
+                            device.variant_id === line.variant_id &&
+                            device.location_id === sourceId
+                        )
+                        .map((device) => ({
+                          value: device.id,
+                          label: `${device.identifiers.map((identifier) => identifier.value).join(" · ") || "No IMEI or serial number"} · ${deviceStatusLabel(device.status)}`,
+                        }))}
+                      onChange={(value) =>
+                        setDraftLines((current) =>
+                          current.map((row, rowIndex) =>
+                            rowIndex === index
+                              ? { ...row, device_id: value }
+                              : row
+                          )
+                        )
+                      }
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`transfer-quantity-${index}`}>
+                      Quantity {index + 1}
+                    </FieldLabel>
+                    <Input
+                      id={`transfer-quantity-${index}`}
+                      aria-label={`Quantity row ${index + 1}`}
+                      placeholder="Quantity"
+                      inputMode="decimal"
+                      value={line.quantity}
+                      onChange={(event) =>
+                        setDraftLines((current) =>
+                          current.map((row, rowIndex) =>
+                            rowIndex === index
+                              ? { ...row, quantity: event.target.value }
+                              : row
+                          )
+                        )
+                      }
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setDraftLines((current) =>
+                        current.filter((_, rowIndex) => rowIndex !== index)
+                      )
+                    }
+                    disabled={draftLines.length === 1}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() =>
-                    setDraftLines((current) =>
-                      current.filter((_, rowIndex) => rowIndex !== index)
-                    )
+                    setDraftLines((current) => [
+                      ...current,
+                      { variant_id: "", device_id: "", quantity: "" },
+                    ])
                   }
-                  disabled={draftLines.length === 1}
                 >
-                  Remove
+                  Add line
                 </Button>
+                <StepContinue>Continue to review</StepContinue>
               </div>
-            ))}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  setDraftLines((current) => [
-                    ...current,
-                    { variant_id: "", device_id: "", quantity: "" },
-                  ])
-                }
-              >
-                Add line
-              </Button>
-              <StepContinue>Continue to review</StepContinue>
-            </div>
-          </StepPanel>
-          <StepPanel step={2}>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-sm">
-              <dt className="text-muted-foreground">From</dt>
-              <dd>{sourceId ? locationName(sourceId) : "Not chosen"}</dd>
-              <dt className="text-muted-foreground">To</dt>
-              <dd>{destId ? locationName(destId) : "Not chosen"}</dd>
-              <dt className="text-muted-foreground">Note</dt>
-              <dd className="break-words">{note.trim() || "No note"}</dd>
-            </dl>
-            <ul className="divide-y border-y">
-              {draftLines
-                .filter(
-                  (line) =>
-                    line.variant_id.trim() !== "" ||
-                    line.device_id.trim() !== "" ||
-                    line.quantity.trim() !== ""
-                )
-                .map((line, index) => (
-                  <li key={index} className="py-3 text-sm">
-                    <div className="flex justify-between gap-3">
-                      <strong>
-                        {variants.data?.find(
-                          (item) => item.id === line.variant_id
-                        )?.name ?? "Unnamed item"}
-                      </strong>
-                      <span className="tabular-nums">
-                        {line.quantity.trim() || "—"}
-                      </span>
-                    </div>
-                    {line.device_id ? (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {devices.data
-                          ?.find((device) => device.id === line.device_id)
-                          ?.identifiers.map((identifier) => identifier.value)
-                          .join(" · ") ?? "Selected device"}
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
-            </ul>
-            <p className="text-sm text-muted-foreground">
-              Saving the draft moves no stock. You send it from the saved
-              transfer below.
-            </p>
-          </StepPanel>
-        </StepFlow>
-      </RecordPanel>
+            </StepPanel>
+            <StepPanel step={2}>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-sm">
+                <dt className="text-muted-foreground">From</dt>
+                <dd>{sourceId ? locationName(sourceId) : "Not chosen"}</dd>
+                <dt className="text-muted-foreground">To</dt>
+                <dd>{destId ? locationName(destId) : "Not chosen"}</dd>
+                <dt className="text-muted-foreground">Note</dt>
+                <dd className="break-words">{note.trim() || "No note"}</dd>
+              </dl>
+              <ul className="divide-y border-y">
+                {draftLines
+                  .filter(
+                    (line) =>
+                      line.variant_id.trim() !== "" ||
+                      line.device_id.trim() !== "" ||
+                      line.quantity.trim() !== ""
+                  )
+                  .map((line, index) => (
+                    <li key={index} className="py-3 text-sm">
+                      <div className="flex justify-between gap-3">
+                        <strong>
+                          {variants.data?.find(
+                            (item) => item.id === line.variant_id
+                          )?.name ?? "Unnamed item"}
+                        </strong>
+                        <span className="tabular-nums">
+                          {line.quantity.trim() || "—"}
+                        </span>
+                      </div>
+                      {line.device_id ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {devices.data
+                            ?.find((device) => device.id === line.device_id)
+                            ?.identifiers.map((identifier) => identifier.value)
+                            .join(" · ") ?? "Selected device"}
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
+              </ul>
+              <p className="text-sm text-muted-foreground">
+                Saving the draft moves no stock. You send it from the saved
+                transfer below.
+              </p>
+            </StepPanel>
+          </StepFlow>
+        </RecordPanel>
+      )}
 
       <QueryGate
         isPending={list.isPending}

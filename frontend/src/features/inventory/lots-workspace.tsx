@@ -33,6 +33,8 @@ import { ApiRequestError } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
 import type { Variant } from "@/lib/types"
+import { locationLabel } from "@/lib/location-label"
+import { displayQuantity } from "@/features/sales-documents/display-quantity"
 
 function requestErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiRequestError) return error.message
@@ -101,6 +103,12 @@ export function LotsWorkspace() {
     queryFn: fetchInventoryLocations,
     enabled: activeVariant !== null,
   })
+  // Balances without a location are summed across all locations.
+  const batchLocation = (locationId: string | null) => {
+    if (!locationId) return "All locations"
+    const found = locations.data?.find((location) => location.id === locationId)
+    return found ? locationLabel(found) : "Unknown location"
+  }
   const suppliers = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
@@ -206,7 +214,7 @@ export function LotsWorkspace() {
       ) : null}
 
       <form
-        className="flex min-w-0 flex-wrap items-end gap-3"
+        className="grid min-w-0 gap-3 sm:flex sm:flex-wrap sm:items-end"
         onSubmit={(event) => {
           event.preventDefault()
           setNotice(null)
@@ -410,7 +418,7 @@ export function LotsWorkspace() {
                   {
                     id: "qty",
                     header: "Quantity",
-                    cell: (row) => row.quantity,
+                    cell: (row) => displayQuantity(row.quantity),
                   },
                   {
                     id: "location",
@@ -418,11 +426,7 @@ export function LotsWorkspace() {
                     cell: (row) =>
                       row.location_id === "loc_transit"
                         ? "In transit"
-                        : (locations.data?.find(
-                            (location) => location.id === row.location_id
-                          )?.name ??
-                          row.location_id ??
-                          "All locations"),
+                        : batchLocation(row.location_id),
                   },
                   {
                     id: "sellable",
@@ -470,7 +474,7 @@ export function LotsWorkspace() {
                 .filter((location) => location.id !== "loc_transit")
                 .map((location) => ({
                   value: location.id,
-                  label: `${location.code} · ${location.name}`,
+                  label: locationLabel(location),
                 }))}
             />
           </Field>
@@ -585,7 +589,11 @@ export function LotsWorkspace() {
                   header: "Expiry",
                   cell: (row) => row.expiry_date ?? "—",
                 },
-                { id: "qty", header: "Quantity", cell: (row) => row.quantity },
+                {
+                  id: "qty",
+                  header: "Quantity",
+                  cell: (row) => displayQuantity(row.quantity),
+                },
                 { id: "status", header: "Status", cell: (row) => row.status },
               ]}
             />

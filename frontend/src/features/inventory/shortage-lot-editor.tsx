@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { fetchLotBalances } from "@/lib/api"
+import { displayQuantity } from "@/features/sales-documents/display-quantity"
 
 export type ShortageLotRow = {
   /** Identified lot id; empty string names legacy unattributed stock. */
@@ -19,10 +20,11 @@ function balanceLabel(row: {
   expiry_date: string | null
   quantity: string
 }): string {
-  if (row.lot_id === null) return `Batch not recorded · ${row.quantity}`
+  const quantity = displayQuantity(row.quantity)
+  if (row.lot_id === null) return `Batch not recorded · ${quantity}`
   const code = row.supplier_lot_code ?? "Batch without a number"
   const expiry = row.expiry_date ? ` · expires ${row.expiry_date}` : ""
-  return `${code}${expiry} · ${row.quantity}`
+  return `${code}${expiry} · ${quantity}`
 }
 
 /**

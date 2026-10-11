@@ -433,7 +433,7 @@ describe("lots workspace", () => {
       await screen.findByText("Batch settings saved.")
       await user.click(screen.getByRole("combobox", { name: "Location" }))
       await user.click(
-        await screen.findByRole("option", { name: "SHOP · Shop" })
+        await screen.findByRole("option", { name: "Shop" })
       )
       await user.click(screen.getByRole("combobox", { name: "Supplier" }))
       await user.click(await screen.findByRole("option", { name: "Supplier" }))

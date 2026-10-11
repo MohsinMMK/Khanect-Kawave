@@ -144,8 +144,8 @@ const VARIANTS = [
 ]
 
 const LOCATIONS = [
-  { id: "loc-main", code: "MAIN", name: "Current location" },
-  { id: "loc-branch", code: "DOHA-2", name: "Branch counter" },
+  { id: "loc-main", code: "MAIN", name: "Current location", is_active: true },
+  { id: "loc-branch", code: "DOHA-2", name: "Branch counter", is_active: true },
 ]
 
 describe("TransfersWorkspace", () => {
@@ -167,8 +167,18 @@ describe("TransfersWorkspace", () => {
         if (input.endsWith("/api/inventory/locations"))
           return json([
             ...LOCATIONS,
-            { id: "loc_transit", code: "TRANSIT-1", name: "In transit" },
-            { id: "user-transit", code: "TRANSIT", name: "User warehouse" },
+            {
+              id: "loc_transit",
+              code: "TRANSIT-1",
+              name: "In transit",
+              is_active: true,
+            },
+            {
+              id: "user-transit",
+              code: "TRANSIT",
+              name: "User warehouse",
+              is_active: true,
+            },
           ])
         return json([])
       })
@@ -179,7 +189,36 @@ describe("TransfersWorkspace", () => {
     expect(
       await screen.findByRole("option", { name: /User warehouse/ })
     ).toBeInTheDocument()
-    expect(screen.queryByRole("option", { name: /TRANSIT-1/ })).toBeNull()
+    expect(screen.queryByRole("option", { name: /In transit/ })).toBeNull()
+  })
+
+  it("points to Settings › Locations when the shop has one location", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/devices")) return json([])
+        if (input.endsWith("/api/inventory/locations"))
+          return json([
+            LOCATIONS[0],
+            {
+              id: "loc_transit",
+              code: "TRANSIT-1",
+              name: "In transit",
+              is_active: true,
+            },
+          ])
+        return json([])
+      })
+    )
+    renderWorkspace()
+    expect(
+      await screen.findByText("Add a second location first")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Settings › Locations" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("combobox", { name: /From/ })).toBeNull()
   })
 
   it("creates a draft then dispatches the full draft", async () => {
@@ -405,9 +444,13 @@ describe("TransfersWorkspace", () => {
       const user = userEvent.setup()
       const { router } = renderWorkspace()
       await user.click(await screen.findByRole("combobox", { name: "From" }))
-      await user.click(await screen.findByRole("option", { name: /MAIN/ }))
+      await user.click(
+        await screen.findByRole("option", { name: /Current location/ })
+      )
       await user.click(screen.getByRole("combobox", { name: "To" }))
-      await user.click(await screen.findByRole("option", { name: /DOHA-2/ }))
+      await user.click(
+        await screen.findByRole("option", { name: /Branch counter/ })
+      )
       await user.type(screen.getByLabelText("Note (optional)"), "restock")
       await user.click(screen.getByRole("button", { name: "Continue" }))
       await user.click(screen.getByRole("combobox", { name: "Item 1" }))
@@ -557,9 +600,13 @@ describe("TransfersWorkspace", () => {
     expect(await screen.findByText("New transfer")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull()
     await user.click(screen.getByRole("combobox", { name: "From" }))
-    await user.click(await screen.findByRole("option", { name: /MAIN/ }))
+    await user.click(
+      await screen.findByRole("option", { name: /Current location/ })
+    )
     await user.click(screen.getByRole("combobox", { name: "To" }))
-    await user.click(await screen.findByRole("option", { name: /DOHA-2/ }))
+    await user.click(
+      await screen.findByRole("option", { name: /Branch counter/ })
+    )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(await screen.findByRole("combobox", { name: "Item 1" }))
     await user.click(
