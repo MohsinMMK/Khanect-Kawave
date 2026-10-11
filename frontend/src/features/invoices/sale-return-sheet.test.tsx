@@ -1489,10 +1489,10 @@ describe("SaleReturnSheet", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(await screen.findByLabelText("Cash QAR"), "37.51")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(await screen.findByRole("button", { name: "Post return" }))
-    const retry = await screen.findByRole("button", { name: "Retry return" })
+    await user.click(await screen.findByRole("button", { name: "Save return" }))
+    const retry = await screen.findByRole("button", { name: "Try again" })
     expect(
-      screen.getByText(/We could not confirm this return/)
+      screen.getByText(/We couldn.t confirm this was saved/)
     ).toBeInTheDocument()
     // The retained command cannot be edited or abandoned.
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
