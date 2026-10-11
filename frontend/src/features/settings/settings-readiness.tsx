@@ -126,7 +126,7 @@ function ReadinessActionLink({
  * Required steps are the ones that can be done or not done; optional steps
  * and the owner's own check are listed too, so the count names them.
  */
-export function progressSummary(data: LocalReadiness): string {
+function progressSummary(data: LocalReadiness): string {
   const optional = Math.max(
     0,
     data.total_steps - data.required_steps - data.manual_review_steps
