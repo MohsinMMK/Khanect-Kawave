@@ -65,7 +65,7 @@ export function ForgotPasswordForm() {
       <Alert>
         <AlertTitle>Email recovery unavailable</AlertTitle>
         <AlertDescription>
-          Contact your shop admin for account access.
+          Contact the shop owner for account access.
         </AlertDescription>
       </Alert>
     )

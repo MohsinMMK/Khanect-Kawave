@@ -37,10 +37,11 @@ export function PartyProfileFields({
           ? "Company details (optional)"
           : entityType === "person"
             ? "Additional details (optional)"
-            : "Business identity (optional)"}
+            : "Other details (optional)"}
       </FieldLegend>
       <FieldDescription>
-        Current profile. Issued documents keep the details recorded at issue.
+        Details as they are now. Saved invoices and sent quotes keep the details
+        they had then.
       </FieldDescription>
       {partyProfileFields
         .filter(

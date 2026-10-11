@@ -419,7 +419,9 @@ export function UserActions({
       )
       void queryClient.invalidateQueries({ queryKey: keys.users })
       setConfirmStatusOpen(false)
-      toast.success(row.is_active ? "User disabled" : "User enabled")
+      toast.success(
+        row.is_active ? "Staff member disabled" : "Staff member enabled"
+      )
     } catch (error) {
       setStatusError(errorMessage(error))
     } finally {

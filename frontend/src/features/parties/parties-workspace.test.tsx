@@ -760,7 +760,7 @@ describe("saved commercial party profile", () => {
     expect(screen.getByText("Purchasing contact")).toBeInTheDocument()
     expect(
       screen.getByText(
-        "Current profile. Issued documents preserve their recorded details."
+        "Details as they are now. Saved invoices and sent quotes keep the details they had then."
       )
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Edit details" }))

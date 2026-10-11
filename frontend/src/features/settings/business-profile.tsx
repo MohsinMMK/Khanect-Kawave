@@ -53,7 +53,7 @@ function useRefreshSidebarName() {
       queryFn: readCurrentSession,
       staleTime: 0,
     })
-    if (!user) throw new Error("The signed-in session could not be read.")
+    if (!user) throw new Error("Please sign in again.")
     return user
   }, [router, workspaceClient])
 }
@@ -120,9 +120,9 @@ export function BusinessProfileSection({
   if (!canConfigure)
     return (
       <Alert>
-        <AlertTitle>Shop admin required</AlertTitle>
+        <AlertTitle>Owner access needed</AlertTitle>
         <AlertDescription>
-          Only an active shop admin can save the shop details.
+          Only an owner can save the shop details.
         </AlertDescription>
       </Alert>
     )
@@ -391,7 +391,7 @@ function ProfileSettingsCard({
       setDraft(pickCardFields(result.settings))
       setAmbiguous(null)
       setNotice(
-        "Shop details saved. Documents already issued keep their old details."
+        "Shop details saved. Invoices and quotes already saved or sent keep their old details."
       )
     } catch (failure) {
       setError(failure)
@@ -664,7 +664,7 @@ function SingleProfileForm({
       setNotice(
         result.settings.onboarding_completed_at && onboarding
           ? "Shop details saved and setup marked complete. Check your stock and accounting setup before you start selling."
-          : "Shop details saved. Documents already issued keep their old details."
+          : "Shop details saved. Invoices and quotes already saved or sent keep their old details."
       )
       client.setQueryData(
         businessQueryKey(["business", "configuration"]),

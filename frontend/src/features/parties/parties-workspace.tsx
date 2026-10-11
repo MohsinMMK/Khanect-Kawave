@@ -838,7 +838,8 @@ function PartyAccountPanel({
               )}
             </dl>
             <p className="mt-3 text-muted-foreground">
-              Current profile. Issued documents preserve their recorded details.
+              Details as they are now. Saved invoices and sent quotes keep the
+              details they had then.
             </p>
           </section>
         ) : null}
@@ -893,7 +894,7 @@ function PartyAccountPanel({
           </dl>
         ) : null}
         <div className="mt-3">
-          <CopyableId value={party.id} label="Customer or supplier ID" />
+          <CopyableId value={party.id} label="Support reference" />
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-6">

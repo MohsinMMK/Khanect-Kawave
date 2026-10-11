@@ -62,7 +62,7 @@ describe("managed business team", () => {
     vi.stubGlobal("fetch", fetch)
     setup(false)
     expect(
-      screen.getByText("Only a shop admin can view and manage this team.")
+      screen.getByText("Only an owner can view and manage this team.")
     ).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
@@ -381,7 +381,7 @@ describe("managed team command recovery", () => {
     const user = userEvent.setup()
     setup()
     const members = await screen.findByRole("list", {
-      name: "Business members",
+      name: "Team members",
     })
     expect(
       within(members).getByText("member@example.test").closest("bdi")
@@ -391,7 +391,7 @@ describe("managed team command recovery", () => {
       "auto"
     )
     const invitations = screen.getByRole("list", {
-      name: "Business invitations",
+      name: "Invitations",
     })
     expect(
       within(invitations).getByText(invitation.email).closest("bdi")
@@ -746,7 +746,7 @@ describe("managed team command recovery", () => {
               ? "Invite staff member"
               : kind === "leave"
                 ? "Leave shop"
-                : `${kind === "resend" ? "Resend" : "Revoke"} invitation to ${invitation.email}`,
+                : `${kind === "resend" ? "Resend" : "Cancel"} invitation to ${invitation.email}`,
         })
       )
       if (kind === "invite")

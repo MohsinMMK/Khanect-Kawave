@@ -202,7 +202,7 @@ export function DocumentSettingsSection({
       setDraft(documentSettingsDraft(result))
       setComparing(false)
       setNotice(
-        "Invoices & quotes settings saved. New invoices and quotes use them; documents already issued keep their old details."
+        "Invoices & quotes settings saved. New invoices and quotes use them; invoices and quotes already saved or sent keep their old details."
       )
       toast.success("Invoices & quotes settings saved")
     } catch (error) {
@@ -268,8 +268,9 @@ export function DocumentSettingsSection({
           className="mt-0.5 size-4 shrink-0"
           aria-hidden="true"
         />
-        Changes apply to invoices and quotes made from now on. Documents already
-        issued keep their payment details, footer, return policy and logo.
+        Changes apply to invoices and quotes made from now on. Ones already
+        saved or sent keep their payment details, footer, return policy and
+        logo.
       </p>
       {!canEdit ? (
         <SettingsPermissionNotice>
@@ -407,7 +408,7 @@ export function DocumentSettingsSection({
               {textField(
                 "payment_details_text",
                 "Payment details printed on invoices",
-                "Bank or payment details, one per line. Printed on each invoice and quote; old documents keep the text they were issued with."
+                "Bank or payment details, one per line. Printed on each invoice and quote; ones already saved or sent keep their original text."
               )}
             </FieldGroup>
           </DocumentGroup>
@@ -439,11 +440,11 @@ export function DocumentSettingsSection({
                     id="documents-receipt-flag-label"
                     htmlFor="documents-receipt_shows_reference_notes"
                   >
-                    Show customer order number and notes on simple receipts
+                    Show customer reference and notes on simple receipts
                   </FieldLabel>
                   <FieldDescription id="documents-receipt-flag-help">
-                    The Simple receipt then also prints the customer order
-                    number and notes. Detailed invoices always show them.
+                    The Simple receipt then also prints the customer reference
+                    and notes. Detailed invoices always show them.
                   </FieldDescription>
                 </FieldContent>
                 <Switch
@@ -693,7 +694,7 @@ function PrefixField({
         onChange={(event) => onChange(event.target.value.toUpperCase())}
       />
       <FieldDescription id={`${id}-example`}>
-        {kind === "invoice" ? "New invoices" : "New quotations"} look like{" "}
+        {kind === "invoice" ? "New invoices" : "New quotes"} look like{" "}
         <bdi className="font-medium text-foreground tabular-nums">
           {exampleDocumentNumber(kind, error ? "" : value)}
         </bdi>{" "}
@@ -820,7 +821,8 @@ function LogoPanel({
         <FieldLegend>Logo</FieldLegend>
         <FieldDescription>
           Appears on new invoices and quotes, their PDFs and the customer quote
-          page. Already-issued documents keep the logo they were issued with.
+          page. Invoices and quotes already saved or sent keep their original
+          logo.
         </FieldDescription>
         <div className="flex min-w-0 flex-col gap-4 @lg/settings:flex-row @lg/settings:items-start">
           <LogoPreview
@@ -914,7 +916,8 @@ function LogoPanel({
                         <AlertDialogDescription>
                           New invoices, quotes, their PDFs and the customer
                           quote page will show the shop name without a logo.
-                          Documents already issued keep their logo.
+                          Invoices and quotes already saved or sent keep their
+                          logo.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>

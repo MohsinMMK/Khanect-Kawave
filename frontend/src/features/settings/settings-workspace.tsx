@@ -639,9 +639,8 @@ export function SettingsWorkspace({
                     id="settings-team-lock-reason"
                     className="text-sm text-muted-foreground"
                   >
-                    Settings stays open while this Team change is pending or its
-                    outcome is unknown. Finish the change or retry the same
-                    change before closing Settings or switching sections.
+                    Finish this team change, or try it again, before you leave
+                    Settings.
                   </p>
                 ) : null}
                 {isDeviceSection ? (

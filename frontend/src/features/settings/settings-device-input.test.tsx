@@ -43,10 +43,10 @@ describe("DeviceInputSection", () => {
       suffix: "tab",
     })
 
-    const sample = screen.getByLabelText("Scanner verification sample")
+    const sample = screen.getByLabelText("Test scan")
     sample.focus()
     await user.tab()
-    expect(screen.getByRole("button", { name: "Verify scanner" })).toHaveFocus()
+    expect(screen.getByRole("button", { name: "Test scanner" })).toHaveFocus()
     await user.tab({ shift: true })
     expect(sample).toHaveFocus()
     expect(fetch).not.toHaveBeenCalled()
@@ -55,12 +55,12 @@ describe("DeviceInputSection", () => {
     await user.tab()
 
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Resolved uniquely: CASE-001 · Clear case"
+      "Found: Clear case · Item code CASE-001"
     )
     expect(sample).toHaveValue("")
     expect(sample).toHaveFocus()
     await user.tab()
-    expect(screen.getByRole("button", { name: "Verify scanner" })).toHaveFocus()
+    expect(screen.getByRole("button", { name: "Test scanner" })).toHaveFocus()
     await waitFor(() =>
       expect(fetch).toHaveBeenCalledWith(
         "/api/catalog/barcodes/001234",
@@ -77,11 +77,8 @@ describe("DeviceInputSection", () => {
     render(<DeviceInputSection />)
     const user = userEvent.setup()
 
-    await user.type(
-      screen.getByLabelText("Scanner verification sample"),
-      "missing"
-    )
-    await user.click(screen.getByRole("button", { name: "Verify scanner" }))
+    await user.type(screen.getByLabelText("Test scan"), "missing")
+    await user.click(screen.getByRole("button", { name: "Test scanner" }))
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Barcode not found"

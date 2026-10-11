@@ -229,7 +229,7 @@ describe("DocumentSettingsSection", () => {
     await user.click(screen.getByRole("button", { name: "Receipt" }))
     await user.click(
       screen.getByRole("switch", {
-        name: "Show customer order number and notes on simple receipts",
+        name: "Show customer reference and notes on simple receipts",
       })
     )
     expect(screen.getByText("3 unsaved changes.")).toBeInTheDocument()
@@ -399,7 +399,7 @@ describe("DocumentSettingsSection", () => {
     await user.click(screen.getByRole("button", { name: "Remove logo" }))
     const dialog = await screen.findByRole("alertdialog")
     expect(
-      within(dialog).getByText(/Documents already issued keep their logo/)
+      within(dialog).getByText(/already saved or sent keep their logo/)
     ).toBeInTheDocument()
     await user.click(within(dialog).getByRole("button", { name: "Keep logo" }))
     expect(calls).toHaveLength(0)

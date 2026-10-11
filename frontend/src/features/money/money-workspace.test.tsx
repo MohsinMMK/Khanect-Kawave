@@ -135,7 +135,7 @@ describe("MoneyWorkspace", () => {
       screen.getByRole("heading", { name: "Choose customer" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("heading", { name: "Deposit refund" })
+      screen.queryByRole("heading", { name: "Refund customer deposit" })
     ).not.toBeInTheDocument()
     expect(screen.queryAllByRole("tab")).toHaveLength(0)
 
@@ -369,19 +369,23 @@ describe("MoneyWorkspace", () => {
 
     renderMoney("cash-shift")
     expect(
-      await screen.findByRole("heading", { name: "Daily reconciliation" })
+      await screen.findByRole("heading", { name: "Daily cash check" })
     ).toBeInTheDocument()
     expect(
       screen.getByText("Should be in the till").parentElement
     ).toHaveTextContent("140.00")
-    expect(screen.getByText("Cash in").parentElement).toHaveTextContent("20.00")
-    expect(screen.getByText("Cash out").parentElement).toHaveTextContent("5.00")
-    expect(
-      screen.getByText("Cash in from sales and payments").parentElement
-    ).toHaveTextContent("50.00")
-    expect(
-      screen.getByText("Cash out for refunds and payments").parentElement
-    ).toHaveTextContent("25.00")
+    expect(screen.getByText("Cash put in").parentElement).toHaveTextContent(
+      "20.00"
+    )
+    expect(screen.getByText("Cash taken out").parentElement).toHaveTextContent(
+      "5.00"
+    )
+    expect(screen.getByText("Cash received").parentElement).toHaveTextContent(
+      "50.00"
+    )
+    expect(screen.getByText("Cash paid out").parentElement).toHaveTextContent(
+      "25.00"
+    )
     expect(screen.getAllByText("Pending")).toHaveLength(2)
     expect(
       screen.getByText("Waiting for the bank").parentElement

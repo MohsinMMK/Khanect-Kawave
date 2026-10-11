@@ -42,10 +42,10 @@ async function renderSystem(shop: ShopSettings) {
 describe("System information valuation", () => {
   it("shows the moving average method in plain words, not the stored status", async () => {
     await renderSystem(settings())
-    expect(screen.getByText("Moving average cost")).toBeInTheDocument()
+    expect(screen.getByText("Average cost")).toBeInTheDocument()
     expect(
       screen.getByText(
-        "Accessory stock is valued at the average cost of what is on hand in each location."
+        "Accessories are costed at the average price paid for the stock on hand at each location."
       )
     ).toBeInTheDocument()
     expect(screen.queryByText(/provisional/i)).not.toBeInTheDocument()
@@ -57,7 +57,7 @@ describe("System information valuation", () => {
     await renderSystem(settings({ accessory_cost_method: "latest_purchase" }))
     expect(screen.getByText("Latest purchase")).toBeInTheDocument()
     expect(
-      screen.getByText("Accessory cost method: Latest purchase.")
+      screen.getByText("Accessories are costed this way.")
     ).toBeInTheDocument()
   })
 })

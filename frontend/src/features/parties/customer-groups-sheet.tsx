@@ -204,8 +204,8 @@ export function CustomerGroupsSheet({
                 }))}
             />
             <FieldDescription>
-              When this group has no item price, Sell falls back to the default
-              group and then the base price.
+              Customer group price first, then default group price, then base
+              price.
             </FieldDescription>
           </Field>
           <Field>
@@ -220,10 +220,7 @@ export function CustomerGroupsSheet({
               autoComplete="off"
               aria-invalid={!termsValid}
             />
-            <FieldDescription>
-              0 means due immediately. This stores terms only; credit-limit
-              limits are not enforced yet.
-            </FieldDescription>
+            <FieldDescription>0 means due immediately.</FieldDescription>
           </Field>
           <Field>
             <FieldLabel htmlFor="customer-group-credit-limit">

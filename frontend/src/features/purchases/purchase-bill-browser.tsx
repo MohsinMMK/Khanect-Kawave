@@ -287,12 +287,8 @@ function BillReceipt({
                   variant="ghost"
                   size="icon"
                   ref={toggleButtonRef}
-                  aria-label={
-                    expanded ? "Show purchase list" : "Expand purchase reader"
-                  }
-                  title={
-                    expanded ? "Show purchase list" : "Expand purchase reader"
-                  }
+                  aria-label={expanded ? "Show purchase list" : "Show details"}
+                  title={expanded ? "Show purchase list" : "Show details"}
                   onClick={onToggleExpand}
                 >
                   <HugeiconsIcon
@@ -305,8 +301,8 @@ function BillReceipt({
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label="Close purchase reader"
-                  title="Close purchase reader"
+                  aria-label="Hide details"
+                  title="Hide details"
                   onClick={onClose}
                 >
                   <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
@@ -880,14 +876,10 @@ export function PurchaseBillBrowser({
             size="icon"
             ref={readerToggleButton}
             aria-label={
-              readerMode === "expanded"
-                ? "Show purchase list"
-                : "Expand purchase reader"
+              readerMode === "expanded" ? "Show purchase list" : "Show details"
             }
             title={
-              readerMode === "expanded"
-                ? "Show purchase list"
-                : "Expand purchase reader"
+              readerMode === "expanded" ? "Show purchase list" : "Show details"
             }
             onClick={toggleReaderMode}
           >
@@ -899,8 +891,8 @@ export function PurchaseBillBrowser({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Close purchase reader"
-            title="Close purchase reader"
+            aria-label="Hide details"
+            title="Hide details"
             onClick={closeReader}
           >
             <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
@@ -1214,9 +1206,9 @@ export function PurchaseBillBrowser({
                   }
                 />
               </div>
-              <div className="relative min-w-0" title="Qatar date">
+              <div className="relative min-w-0" title="Date (Qatar time)">
                 <label htmlFor="purchase-date-filter" className="sr-only">
-                  Qatar date
+                  Date (Qatar time)
                 </label>
                 <AppSelect
                   id="purchase-date-filter"
@@ -1233,7 +1225,7 @@ export function PurchaseBillBrowser({
                   placeholder="All dates"
                   options={[
                     { value: "all", label: "All dates" },
-                    { value: "today", label: "Today in Qatar" },
+                    { value: "today", label: "Today (Qatar time)" },
                     { value: "last-7", label: "Last 7 days" },
                     { value: "last-30", label: "Last 30 days" },
                   ]}

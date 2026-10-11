@@ -994,7 +994,7 @@ export function MoneyForm(props: MoneyFormProps) {
             />
             <p className="text-sm text-muted-foreground">
               {frozenReview
-                ? `The payment details are locked. If we couldn’t confirm it was saved, use ${submitLabel} to try the same payment again, even if the date or period has changed.`
+                ? `Details are locked. Press ${submitLabel} to retry the same payment.`
                 : "Saving makes this a final record. Check the details before you confirm."}
             </p>
           </StepPanel>

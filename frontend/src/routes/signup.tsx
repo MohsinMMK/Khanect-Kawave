@@ -10,7 +10,7 @@ function SignupPage() {
   return (
     <AuthLayout
       title="Create your account"
-      description="Verify your email to start a shop, or open the invitation link from your shop admin."
+      description="Verify your email to start a shop, or open the invitation link from the shop owner."
       navigation={
         <Button variant="ghost" render={<Link to="/login" />}>
           Sign in

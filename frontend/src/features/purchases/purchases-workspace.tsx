@@ -142,6 +142,7 @@ import type {
   DeviceIntake,
   IdentifierInput,
 } from "@/lib/types"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { PurchaseBillBrowser } from "./purchase-bill-browser"
 import { PurchaseWorkflowHeader } from "./purchase-workflow-header"
 import { buildPurchaseRequest } from "./purchase-request"
@@ -657,9 +658,7 @@ function PurchaseForm() {
     mutationFn: async (command: ReturnType<typeof buildPurchaseRequest>) => {
       const document = await postPurchase(command)
       if (!document?.id || !document.doc_number)
-        throw new Error(
-          "We couldn't confirm this was saved. Try again — it won't be saved twice."
-        )
+        throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
       return document
     },
     onError: (error) => {
@@ -970,7 +969,7 @@ function PurchaseForm() {
             },
             {
               title: "Payment",
-              description: "Record payment and any balance owed.",
+              description: "What you paid and what you still owe.",
               valid: postingLocked || Boolean(canPost),
               hint: "Match payment to the purchase total. Credit requires a supplier.",
             },
@@ -984,7 +983,7 @@ function PurchaseForm() {
             <section className="flex flex-col gap-5">
               <header className="flex flex-col gap-1">
                 <h3 className="font-heading text-base font-semibold">
-                  Purchase source
+                  Who you bought from
                 </h3>
                 <p className="text-sm text-muted-foreground">
                   A direct purchase records stock already in hand. To order
@@ -1019,7 +1018,7 @@ function PurchaseForm() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel id="po-source-label">Source</FieldLabel>
+                  <FieldLabel id="po-source-label">Bought from</FieldLabel>
                   <ToggleGroup
                     variant="outline"
                     aria-labelledby="po-source-label"
@@ -1767,9 +1766,7 @@ function PurchaseReturnForm({
     ) => {
       const document = await postPurchaseReturn(command)
       if (!document?.id || !document.doc_number)
-        throw new Error(
-          "We couldn't confirm this was saved. Try again — it won't be saved twice."
-        )
+        throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
       return document
     },
     onError: (error) => {
@@ -2067,7 +2064,7 @@ function PurchaseReturnForm({
                         <ItemContent className="min-w-0">
                           <ItemTitle variant="multiline">{name}</ItemTitle>
                           {sku ? (
-                            <ItemDescription>SKU {sku}</ItemDescription>
+                            <ItemDescription>Item code {sku}</ItemDescription>
                           ) : null}
                           <ItemDescription>
                             Remaining {line.remaining}
@@ -2172,7 +2169,7 @@ function PurchaseReturnForm({
                             </FieldLabel>
                             <ItemTitle variant="multiline">{name}</ItemTitle>
                             {sku ? (
-                              <ItemDescription>SKU {sku}</ItemDescription>
+                              <ItemDescription>Item code {sku}</ItemDescription>
                             ) : null}
                             {ident ? (
                               <ItemDescription

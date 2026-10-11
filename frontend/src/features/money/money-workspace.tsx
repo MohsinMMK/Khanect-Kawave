@@ -717,9 +717,9 @@ export function MoneyWorkspace({
     if (selectedAction.tab === "receipt") {
       return {
         ...hosted,
-        title: "Customer payment",
+        title: "Take customer payment",
         historicalOperation: "customer_receipt" as const,
-        description: "Money received for unpaid invoices. Not a sale.",
+        description: "Take payment for a customer's unpaid invoices.",
         partyMode: "customer" as const,
         allowAllocations: true,
         allocateKind: "receivable" as const,
@@ -732,9 +732,9 @@ export function MoneyWorkspace({
       if (selectedAction.id === "customer-deposit") {
         return {
           ...hosted,
-          title: "Customer deposit",
+          title: "Take customer deposit",
           historicalOperation: "customer_deposit" as const,
-          description: "Money taken before a sale. Not income yet.",
+          description: "Record money received before a sale.",
           partyMode: "customer" as const,
           allowAllocations: true,
           allocateKind: "receivable" as const,
@@ -745,11 +745,11 @@ export function MoneyWorkspace({
       }
       return {
         ...hosted,
-        title: "Deposit refund",
-        description: "Refund a deposit that has not been used.",
+        title: "Refund customer deposit",
+        description: "Return an unused customer deposit.",
         partyMode: "customer" as const,
         allowAllocations: false,
-        submitLabel: "Refund deposit",
+        submitLabel: "Save deposit refund",
         onSubmit: (payload: MoneyFormPayload) =>
           businessAction(() => postDepositRefund(payload)),
       }
@@ -772,9 +772,9 @@ export function MoneyWorkspace({
       if (selectedAction.id === "supplier-advance") {
         return {
           ...hosted,
-          title: "Supplier advance",
+          title: "Send supplier advance",
           historicalOperation: "supplier_advance" as const,
-          description: "Money paid before their purchase. Used later.",
+          description: "Record money paid before a purchase.",
           partyMode: "supplier" as const,
           allowAllocations: true,
           allocateKind: "payable" as const,
@@ -785,11 +785,11 @@ export function MoneyWorkspace({
       }
       return {
         ...hosted,
-        title: "Advance refund",
-        description: "Refund an advance that has not been used.",
+        title: "Receive supplier advance refund",
+        description: "Record an unused advance returned by a supplier.",
         partyMode: "supplier" as const,
         allowAllocations: false,
-        submitLabel: "Refund advance",
+        submitLabel: "Save advance refund",
         onSubmit: (payload: MoneyFormPayload) =>
           businessAction(() => postAdvanceRefund(payload)),
       }
@@ -960,7 +960,7 @@ export function MoneyWorkspace({
                   type="button"
                   variant="outline"
                   size="icon"
-                  aria-label="Back to money actions"
+                  aria-label="Back to Cash & payments"
                   className="size-12 shrink-0 [&_svg]:size-6"
                   disabled={workspaceBusy || confirmingClose}
                   onClick={requestFullPageLeave}
@@ -1018,9 +1018,9 @@ export function MoneyWorkspace({
                 {selectedAction.tab === "receipt" ? (
                   <MoneyForm
                     initialPartyId={initialPartyId}
-                    title="Customer payment"
+                    title="Take customer payment"
                     historicalOperation="customer_receipt"
-                    description="Money received for unpaid invoices. Not a sale."
+                    description="Take payment for a customer's unpaid invoices."
                     partyMode="customer"
                     allowAllocations
                     allocateKind="receivable"
@@ -1036,9 +1036,9 @@ export function MoneyWorkspace({
                   selectedAction.id === "customer-deposit" ? (
                     <MoneyForm
                       initialPartyId={initialPartyId}
-                      title="Customer deposit"
+                      title="Take customer deposit"
                       historicalOperation="customer_deposit"
-                      description="Money taken before a sale. Not income yet."
+                      description="Record money received before a sale."
                       partyMode="customer"
                       allowAllocations
                       allocateKind="receivable"
@@ -1052,11 +1052,11 @@ export function MoneyWorkspace({
                   ) : (
                     <MoneyForm
                       initialPartyId={initialPartyId}
-                      title="Deposit refund"
-                      description="Refund a deposit that has not been used."
+                      title="Refund customer deposit"
+                      description="Return an unused customer deposit."
                       partyMode="customer"
                       allowAllocations={false}
-                      submitLabel="Refund deposit"
+                      submitLabel="Save deposit refund"
                       onSubmit={(payload) =>
                         businessAction(() => postDepositRefund(payload))
                       }
@@ -1086,9 +1086,9 @@ export function MoneyWorkspace({
                   selectedAction.id === "supplier-advance" ? (
                     <MoneyForm
                       initialPartyId={initialPartyId}
-                      title="Supplier advance"
+                      title="Send supplier advance"
                       historicalOperation="supplier_advance"
-                      description="Money paid before their purchase. Used later."
+                      description="Record money paid before a purchase."
                       partyMode="supplier"
                       allowAllocations
                       allocateKind="payable"
@@ -1102,11 +1102,11 @@ export function MoneyWorkspace({
                   ) : (
                     <MoneyForm
                       initialPartyId={initialPartyId}
-                      title="Advance refund"
-                      description="Refund an advance that has not been used."
+                      title="Receive supplier advance refund"
+                      description="Record an unused advance returned by a supplier."
                       partyMode="supplier"
                       allowAllocations={false}
-                      submitLabel="Refund advance"
+                      submitLabel="Save advance refund"
                       onSubmit={(payload) =>
                         businessAction(() => postAdvanceRefund(payload))
                       }
@@ -1129,9 +1129,9 @@ export function MoneyWorkspace({
                             <AlertTitle>Till is open</AlertTitle>
                             <AlertDescription>
                               Till open since{" "}
-                              {formatQatar(sharedOpenSession.opened_at)}{" "}
-                              (Qatar). Your cash sales go to this till. The
-                              owner or an accountant closes it.
+                              {formatQatar(sharedOpenSession.opened_at)} (Qatar
+                              time). Your cash sales go to this till. The owner
+                              or an accountant closes it.
                             </AlertDescription>
                             <Button
                               type="button"
@@ -1217,7 +1217,7 @@ export function MoneyWorkspace({
                           className="text-sm text-muted-foreground"
                         >
                           {lifecycleLocked
-                            ? "This action stays on the till you chose. Trying again sends the same amount and period."
+                            ? "This action stays on the till you chose."
                             : sessions.isFetching
                               ? "Loading open tills. Your chosen till is kept; wait before the next cash action."
                               : !sessions.isSuccess
@@ -1329,7 +1329,7 @@ export function MoneyWorkspace({
                                 id="daily-reconciliation-heading"
                                 className="font-heading font-semibold"
                               >
-                                Daily reconciliation
+                                Daily cash check
                               </h3>
                               <p className="text-sm text-muted-foreground">
                                 Closing the till does not close the accounting
@@ -1343,19 +1343,19 @@ export function MoneyWorkspace({
                                   reconciliation.data.opening_cash,
                                 ],
                                 [
-                                  "Cash in",
+                                  "Cash put in",
                                   reconciliation.data.cash_movements_in,
                                 ],
                                 [
-                                  "Cash out",
+                                  "Cash taken out",
                                   reconciliation.data.cash_movements_out,
                                 ],
                                 [
-                                  "Cash in from sales and payments",
+                                  "Cash received",
                                   reconciliation.data.cash_settlements_in,
                                 ],
                                 [
-                                  "Cash out for refunds and payments",
+                                  "Cash paid out",
                                   reconciliation.data.cash_settlements_out,
                                 ],
                                 [

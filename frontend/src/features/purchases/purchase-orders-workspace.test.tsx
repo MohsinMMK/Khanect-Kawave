@@ -296,7 +296,7 @@ async function reviewReceipt(user: ReturnType<typeof userEvent.setup>) {
     await screen.findByRole("option", { name: "September 2026 2026-09-01" })
   )
   await user.click(
-    screen.getByRole("button", { name: "Put full receipt on account" })
+    screen.getByRole("button", { name: "Owe the supplier the full amount" })
   )
   await user.click(screen.getByRole("button", { name: "Continue" }))
 }
@@ -773,7 +773,7 @@ describe("PurchaseOrdersWorkspace", () => {
     await user.click(screen.getAllByRole("button", { name: "Configure" })[0])
     await user.clear(screen.getByLabelText("Reorder point"))
     await user.type(screen.getByLabelText("Reorder point"), "5")
-    await user.click(screen.getByRole("button", { name: "Save policy" }))
+    await user.click(screen.getByRole("button", { name: "Save rule" }))
     expect(
       requests.some(
         (request) =>
@@ -1147,7 +1147,7 @@ describe("PurchaseOrdersWorkspace", () => {
         await screen.findByRole("option", { name: "September 2026 2026-09-01" })
       )
       await user.click(
-        screen.getByRole("button", { name: "Put full receipt on account" })
+        screen.getByRole("button", { name: "Owe the supplier the full amount" })
       )
       await user.click(screen.getByRole("button", { name: "Continue" }))
       await user.click(screen.getByRole("button", { name: "Save receipt" }))

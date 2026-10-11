@@ -23,12 +23,12 @@ function accessoryValuation(settings: ShopSettings): {
 } {
   if (settings.accessory_cost_method === "moving_average")
     return {
-      label: "Moving average cost",
+      label: "Average cost",
       description:
-        "Accessory stock is valued at the average cost of what is on hand in each location.",
+        "Accessories are costed at the average price paid for the stock on hand at each location.",
     }
   const method = formatStatusLabel(settings.accessory_cost_method)
-  return { label: method, description: `Accessory cost method: ${method}.` }
+  return { label: method, description: "Accessories are costed this way." }
 }
 
 export function SystemSection({ settings }: { settings: ShopSettings }) {
@@ -71,11 +71,11 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
             </summary>
             <p dir="ltr" className="mt-2 max-w-prose text-muted-foreground">
               {settings.compliance_certified
-                ? "The service marks this configuration as compliance certified."
-                : "This status is informational and is not a compliance certification."}{" "}
+                ? "This tax setup is marked as certified."
+                : "This only shows your tax setting. It is not a tax certificate."}{" "}
               {settings.not_legal_guidance
-                ? "It is not legal guidance."
-                : "Confirm legal requirements independently."}
+                ? "It is not legal advice."
+                : "Check the tax rules with your adviser."}
             </p>
           </details>
         </section>

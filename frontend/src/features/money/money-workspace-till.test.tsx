@@ -294,7 +294,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     }
     expect(screen.getByRole("button", { name: /^Back$/ })).toBeDisabled()
     expect(
-      screen.getByRole("button", { name: "Back to money actions" })
+      screen.getByRole("button", { name: "Back to Cash & payments" })
     ).toBeDisabled()
     expect(
       screen.getByRole("heading", { name: "Close and print" })
@@ -500,7 +500,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     ledger.failReconciliation = false
     await user.click(within(failure).getByRole("button", { name: "Try again" }))
     expect(
-      await screen.findByRole("heading", { name: "Daily reconciliation" })
+      await screen.findByRole("heading", { name: "Daily cash check" })
     ).toBeVisible()
     expect(reconciliationReads(ledger)).toEqual([
       "/api/cash-sessions/till-a/reconciliation",
@@ -565,7 +565,9 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     )
     expect(screen.getByRole("button", { name: "Print" })).toBeVisible()
     expect(
-      screen.getByRole("button", { name: /^Back to Cash & payments$/ })
+      screen
+        .getAllByRole("button", { name: /^Back to Cash & payments$/ })
+        .at(-1)!
     ).toBeVisible()
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
   })
@@ -580,8 +582,9 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     ledger.sessions = [closedTill(tillA)]
     await act(async () => ledger.gates[0].resolve(json(closedTill(tillA))))
     expect(await screen.findByText("Till closed")).toBeVisible()
+    // The page header's back button shares this name; use the header one.
     await user.click(
-      screen.getByRole("button", { name: "Back to money actions" })
+      screen.getAllByRole("button", { name: "Back to Cash & payments" })[0]!
     )
     await user.click(screen.getByRole("button", { name: /^Till/ }))
     expect(
@@ -597,7 +600,9 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     await act(async () => ledger.gates[1].resolve(json(tillB)))
     expect(await screen.findByText("Till opened")).toBeVisible()
     await user.click(
-      screen.getByRole("button", { name: /^Back to Cash & payments$/ })
+      screen
+        .getAllByRole("button", { name: /^Back to Cash & payments$/ })
+        .at(-1)!
     )
     await user.click(screen.getByRole("button", { name: /^Till/ }))
     await waitFor(() =>
@@ -660,7 +665,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
       if (task === "cash-shift") {
         expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
         await user.click(
-          screen.getByRole("button", { name: "Back to money actions" })
+          screen.getByRole("button", { name: "Back to Cash & payments" })
         )
         await user.click(
           within(
@@ -805,7 +810,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
       } else {
         await user.keyboard("{Escape}")
         fireEvent.click(
-          screen.getByRole("button", { name: "Back to money actions" })
+          screen.getByRole("button", { name: "Back to Cash & payments" })
         )
       }
       expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
@@ -1033,7 +1038,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
       screen.getByRole("heading", { name: "Close and print" })
     ).toBeVisible()
     expect(
-      screen.getByRole("button", { name: "Back to money actions" })
+      screen.getByRole("button", { name: "Back to Cash & payments" })
     ).toBeDisabled()
     ledger.sessions = []
     await refreshTills(queryClient)
@@ -1048,7 +1053,9 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     await act(async () => ledger.gates[0].resolve(json(tillB)))
     expect(await screen.findByText("Till opened")).toBeVisible()
     await user.click(
-      screen.getByRole("button", { name: /^Back to Cash & payments$/ })
+      screen
+        .getAllByRole("button", { name: /^Back to Cash & payments$/ })
+        .at(-1)!
     )
     expect(await screen.findByRole("button", { name: /^Till/ })).toBeVisible()
     expect(screen.queryByText("Till opened")).not.toBeInTheDocument()
@@ -1060,7 +1067,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     renderMoney("cash-shift")
     expect(await screen.findByLabelText("Starting cash")).toHaveValue("0.00")
     await user.click(
-      screen.getByRole("button", { name: "Back to money actions" })
+      screen.getByRole("button", { name: "Back to Cash & payments" })
     )
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: /^Till/ })).toBeVisible()
@@ -1069,7 +1076,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
       target: { value: "15.00" },
     })
     await user.click(
-      screen.getByRole("button", { name: "Back to money actions" })
+      screen.getByRole("button", { name: "Back to Cash & payments" })
     )
     const openingDialog = await screen.findByRole("alertdialog", {
       name: "Discard unsaved changes?",
@@ -1080,7 +1087,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(screen.getByLabelText("Starting cash")).toHaveValue("15.00")
     await user.click(
-      screen.getByRole("button", { name: "Back to money actions" })
+      screen.getByRole("button", { name: "Back to Cash & payments" })
     )
     await user.click(
       within(
@@ -1108,7 +1115,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(screen.getByLabelText("Counted cash")).toHaveValue("12.30")
     expect(screen.getByRole("heading", { name: "Count cash" })).toBeVisible()
     await user.click(
-      screen.getByRole("button", { name: "Back to money actions" })
+      screen.getByRole("button", { name: "Back to Cash & payments" })
     )
     const dialog = await screen.findByRole("alertdialog", {
       name: "Discard unsaved changes?",
@@ -1119,7 +1126,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(screen.getByLabelText("Counted cash")).toHaveValue("12.30")
     await user.click(
-      screen.getByRole("button", { name: "Back to money actions" })
+      screen.getByRole("button", { name: "Back to Cash & payments" })
     )
     await user.click(
       within(
@@ -1162,7 +1169,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expectTillFrozen("cash-shift")
     expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
     fireEvent.click(
-      screen.getByRole("button", { name: "Back to money actions" })
+      screen.getByRole("button", { name: "Back to Cash & payments" })
     )
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(
@@ -1179,7 +1186,9 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
       screen.queryByRole("button", { name: "New sale" })
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: /^Back to Cash & payments$/ })
+      screen
+        .getAllByRole("button", { name: /^Back to Cash & payments$/ })
+        .at(-1)!
     ).toBeVisible()
   })
 
@@ -1352,7 +1361,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     const user = userEvent.setup()
     renderMoney("cash-shift")
     expect(
-      await screen.findByRole("heading", { name: "Daily reconciliation" })
+      await screen.findByRole("heading", { name: "Daily cash check" })
     ).toBeVisible()
     expect(screen.getByText("Cash in or out")).toBeVisible()
     expect(screen.getByText("Shop-wide card totals")).toBeVisible()

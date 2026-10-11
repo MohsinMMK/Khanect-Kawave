@@ -59,7 +59,7 @@ export function SignupForm() {
         <Alert>
           <AlertTitle>Open your invitation email</AlertTitle>
           <AlertDescription>
-            Use the link from your shop admin. Your invitation sets the shop and
+            Use the link from the shop owner. Your invitation sets the shop and
             access; existing accounts confirm their password.
           </AlertDescription>
         </Alert>

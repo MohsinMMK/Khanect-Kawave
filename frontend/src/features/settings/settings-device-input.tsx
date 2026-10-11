@@ -49,7 +49,7 @@ export function DeviceInputSection() {
     setError(null)
     try {
       const variant = await fetchVariantByBarcode(barcode)
-      setResult(`Resolved uniquely: ${variant.sku} · ${variant.name}`)
+      setResult(`Found: ${variant.name} · Item code ${variant.sku}`)
       setSample("")
     } catch {
       setError(
@@ -112,7 +112,7 @@ export function DeviceInputSection() {
 
         <Field data-invalid={Boolean(error)}>
           <FieldLabel htmlFor="scanner-calibration-sample">
-            Scanner verification sample
+            Test scan
           </FieldLabel>
           <Input
             id="scanner-calibration-sample"
@@ -137,8 +137,8 @@ export function DeviceInputSection() {
             }}
           />
           <FieldDescription>
-            Scan a barcode you know is saved. A match shows the scanner and the
-            product lookup work; it does not prove the printer prints clearly.
+            Scan a barcode you know is saved. If the item is found, the scanner
+            works. It doesn't check how clearly labels print.
           </FieldDescription>
         </Field>
 
@@ -148,7 +148,7 @@ export function DeviceInputSection() {
             onClick={() => void verifySample()}
             disabled={isChecking}
           >
-            {isChecking ? "Checking barcode" : "Verify scanner"}
+            {isChecking ? "Checking barcode" : "Test scanner"}
           </Button>
           {result ? (
             <p className="text-sm text-primary" role="status">
@@ -165,21 +165,21 @@ export function DeviceInputSection() {
 
       <ol className="flex list-decimal flex-col gap-2 ps-5 text-sm text-muted-foreground">
         <li>
-          Select exact loaded label template in Catalog, print one test label at
-          100% browser scale.
+          In Catalog, choose the label size loaded in your printer and print one
+          test label at 100% size.
         </li>
         <li>
-          Measure printed width and height with a ruler. Adjust printer driver
-          media/scale, not app dimensions.
+          Measure the printed label with a ruler. If the size is wrong, change
+          the paper size or scale in your printer settings.
         </li>
         <li>
-          Scan the test label here and check that it finds exactly one product
-          code and item. Test again after each printer or scanner change.
+          Scan the test label here and check that it finds the right item. Test
+          again after you change the printer or scanner.
         </li>
       </ol>
       <p className="text-xs text-muted-foreground">
-        Browser cannot detect printer, scanner, media, or scan quality.
-        Unsupported hardware remains usable through normal keyboard entry.
+        The app can't see your printer or scanner. If a scanner doesn't work,
+        you can still type the code.
       </p>
     </section>
   )

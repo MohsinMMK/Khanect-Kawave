@@ -1056,7 +1056,7 @@ function ReorderPlanning({
           spacing="default"
         >
           <div>
-            <h3 className="font-semibold">Reorder policy</h3>
+            <h3 className="font-semibold">Reorder rule</h3>
             <p className="text-sm text-muted-foreground">
               Limits are counted in units and can have up to four decimals. A
               plan uses a pack only when its exact size is known.
@@ -1065,7 +1065,7 @@ function ReorderPlanning({
           {savePolicy.error || removePolicy.error ? (
             <ErrorAlert
               error={savePolicy.error ?? removePolicy.error}
-              title="Could not save reorder policy"
+              title="Could not save reorder rule"
               recovery="Review the threshold and active supplier, then try again."
             />
           ) : null}
@@ -1145,7 +1145,7 @@ function ReorderPlanning({
                 onClick={() => removePolicy.mutate(variantId)}
                 disabled={removePolicy.isPending}
               >
-                Remove policy
+                Remove rule
               </Button>
             ) : null}
             <Button type="button" variant="outline" onClick={resetForm}>
@@ -1156,7 +1156,7 @@ function ReorderPlanning({
               onClick={() => savePolicy.mutate()}
               disabled={!formValid || savePolicy.isPending}
             >
-              Save policy
+              Save rule
             </Button>
           </div>
         </RecordPanel>
@@ -1172,7 +1172,7 @@ function ReorderPlanning({
         {suggestions.length === 0 ? (
           <Empty kind="nothing-yet" className="min-h-64">
             <EmptyHeader>
-              <EmptyTitle>No reorder policies configured</EmptyTitle>
+              <EmptyTitle>No reorder rules yet</EmptyTitle>
               <EmptyDescription>
                 Set up an accessory to see when it needs reordering.
               </EmptyDescription>
@@ -1186,8 +1186,8 @@ function ReorderPlanning({
                   ...item,
                   id: item.variant_id,
                 }))}
-                caption="Configured reorder policies"
-                emptyTitle="No reorder policies configured"
+                caption="Reorder rules"
+                emptyTitle="No reorder rules yet"
                 emptyDescription="Set up an accessory to see when it needs reordering."
                 columns={[
                   {
@@ -1511,7 +1511,7 @@ function OrderDetail({
               onClick={onCancel}
               disabled={pending}
             >
-              Cancel order
+              {order.status === "draft" ? "Discard draft" : "Cancel order"}
             </Button>
           ) : null}
         </div>
@@ -2124,8 +2124,8 @@ function ReceiptFlow({
           />
           <div className="flex flex-wrap items-center justify-between gap-3 border-y py-3">
             <p className="text-sm">
-              Settlement total <MoneyText value={settlementTotal ?? "0.00"} />{" "}
-              of <MoneyText value={receiptTotal} />
+              Paid or owed <MoneyText value={settlementTotal ?? "0.00"} /> of{" "}
+              <MoneyText value={receiptTotal} />
             </p>
             <Button
               type="button"
@@ -2134,7 +2134,7 @@ function ReceiptFlow({
                 setSettlement({ ...EMPTY_SETTLEMENT, on_account: receiptTotal })
               }
             >
-              Put full receipt on account
+              Owe the supplier the full amount
             </Button>
           </div>
         </div>

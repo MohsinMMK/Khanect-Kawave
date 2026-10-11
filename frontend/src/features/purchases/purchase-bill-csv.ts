@@ -1,12 +1,19 @@
 import { sumMoney } from "@/lib/money"
+import { staffLabel } from "@/lib/staff-labels"
 import type { DocumentListRow, Party } from "@/lib/types"
 
 function partyName(document: DocumentListRow, parties: Party[]) {
   if (document.party_name) return document.party_name
   return document.party_id
     ? (parties.find((party) => party.id === document.party_id)?.display_name ??
-        "Party unavailable")
-    : "No party"
+        "Name unavailable")
+    : "No supplier"
+}
+
+/** Plain purchase type ("Return to supplier"), never the raw type code. */
+function purchaseTypeLabel(docType: string) {
+  const label = staffLabel(docType)
+  return label === docType ? "Purchase" : label
 }
 
 function historicalIdentifiers(document: DocumentListRow) {
@@ -44,13 +51,13 @@ export function buildPurchaseBillsCsv(
   formatDate: (value: string | null) => string
 ) {
   const header = [
-    "Bill number",
-    "Purchase type",
-    "Party",
-    "Posted (Qatar)",
+    "Purchase number",
+    "Type",
+    "Supplier or seller",
+    "Date (Qatar time)",
     "Items",
-    "Net total",
-    "Historical identifiers",
+    "Total",
+    "IMEI or serial numbers",
   ].map((value) => csvCell(value))
   const rows = documents.map((document) => {
     const itemCount =
@@ -67,7 +74,7 @@ export function buildPurchaseBillsCsv(
         : "0.00")
     return [
       csvCell(document.doc_number),
-      csvCell(document.doc_type),
+      csvCell(purchaseTypeLabel(document.doc_type)),
       csvCell(partyName(document, parties)),
       csvCell(formatDate(document.posted_at)),
       csvCell(String(itemCount)),

@@ -160,7 +160,7 @@ describe("cashier cash attribution to the shop till", () => {
       const user = userEvent.setup()
       expect(
         await screen.findByText(
-          `Till open since ${formatQatar(ownerTill.opened_at)} (Qatar). Your cash sales go to this till. The owner or an accountant closes it.`
+          `Till open since ${formatQatar(ownerTill.opened_at)} (Qatar time). Your cash sales go to this till. The owner or an accountant closes it.`
         )
       ).toBeVisible()
       expect(
@@ -169,7 +169,7 @@ describe("cashier cash attribution to the shop till", () => {
       expect(screen.queryByLabelText("Starting cash")).not.toBeInTheDocument()
       expect(screen.queryByLabelText("Counted cash")).not.toBeInTheDocument()
       expect(screen.queryByLabelText("Which till")).not.toBeInTheDocument()
-      expect(screen.queryByText("Daily reconciliation")).not.toBeInTheDocument()
+      expect(screen.queryByText("Daily cash check")).not.toBeInTheDocument()
       expect(reads.some((path) => path.endsWith("/reconciliation"))).toBe(false)
       await user.click(screen.getByRole("button", { name: "New sale" }))
       expect(openSale).toHaveBeenCalledOnce()

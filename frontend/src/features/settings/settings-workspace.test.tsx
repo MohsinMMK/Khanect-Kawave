@@ -538,7 +538,7 @@ describe("SettingsWorkspace", () => {
     })
     const user = userEvent.setup()
     renderSettings()
-    await screen.findByText("Shop admin required")
+    await screen.findByText("Owner access needed")
     await user.click(screen.getByRole("button", { name: "Team" }))
     await screen.findByText("No staff were returned.")
     expect(
@@ -1619,9 +1619,7 @@ describe("Settings managed Team task ownership", () => {
       "aria-describedby",
       "settings-team-lock-reason"
     )
-    const reason = screen.getByText(
-      /Settings stays open while this Team change/
-    )
+    const reason = screen.getByText(/Finish this team change, or try it again/)
     expect(reason).toBeVisible()
     expect(reason.closest('[aria-live="polite"]')).not.toBeNull()
     await user.click(titleClose)
@@ -1906,7 +1904,7 @@ describe("Settings managed Team task ownership", () => {
         )
       ).toBeVisible()
       expect(
-        screen.queryByText(/Settings stays open while this Team change/)
+        screen.queryByText(/Finish this team change, or try it again/)
       ).not.toBeInTheDocument()
       expect(
         within(screen.getByRole("dialog", { name: "Settings" })).getByRole(
@@ -1977,7 +1975,7 @@ describe("Settings managed Team task ownership", () => {
         )
       ).toBeVisible()
       expect(
-        screen.queryByText(/Settings stays open while this Team change/)
+        screen.queryByText(/Finish this team change, or try it again/)
       ).not.toBeInTheDocument()
       expect(
         within(screen.getByRole("dialog", { name: "Settings" })).getByRole(
@@ -2198,7 +2196,7 @@ describe("Settings managed Team task ownership", () => {
         )
       ).toBeVisible()
       expect(
-        screen.queryByText(/Settings stays open while this Team change/)
+        screen.queryByText(/Finish this team change, or try it again/)
       ).not.toBeInTheDocument()
       expect(
         within(screen.getByRole("dialog", { name: "Settings" })).getByRole(
@@ -2307,7 +2305,7 @@ describe("Settings Team same-business authority retirement", () => {
       await screen.findByRole("heading", { name: "Appearance" })
     ).toBeVisible()
     expect(
-      screen.queryByText("Only a shop admin can view and manage this team.")
+      screen.queryByText("Only an owner can view and manage this team.")
     ).not.toBeInTheDocument()
     expect(activeClient).not.toBe(clientA)
     expect(clientA.getQueryCache().getAll()).toHaveLength(0)

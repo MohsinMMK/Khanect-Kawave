@@ -762,9 +762,7 @@ describe("PurchasesWorkspace", () => {
     await user.click(
       await screen.findByRole("tab", { name: "IMEI / serial numbers" })
     )
-    await user.click(
-      screen.getByRole("button", { name: "Expand purchase reader" })
-    )
+    await user.click(screen.getByRole("button", { name: "Show details" }))
     expect(
       screen.queryByRole("region", { name: "purchases bill list" })
     ).not.toBeInTheDocument()
@@ -779,9 +777,7 @@ describe("PurchasesWorkspace", () => {
     expect(
       screen.getByRole("tab", { name: "IMEI / serial numbers" })
     ).toHaveAttribute("aria-selected", "true")
-    await user.click(
-      screen.getByRole("button", { name: "Close purchase reader" })
-    )
+    await user.click(screen.getByRole("button", { name: "Hide details" }))
     expect(
       screen.queryByRole("region", { name: "Purchase PO-1" })
     ).not.toBeInTheDocument()
@@ -2741,9 +2737,7 @@ describe("PurchasesWorkspace", () => {
           screen.getByRole("region", { name: "Purchase PO-H-A" })
         ).toBeInTheDocument()
       })
-      await user.click(
-        screen.getByRole("button", { name: "Expand purchase reader" })
-      )
+      await user.click(screen.getByRole("button", { name: "Show details" }))
       await waitFor(() => {
         expect(
           screen.queryByRole("button", { name: "View PO-H-B" })
@@ -2767,7 +2761,7 @@ describe("PurchasesWorkspace", () => {
         screen.getByRole("button", { name: "Show purchase list" })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("button", { name: "Close purchase reader" })
+        screen.getByRole("button", { name: "Hide details" })
       ).toBeInTheDocument()
       await user.click(
         screen.getByRole("button", { name: "Show purchase list" })
@@ -2788,7 +2782,7 @@ describe("PurchasesWorkspace", () => {
       ).toBeInTheDocument()
       await waitFor(() => {
         expect(
-          screen.getByRole("button", { name: "Expand purchase reader" })
+          screen.getByRole("button", { name: "Show details" })
         ).toHaveFocus()
       })
       await user.click(screen.getByRole("button", { name: "Load more" }))
@@ -2807,9 +2801,7 @@ describe("PurchasesWorkspace", () => {
           screen.getByRole("region", { name: "Purchase unavailable" })
         ).toBeInTheDocument()
       })
-      await user.click(
-        screen.getByRole("button", { name: "Close purchase reader" })
-      )
+      await user.click(screen.getByRole("button", { name: "Hide details" }))
       await waitFor(() => {
         expect(
           screen.getByRole("button", { name: "View PO-H-C" })

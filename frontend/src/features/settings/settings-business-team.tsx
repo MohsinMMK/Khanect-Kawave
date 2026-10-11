@@ -58,12 +58,23 @@ type Selection =
   | { kind: "revoke"; invitation: BusinessInvitation }
 const roles: BusinessRole[] = ["admin", "accountant", "cashier"]
 const roleLabels: Record<BusinessRole, string> = {
-  admin: "Admin",
+  admin: "Owner",
   accountant: "Accountant",
   cashier: "Cashier",
 }
 
 export type TeamTaskState = Readonly<{ dirty: boolean; locked: boolean }>
+const memberStatusLabels: Record<string, string> = {
+  active: "Active",
+  suspended: "Suspended",
+  revoked: "Access removed",
+}
+const invitationStatusLabels: Record<string, string> = {
+  pending: "Waiting to accept",
+  accepted: "Accepted",
+  revoked: "Cancelled",
+  expired: "Expired",
+}
 const idleTask: TeamTaskState = { dirty: false, locked: false }
 
 export function TeamDiscardDialog({
@@ -304,7 +315,7 @@ export function BusinessTeamSection({
       />
       {!canManage ? (
         <SettingsPermissionNotice>
-          Only a shop admin can view and manage this team.
+          Only an owner can view and manage this team.
         </SettingsPermissionNotice>
       ) : (
         <>
@@ -359,7 +370,7 @@ export function BusinessTeamSection({
             {team.data ? (
               <>
                 <RecordPanel>
-                  <ul className="divide-y" aria-label="Business members">
+                  <ul className="divide-y" aria-label="Team members">
                     {team.data.members.length === 0 ? (
                       <li className="p-4 text-sm text-muted-foreground">
                         No staff were returned.
@@ -378,7 +389,8 @@ export function BusinessTeamSection({
                               <bdi dir="ltr">{member.email}</bdi>
                             </p>
                             <p>
-                              {roleLabels[member.role]} · {member.status}
+                              {roleLabels[member.role]} ·{" "}
+                              {memberStatusLabels[member.status] ?? "Unknown"}
                             </p>
                           </div>
                           <div className="flex flex-wrap gap-2">
@@ -421,7 +433,7 @@ export function BusinessTeamSection({
                 </RecordPanel>
                 <h3 className="font-medium">Invitations</h3>
                 <RecordPanel>
-                  <ul className="divide-y" aria-label="Business invitations">
+                  <ul className="divide-y" aria-label="Invitations">
                     {team.data.invitations.length === 0 ? (
                       <li className="p-4 text-sm text-muted-foreground">
                         No invitations yet. Invite a staff member to give them
@@ -439,7 +451,8 @@ export function BusinessTeamSection({
                             </p>
                             <p>
                               {roleLabels[invitation.role]} ·{" "}
-                              {invitation.status}
+                              {invitationStatusLabels[invitation.status] ??
+                                "Unknown"}
                             </p>
                             <p className="text-muted-foreground">
                               Expires {formatQatar(invitation.expires_at)}
@@ -465,7 +478,7 @@ export function BusinessTeamSection({
                                 variant="outline"
                                 size="sm"
                                 disabled={Boolean(selection)}
-                                aria-label={`Revoke invitation to ${invitation.email}`}
+                                aria-label={`Cancel invitation to ${invitation.email}`}
                                 onClick={(event) =>
                                   openReview(
                                     { kind: "revoke", invitation },
@@ -473,7 +486,7 @@ export function BusinessTeamSection({
                                   )
                                 }
                               >
-                                Revoke
+                                Cancel invitation
                               </Button>
                             </div>
                           ) : null}
@@ -639,7 +652,7 @@ function TeamChangeForm({
         ? `Change access for ${selection.member.email}`
         : selection.kind === "leave"
           ? "Leave shop"
-          : `${selection.kind === "resend" ? "Resend" : "Revoke"} invitation to ${selection.invitation.email}`
+          : `${selection.kind === "resend" ? "Resend" : "Cancel"} invitation to ${selection.invitation.email}`
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!isCurrent() || lock.current || reviewLock.current) return
@@ -753,7 +766,7 @@ function TeamChangeForm({
           </>
         ) : selection.kind === "resend" || selection.kind === "revoke" ? (
           <>
-            {selection.kind === "resend" ? "Resend" : "Revoke"} invitation to{" "}
+            {selection.kind === "resend" ? "Resend" : "Cancel"} invitation to{" "}
             <bdi dir="ltr">{selection.invitation.email}</bdi>
           </>
         ) : (
@@ -767,7 +780,7 @@ function TeamChangeForm({
             : "Resending invalidates the previous link. The recipient must accept the new invitation before joining."
           : selection.kind === "revoke"
             ? "The invitation link will stop working."
-            : "Changing a role or access logs that person out. The shop must keep at least one active admin."}
+            : "Changing a role or access logs that person out. The shop must keep at least one active owner."}
       </p>
       <FieldGroup density="form-compact">
         {selection.kind === "invite" ? (
@@ -811,7 +824,7 @@ function TeamChangeForm({
               ))}
             </NativeSelect>
             <FieldDescription>
-              Admins have equal rights and can manage shop settings and team
+              Owners have equal rights and can manage shop settings and team
               access.
             </FieldDescription>
           </Field>
@@ -839,7 +852,9 @@ function TeamChangeForm({
               <NativeSelectOption value="suspended">
                 Suspended
               </NativeSelectOption>
-              <NativeSelectOption value="revoked">Revoked</NativeSelectOption>
+              <NativeSelectOption value="revoked">
+                Access removed
+              </NativeSelectOption>
             </NativeSelect>
           </Field>
         ) : null}

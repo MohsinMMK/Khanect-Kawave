@@ -140,7 +140,7 @@ describe("saved business configuration", () => {
     const fetch = vi.fn()
     vi.stubGlobal("fetch", fetch)
     setup(false, false)
-    expect(await screen.findByText("Shop admin required")).toBeInTheDocument()
+    expect(await screen.findByText("Owner access needed")).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
   it("saves exact versioned fields with optional email and a server completion marker", async () => {
@@ -265,7 +265,9 @@ describe("saved business configuration", () => {
     })
     expect(screen.getByLabelText("Shop name")).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Try again" }))
-    await screen.findByText(/Shop details saved. Documents already issued/)
+    await screen.findByText(
+      /Shop details saved. Invoices and quotes already saved or sent/
+    )
     expect(bodies[1]).toBe(bodies[0])
     expect(sessionReads()).toBe(0)
   })
@@ -310,7 +312,9 @@ describe("settings business profile cards", () => {
     await user.clear(name)
     await user.type(name, "New business name")
     await user.click(screen.getByRole("button", { name: "Save shop name" }))
-    await screen.findByText(/Shop details saved. Documents already issued/)
+    await screen.findByText(
+      /Shop details saved. Invoices and quotes already saved or sent/
+    )
     await waitFor(() => expect(sessionReads()).toBe(1))
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).toMatchObject({
@@ -436,7 +440,9 @@ describe("settings business profile cards", () => {
     })
     expect(retry).toBeEnabled()
     await user.click(retry)
-    await screen.findByText(/Shop details saved. Documents already issued/)
+    await screen.findByText(
+      /Shop details saved. Invoices and quotes already saved or sent/
+    )
     expect(bodies).toHaveLength(3)
     expect(bodies[2]).toBe(bodies[0])
     await waitFor(() => expect(sessionReads()).toBe(1))

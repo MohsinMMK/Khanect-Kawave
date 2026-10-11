@@ -106,7 +106,7 @@ export function LocationsSection({
       <SectionHeader
         id="locations-heading"
         title="Locations"
-        description="Manage the locations used for stock and transfers."
+        description="The places where you keep stock."
         action={
           canManage ? (
             <Button type="button" onClick={() => setCreateOpen(true)}>
@@ -119,8 +119,8 @@ export function LocationsSection({
       <Alert>
         <AlertTitle>Stock by location</AlertTitle>
         <AlertDescription>
-          Use active locations for transfers. In-transit stock is tracked
-          separately until it is received or returned.
+          Move stock between active locations. Stock on the way is counted
+          separately until it arrives or is sent back.
         </AlertDescription>
       </Alert>
       {!canManage ? (
@@ -146,9 +146,9 @@ export function LocationsSection({
         <RecordPanel>
           <RecordsTable
             rows={locations.data ?? []}
-            caption="Inventory locations"
+            caption="Stock locations"
             emptyTitle="No locations available"
-            emptyDescription="Retry before recording inventory context."
+            emptyDescription="Try again before you move or count stock."
             columns={[
               {
                 id: "name",
@@ -244,7 +244,7 @@ export function LocationsSection({
         }
         description={
           stage === "success"
-            ? "The saved location list has been refreshed."
+            ? "The location list is up to date."
             : `Step ${stage === "edit" ? 1 : 2} of 2`
         }
         dirty={stage !== "success" && (name !== "" || code !== "")}
@@ -343,7 +343,7 @@ export function LocationsSection({
                 onChange={(event) => setCode(event.target.value.toUpperCase())}
               />
               <FieldDescription>
-                A stable 2–24 character operational code, such as DOHA-2.
+                A short code of 2–24 characters, such as DOHA-2.
               </FieldDescription>
               <FieldError>{codeError(code)}</FieldError>
             </Field>
