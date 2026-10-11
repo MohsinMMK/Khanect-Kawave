@@ -128,7 +128,7 @@ export function CustomerGroupsSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="Customer groups"
-      description="Assign one selling-price group and default customer payment term to each customer group."
+      description="Choose a price list and default payment terms for each customer group."
       dirty={dirty}
       pending={save.isPending}
       footer={
@@ -146,7 +146,7 @@ export function CustomerGroupsSheet({
         <ErrorAlert
           error={loadError}
           title="Customer groups unavailable"
-          recovery="Retry to manage group settings."
+          recovery="Try again to manage group settings."
           onRetry={() =>
             void Promise.all([groups.refetch(), priceGroups.refetch()])
           }
@@ -222,7 +222,7 @@ export function CustomerGroupsSheet({
             />
             <FieldDescription>
               0 means due immediately. This stores terms only; credit-limit
-              enforcement remains disabled until its policy is defined.
+              limits are not enforced yet.
             </FieldDescription>
           </Field>
           <Field>

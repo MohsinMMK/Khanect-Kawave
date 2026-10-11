@@ -120,15 +120,15 @@ function OrderPreview({
             key: "confirmed",
             label: "Order confirmed",
             at: order.confirmed_at,
-            description: "Intent recorded; stock has not moved.",
+            description: "Order saved. Stock has not changed.",
           },
         ]
       : []),
     ...order.receipts.map((receipt) => ({
       key: receipt.id,
-      label: `Purchase ${receipt.document_number} posted`,
+      label: `Purchase ${receipt.document_number} saved`,
       at: receipt.posted_at,
-      description: "Stock and supplier accounting posted.",
+      description: "Stock and supplier balance updated.",
       documentId: receipt.document_id,
     })),
     ...(order.cancelled_at
@@ -219,7 +219,7 @@ function OrderPreview({
                 params={{ documentId: event.documentId }}
                 className="mt-1 inline-block text-xs font-medium text-primary underline underline-offset-4"
               >
-                View posted purchase
+                View purchase
               </Link>
             ) : null}
           </li>
@@ -416,7 +416,7 @@ export function PurchaseOrderBrowser({
             <EmptyDescription>
               {hasFilters
                 ? "Try another search or status."
-                : "Create a draft to plan a supplier order."}
+                : "Create a draft to plan an order from a supplier."}
             </EmptyDescription>
           </EmptyHeader>
           {hasFilters && (

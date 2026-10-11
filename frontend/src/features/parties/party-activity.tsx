@@ -38,7 +38,7 @@ export function PartyActivity({
 
   return (
     <section
-      aria-label="Party transaction history"
+      aria-label="Transaction history"
       className="flex min-w-0 flex-col gap-3"
     >
       <div>
@@ -51,7 +51,7 @@ export function PartyActivity({
         error={activity.error}
         onRetry={() => void activity.refetch()}
         isRetrying={activity.isFetching}
-        recovery="Transaction history could not be loaded. Retry to see linked documents."
+        recovery="Transaction history could not be loaded. Try again to see linked documents."
       >
         {activity.data?.rows.length ? (
           <RecordPanel render={<ul />} divided>
@@ -70,7 +70,7 @@ export function PartyActivity({
                       {staffLabel(document.doc_type)} ·{" "}
                       {formatPostedOn(document.posted_at)}
                       {document.status === "reversed" || document.reversed
-                        ? " · Reversed"
+                        ? " · Cancelled"
                         : ""}
                     </span>
                   </span>
@@ -94,7 +94,7 @@ export function PartyActivity({
             <EmptyHeader>
               <EmptyDescription>
                 {offset === 0
-                  ? "No posted transactions yet."
+                  ? "No transactions yet."
                   : "No older transactions on this page."}
               </EmptyDescription>
             </EmptyHeader>

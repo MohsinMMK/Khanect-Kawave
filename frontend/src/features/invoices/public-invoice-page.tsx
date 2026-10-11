@@ -110,12 +110,12 @@ function PaymentStatusLine({ invoice }: { invoice: PublicInvoice }) {
   let sentence: ReactNode
   switch (invoice.payment_state) {
     case "paid":
-      sentence = <>Nothing is outstanding{asOf ? ` as of ${asOf}` : ""}.</>
+      sentence = <>Nothing is still owed{asOf ? ` as of ${asOf}` : ""}.</>
       break
     case "overdue":
       sentence = (
         <>
-          {outstanding} outstanding{asOf ? ` as of ${asOf}` : ""}.
+          {outstanding} still owed{asOf ? ` as of ${asOf}` : ""}.
           {due ? ` It was due on ${due}.` : ""}
         </>
       )
@@ -124,7 +124,7 @@ function PaymentStatusLine({ invoice }: { invoice: PublicInvoice }) {
     case "partially_paid":
       sentence = (
         <>
-          {outstanding} outstanding{asOf ? ` as of ${asOf}` : ""}.
+          {outstanding} still owed{asOf ? ` as of ${asOf}` : ""}.
           {due ? ` Due ${due}.` : " No due date recorded."}
         </>
       )

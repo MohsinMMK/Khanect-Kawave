@@ -53,7 +53,7 @@ const stages: {
   statuses: SalesWorkStatus[]
 }[] = [
   { value: "draft", label: "Draft", statuses: ["draft"] },
-  { value: "issued", label: "Issued", statuses: ["issued"] },
+  { value: "issued", label: "Sent", statuses: ["issued"] },
   {
     value: "accepted",
     label: "Accepted",
@@ -78,16 +78,16 @@ const stageOptions: { value: StageFilter; label: string }[] = [
 
 const typeOptions: { value: SalesWorkKind | "all"; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "held_cart", label: "Earlier held sales" },
-  { value: "quotation", label: "Quotations" },
+  { value: "held_cart", label: "Held sales" },
+  { value: "quotation", label: "Quotes" },
   { value: "sales_order", label: "Sales orders" },
 ]
 
 function kindLabel(kind: SalesWorkKind): string {
   return kind === "held_cart"
-    ? "Earlier held sale"
+    ? "Held sale"
     : kind === "quotation"
-      ? "Quotation"
+      ? "Quote"
       : "Sales order"
 }
 
@@ -121,7 +121,7 @@ function PlanningEmpty({
         <EmptyDescription>
           {hasItems
             ? "Try another number, customer, type, or stage. New held sales live in Sell › Held."
-            : "Quotations and sales orders you save appear here. Start one with New quote; nothing is reserved or posted until you invoice. Earlier held sales remain here. New held sales live in Sell › Held."}
+            : "Quotes and sales orders you save appear here. Start one with New quote; nothing is reserved or recorded until you invoice. Held sales from before stay here. New held sales live in Sell › Held."}
         </EmptyDescription>
       </EmptyHeader>
       {hasItems ? (
@@ -316,7 +316,7 @@ export function QuotesBrowser({
       </div>
       {kindFilter === "held_cart" ? (
         <p className="text-sm text-muted-foreground" role="status">
-          Earlier held sales are kept here. New held sales live in Sell › Held.
+          Older held sales are kept here. New held sales live in Sell › Held.
         </p>
       ) : null}
       <QueryGate isPending={pending} error={error} onRetry={onRetry}>

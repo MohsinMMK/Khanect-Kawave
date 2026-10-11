@@ -232,9 +232,7 @@ describe("CatalogWorkspace", () => {
     expect(screen.queryByText(/A model needs at least one/)).toBeNull()
 
     await user.click(help)
-    expect(
-      await screen.findByText(/Add at least one sellable option/)
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/Add at least one item/)).toBeInTheDocument()
   })
 
   it("filters products and variants by the selected brand", async () => {
@@ -272,7 +270,7 @@ describe("CatalogWorkspace", () => {
     expect(
       screen.queryByRole("heading", { name: /^Brand needed \(\d+\)$/ })
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("tab", { name: "Variants" }))
+    await user.click(screen.getByRole("tab", { name: "Items" }))
     expect(screen.getAllByText("IP15-128-BLK").length).toBeGreaterThan(0)
     expect(screen.queryByText("CASE-CLEAR")).not.toBeInTheDocument()
   })
@@ -373,7 +371,7 @@ describe("CatalogWorkspace", () => {
       screen.getByRole("button", { name: "Edit iPhone 15 product" })
     )
     expect(actions).toContainElement(
-      screen.getByRole("button", { name: "Add variant to iPhone 15" })
+      screen.getByRole("button", { name: "Add item to iPhone 15" })
     )
     await user.click(
       screen.getByRole("button", { name: "Actions for iPhone 15 product" })
@@ -384,10 +382,10 @@ describe("CatalogWorkspace", () => {
     ).toBeInTheDocument()
     await user.keyboard("{Escape}")
     await user.click(
-      screen.getByRole("button", { name: "Actions for IP15-128-BLK variant" })
+      screen.getByRole("button", { name: "Actions for IP15-128-BLK item" })
     )
     expect(
-      await screen.findByRole("menuitem", { name: "Archive variant" })
+      await screen.findByRole("menuitem", { name: "Archive item" })
     ).toBeInTheDocument()
   })
 
@@ -400,22 +398,20 @@ describe("CatalogWorkspace", () => {
         name: "View details for iPhone 15 128 GB Black",
       })
     )
-    await user.click(
-      screen.getByRole("button", { name: "Edit variant details" })
-    )
+    await user.click(screen.getByRole("button", { name: "Edit item details" }))
     expect(
-      await screen.findByRole("dialog", { name: "Edit variant" })
+      await screen.findByRole("dialog", { name: "Edit item" })
     ).toBeInTheDocument()
     expect(
       document.querySelector('[data-variant="catalog-profile"]')
     ).toHaveAttribute("data-nested-dialog-open")
-    expect(screen.getByRole("textbox", { name: "SKU" })).toHaveValue(
+    expect(screen.getByRole("textbox", { name: "Product code" })).toHaveValue(
       "IP15-128-BLK"
     )
     await user.click(screen.getByRole("button", { name: "Back to profile" }))
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: "Edit variant" })
+        screen.queryByRole("dialog", { name: "Edit item" })
       ).not.toBeInTheDocument()
     )
     expect(screen.getByRole("dialog", { name: "Apple" })).toHaveTextContent(
@@ -434,17 +430,19 @@ describe("CatalogWorkspace", () => {
       })
     )
     expect(
-      screen.queryByRole("button", { name: "Edit variant" })
+      screen.queryByRole("button", { name: "Edit item" })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Edit product information" })
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Profile actions" }))
     expect(
-      await screen.findByRole("menuitem", { name: "Copy SKU" })
+      await screen.findByRole("menuitem", { name: "Copy product code" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("menuitem", { name: "Edit variant & identifiers" })
+      screen.queryByRole("menuitem", {
+        name: "Edit item & IMEI or serial rule",
+      })
     ).not.toBeInTheDocument()
   })
 
@@ -482,7 +480,7 @@ describe("CatalogWorkspace", () => {
     )
     expect(screen.queryByText("IP15-128-BLK")).not.toBeInTheDocument()
     await user.type(
-      screen.getByPlaceholderText("Search catalog or SKU"),
+      screen.getByPlaceholderText("Search catalog or product code"),
       "Apple"
     )
     expect(await screen.findByText("IP15-128-BLK")).toBeInTheDocument()
@@ -500,7 +498,9 @@ describe("CatalogWorkspace", () => {
       await screen.findByRole("menuitem", { name: "Expand all products" })
     )
     expect(screen.getByText("IP15-128-BLK")).toBeInTheDocument()
-    await user.clear(screen.getByPlaceholderText("Search catalog or SKU"))
+    await user.clear(
+      screen.getByPlaceholderText("Search catalog or product code")
+    )
     expect(screen.queryByText("IP15-128-BLK")).not.toBeInTheDocument()
   })
 
@@ -551,7 +551,7 @@ describe("CatalogWorkspace", () => {
       screen.queryByRole("menuitem", { name: "Edit product & information" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("menuitem", { name: "Manage variant pricing" })
+      screen.queryByRole("menuitem", { name: "Manage item pricing" })
     ).not.toBeInTheDocument()
   })
 
@@ -568,7 +568,7 @@ describe("CatalogWorkspace", () => {
       await screen.findByRole("menuitem", { name: "Print product labels" })
     )
     await screen.findByRole("dialog", { name: "Product label preview" })
-    await user.click(screen.getByRole("combobox", { name: "Variant" }))
+    await user.click(screen.getByRole("combobox", { name: "Item" }))
     expect(
       await screen.findByRole("option", { name: /IP15-128-BLK/ })
     ).toBeInTheDocument()
@@ -642,7 +642,7 @@ describe("CatalogWorkspace", () => {
     ).toBeInTheDocument()
     expect(await screen.findByText("IP15-128-BLK")).toBeInTheDocument()
     expect(screen.getByText("Color: Midnight")).toBeInTheDocument()
-    expect(screen.getByText("Serialized")).toBeInTheDocument()
+    expect(screen.getByText("Device")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Expand Samsung brand" })
     ).toHaveAttribute("aria-expanded", "false")
@@ -652,7 +652,7 @@ describe("CatalogWorkspace", () => {
     await user.click(
       screen.getByRole("button", { name: "Expand Clear phone case" })
     )
-    expect(screen.getAllByText(/Quantity.*ea/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Accessory.*ea/).length).toBeGreaterThan(0)
 
     await user.click(
       screen.getByRole("button", { name: "Collapse Apple brand" })
@@ -726,9 +726,9 @@ describe("CatalogWorkspace", () => {
 
     await user.click(await screen.findByRole("button", { name: "More" }))
     await user.click(
-      await screen.findByRole("menuitem", { name: "Manage base units" })
+      await screen.findByRole("menuitem", { name: "Manage units" })
     )
-    await user.click(screen.getByRole("combobox", { name: "Quantity variant" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
     await user.click(
       await screen.findByRole("option", {
         name: "Clear phone case · Clear · CASE-CLEAR",
@@ -822,15 +822,15 @@ describe("CatalogWorkspace", () => {
 
     await user.click(await screen.findByRole("button", { name: "More" }))
     await user.click(
-      await screen.findByRole("menuitem", { name: "Manage base units" })
+      await screen.findByRole("menuitem", { name: "Manage units" })
     )
-    await user.click(screen.getByRole("combobox", { name: "Quantity variant" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
     await user.click(
       await screen.findByRole("option", {
         name: "Clear phone case · Clear · CASE-CLEAR",
       })
     )
-    await user.click(screen.getByRole("combobox", { name: "Base unit" }))
+    await user.click(screen.getByRole("combobox", { name: "Unit" }))
     await user.click(await screen.findByRole("option", { name: "Each (ea)" }))
     await user.click(
       screen.getByRole("button", { name: "Save stock configuration" })
@@ -988,19 +988,19 @@ describe("CatalogWorkspace", () => {
     expect(screen.queryByText("IP15-128-BLK")).not.toBeInTheDocument()
   })
 
-  it("opens contextual Add variant at the details step", async () => {
+  it("opens contextual Add item at the details step", async () => {
     stubCatalog()
     const user = userEvent.setup()
     renderCatalog()
 
     await user.click(
-      await screen.findByRole("button", { name: "Add variant to iPhone 15" })
+      await screen.findByRole("button", { name: "Add item to iPhone 15" })
     )
     expect(
-      await screen.findByRole("heading", { name: "Add variant" })
+      await screen.findByRole("heading", { name: "Add item" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("heading", { name: "Variant details" })
+      screen.getByRole("heading", { name: "Item details" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("heading", { name: "Choose item type" })
@@ -1009,23 +1009,23 @@ describe("CatalogWorkspace", () => {
     expect(
       screen.getByText(/adding this variant to iPhone 15/i)
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Save variant" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save item" })).toBeDisabled()
 
-    await user.type(screen.getByLabelText("SKU"), "IP15-256-BLU")
+    await user.type(screen.getByLabelText("Product code"), "IP15-256-BLU")
     await user.type(screen.getByLabelText("Barcode"), "0123456789013")
     await user.type(screen.getByLabelText("Name"), "256 GB Blue")
-    expect(screen.getByRole("button", { name: "Save variant" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Save item" })).toBeEnabled()
 
     await user.click(screen.getByRole("button", { name: "Close" }))
     expect(screen.getByText("Discard unsaved changes?")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Keep editing" }))
-    expect(screen.getByLabelText("SKU")).toHaveValue("IP15-256-BLU")
+    expect(screen.getByLabelText("Product code")).toHaveValue("IP15-256-BLU")
     expect(screen.getByLabelText("Barcode")).toHaveValue("0123456789013")
-    await user.clear(screen.getByLabelText("SKU"))
+    await user.clear(screen.getByLabelText("Product code"))
     await user.clear(screen.getByLabelText("Name"))
     await user.click(screen.getByRole("button", { name: "Close" }))
     expect(
-      screen.queryByRole("heading", { name: "Add variant" })
+      screen.queryByRole("heading", { name: "Add item" })
     ).not.toBeInTheDocument()
   })
 
@@ -1050,19 +1050,19 @@ describe("CatalogWorkspace", () => {
     const user = userEvent.setup()
     renderCatalog()
     await user.click(
-      await screen.findByRole("button", { name: "Add variant to iPhone 15" })
+      await screen.findByRole("button", { name: "Add item to iPhone 15" })
     )
     await user.type(screen.getByLabelText("Color"), "Black")
     await user.type(screen.getByLabelText("Storage capacity"), "-1")
-    await user.type(screen.getByLabelText("SKU"), "IP15-512-BLK")
-    expect(screen.getByRole("button", { name: "Save variant" })).toBeDisabled()
+    await user.type(screen.getByLabelText("Product code"), "IP15-512-BLK")
+    expect(screen.getByRole("button", { name: "Save item" })).toBeDisabled()
     expect(
       screen.getByText("Enter a positive storage capacity.")
     ).toBeInTheDocument()
     await user.clear(screen.getByLabelText("Storage capacity"))
     await user.type(screen.getByLabelText("Storage capacity"), "512")
     expect(screen.getByLabelText("Name")).toHaveValue("512 GB · Black")
-    await user.click(screen.getByRole("button", { name: "Save variant" }))
+    await user.click(screen.getByRole("button", { name: "Save item" }))
     await waitFor(() => expect(variantWrites).toHaveLength(1))
     expect(variantWrites[0]).toMatchObject({
       name: "512 GB · Black",
@@ -1077,17 +1077,17 @@ describe("CatalogWorkspace", () => {
     renderCatalog()
     await user.click(
       await screen.findByRole("button", {
-        name: "Actions for IP15-128-BLK variant",
+        name: "Actions for IP15-128-BLK item",
       })
     )
     expect(
-      await screen.findByRole("menuitem", { name: "Copy SKU" })
+      await screen.findByRole("menuitem", { name: "Copy product code" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("menuitem", { name: "View variant details" })
+      screen.getByRole("menuitem", { name: "View item details" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("menuitem", { name: "Add another variant" })
+      screen.queryByRole("menuitem", { name: "Add another item" })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("menuitem", { name: "Manage pricing" })
@@ -1116,12 +1116,12 @@ describe("CatalogWorkspace", () => {
     renderCatalog()
 
     await user.click(
-      await screen.findByRole("button", { name: "Add variant to iPhone 15" })
+      await screen.findByRole("button", { name: "Add item to iPhone 15" })
     )
-    await user.type(screen.getByLabelText("SKU"), "IP15-256-BLU")
+    await user.type(screen.getByLabelText("Product code"), "IP15-256-BLU")
     await user.type(screen.getByLabelText("Barcode"), " 0012345678906 ")
     await user.type(screen.getByLabelText("Name"), "256 GB Blue")
-    await user.click(screen.getByRole("button", { name: "Save variant" }))
+    await user.click(screen.getByRole("button", { name: "Save item" }))
 
     await waitFor(() => expect(variantWrites).toHaveLength(1))
     expect(variantWrites[0]).toMatchObject({
@@ -1158,14 +1158,16 @@ describe("CatalogWorkspace", () => {
     renderCatalog()
 
     await user.click(
-      await screen.findByRole("button", { name: "Add variant to iPhone 15" })
+      await screen.findByRole("button", { name: "Add item to iPhone 15" })
     )
-    await user.click(screen.getByRole("radio", { name: "Quantity accessory" }))
-    await user.type(screen.getByLabelText("SKU"), "RICE-BULK")
+    await user.click(
+      screen.getByRole("radio", { name: "Accessory (counted by quantity)" })
+    )
+    await user.type(screen.getByLabelText("Product code"), "RICE-BULK")
     await user.type(screen.getByLabelText("Name"), "Bulk")
-    await user.click(screen.getByRole("combobox", { name: "Base unit" }))
+    await user.click(screen.getByRole("combobox", { name: "Unit" }))
     await user.click(await screen.findByRole("option", { name: "Each (ea)" }))
-    await user.click(screen.getByRole("button", { name: "Save variant" }))
+    await user.click(screen.getByRole("button", { name: "Save item" }))
 
     await waitFor(() => expect(variantWrites).toHaveLength(1))
     expect(variantWrites[0]).toMatchObject({
@@ -1401,7 +1403,7 @@ describe("CatalogWorkspace", () => {
 
     await user.click(await screen.findByRole("button", { name: "More" }))
     await user.click(
-      await screen.findByRole("menuitem", { name: "Import catalog" })
+      await screen.findByRole("menuitem", { name: "Import products" })
     )
     const file = new File(
       [
@@ -1448,7 +1450,7 @@ describe("CatalogWorkspace", () => {
     renderCatalog()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "We couldn’t load products and variants. Try again to continue."
+      "We couldn’t load products and items. Try again to continue."
     )
     await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(
@@ -1468,7 +1470,7 @@ describe("CatalogWorkspace", () => {
       screen.queryByRole("button", { name: "Add item" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Add variant" })
+      screen.queryByRole("button", { name: "Add item" })
     ).not.toBeInTheDocument()
     expect(
       screen.getByText(

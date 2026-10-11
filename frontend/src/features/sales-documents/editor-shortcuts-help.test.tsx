@@ -12,8 +12,8 @@ describe("EditorShortcutsHelp", () => {
     const search = await screen.findByText("Find or scan an item")
     expect(search.parentElement).toHaveTextContent("/")
     expect(search.parentElement).not.toHaveTextContent("K")
-    expect(screen.getByText("Command palette").parentElement).toHaveTextContent(
-      /(?:Ctrl|⌘).*K/
-    )
+    expect(
+      screen.getByText("Search & actions").parentElement
+    ).toHaveTextContent(/(?:Ctrl|⌘).*K/)
   })
 })

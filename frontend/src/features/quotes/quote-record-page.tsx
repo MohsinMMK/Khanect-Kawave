@@ -112,8 +112,8 @@ function QuoteDeclineFacts({
         )}
         <p className="mt-2">
           {books
-            ? "Revise quotation to prepare a new offer; the declined revision stays on record."
-            : "An owner or accountant can revise this quotation."}
+            ? "Edit the quote to prepare a new offer; the declined version stays on record."
+            : "An owner or accountant can edit this quote."}
         </p>
       </AlertDescription>
     </Alert>
@@ -316,7 +316,7 @@ export function QuoteRecordPage({
       {done && doneMatchesStatus && done !== dismissedDone ? (
         <Alert>
           <AlertTitle>
-            {done === "issued" ? "Quote issued" : "Order accepted"}
+            {done === "issued" ? "Quote sent" : "Order accepted"}
           </AlertTitle>
           <AlertDescription>
             <span className="flex flex-wrap items-center gap-2">
@@ -394,8 +394,8 @@ export function QuoteRecordPage({
             <Alert variant="warning">
               <AlertTitle>{pathNotice}</AlertTitle>
               <AlertDescription>
-                The frozen revision could not be read, so issue and acceptance
-                actions are paused.
+                This quote could not be loaded, so sending and accepting are
+                paused.
                 <Button
                   type="button"
                   variant="outline"
@@ -443,7 +443,7 @@ export function QuoteRecordPage({
               </Fact>
             ) : null}
             {quote?.snapshot.terms ? (
-              <Fact label="Offered terms">{quote.snapshot.terms}</Fact>
+              <Fact label="Terms">{quote.snapshot.terms}</Fact>
             ) : null}
             <Fact label="Updated">{formatQatarPostedOn(work.updated_at)}</Fact>
           </dl>
@@ -456,8 +456,8 @@ export function QuoteRecordPage({
               </AlertTitle>
               <AlertDescription>
                 {openForChanges
-                  ? "Review every highlighted line. Acceptance asks whether to keep the captured prices or refresh to current prices."
-                  : "The accepted snapshot remains fixed. Availability is checked again when an invoice posts."}
+                  ? "Check every highlighted item. When you accept, you choose to keep the saved prices or use current prices."
+                  : "The accepted quote stays as it was. Availability is checked again when you make the invoice."}
                 {openForChanges && work.has_availability_changes ? (
                   <Button
                     type="button"
@@ -516,8 +516,8 @@ export function QuoteRecordPage({
             </ul>
           </section>
           <p className="text-sm text-muted-foreground">
-            Non-reserving: saving or accepting does not reserve stock or post
-            accounting. Availability is guaranteed only when an invoice posts.
+            Saving or accepting does not reserve stock or move money. Stock is
+            only checked when you make the invoice.
           </p>
           <SalesReservationsPanel
             work={work}
@@ -558,9 +558,9 @@ export function QuoteRecordPage({
         </div>
         <div className="flex min-w-0 flex-col gap-3">
           {revision.read.status === "pending" ? (
-            <LoadingBlock label="Loading frozen quote revision" />
+            <LoadingBlock label="Loading quote" />
           ) : quote ? (
-            <PaperPreview label="Quotation revision">
+            <PaperPreview label="Quote">
               <QuoteRevisionPaper quote={quote} />
             </PaperPreview>
           ) : (
@@ -568,12 +568,12 @@ export function QuoteRecordPage({
               {revision.read.status === "error" && !pathNotice ? (
                 <ErrorAlert
                   error={revision.query.error}
-                  title="Frozen revision unavailable"
+                  title="This quote version could not be loaded"
                   onRetry={() => void revision.query.refetch()}
                 />
               ) : null}
               <p className="text-sm text-muted-foreground">
-                Not a frozen revision. The paper shows the saved lines.
+                Not a saved version. The paper shows the saved items.
               </p>
               <PaperPreview label={`${kindLabel(work.kind)} preview`}>
                 <DraftDocumentPaper
@@ -581,7 +581,7 @@ export function QuoteRecordPage({
                   title={kindLabel(work.kind)}
                   record={{
                     number: work.work_number,
-                    state: "Not a frozen revision",
+                    state: "Not a saved version",
                   }}
                   issuerName={settings.data?.shop_name || "Your shop"}
                   customer={work.party_name ? { name: work.party_name } : null}
@@ -598,7 +598,7 @@ export function QuoteRecordPage({
                     discount: "0.00",
                     total: work.total,
                   }}
-                  footnote="Captured lines. Prices and availability are checked again when the sale is invoiced."
+                  footnote="Saved items. Prices and availability are checked again when the sale is invoiced."
                 />
               </PaperPreview>
             </>
@@ -613,13 +613,13 @@ export function QuoteRecordPage({
         onOpenChange={(open) => setDialog(open ? "accept" : null)}
         work={work}
         transition={transition}
-        title="Record acceptance"
+        title="Mark as accepted"
       />
       <QuoteConfirmDialog
         open={dialog === "cancel"}
         onOpenChange={(open) => setDialog(open ? "cancel" : null)}
         title={`Cancel ${work.work_number}?`}
-        description="Cancelling closes this record. It cannot be accepted or invoiced afterward; posted invoices stay unchanged."
+        description="Cancelling closes this record. It cannot be accepted or invoiced afterward; invoices already made stay unchanged."
         confirmLabel="Cancel record"
         destructive
         transition={transition}
@@ -652,8 +652,7 @@ export function QuoteRecordPage({
           onReload={async () => {
             const latest = await revision.query.refetch()
             if (latest.error) throw latest.error
-            if (!latest.data)
-              throw new Error("The quotation revision could not be loaded.")
+            if (!latest.data) throw new Error("The quote could not be loaded.")
             return latest.data
           }}
         />

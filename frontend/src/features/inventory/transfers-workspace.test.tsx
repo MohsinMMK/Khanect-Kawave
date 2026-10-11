@@ -144,7 +144,7 @@ const VARIANTS = [
 ]
 
 const LOCATIONS = [
-  { id: "loc-main", code: "MAIN", name: "Current shop" },
+  { id: "loc-main", code: "MAIN", name: "Current location" },
   { id: "loc-branch", code: "DOHA-2", name: "Branch counter" },
 ]
 
@@ -175,7 +175,7 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("combobox", { name: /Source/ }))
+    await user.click(await screen.findByRole("combobox", { name: /From/ }))
     expect(
       await screen.findByRole("option", { name: /User warehouse/ })
     ).toBeInTheDocument()
@@ -222,7 +222,7 @@ describe("TransfersWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Open" }))
     expect(
       await screen.findByText(
-        "Dispatch moves the full requested quantity of every line from source into transit."
+        "Sending takes every item, in full, out of the From location. It stays on its way until it is received."
       )
     ).toBeInTheDocument()
     expect(
@@ -237,7 +237,7 @@ describe("TransfersWorkspace", () => {
       )
     ).toBeInTheDocument()
     await user.click(
-      await screen.findByRole("button", { name: "Dispatch full draft" })
+      await screen.findByRole("button", { name: "Send transfer" })
     )
     await waitFor(() => {
       expect(posts.some((request) => request.url.endsWith("/dispatch"))).toBe(
@@ -314,8 +314,8 @@ describe("TransfersWorkspace", () => {
         action === "receive"
           ? "Receive"
           : action === "return"
-            ? "Return remainder to source"
-            : "Post transit loss"
+            ? "Send the rest back"
+            : "Write off lost stock"
       await user.click(screen.getByRole("button", { name: actionLabel }))
       expect(
         await screen.findByText("Transfer action failed")
@@ -326,10 +326,10 @@ describe("TransfersWorkspace", () => {
       expect(screen.getByRole("button", { name: "Selected" })).toBeDisabled()
       expect(screen.getByRole("button", { name: "Receive" })).toBeDisabled()
       expect(
-        screen.getByRole("button", { name: "Return remainder to source" })
+        screen.getByRole("button", { name: "Send the rest back" })
       ).toBeDisabled()
       expect(
-        screen.getByRole("button", { name: "Post transit loss" })
+        screen.getByRole("button", { name: "Write off lost stock" })
       ).toBeDisabled()
       expect(screen.getByRole("combobox", { name: "Period" })).toBeDisabled()
       expect(hasRetainedPosting()).toBe(true)
@@ -402,9 +402,9 @@ describe("TransfersWorkspace", () => {
       )
       const user = userEvent.setup()
       const { router } = renderWorkspace()
-      await user.click(await screen.findByRole("combobox", { name: "Source" }))
+      await user.click(await screen.findByRole("combobox", { name: "From" }))
       await user.click(await screen.findByRole("option", { name: /MAIN/ }))
-      await user.click(screen.getByRole("combobox", { name: "Destination" }))
+      await user.click(screen.getByRole("combobox", { name: "To" }))
       await user.click(await screen.findByRole("option", { name: /DOHA-2/ }))
       await user.type(screen.getByLabelText("Note (optional)"), "restock")
       await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -416,17 +416,17 @@ describe("TransfersWorkspace", () => {
       await user.click(
         screen.getByRole("button", { name: "Continue to review" })
       )
-      await user.click(screen.getByRole("button", { name: "Create draft" }))
+      await user.click(screen.getByRole("button", { name: "Save draft" }))
       await screen.findByText("Transfer action failed")
       if (outcome === "unknown") {
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
         expect(hasRetainedPosting()).toBe(true)
         void router.navigate({ to: "/reports" })
         expect(router.state.location.pathname).toBe("/transfers")
-        await user.click(screen.getByRole("button", { name: "Retry draft" }))
+        await user.click(screen.getByRole("button", { name: "Try again" }))
         await screen.findByText(/Draft rejected/)
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-        await user.click(screen.getByRole("button", { name: "Retry draft" }))
+        await user.click(screen.getByRole("button", { name: "Try again" }))
         await waitFor(() => expect(hasRetainedPosting()).toBe(false))
         expect(attempts).toHaveLength(3)
         expect(attempts[1]).toBe(attempts[0])
@@ -439,7 +439,7 @@ describe("TransfersWorkspace", () => {
         await user.click(
           screen.getByRole("button", { name: "Continue to review" })
         )
-        await user.click(screen.getByRole("button", { name: "Create draft" }))
+        await user.click(screen.getByRole("button", { name: "Save draft" }))
         await waitFor(() => expect(attempts).toHaveLength(2))
         expect(JSON.parse(attempts[1]).idempotency_key).not.toBe(
           JSON.parse(attempts[0]).idempotency_key
@@ -552,11 +552,11 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    expect(await screen.findByText("New draft transfer")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Create draft" })).toBeNull()
-    await user.click(screen.getByRole("combobox", { name: "Source" }))
+    expect(await screen.findByText("New transfer")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull()
+    await user.click(screen.getByRole("combobox", { name: "From" }))
     await user.click(await screen.findByRole("option", { name: /MAIN/ }))
-    await user.click(screen.getByRole("combobox", { name: "Destination" }))
+    await user.click(screen.getByRole("combobox", { name: "To" }))
     await user.click(await screen.findByRole("option", { name: /DOHA-2/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(await screen.findByRole("combobox", { name: "Item 1" }))
@@ -566,7 +566,7 @@ describe("TransfersWorkspace", () => {
     await user.type(screen.getByLabelText("Quantity row 1"), "2")
     await user.click(screen.getByRole("button", { name: "Add line" }))
     // Second row names a variant but no quantity: Lines stays invalid, so
-    // review (and its Create draft) is unreachable and nothing posts.
+    // review (and its Save draft) is unreachable and nothing posts.
     await user.click(screen.getByRole("combobox", { name: "Item 2" }))
     await user.click(
       await screen.findByRole("option", { name: "Charger · CHARGER" })
@@ -574,7 +574,7 @@ describe("TransfersWorkspace", () => {
     expect(
       screen.getByRole("button", { name: "Continue to review" })
     ).toBeDisabled()
-    expect(screen.queryByRole("button", { name: "Create draft" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull()
     expect(posts).toHaveLength(0)
   })
 
@@ -611,20 +611,22 @@ describe("TransfersWorkspace", () => {
       ).toBeInTheDocument()
       expect(screen.queryByLabelText(/Move quantity/)).not.toBeInTheDocument()
       for (const name of [
-        "Dispatch full draft",
+        "Send transfer",
         "Cancel draft",
         "Receive",
-        "Return remainder to source",
-        "Post transit loss",
+        "Send the rest back",
+        "Write off lost stock",
       ]) {
         expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
       }
       expect(
-        screen.queryByRole("region", { name: "Transit loss" })
+        screen.queryByRole("region", { name: "Lost in transit" })
       ).not.toBeInTheDocument()
       expect(screen.queryByLabelText("Reason")).not.toBeInTheDocument()
       expect(screen.queryByLabelText("Note")).not.toBeInTheDocument()
-      expect(screen.queryByText(/reverse-direction/)).not.toBeInTheDocument()
+      expect(
+        screen.queryByText(/from the other location/)
+      ).not.toBeInTheDocument()
       expect(mutations).toEqual([])
     }
   )
@@ -677,13 +679,13 @@ describe("TransfersWorkspace", () => {
         status === "partially_received" ? "1.2500" : "4.0000"
       )
       expect(
-        screen.queryByRole("button", { name: "Dispatch full draft" })
+        screen.queryByRole("button", { name: "Send transfer" })
       ).not.toBeInTheDocument()
       expect(
         screen.queryByRole("button", { name: "Cancel draft" })
       ).not.toBeInTheDocument()
       expect(
-        screen.queryByRole("button", { name: "Post transit loss" }) !== null
+        screen.queryByRole("button", { name: "Write off lost stock" }) !== null
       ).toBe(role === "owner")
       await user.type(quantity, "0.2500")
       await user.click(screen.getByRole("button", { name: "Receive" }))
@@ -691,7 +693,7 @@ describe("TransfersWorkspace", () => {
       await waitFor(() => expect(quantity).toHaveValue(""))
       await user.type(quantity, "0.1250")
       await user.click(
-        screen.getByRole("button", { name: "Return remainder to source" })
+        screen.getByRole("button", { name: "Send the rest back" })
       )
       await waitFor(() => expect(posts).toHaveLength(2))
       expect(posts[0].url).toMatch(/\/tr-1\/receive$/)
@@ -733,7 +735,7 @@ describe("TransfersWorkspace", () => {
       renderWorkspace()
       await user.click(await screen.findByRole("button", { name: "Open" }))
       expect(
-        await screen.findByText(/reverse-direction transfer/)
+        await screen.findByText(/from the other location/)
       ).toBeInTheDocument()
       expect(
         screen.queryByRole("button", { name: "Receive" })

@@ -80,8 +80,8 @@ function work(lines: SalesWorkLine[], partyId: string | null = null) {
 
 describe("labels", () => {
   it("names kinds and detail statuses", () => {
-    expect(kindLabel("held_cart")).toBe("Earlier held sale")
-    expect(kindLabel("quotation")).toBe("Quotation")
+    expect(kindLabel("held_cart")).toBe("Held sale")
+    expect(kindLabel("quotation")).toBe("Quote")
     expect(kindLabel("sales_order")).toBe("Sales order")
     expect(statusLabel("partially_fulfilled")).toBe("Partially fulfilled")
     expect(statusLabel("draft")).toBe("Draft")
@@ -129,7 +129,7 @@ describe("draft lines", () => {
     expect(stockItemPrerequisite(stockLine, catalog())).toBeNull()
     expect(
       stockItemPrerequisite({ ...stockLine, variant_id: "gone" }, catalog())
-    ).toMatch(/unavailable/)
+    ).toMatch(/not available/)
     expect(
       stockItemPrerequisite(stockLine, {
         ...catalog(),
@@ -137,7 +137,7 @@ describe("draft lines", () => {
           [variant.id, { ...variant, base_unit_id: null }],
         ]),
       })
-    ).toMatch(/active base unit/)
+    ).toMatch(/needs a unit/)
     expect(
       stockItemPrerequisite(
         stockLine,
@@ -147,7 +147,7 @@ describe("draft lines", () => {
           ],
         })
       )
-    ).toMatch(/active base unit/)
+    ).toMatch(/needs a unit/)
     expect(
       stockItemPrerequisite(
         { ...stockLine, kind: "service", service_id: "s" },

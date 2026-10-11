@@ -130,10 +130,10 @@ export function invoiceHasDuplicableLines(
   )
 }
 
-/** “N device lines were left out — scan new units”, or null for none. */
+/** “N device lines were left out — scan the devices again”, or null for none. */
 export function omittedDevicesMessage(count: number): string | null {
   if (count <= 0) return null
   return count === 1
-    ? "1 device line was left out — scan new units"
-    : `${count} device lines were left out — scan new units`
+    ? "1 device line was left out — scan the devices again"
+    : `${count} device lines were left out — scan the devices again`
 }

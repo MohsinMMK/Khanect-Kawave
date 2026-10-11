@@ -113,7 +113,7 @@ import { useQuoteCatalog } from "./use-quote-catalog"
 import { quoteCapabilities } from "./use-quote-revision"
 
 const KIND_OPTIONS: { value: SalesWorkKind; label: string }[] = [
-  { value: "quotation", label: "Quotation" },
+  { value: "quotation", label: "Quote" },
   { value: "sales_order", label: "Sales order" },
 ]
 
@@ -166,10 +166,7 @@ export function QuoteEditorPage({
   const settingsActions = useDocumentSettingsActionGroup()
   const kindOptions =
     work?.kind === "held_cart"
-      ? [
-          ...KIND_OPTIONS,
-          { value: "held_cart" as const, label: "Earlier held sale" },
-        ]
+      ? [...KIND_OPTIONS, { value: "held_cart" as const, label: "Held sale" }]
       : KIND_OPTIONS
   const [mountedWork] = useState(work)
   const [handoff] = useState(() =>
@@ -709,9 +706,7 @@ export function QuoteEditorPage({
                       {
                         id: "cancel",
                         label:
-                          work.kind === "quotation"
-                            ? "Cancel quotation"
-                            : "Cancel",
+                          work.kind === "quotation" ? "Cancel quote" : "Cancel",
                         variant: "destructive",
                         onSelect: () => {
                           transition.reset()
@@ -767,7 +762,7 @@ export function QuoteEditorPage({
           <AlertTitle>Current catalog differs</AlertTitle>
           <AlertDescription>
             {work.has_availability_changes
-              ? "Some lines are not available now. Review them before issuing or accepting."
+              ? "Some lines are not available now. Check them before sending or accepting."
               : books
                 ? "Some saved prices differ from current prices; acceptance asks which to keep."
                 : "Some saved prices differ from current prices. Editing this draft moves them to the current price; only an owner or accountant can keep a saved price."}
@@ -875,7 +870,7 @@ export function QuoteEditorPage({
           )
         }
       />
-      {rows.some((row) => row.error?.includes("base unit")) ? (
+      {rows.some((row) => row.error?.includes("needs a unit")) ? (
         <Button
           type="button"
           variant="outline"
@@ -893,7 +888,7 @@ export function QuoteEditorPage({
       <DocumentTotals
         subtotal={total}
         total={total}
-        note="Captured line total. Promotions and discounts apply when the quotation is issued or the order is accepted."
+        note="Saved line total. Promotions and discounts apply when the quote is sent or the order is accepted."
       />
       <Collapsible open={memoExpanded} onOpenChange={setMoreOpen}>
         <CollapsibleTrigger
@@ -916,14 +911,14 @@ export function QuoteEditorPage({
         </CollapsibleContent>
       </Collapsible>
       <p className="text-sm text-muted-foreground">
-        Saving does not reserve stock or post accounting. Prices and
-        availability are checked again before acceptance and invoicing.
+        Saving does not reserve stock or move money. Prices and availability are
+        checked again before acceptance and invoicing.
       </p>
     </div>
   )
 
   const preview = previewReady ? (
-    <PaperPreview label="Quotation preview">
+    <PaperPreview label="Quote preview">
       <DraftDocumentPaper
         kind="quotation"
         issuerName={settings.data?.shop_name || "Your shop"}
@@ -937,12 +932,12 @@ export function QuoteEditorPage({
       />
     </PaperPreview>
   ) : (
-    <div role="region" aria-label="Quotation preview">
+    <div role="region" aria-label="Quote preview">
       <Empty kind="nothing-yet">
         <EmptyHeader>
           <EmptyTitle>No preview yet</EmptyTitle>
           <EmptyDescription>
-            Add a customer and an item to see the quotation.
+            Add a customer and an item to see the quote.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -1003,9 +998,9 @@ export function QuoteEditorPage({
           <QuoteConfirmDialog
             open={dialog === "legacy-issue"}
             onOpenChange={(open) => setDialog(open ? "legacy-issue" : null)}
-            title="Issue quotation?"
-            description="Issuing locks the draft and records the offer for acceptance. It does not reserve stock or post accounting."
-            confirmLabel="Issue quotation"
+            title="Send quote?"
+            description="Sending locks the draft and saves the offer for the customer to accept. It does not reserve stock or move money."
+            confirmLabel="Send quote"
             transition={transition}
             onConfirm={() =>
               transition.run(conflictWork, { action: "issue" }, () => {
@@ -1024,7 +1019,7 @@ export function QuoteEditorPage({
             open={dialog === "cancel"}
             onOpenChange={(open) => setDialog(open ? "cancel" : null)}
             title={`Cancel ${conflictWork.work_number}?`}
-            description="Cancelling closes this draft. It cannot be issued, accepted or invoiced afterward."
+            description="Cancelling closes this draft. It cannot be sent, accepted or invoiced afterward."
             confirmLabel="Cancel draft"
             destructive
             transition={transition}

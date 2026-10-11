@@ -265,7 +265,7 @@ function InvoiceSnapshotDetails({ document }: { document: DocumentView }) {
   return (
     <section
       className="invoice-paper-meta invoice-paper-details"
-      aria-label="Details recorded at issue"
+      aria-label="Details when issued"
     >
       <div>
         <strong>Business contact</strong>
@@ -288,13 +288,13 @@ function InvoiceSnapshotDetails({ document }: { document: DocumentView }) {
       ) : null}
       {snapshot.accepted_offer?.customer_reference ? (
         <div>
-          <strong>Customer PO / reference</strong>
+          <strong>Customer order number</strong>
           <p dir="auto">{snapshot.accepted_offer.customer_reference}</p>
         </div>
       ) : null}
       {snapshot.accepted_offer?.offered_terms ? (
         <div>
-          <strong>Accepted quotation terms</strong>
+          <strong>Terms you accepted</strong>
           <p dir="auto" className="whitespace-pre-line">
             {snapshot.accepted_offer.offered_terms}
           </p>

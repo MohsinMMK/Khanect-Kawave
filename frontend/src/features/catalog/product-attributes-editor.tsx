@@ -52,7 +52,7 @@ export function ProductAttributesEditor({
       </div>
       <FieldDescription>
         Shared details such as material or connector. Put changing color and
-        capacity on sellable options.
+        capacity on items.
       </FieldDescription>
       {suggestions.some(
         (name) => !normalizedNames.includes(name.toLowerCase())

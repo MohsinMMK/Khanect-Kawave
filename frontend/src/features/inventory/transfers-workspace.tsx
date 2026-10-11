@@ -175,7 +175,8 @@ export function TransfersWorkspace() {
     setFormError(requestErrorMessage(error, fallback))
 
   const buildDraftCommand = (): Parameters<typeof createTransfer>[0] => {
-    if (!sourceId || !destId) throw new Error("Choose source and destination.")
+    if (!sourceId || !destId)
+      throw new Error("Choose the From and To locations.")
     const lines: {
       variant_id: string
       device_id?: string
@@ -189,7 +190,7 @@ export function TransfersWorkspace() {
       if (!touched) return
       if (!line.variant_id.trim() || !line.quantity.trim()) {
         throw new Error(
-          `Row ${index + 1} is incomplete: enter both variant and quantity.`
+          `Row ${index + 1} is incomplete: enter both the item and the quantity.`
         )
       }
       lines.push({
@@ -212,7 +213,9 @@ export function TransfersWorkspace() {
     mutationFn: async (command: Parameters<typeof createTransfer>[0]) => {
       const transfer = await createTransfer(command)
       if (!transfer?.id)
-        throw new Error("Transfer result is unavailable. Retry the same draft.")
+        throw new Error(
+          "We couldn't confirm this was saved. Try again — it won't be saved twice."
+        )
       return transfer
     },
     onSuccess: async (transfer) => {
@@ -269,7 +272,7 @@ export function TransfersWorkspace() {
       clearOpKey(transfer.id, "dispatch")
       await refreshAfterMovement("Transfer sent.")
     },
-    onError: (error) => fail(error, "Could not dispatch transfer."),
+    onError: (error) => fail(error, "Could not send the transfer."),
   })
   const movement = useMutation({
     mutationFn: async (command: MovementCommand) => {
@@ -281,7 +284,7 @@ export function TransfersWorkspace() {
             : await returnTransfer(command.transferId, command.payload)
       if (!transfer?.id)
         throw new Error(
-          "Transfer result is unavailable. Retry the same movement."
+          "We couldn't confirm this was saved. Try again — it won't be saved twice."
         )
       return transfer
     },
@@ -326,7 +329,7 @@ export function TransfersWorkspace() {
       (!lossPeriod || (lossReason === "other" && !lossNote.trim()))
     ) {
       fail(
-        new Error("Choose an open period and include a note for Other."),
+        new Error("Choose an open accounting period and add a note for Other."),
         "Check loss details."
       )
       return
@@ -429,9 +432,9 @@ export function TransfersWorkspace() {
 
       {draftUncertain || movementUncertain ? (
         <Alert variant="warning">
-          <AlertTitle>Transfer outcome unconfirmed</AlertTitle>
+          <AlertTitle>We couldn't confirm the transfer was saved</AlertTitle>
           <AlertDescription>
-            Retry the same attempt before leaving.
+            Try again before leaving — it won't be saved twice.
             {retainedAction ? (
               <Button
                 type="button"
@@ -449,7 +452,7 @@ export function TransfersWorkspace() {
       ) : null}
 
       <RecordPanel
-        aria-label="New draft transfer"
+        aria-label="New transfer"
         render={<section />}
         padding="default"
         spacing="default"
@@ -459,20 +462,20 @@ export function TransfersWorkspace() {
           id="transfer-draft-title"
           className="font-heading text-lg font-semibold"
         >
-          New draft transfer
+          New transfer
         </h2>
         <StepFlow
           pending={postingLocked}
           steps={[
             {
-              title: "Source and destination",
+              title: "From and to",
               description: "Choose the two locations and an optional note.",
               valid: routeValid,
-              hint: "Choose a source and a destination.",
+              hint: "Choose where the stock is moving from and to.",
               inlineNavigation: true,
             },
             {
-              title: "Lines",
+              title: "Items",
               description: "Enter the stock to move.",
               valid: draftLinesValid,
               hint: "Enter at least one item with a quantity.",
@@ -494,15 +497,15 @@ export function TransfersWorkspace() {
               {create.isPending
                 ? "Creating"
                 : draftUncertain
-                  ? "Retry draft"
-                  : "Create draft"}
+                  ? "Try again"
+                  : "Save draft"}
             </Button>
           }
         >
           <StepPanel step={0}>
             <FieldGroup density="form" className="grid lg:grid-cols-3">
               <Field>
-                <FieldLabel htmlFor="transfer-source">Source</FieldLabel>
+                <FieldLabel htmlFor="transfer-source">From</FieldLabel>
                 <AppSelect
                   id="transfer-source"
                   value={sourceId}
@@ -512,7 +515,7 @@ export function TransfersWorkspace() {
                       current.map((line) => ({ ...line, device_id: "" }))
                     )
                   }}
-                  placeholder="Source location"
+                  placeholder="From location"
                   options={selectable.map((location) => ({
                     value: location.id,
                     label: `${location.code} · ${location.name}`,
@@ -520,12 +523,12 @@ export function TransfersWorkspace() {
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="transfer-dest">Destination</FieldLabel>
+                <FieldLabel htmlFor="transfer-dest">To</FieldLabel>
                 <AppSelect
                   id="transfer-dest"
                   value={destId}
                   onChange={setDestId}
-                  placeholder="Destination location"
+                  placeholder="To location"
                   options={selectable.map((location) => ({
                     value: location.id,
                     label: `${location.code} · ${location.name}`,
@@ -595,7 +598,7 @@ export function TransfersWorkspace() {
                   <AppSelect
                     id={`transfer-device-${index}`}
                     value={line.device_id}
-                    placeholder="Select serialized device"
+                    placeholder="Select device"
                     disabled={
                       !sourceId ||
                       !line.variant_id ||
@@ -679,9 +682,9 @@ export function TransfersWorkspace() {
           </StepPanel>
           <StepPanel step={2}>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-sm">
-              <dt className="text-muted-foreground">Source</dt>
+              <dt className="text-muted-foreground">From</dt>
               <dd>{sourceId ? locationName(sourceId) : "Not chosen"}</dd>
-              <dt className="text-muted-foreground">Destination</dt>
+              <dt className="text-muted-foreground">To</dt>
               <dd>{destId ? locationName(destId) : "Not chosen"}</dd>
               <dt className="text-muted-foreground">Note</dt>
               <dd className="break-words">{note.trim() || "No note"}</dd>
@@ -718,7 +721,7 @@ export function TransfersWorkspace() {
                 ))}
             </ul>
             <p className="text-sm text-muted-foreground">
-              Creating the draft moves no stock. Dispatch happens from the saved
+              Saving the draft moves no stock. You send it from the saved
               transfer below.
             </p>
           </StepPanel>
@@ -751,7 +754,7 @@ export function TransfersWorkspace() {
               columns={[
                 {
                   id: "route",
-                  header: "Route",
+                  header: "From → To",
                   wrap: true,
                   cell: (row) => (
                     <div>
@@ -838,7 +841,7 @@ export function TransfersWorkspace() {
                                     ?.identifiers.map(
                                       (identifier) => identifier.value
                                     )
-                                    .join(" · ") || "Serialized device"
+                                    .join(" · ") || "Device"
                                 }`
                               : ""}
                           </p>
@@ -855,8 +858,8 @@ export function TransfersWorkspace() {
                       id: "action",
                       header:
                         transfer.status === "draft"
-                          ? "Dispatch qty"
-                          : "Move qty",
+                          ? "Quantity to send"
+                          : "Quantity",
                       width: "compact",
                       cell: (row) =>
                         settled ? (
@@ -888,8 +891,8 @@ export function TransfersWorkspace() {
                 <div className="grid gap-3">
                   {transfer.status === "draft" ? (
                     <p className="text-xs text-muted-foreground">
-                      Dispatch moves the full requested quantity of every line
-                      from source into transit.
+                      Sending takes every item, in full, out of the From
+                      location. It stays on its way until it is received.
                     </p>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
@@ -900,9 +903,7 @@ export function TransfersWorkspace() {
                           onClick={() => dispatch.mutate(transfer)}
                           disabled={dispatch.isPending || postingLocked}
                         >
-                          {dispatch.isPending
-                            ? "Dispatching"
-                            : "Dispatch full draft"}
+                          {dispatch.isPending ? "Sending" : "Send transfer"}
                         </Button>
                         <Button
                           type="button"
@@ -928,21 +929,21 @@ export function TransfersWorkspace() {
                           onClick={() => submitMovement("return", transfer)}
                           disabled={postingLocked}
                         >
-                          Return remainder to source
+                          Send the rest back
                         </Button>
                       </>
                     )}
                   </div>
                   {user?.role === "owner" && transfer.status !== "draft" ? (
                     <RecordPanel
-                      aria-label="Transit loss"
+                      aria-label="Lost in transit"
                       render={<section />}
                       padding="sm"
                       spacing="compact"
                       className="grid"
                     >
                       <h3 className="text-sm font-semibold">
-                        Approve transit loss (owner only)
+                        Write off stock lost in transit (owner only)
                       </h3>
                       <fieldset
                         disabled={postingLocked}
@@ -986,7 +987,9 @@ export function TransfersWorkspace() {
                           onClick={() => submitMovement("loss", transfer)}
                           disabled={postingLocked}
                         >
-                          {movement.isPending ? "Posting" : "Post transit loss"}
+                          {movement.isPending
+                            ? "Saving"
+                            : "Write off lost stock"}
                         </Button>
                       </div>
                     </RecordPanel>
@@ -996,7 +999,7 @@ export function TransfersWorkspace() {
                 <p className="text-xs text-muted-foreground">
                   {transfer.status === "cancelled"
                     ? "Cancelled draft. No stock was moved."
-                    : "Received legs are final. Move stock back with a new reverse-direction transfer."}
+                    : "Received transfers cannot change. To move stock back, create a new transfer from the other location."}
                 </p>
               )}
             </section>

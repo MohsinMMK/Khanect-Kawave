@@ -41,7 +41,7 @@ export type InvoicePrintPdf = {
 }
 
 export type InvoicePrintProps = CustomerInvoiceProps & {
-  /** Adds "Download verified PDF" using the same template and paper. */
+  /** Adds "Download PDF" using the same template and paper. */
   pdf?: InvoicePrintPdf
 }
 
@@ -70,7 +70,7 @@ function InvoicePrintWithPdf({
       pdfUnavailableReason={
         pdf.canExport
           ? undefined
-          : "Your role cannot download verified PDFs. Print is still available."
+          : "Your role cannot download PDFs. Print is still available."
       }
     />
   )
@@ -152,7 +152,7 @@ function InvoicePrintDialog({
             <DialogTitle>Print / PDF</DialogTitle>
             <DialogDescription>
               This is the customer copy. The style and paper you choose apply to
-              printing and to the verified PDF.
+              printing and to the PDF.
             </DialogDescription>
           </DialogHeader>
           <div className="invoice-print-toolbar">
@@ -268,8 +268,8 @@ function InvoicePrintDialog({
                 {pdfDownload?.pending
                   ? "Preparing…"
                   : pdfDownload?.uncertain
-                    ? "Retry original PDF request"
-                    : "Download verified PDF"}
+                    ? "Try again"
+                    : "Download PDF"}
               </Button>
             ) : null}
             <Button type="button" onClick={() => void printInvoice()}>
@@ -306,9 +306,9 @@ function PdfDownloadStatus({ download }: { download: DocumentPdfDownload }) {
           error={download.error}
           recovery={
             download.uncertain
-              ? "The response is uncertain. Retry preserves the original document, selection and request key."
+              ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
               : download.needsReview
-                ? "Refresh and review the current document before continuing."
+                ? "Reload the document and check it before continuing."
                 : undefined
           }
         />
@@ -331,7 +331,7 @@ function PdfDownloadStatus({ download }: { download: DocumentPdfDownload }) {
           className="self-start"
           onClick={() => void download.refreshForReview()}
         >
-          Refresh document for review
+          Reload document
         </Button>
       ) : null}
       {!download.snapshotAvailable ? (

@@ -126,11 +126,11 @@ describe("CustomerCombobox", () => {
   it("warns about overdue receivables for the selected customer", () => {
     render(<Harness initial="maya" />)
     expect(
-      screen.getByText("Customer has overdue receivables")
+      screen.getByText("This customer has overdue unpaid invoices")
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        "Warning only. The credit decision is confirmed when posting."
+        "Warning only. The credit limit is checked when you save."
       )
     ).toBeInTheDocument()
   })

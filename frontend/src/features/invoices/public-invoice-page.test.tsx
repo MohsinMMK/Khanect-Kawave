@@ -255,7 +255,7 @@ describe("PublicInvoicePage", () => {
     const status = screen.getByRole("region", { name: "Payment status" })
     expect(within(status).getByText("Partly paid")).toBeInTheDocument()
     expect(status).toHaveTextContent(
-      "QAR 60.00 outstanding as of 8 Oct 2026. Due 15 Oct 2026."
+      "QAR 60.00 still owed as of 8 Oct 2026. Due 15 Oct 2026."
     )
     const paper = screen.getByRole("region", { name: "Invoice" })
     expect(paper).toHaveClass("print:hidden")
@@ -290,7 +290,7 @@ describe("PublicInvoicePage", () => {
     const status = await screen.findByRole("region", { name: "Payment status" })
     expect(within(status).getByText("Overdue")).toBeInTheDocument()
     expect(status).toHaveTextContent(
-      "QAR 60.00 outstanding as of 8 Oct 2026. It was due on 1 Oct 2026."
+      "QAR 60.00 still owed as of 8 Oct 2026. It was due on 1 Oct 2026."
     )
     first.unmount()
     clearInvoiceToken()
@@ -303,7 +303,7 @@ describe("PublicInvoicePage", () => {
     renderPublicInvoice("#token=link-token-2")
     const paid = await screen.findByRole("region", { name: "Payment status" })
     expect(within(paid).getByText("Paid")).toBeInTheDocument()
-    expect(paid).toHaveTextContent("Nothing is outstanding as of 8 Oct 2026.")
+    expect(paid).toHaveTextContent("Nothing is still owed as of 8 Oct 2026.")
   })
 
   it("shows the unavailable state for a 404 and without a token", async () => {

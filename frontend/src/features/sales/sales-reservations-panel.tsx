@@ -167,7 +167,7 @@ export function SalesReservationsPanel({
     >
       <div className="flex items-center justify-between gap-3">
         <h2 id={`holds-${work.id}`} className="text-sm font-medium">
-          Stock holds (optional reservation)
+          Reserved stock (optional)
         </h2>
         {canReserve ? (
           <Button
@@ -177,7 +177,7 @@ export function SalesReservationsPanel({
             disabled={disabled}
             onClick={() => setSheetOpen(true)}
           >
-            Hold stock…
+            Reserve stock…
           </Button>
         ) : null}
       </div>
@@ -188,8 +188,8 @@ export function SalesReservationsPanel({
       >
         {holds.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No holds on this order. Other orders&apos; holds still limit what
-            fulfillment can post.
+            No stock is reserved for this order. Stock reserved for other orders
+            still limits what you can invoice.
           </p>
         ) : (
           <ul className="flex flex-col text-sm">
@@ -201,36 +201,40 @@ export function SalesReservationsPanel({
       </QueryGate>
       {!canReserve ? (
         <p className="text-sm text-muted-foreground">
-          Only owners and accountants can reserve, release, or extend holds.
+          Only owners and accountants can reserve, release or extend reserved
+          stock.
         </p>
       ) : null}
       {canReserve ? (
         <FormSheet
           open={sheetOpen}
           onOpenChange={setSheetOpen}
-          title="Hold stock"
-          description={`Reserve exact devices or quantities for ${work.work_number}.`}
+          title="Reserve stock"
+          description={`Set aside exact devices or quantities for ${work.work_number}.`}
           pending={pending}
           footer={
             <Button disabled={pending} onClick={() => reserve.mutate()}>
-              {reserve.isPending ? "Holding…" : "Reserve entered quantities"}
+              {reserve.isPending ? "Reserving…" : "Reserve"}
             </Button>
           }
         >
           <div className="flex flex-col gap-4">
             <Alert>
-              <AlertTitle>Explicit holds only</AlertTitle>
+              <AlertTitle>Reserved stock stays aside until released</AlertTitle>
               <AlertDescription>
-                Acceptance alone never reserves stock. Holds cover exact devices
-                or quantity units at the current location, block other sales,
-                transfers, returns, and adjustments, and are consumed by this
-                order&apos;s own fulfillment. Expiry has no default; shown in
-                Qatar time.
+                Accepting a quote never reserves stock. Reserved stock covers
+                exact devices or quantities at the current location, blocks
+                other sales, transfers, returns and stock corrections, and is
+                used up when this order is invoiced. There is no default expiry;
+                times are in Qatar time.
               </AlertDescription>
             </Alert>
             {actionError ? <ErrorAlert error={actionError} /> : null}
             {holds.some((hold) => hold.status === "active") ? (
-              <ul className="flex flex-col text-sm" aria-label="Active holds">
+              <ul
+                className="flex flex-col text-sm"
+                aria-label="Active reservations"
+              >
                 {holds
                   .filter((hold) => hold.status === "active")
                   .map((hold) => (
@@ -269,7 +273,7 @@ export function SalesReservationsPanel({
                     <FieldLabel htmlFor={`reserve-${line.id}`}>
                       {line.item_name} · remaining {line.remaining_quantity}{" "}
                       {line.kind === "device"
-                        ? "(tick 1 to hold this exact device)"
+                        ? "(enter 1 to reserve this exact device)"
                         : (line.base_unit_symbol ?? "")}
                     </FieldLabel>
                     <Input
@@ -277,7 +281,7 @@ export function SalesReservationsPanel({
                       inputMode="decimal"
                       disabled={pending}
                       placeholder={
-                        line.kind === "device" ? "1 to hold" : "quantity"
+                        line.kind === "device" ? "1 to reserve" : "quantity"
                       }
                       value={quantities[line.id] ?? ""}
                       onChange={(event) =>
@@ -311,7 +315,7 @@ export function SalesReservationsPanel({
                 disabled={pending}
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
-                placeholder="Why is this hold changing?"
+                placeholder="Why is this reservation changing?"
               />
             </Field>
           </div>

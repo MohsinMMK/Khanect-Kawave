@@ -268,12 +268,12 @@ export function OpeningPanel({
                   Number(accQty) > 0 &&
                   positiveAmount(accCost)))
             ),
-            hint: "Choose a period and complete each selected stock item with positive quantity and cost.",
+            hint: "Choose an accounting period and complete each selected stock item with a quantity and cost above zero.",
           },
           {
-            title: "Opening ledger",
+            title: "Opening balances",
             description:
-              "Enter the balancing accounts and parties. Inventory value comes from the preceding step.",
+              "Enter the balancing accounts and customers or suppliers. Stock value comes from the previous step.",
             valid: Boolean(
               (glCount > 0 || deviceVariant || accVariant) &&
               (!a1 || validJournalSide(d1, c1)) &&
@@ -284,7 +284,7 @@ export function OpeningPanel({
           {
             title: "Review opening balances",
             description:
-              "Confirm the stock and ledger lines. The full balance is checked before posting.",
+              "Check the stock and balances. They must balance before posting.",
           },
         ]}
       >
@@ -302,7 +302,7 @@ export function OpeningPanel({
                 id="ob-device"
                 value={deviceVariant}
                 onChange={setDeviceVariant}
-                placeholder="Serialized variant"
+                placeholder="Device"
                 options={(variants.data ?? [])
                   .filter((row) => row.tracking_mode === "serialized")
                   .map((row) => ({ value: row.id, label: row.sku }))}
@@ -333,7 +333,7 @@ export function OpeningPanel({
                   setAccVariant(value)
                   setAccPackId("")
                 }}
-                placeholder="Quantity variant"
+                placeholder="Accessory"
                 options={(variants.data ?? [])
                   .filter((row) => row.tracking_mode === "quantity")
                   .map((row) => ({
@@ -343,23 +343,23 @@ export function OpeningPanel({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="ob-aunit">Transaction unit</FieldLabel>
+              <FieldLabel htmlFor="ob-aunit">Unit</FieldLabel>
               <AppSelect
                 id="ob-aunit"
                 value={accPackId}
                 onChange={setAccPackId}
                 placeholder={
                   selectedAccessoryUnit
-                    ? `Stock unit (${selectedAccessoryUnit})`
-                    : "Stock unit"
+                    ? `Unit (${selectedAccessoryUnit})`
+                    : "Unit"
                 }
                 disabled={!accVariant}
                 options={[
                   {
                     value: "",
                     label: selectedAccessoryUnit
-                      ? `Stock unit (${selectedAccessoryUnit})`
-                      : "Stock unit",
+                      ? `Unit (${selectedAccessoryUnit})`
+                      : "Unit",
                   },
                   ...selectedAccessoryPacks.map((pack) => ({
                     value: pack.id,
@@ -370,7 +370,7 @@ export function OpeningPanel({
             </Field>
             <Field>
               <FieldLabel htmlFor="ob-aqty">
-                Accessory qty
+                Accessory quantity
                 {selectedAccessoryPack
                   ? ` (${selectedAccessoryPack.symbol})`
                   : selectedAccessoryUnit
@@ -427,7 +427,7 @@ export function OpeningPanel({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="ob-p1">Party 1</FieldLabel>
+              <FieldLabel htmlFor="ob-p1">Customer or supplier 1</FieldLabel>
               <AppSelect
                 id="ob-p1"
                 value={p1}
@@ -462,7 +462,7 @@ export function OpeningPanel({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="ob-p2">Party 2</FieldLabel>
+              <FieldLabel htmlFor="ob-p2">Customer or supplier 2</FieldLabel>
               <AppSelect
                 id="ob-p2"
                 value={p2}
@@ -491,17 +491,17 @@ export function OpeningPanel({
           <PostingDateNotice date={transactionDate} />
           <PostingReview
             items={[
-              { label: "Transaction date", value: transactionDate.reviewDate },
+              { label: "Date", value: transactionDate.reviewDate },
               {
-                label: "Recorded time",
-                value: "Time when posted",
+                label: "Saved at",
+                value: "Set when you save",
               },
               { label: "Stock", value: stockSummary },
               {
-                label: "Ledger entries",
+                label: "Entries",
                 value:
                   glCount === 0
-                    ? "No ledger entries"
+                    ? "No entries"
                     : `${glCount} line${glCount === 1 ? "" : "s"}`,
               },
               {
@@ -512,7 +512,7 @@ export function OpeningPanel({
             warning={
               !periodId ? (
                 <p className="text-sm text-muted-foreground">
-                  Open period required before post.
+                  Choose an open accounting period before posting.
                 </p>
               ) : undefined
             }

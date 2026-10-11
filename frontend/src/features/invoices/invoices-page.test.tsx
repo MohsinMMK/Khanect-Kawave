@@ -386,14 +386,14 @@ describe("InvoicesPage", () => {
       "Due",
       "Status",
       "Payment",
-      "Outstanding",
+      "Still owed",
       "Total",
       "Actions",
     ])
 
     const unpaidRow = rowFor("SI-4")
     expect(unpaidRow.getByText("Unpaid")).toBeInTheDocument()
-    expect(unpaidRow.getByText("Posted")).toBeInTheDocument()
+    expect(unpaidRow.getByText("Saved")).toBeInTheDocument()
     expect(unpaidRow.getByText("18 Oct 2026")).toBeInTheDocument()
     expect(unpaidRow.getAllByText("QAR 150.00")).toHaveLength(2)
     expect(screen.getByRole("link", { name: "SI-4" })).toHaveAttribute(
@@ -412,7 +412,7 @@ describe("InvoicesPage", () => {
     expect(paidRow.getByText("QAR 0.00")).toBeInTheDocument()
 
     const reversedRow = rowFor("SI-1")
-    expect(reversedRow.getAllByText("Reversed").length).toBeGreaterThan(0)
+    expect(reversedRow.getAllByText("Cancelled").length).toBeGreaterThan(0)
     expect(reversedRow.queryByText("Paid")).not.toBeInTheDocument()
     expect(reversedRow.queryByText("Unavailable")).not.toBeInTheDocument()
     expect(reversedRow.queryByText("QAR 0.00")).not.toBeInTheDocument()
@@ -435,11 +435,11 @@ describe("InvoicesPage", () => {
     })
     await waitFor(() =>
       expect(open).toHaveAccessibleDescription(
-        "QAR 150.00 outstanding, 1 invoice"
+        "QAR 150.00 still owed, 1 invoice"
       )
     )
     expect(overdueCard).toHaveAccessibleDescription(
-      "QAR 30.00 outstanding, 1 invoice"
+      "QAR 30.00 still owed, 1 invoice"
     )
     expect(paidCard).toHaveAccessibleDescription(
       "QAR 100.00 invoiced, 1 invoice"
@@ -492,7 +492,7 @@ describe("InvoicesPage", () => {
     expect(summaryRequests[0].searchParams.get("date_from")).toBeNull()
     expect(
       await screen.findByText(
-        "Totals for all dates; search does not narrow them. Reversed invoices are not counted."
+        "Totals for all dates; search does not narrow them. Cancelled invoices are not counted."
       )
     ).toBeInTheDocument()
     await user.click(screen.getByRole("combobox", { name: "Filter by date" }))
@@ -699,7 +699,7 @@ describe("InvoicesPage", () => {
     // First run: the header keeps New invoice; the empty state offers the
     // secondary counter sale instead of repeating the primary action.
     expect(screen.getAllByRole("link", { name: "New invoice" })).toHaveLength(1)
-    await user.click(screen.getByRole("button", { name: "New counter sale" }))
+    await user.click(screen.getByRole("button", { name: "New sale" }))
     expect(saleAction.open).toHaveBeenCalledOnce()
     await user.type(
       screen.getByRole("textbox", { name: "Search invoices or customers" }),
@@ -755,7 +755,7 @@ describe("InvoicesPage", () => {
     await user.click(screen.getByRole("button", { name: "Actions for SI-1" }))
     const item = await screen.findByRole("menuitem", { name: /Start return/ })
     expect(item).toHaveAttribute("aria-disabled", "true")
-    expect(item).toHaveTextContent("Reversed invoices cannot be returned")
+    expect(item).toHaveTextContent("Cancelled invoices cannot be returned")
     expect(
       screen.getByRole("menuitem", { name: /View or print invoice/ })
     ).toHaveAttribute("href", "/documents/si-1")
@@ -783,9 +783,7 @@ describe("InvoicesPage", () => {
     await user.click(
       screen.getByRole("button", { name: "More invoice actions" })
     )
-    await user.click(
-      await screen.findByRole("menuitem", { name: /New counter sale/ })
-    )
+    await user.click(await screen.findByRole("menuitem", { name: /New sale/ }))
     expect(saleAction.open).toHaveBeenCalled()
   })
 })

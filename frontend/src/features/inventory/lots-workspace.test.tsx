@@ -430,21 +430,24 @@ describe("lots workspace", () => {
 
     async function saveAndAttribute() {
       await user.click(screen.getByRole("button", { name: "Save settings" }))
-      await screen.findByText("Lot settings saved.")
+      await screen.findByText("Batch settings saved.")
       await user.click(screen.getByRole("combobox", { name: "Location" }))
       await user.click(
         await screen.findByRole("option", { name: "SHOP · Shop" })
       )
       await user.click(screen.getByRole("combobox", { name: "Supplier" }))
       await user.click(await screen.findByRole("option", { name: "Supplier" }))
-      await user.type(screen.getByLabelText("Supplier lot code"), "REAL-LOT")
+      await user.type(
+        screen.getByLabelText("Supplier batch number"),
+        "REAL-LOT"
+      )
       await user.type(screen.getByLabelText("Quantity"), "1.2500")
       await user.type(screen.getByLabelText("Reason"), "Counted supplier stock")
       await user.click(
-        screen.getByRole("button", { name: "Attribute legacy stock" })
+        screen.getByRole("button", { name: "Assign old stock to a batch" })
       )
       await screen.findByText(
-        "Legacy stock attributed to the real lot. Aggregate stock unchanged."
+        "Old stock is now assigned to its batch. Total stock is unchanged."
       )
     }
 
@@ -531,7 +534,7 @@ describe("lots workspace", () => {
     expect(screen.getByText(/Loaded item:/)).not.toHaveTextContent("Widget")
     expect(screen.getByRole("button", { name: "Load" })).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Save settings" }))
-    await screen.findByText("Lot settings saved.")
+    await screen.findByText("Batch settings saved.")
     expect(requests.filter((request) => request.method === "PUT")).toEqual([
       {
         url: "/api/variants/v-1/lot-settings",
@@ -557,7 +560,7 @@ describe("lots workspace", () => {
     await user.click(await screen.findByRole("option", { name: "·" }))
     await user.click(screen.getByRole("button", { name: "Load" }))
     expect(screen.getByText(/Loaded item:/)).toHaveTextContent(
-      "Loaded item: Item name unavailable · SKU unavailable (item ID: v-1)"
+      "Loaded item: Item name unavailable · Product code unavailable (item ID: v-1)"
     )
     await screen.findByRole("button", { name: "Save settings" })
   })
@@ -590,7 +593,9 @@ describe("lots workspace", () => {
         </SidebarProvider>
       </QueryClientProvider>
     )
-    expect(screen.getByRole("heading", { name: "Lots & expiry" })).toBeTruthy()
+    expect(
+      screen.getByRole("heading", { name: "Batches & expiry" })
+    ).toBeTruthy()
     expect(screen.getByRole("combobox", { name: "Item" })).toBeTruthy()
     await waitFor(() =>
       expect(
@@ -627,7 +632,7 @@ describe("lots workspace", () => {
         </SidebarProvider>
       </QueryClientProvider>
     )
-    const alerts = await screen.findByText("No expiring or expired lots")
+    const alerts = await screen.findByText("No expiring or expired batches")
     expect(alerts.closest("[data-kind]")).toHaveAttribute(
       "data-kind",
       "nothing-yet"
@@ -637,7 +642,7 @@ describe("lots workspace", () => {
       await screen.findByRole("option", { name: "Cable · CABLE" })
     )
     await user.click(screen.getByRole("button", { name: "Load" }))
-    const balances = await screen.findByText("No lot balances")
+    const balances = await screen.findByText("No batches")
     expect(balances.closest("[data-kind]")).toHaveAttribute(
       "data-kind",
       "nothing-yet"

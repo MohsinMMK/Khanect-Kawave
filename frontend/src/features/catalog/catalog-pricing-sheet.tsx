@@ -256,7 +256,7 @@ export function CatalogPricingSheet({
               id="pricing-item"
               value={selection}
               onChange={setSelection}
-              placeholder="Choose a variant or service"
+              placeholder="Choose an item or service"
               options={itemOptions}
             />
             <FieldDescription>
@@ -389,7 +389,7 @@ export function CatalogPricingSheet({
               <FieldLegend>Edit price group</FieldLegend>
               <FieldDescription>
                 Rename a group, change the walk-in default, or deactivate it
-                without deleting historical price snapshots.
+                without deleting earlier prices.
               </FieldDescription>
               <FieldGroup>
                 <Field>

@@ -28,12 +28,12 @@ const KIND_TEXT: Record<
   invoice: {
     title: "Invoice",
     numberLabel: "Invoice number",
-    numberNote: "Number assigned when posted",
+    numberNote: "Number given when the invoice is saved",
   },
   quotation: {
-    title: "Quotation",
-    numberLabel: "Quotation number",
-    numberNote: "Number assigned when issued",
+    title: "Quote",
+    numberLabel: "Quote number",
+    numberNote: "Number given when the quote is sent",
   },
 }
 
@@ -100,8 +100,7 @@ export function DraftDocumentPaper({
   const hasDays = expectedTermsDays !== null && expectedTermsDays !== undefined
   const dueText = formatDueDate(expectedDueOn)
   const hasTerms = hasDays || Boolean(dueText)
-  const frozenAt =
-    kind === "invoice" ? "invoice is posted" : "quotation is issued"
+  const frozenAt = kind === "invoice" ? "invoice is saved" : "quote is sent"
   return (
     <article
       className="customer-invoice"
@@ -140,7 +139,7 @@ export function DraftDocumentPaper({
         >
           {trimmedReference ? (
             <div>
-              <strong>Customer PO / reference</strong>
+              <strong>Customer order number</strong>
               <p dir="auto">{trimmedReference}</p>
             </div>
           ) : null}
@@ -204,7 +203,7 @@ export function DraftDocumentPaper({
       </p>
       {presentation ? (
         <p className="invoice-paper-note">
-          {`Logo, payment details and footer preview the current Invoices & quotes settings; they are frozen when the ${frozenAt}.`}
+          {`Logo, payment details and footer preview the current Invoices & quotes settings; they are locked in when the ${frozenAt}.`}
         </p>
       ) : null}
       {presentation?.footerText ? (

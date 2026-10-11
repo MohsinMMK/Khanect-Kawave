@@ -168,7 +168,9 @@ describe("PartyDetailView", () => {
         .getAllByRole("link", { name: "Back to customers and suppliers" })
         .every((link) => link.getAttribute("href") === "/parties")
     ).toBe(true)
-    await user.click(await screen.findByRole("button", { name: "Edit party" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Edit details" })
+    )
     expect(await screen.findByDisplayValue("keep-me")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save" }))
     expect(patches[0]).toEqual({
@@ -204,16 +206,16 @@ describe("PartyDetailView", () => {
     expect(await screen.findByText("keep-me")).toBeInTheDocument()
     await userEvent
       .setup()
-      .click(await screen.findByRole("button", { name: "Edit party" }))
+      .click(await screen.findByRole("button", { name: "Edit details" }))
     expect(await screen.findByDisplayValue("keep-me")).toBeInTheDocument()
     expect(
-      await screen.findByText(/Account documents are books-only/i)
+      await screen.findByText(
+        /Account documents are for the owner and accountant/i
+      )
     ).toBeInTheDocument()
     expect(urls.some((url) => url.includes("/statement"))).toBe(false)
     // An archived supplier offers no sales entry points to a cashier.
-    expect(
-      screen.queryByRole("button", { name: "More party actions" })
-    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull()
   })
 
   it("starts a new invoice or quote for an active customer from the profile", async () => {
@@ -237,7 +239,7 @@ describe("PartyDetailView", () => {
     renderParty()
     const user = userEvent.setup()
     await user.click(
-      await screen.findByRole("button", { name: "More party actions" })
+      await screen.findByRole("button", { name: "More actions" })
     )
     expect(
       await screen.findByRole("menuitem", { name: "New invoice" })
@@ -247,7 +249,7 @@ describe("PartyDetailView", () => {
       "/quotes/new?customer=p1"
     )
     // Archiving stays owner-only.
-    expect(screen.queryByRole("menuitem", { name: "Archive party" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Archive" })).toBeNull()
   })
 })
 
@@ -384,10 +386,10 @@ describe("PartiesListPage", () => {
 
     expect(await screen.findAllByText("Gulf Devices W.L.L.")).toHaveLength(2)
     const roleFilters = screen.getByRole("tablist", {
-      name: "Filter parties by role",
+      name: "Filter by role",
     })
     const statusFilters = screen.getByRole("tablist", {
-      name: "Filter parties by status",
+      name: "Filter by status",
     })
     expect(within(roleFilters).getAllByRole("tab")).toHaveLength(3)
     expect(within(roleFilters).queryByRole("tab", { name: "Both" })).toBeNull()
@@ -501,18 +503,20 @@ describe("PartiesListPage", () => {
         name: "Open Gulf Devices W.L.L. — Both, Active",
       })
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Add party" }))
+    await user.click(
+      screen.getByRole("button", { name: "Add customer or supplier" })
+    )
     await user.click(screen.getByRole("checkbox", { name: "Customer" }))
     expect(
       screen.getByText("Choose Customer, Supplier, or both.")
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Save party" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
 
     await user.click(screen.getByRole("checkbox", { name: "Supplier" }))
     expect(
       screen.queryByText("Choose Customer, Supplier, or both.")
     ).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Save party" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled()
     expect(requests.every((request) => request.method === "GET")).toBe(true)
   })
 
@@ -567,7 +571,9 @@ describe("PartiesListPage", () => {
     const user = userEvent.setup()
     renderPartiesList()
     await screen.findAllByText("Gulf Devices W.L.L.")
-    await user.click(screen.getByRole("button", { name: "Add party" }))
+    await user.click(
+      screen.getByRole("button", { name: "Add customer or supplier" })
+    )
     await user.click(screen.getByRole("button", { name: "More details" }))
     const customerGroup = screen.getByRole("combobox", {
       name: "Customer group",
@@ -757,7 +763,7 @@ describe("saved commercial party profile", () => {
         "Current profile. Issued documents preserve their recorded details."
       )
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Edit party" }))
+    await user.click(screen.getByRole("button", { name: "Edit details" }))
     expect(screen.getByRole("radio", { name: "Person" })).not.toBeChecked()
     expect(screen.getByRole("radio", { name: "Company" })).not.toBeChecked()
     const address = await screen.findByLabelText("Address (optional)")
@@ -801,7 +807,9 @@ describe("explicit customer entity type", () => {
     )
     const user = userEvent.setup()
     renderPartiesList()
-    await user.click(await screen.findByRole("button", { name: "Add party" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Add customer or supplier" })
+    )
     expect(
       screen.getByRole("textbox", { name: "Person name" })
     ).toBeInTheDocument()
@@ -827,7 +835,7 @@ describe("explicit customer entity type", () => {
       screen.getByRole("textbox", { name: "Email" }),
       "accounts@example.invalid"
     )
-    await user.click(screen.getByRole("button", { name: "Save party" }))
+    await user.click(screen.getByRole("button", { name: "Save" }))
     expect(posted[0]).toMatchObject({
       display_name: "Demo Devices Company",
       entity_type: "company",
@@ -840,7 +848,7 @@ describe("explicit customer entity type", () => {
     })
   })
 
-  it("ends creation on View party and Add another", async () => {
+  it("ends creation on View details and Add another", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
@@ -855,12 +863,14 @@ describe("explicit customer entity type", () => {
     )
     const user = userEvent.setup()
     renderPartiesList()
-    await user.click(await screen.findByRole("button", { name: "Add party" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Add customer or supplier" })
+    )
     await user.type(
       screen.getByRole("textbox", { name: "Person name" }),
       "New Supplier"
     )
-    await user.click(screen.getByRole("button", { name: "Save party" }))
+    await user.click(screen.getByRole("button", { name: "Save" }))
     expect(await screen.findByText("New Supplier saved")).toBeInTheDocument()
     expect(
       screen.getByRole("heading", { name: "New Supplier saved" })
@@ -887,12 +897,14 @@ describe("explicit customer entity type", () => {
     )
     const user = userEvent.setup()
     renderPartiesList()
-    await user.click(await screen.findByRole("button", { name: "Add party" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Add customer or supplier" })
+    )
     await user.type(
       screen.getByRole("textbox", { name: "Person name" }),
       "Corner Store"
     )
-    await user.click(screen.getByRole("button", { name: "Save party" }))
+    await user.click(screen.getByRole("button", { name: "Save" }))
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent("Name taken")
     // More details was never opened, so a failure hidden inside it would
@@ -933,7 +945,7 @@ it("corrects explicit type without changing buyer name, contact or commercial ro
   )
   const user = userEvent.setup()
   renderParty()
-  await user.click(await screen.findByRole("button", { name: "Edit party" }))
+  await user.click(await screen.findByRole("button", { name: "Edit details" }))
   expect(screen.getByRole("radio", { name: "Company" })).toBeChecked()
   await user.click(screen.getByRole("radio", { name: "Person" }))
   expect(screen.getByRole("textbox", { name: "Person name" })).toHaveValue(
@@ -984,7 +996,7 @@ it("backfills optional contact facts without extracting or rewriting existing no
   )
   const user = userEvent.setup()
   renderParty()
-  await user.click(await screen.findByRole("button", { name: "Edit party" }))
+  await user.click(await screen.findByRole("button", { name: "Edit details" }))
   expect(screen.getByLabelText("Contact email (optional)")).toHaveValue("")
   expect(screen.getByLabelText("Contact job title (optional)")).toHaveValue("")
   await user.type(
@@ -1004,7 +1016,7 @@ it("backfills optional contact facts without extracting or rewriting existing no
     email: "accounts@example.invalid",
     notes,
   })
-  await user.click(screen.getByRole("button", { name: "Edit party" }))
+  await user.click(screen.getByRole("button", { name: "Edit details" }))
   await user.clear(screen.getByLabelText("Contact email (optional)"))
   await user.clear(screen.getByLabelText("Contact job title (optional)"))
   await user.click(screen.getByRole("button", { name: "Save" }))
@@ -1016,7 +1028,7 @@ it("backfills optional contact facts without extracting or rewriting existing no
   })
 })
 
-describe("Party directory lookup", () => {
+describe("Customers and suppliers lookup", () => {
   const lookupParties = [
     {
       id: "phone-party",
@@ -1174,7 +1186,7 @@ describe("Party directory lookup", () => {
     await user.clear(search)
     await user.type(search, "no-such-party-zz")
     expect(
-      await screen.findByText("No active parties found")
+      await screen.findByText("No active customers or suppliers found")
     ).toBeInTheDocument()
     expect(
       screen.getByText("Try another name, contact, address, role, or status.")
@@ -1194,7 +1206,7 @@ describe("Party directory lookup", () => {
 
     await user.type(search, "dual")
     expect(
-      await screen.findByText("No active parties found")
+      await screen.findByText("No active customers or suppliers found")
     ).toBeInTheDocument()
     await user.click(screen.getByRole("tab", { name: "Inactive" }))
     expect(
@@ -1249,7 +1261,7 @@ describe("Party directory lookup", () => {
 
     await user.click(screen.getByRole("tab", { name: "Customer" }))
     expect(
-      await screen.findByText("No active parties found")
+      await screen.findByText("No active customers or suppliers found")
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", {
@@ -1269,7 +1281,7 @@ describe("Party directory lookup", () => {
 
     await user.click(screen.getByRole("tab", { name: "Inactive" }))
     expect(
-      await screen.findByText("No inactive parties found")
+      await screen.findByText("No inactive customers or suppliers found")
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", {
@@ -1281,7 +1293,7 @@ describe("Party directory lookup", () => {
     await user.clear(search)
     await user.type(search, "MARIAM nonexistent")
     expect(
-      await screen.findByText("No active parties found")
+      await screen.findByText("No active customers or suppliers found")
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", {
@@ -1430,7 +1442,7 @@ describe("Party statement document lookup", () => {
     expect(screen.getByText("2 lines")).toBeInTheDocument()
     const search = screen.getByLabelText("Search customer documents")
 
-    await user.type(search, "1042 receivable")
+    await user.type(search, "1042 owes")
     expect(await screen.findByText("1 of 3 lines")).toBeInTheDocument()
     expect(screen.getAllByText("INV-1042")).toHaveLength(2)
     expect(screen.queryAllByText("DEP-021")).toHaveLength(0)
@@ -1603,7 +1615,9 @@ describe("Party statement document lookup", () => {
     renderStatementDetail("stmt-1")
 
     expect(
-      await screen.findByText(/Account documents are books-only/i)
+      await screen.findByText(
+        /Account documents are for the owner and accountant/i
+      )
     ).toBeInTheDocument()
     expect(seen.some((url) => url.includes("/statement"))).toBe(false)
     expect(screen.queryByLabelText("Search customer documents")).toBeNull()
@@ -1648,7 +1662,7 @@ describe("Party statement document lookup", () => {
     focusManager.setFocused(true)
     expect(
       await screen.findByText(
-        "Account activity could not be loaded. Check the connection and retry. (service_unavailable)"
+        "Account activity could not be loaded. Check the connection and try again. (service_unavailable)"
       )
     ).toBeInTheDocument()
     expect(screen.queryByLabelText("Search customer documents")).toBeNull()

@@ -185,7 +185,7 @@ describe("itemSuggestions", () => {
       expect.objectContaining({
         value: "device_model:phone",
         kind: "device_model",
-        detail: "PHONE-1 · choose a unit",
+        detail: "PHONE-1 · choose a device",
       }),
     ])
     expect(itemSuggestions("screen", [], [fitting])[0]).toMatchObject({
@@ -464,7 +464,9 @@ describe("ItemSearchField", () => {
     await waitFor(() => expect(fetchVariants).toHaveBeenCalled())
     await user.type(input, "0012345678001{Enter}")
 
-    const picker = await screen.findByRole("dialog", { name: "Choose a unit" })
+    const picker = await screen.findByRole("dialog", {
+      name: "Choose a device",
+    })
     expect(picker).toHaveTextContent("Phone 17 is sold by IMEI or serial")
     // The server filters by model and availability before paging.
     expect(fetchDevicePage).toHaveBeenCalledWith({
@@ -482,7 +484,7 @@ describe("ItemSearchField", () => {
     expect(screen.getByText("1+ available")).toBeInTheDocument()
 
     // More than one page: Load more reads the next page with the cursor.
-    await user.click(screen.getByRole("button", { name: "Load more units" }))
+    await user.click(screen.getByRole("button", { name: "Load more devices" }))
     const unit = await screen.findByRole("button", { name: /990000000000028/ })
     expect(fetchDevicePage).toHaveBeenLastCalledWith({
       status: "available",
@@ -491,7 +493,7 @@ describe("ItemSearchField", () => {
       limit: 100,
     })
     expect(
-      screen.queryByRole("button", { name: "Load more units" })
+      screen.queryByRole("button", { name: "Load more devices" })
     ).not.toBeInTheDocument()
     expect(screen.getByText("2 available")).toBeInTheDocument()
     expect(screen.queryByText(/Device tab/)).not.toBeInTheDocument()
@@ -510,7 +512,7 @@ describe("ItemSearchField", () => {
     )
     expect(input).toHaveValue("")
     expect(
-      screen.queryByRole("dialog", { name: "Choose a unit" })
+      screen.queryByRole("dialog", { name: "Choose a device" })
     ).not.toBeInTheDocument()
   })
 
@@ -521,7 +523,7 @@ describe("ItemSearchField", () => {
     await user.type(input, "phone 17")
     await user.click(await screen.findByRole("option", { name: /Phone 17/ }))
     expect(
-      await screen.findByText("No Phone 17 units in stock")
+      await screen.findByText("No Phone 17 devices in stock")
     ).toBeInTheDocument()
     expect(onResolved).not.toHaveBeenCalled()
     // Choosing never fills the field with the option label.
@@ -561,10 +563,10 @@ describe("ItemSearchField", () => {
     await waitFor(() => expect(fetchVariants).toHaveBeenCalled())
     await user.type(input, "PHONE-1{Enter}")
     expect(
-      await screen.findByText("No other Phone 17 units in stock")
+      await screen.findByText("No other Phone 17 devices in stock")
     ).toBeInTheDocument()
     expect(
-      screen.getByText("Every available unit is already on this document.")
+      screen.getByText("Every available device is already on this document.")
     ).toBeInTheDocument()
   })
 

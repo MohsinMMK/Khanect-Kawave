@@ -114,7 +114,7 @@ export function useQuotePdfDownload(
         `${quote.snapshot.quote_number}-revision-${quote.revision_number}-${paper}`
       )
       setNotice(
-        "Verified quotation PDF download requested. It preserves this frozen revision."
+        "Quote PDF download started. It matches this version of the quote."
       )
     } catch (failure) {
       setError(failure)
@@ -132,7 +132,7 @@ export function useQuotePdfDownload(
         latest.snapshot_hash !== quote.snapshot_hash
       )
         throw new Error(
-          "The current revision changed. Review the latest quotation before another artifact request."
+          "This quote has changed. Reload it and check the latest version before downloading again."
         )
       setArtifact(null)
       command.reviewed()
@@ -152,11 +152,11 @@ export function useQuotePdfDownload(
     notice,
     command,
     downloadLabel: downloading
-      ? "Preparing quotation PDF…"
+      ? "Preparing quote PDF…"
       : command.uncertain
-        ? "Retry original quotation PDF request"
+        ? "Try the quote PDF again"
         : artifact && error
-          ? "Retry verified quotation download"
-          : "Download quotation PDF",
+          ? "Try the quote download again"
+          : "Download quote PDF",
   }
 }

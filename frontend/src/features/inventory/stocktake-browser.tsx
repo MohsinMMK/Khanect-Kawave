@@ -35,8 +35,8 @@ function formatUtc(value: string) {
 }
 
 function sessionState(session: StocktakeSummary | StocktakeSession) {
-  if (isStocktakeApproved(session)) return "Posted"
-  if (session.stale) return "Stale"
+  if (isStocktakeApproved(session)) return "Applied"
+  if (session.stale) return "Out of date"
   return session.status === "draft" ? "Draft" : session.status
 }
 
@@ -49,9 +49,9 @@ function StateBadge({
   return (
     <Badge
       variant={
-        state === "Stale"
+        state === "Out of date"
           ? "destructive"
-          : state === "Posted"
+          : state === "Applied"
             ? "outline"
             : "secondary"
       }
@@ -112,7 +112,7 @@ function LineReview({ session }: { session: StocktakeSession }) {
       <div className="flex min-w-0 flex-col gap-2 pt-3">
         <SearchField
           aria-label="Search count lines"
-          placeholder="Search name or SKU"
+          placeholder="Search name or product code"
           value={query}
           onValueChange={setQuery}
         />
@@ -145,13 +145,13 @@ function LineReview({ session }: { session: StocktakeSession }) {
       </div>
       {totalLines === 0 ? (
         <p className="py-4 text-xs text-muted-foreground">
-          Snapshot is empty. No expected lines to review.
+          Nothing to count here. No expected items to review.
         </p>
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-start gap-2 py-4">
           <p className="text-xs font-medium">No matching lines</p>
           <p className="text-xs text-muted-foreground">
-            Try another name or SKU, or clear the search and filters.
+            Try another name or product code, or clear the search and filters.
           </p>
           <Button
             type="button"
@@ -209,7 +209,7 @@ function LineReview({ session }: { session: StocktakeSession }) {
                   </div>
                   <div className="flex flex-wrap gap-x-1">
                     <dt className="text-muted-foreground">
-                      <bdi dir="ltr">Expected:</bdi>
+                      <bdi dir="ltr">Should be:</bdi>
                     </dt>
                     <dd className="font-medium break-all">
                       <bdi dir="ltr">{line.expected_quantity}</bdi>
@@ -217,7 +217,7 @@ function LineReview({ session }: { session: StocktakeSession }) {
                   </div>
                   <div className="flex flex-wrap gap-x-1">
                     <dt className="text-muted-foreground">
-                      <bdi dir="ltr">Variance:</bdi>
+                      <bdi dir="ltr">Difference:</bdi>
                     </dt>
                     <dd className="font-medium break-all">
                       <bdi dir="ltr">{line.variance_quantity ?? "—"}</bdi>
@@ -251,7 +251,7 @@ function SessionPreview({
       <div className="p-4">
         <ErrorAlert
           error={error}
-          title="Could not load stocktake details"
+          title="Could not load stock count details"
           onRetry={onRetry}
         />
       </div>
@@ -261,7 +261,7 @@ function SessionPreview({
   if (pending || !session) {
     return (
       <div className="flex min-h-48 items-center justify-center p-5 text-sm text-muted-foreground">
-        Loading session details…
+        Loading stock count details…
       </div>
     )
   }
@@ -290,12 +290,12 @@ function SessionPreview({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-heading text-base font-semibold break-words">
-                {session.note || "Stocktake"} · {session.location_code}
+                {session.note || "Stock count"} · {session.location_code}
               </h3>
               <StateBadge session={session} />
             </div>
             <p className="mt-1 text-xs text-muted-foreground" dir="auto">
-              Snapshot at {session.location_name}
+              Stock count at {session.location_name}
             </p>
           </div>
         </div>
@@ -308,7 +308,7 @@ function SessionPreview({
             </dd>
           </div>
           <div className="flex justify-between gap-4 py-2.5">
-            <dt className="text-muted-foreground">Snapshot time</dt>
+            <dt className="text-muted-foreground">Count started</dt>
             <dd className="text-end font-medium tabular-nums" dir="ltr">
               {formatUtc(session.snapshot_at)}
             </dd>
@@ -343,10 +343,10 @@ function SessionPreview({
           <AlertDescription>
             {" "}
             {posted
-              ? "Approved and posted. This session is read-only."
+              ? "Applied. This stock count can no longer be changed."
               : session.stale
-                ? "Stock moved after this snapshot. Rebase and confirm the recount before approval."
-                : "This is a draft. Saving counts does not post stock or ledger entries; only an explicit owner approval posts."}
+                ? "Stock changed after the count started. Refresh the count and count again before applying."
+                : "This is a draft. Saving counts does not change stock; only the owner applying the count does."}
           </AlertDescription>
         </Alert>
 
@@ -358,7 +358,7 @@ function SessionPreview({
           className="w-full justify-between"
           onClick={onContinue}
         >
-          {posted ? "View stocktake" : "Continue counting"}
+          {posted ? "View stock count" : "Continue counting"}
           <HugeiconsIcon
             icon={ArrowRight01Icon}
             size={16}
@@ -408,9 +408,9 @@ export function StocktakeBrowser({
           <EmptyMedia variant="icon">
             <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
           </EmptyMedia>
-          <EmptyTitle>No stocktake drafts yet</EmptyTitle>
+          <EmptyTitle>No stock counts yet</EmptyTitle>
           <EmptyDescription>
-            Start a draft to snapshot expected stock at the current location.
+            Start a draft to record the expected stock at the current location.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -425,7 +425,7 @@ export function StocktakeBrowser({
       )}
     >
       <section
-        aria-label="Stocktake sessions"
+        aria-label="Stock counts"
         className="min-w-0 rounded-xl bg-transparent xl:overflow-hidden xl:border xl:bg-background"
       >
         <div className="hidden grid-cols-[minmax(0,2fr)_minmax(5rem,1fr)_4.5rem_5.5rem_10rem] gap-3 border-b px-4 py-3 text-xs font-medium text-muted-foreground xl:grid">
@@ -438,7 +438,7 @@ export function StocktakeBrowser({
         <div className="flex flex-col gap-2 xl:gap-0 xl:divide-y">
           {sessions.map((row) => {
             const selected = row.id === selectedId
-            const rowName = `${row.note || "Stocktake"} · ${row.location_code}`
+            const rowName = `${row.note || "Stock count"} · ${row.location_code}`
             return (
               <div
                 key={row.id}
@@ -451,7 +451,7 @@ export function StocktakeBrowser({
                 <button
                   type="button"
                   className="absolute inset-0 z-10 focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
-                  aria-label={`View session details for ${rowName}`}
+                  aria-label={`View stock count details for ${rowName}`}
                   aria-pressed={selected}
                   onClick={() => onSelect(row.id)}
                 />
@@ -539,13 +539,13 @@ export function StocktakeBrowser({
 
       {wide ? (
         <RecordPanel
-          aria-label="Selected stocktake details"
+          aria-label="Selected stock count details"
           render={<aside />}
           className="flex h-[48rem] min-w-0 flex-col"
         >
           <div className="shrink-0 border-b px-4 py-4">
             <h2 className="font-heading text-lg font-semibold">
-              Session details
+              Stock count details
             </h2>
           </div>
           <SessionPreview
@@ -560,9 +560,9 @@ export function StocktakeBrowser({
         <ReadOnlyDetailDrawer
           open={mobileDrawerOpen}
           onOpenChange={onMobileDrawerOpenChange}
-          title="Session details"
-          description="Selected stocktake snapshot and count progress."
-          closeLabel="Close session details"
+          title="Stock count details"
+          description="Selected stock count and its progress."
+          closeLabel="Close stock count details"
           height="standard"
         >
           <SessionPreview

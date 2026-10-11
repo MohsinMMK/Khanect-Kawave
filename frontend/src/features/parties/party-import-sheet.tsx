@@ -78,7 +78,7 @@ export function PartyImportSheet({
         commitPartyImport(rows, preview.preview_token, key.current)
       )
       toast.success(
-        `Imported ${result.parties_created} ${result.parties_created === 1 ? "party" : "parties"}`
+        `Imported ${result.parties_created} ${result.parties_created === 1 ? "customer or supplier" : "customers and suppliers"}`
       )
       await onCommitted()
       reset()
@@ -124,7 +124,7 @@ export function PartyImportSheet({
             {pending
               ? "Working…"
               : preview
-                ? "Import parties"
+                ? "Import customers and suppliers"
                 : "Preview import"}
           </Button>
         </div>
@@ -163,8 +163,8 @@ export function PartyImportSheet({
         {preview ? (
           <div role="status" className="text-sm">
             {preview.issues.length
-              ? `${preview.issues.length} ${preview.issues.length === 1 ? "issue" : "issues"} to fix. No parties have been imported.`
-              : `${preview.row_count} ${preview.row_count === 1 ? "party" : "parties"} ready to import.`}
+              ? `${preview.issues.length} ${preview.issues.length === 1 ? "issue" : "issues"} to fix. Nothing has been imported.`
+              : `${preview.row_count} ${preview.row_count === 1 ? "customer or supplier" : "customers and suppliers"} ready to import.`}
           </div>
         ) : null}
         {preview?.issues.length ? (

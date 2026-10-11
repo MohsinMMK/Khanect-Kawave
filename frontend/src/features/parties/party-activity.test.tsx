@@ -91,7 +91,7 @@ describe("PartyActivity", () => {
     const overdue = await screen.findByRole("link", { name: /SI-9/ })
     expect(within(overdue).getByText("Overdue")).toBeInTheDocument()
     const reversed = screen.getByRole("link", { name: /SI-8/ })
-    expect(within(reversed).getByText(/Reversed/)).toBeInTheDocument()
+    expect(within(reversed).getByText(/Cancelled/)).toBeInTheDocument()
     expect(within(reversed).queryByText("Paid")).toBeNull()
     expect(within(reversed).queryByText("Unavailable")).toBeNull()
     const purchase = screen.getByRole("link", { name: /PB-1/ })

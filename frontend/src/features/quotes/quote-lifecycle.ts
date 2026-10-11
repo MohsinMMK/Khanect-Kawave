@@ -62,9 +62,9 @@ type WorkFacts = Pick<
   "kind" | "status" | "has_availability_changes"
 >
 
-const BOOKS_ONLY = "Owners and accountants record acceptance."
+const BOOKS_ONLY = "Owners and accountants mark quotes as accepted."
 const REFRESH_FIRST = "Refresh current conditions first."
-const REVISE_BOOKS_ONLY = "Owners and accountants revise quotations."
+const REVISE_BOOKS_ONLY = "Owners and accountants edit sent quotes."
 
 export function quotePath(
   work: Pick<SalesWorkItem, "kind" | "status">,
@@ -108,13 +108,13 @@ export function quotePrimaryAction({
     if (work.kind === "quotation")
       return {
         id: "issue",
-        label: "Issue quotation",
+        label: "Send quote",
         disabledReason: draftBlockReason(draftBlock) ?? availabilityBlock,
       }
     if (work.kind === "sales_order" && caps.books)
       return {
         id: "accept-order",
-        label: "Accept order",
+        label: "Mark as accepted",
         disabledReason: draftBlockReason(draftBlock) ?? availabilityBlock,
       }
     return null
@@ -124,18 +124,18 @@ export function quotePrimaryAction({
     if (path === "detailed") {
       // A customer decline leaves the work issued; staff revise for a new offer.
       if (revision.status === "loaded" && revision.state === "declined")
-        return caps.books ? { id: "revise", label: "Revise quotation" } : null
+        return caps.books ? { id: "revise", label: "Edit quote" } : null
       if (revision.status !== "loaded" || revision.state !== "pending")
         return null
       if (caps.send) return { id: "send", label: "Send approval link" }
       return caps.books
-        ? { id: "record-acceptance", label: "Record acceptance" }
+        ? { id: "record-acceptance", label: "Mark as accepted" }
         : null
     }
     return caps.books
       ? {
           id: "record-acceptance",
-          label: "Record acceptance",
+          label: "Mark as accepted",
           disabledReason: availabilityBlock,
         }
       : null
@@ -172,12 +172,12 @@ export function quoteMenuActions({
   ) {
     actions.push({
       id: "record-acceptance",
-      label: "Record acceptance",
+      label: "Mark as accepted",
       disabledReason: caps.books ? undefined : BOOKS_ONLY,
     })
     actions.push({
       id: "revise",
-      label: "Revise quotation",
+      label: "Edit quote",
       disabledReason: caps.books ? undefined : REVISE_BOOKS_ONLY,
     })
   }
@@ -190,7 +190,7 @@ export function quoteMenuActions({
   )
     actions.push({
       id: "revise",
-      label: "Revise quotation",
+      label: "Edit quote",
       disabledReason: caps.books ? undefined : REVISE_BOOKS_ONLY,
     })
   if (
@@ -201,7 +201,7 @@ export function quoteMenuActions({
   )
     actions.push({
       id: "record-acceptance",
-      label: "Record acceptance",
+      label: "Mark as accepted",
       disabledReason: BOOKS_ONLY,
     })
   if (revision.status === "loaded")
@@ -216,7 +216,7 @@ export function quoteMenuActions({
   if (work.status !== "fulfilled" && work.status !== "cancelled")
     actions.push({
       id: "cancel",
-      label: work.kind === "quotation" ? "Cancel quotation" : "Cancel",
+      label: work.kind === "quotation" ? "Cancel quote" : "Cancel",
       destructive: true,
     })
   return actions.filter((action) => action.id !== primary?.id)
@@ -232,6 +232,6 @@ export function quotePathNotice(
     work.status === "issued" &&
     path === "unknown" &&
     revision.status !== "pending"
-    ? "Quotation revision unavailable — Reload"
+    ? "Quote could not be loaded — Reload"
     : null
 }

@@ -6,17 +6,17 @@
 import type { InvoiceShareLink } from "@/lib/types"
 
 const DELIVERY_STATUS_TEXT: Record<string, string> = {
-  queued: "Queued",
+  queued: "Waiting to send",
   rendering: "Preparing PDF",
   ready: "PDF ready",
   dispatching: "Sending",
-  provider_accepted: "Accepted by email provider",
-  delivered_confirmed: "Delivery confirmed",
+  provider_accepted: "Handed to the email service",
+  delivered_confirmed: "Delivered",
   bounced: "Bounced",
-  retry: "Retry scheduled",
+  retry: "Will try again",
   failed: "Failed",
-  uncertain: "Outcome uncertain",
-  suppressed: "Not sent (balance changed or paid)",
+  uncertain: "Not confirmed",
+  suppressed: "Not sent (paid or the balance changed)",
 }
 
 /** Reminder delivery state as short text; unknown states read as reported. */

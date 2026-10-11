@@ -35,11 +35,11 @@ export function DeliveryRecords({ documentId }: { documentId: string }) {
   return (
     <>
       {query.isPending ? (
-        <LoadingBlock label="Loading delivery records" />
+        <LoadingBlock label="Loading email history" />
       ) : query.isError ? (
         <ErrorAlert
           error={query.error}
-          title="Delivery records unavailable"
+          title="Email history unavailable"
           onRetry={() => void query.refetch()}
         />
       ) : query.data.length ? (
@@ -57,14 +57,14 @@ export function DeliveryRecords({ documentId }: { documentId: string }) {
           ))}
         </ul>
       ) : (
-        <p className="text-sm">No email delivery requests are recorded.</p>
+        <p className="text-sm">No emails have been sent.</p>
       )}
       <Button
         variant="outline"
         disabled={query.isFetching}
         onClick={() => void query.refetch()}
       >
-        Refresh deliveries
+        Refresh emails
       </Button>
     </>
   )
@@ -81,10 +81,10 @@ export function DeliveryHistory({ documentId }: { documentId: string }) {
         id="delivery-history-heading"
         className="font-heading text-base font-semibold"
       >
-        Delivery history
+        Email history
       </h2>
       <p className="text-sm text-muted-foreground">
-        Queued or provider-accepted states do not prove inbox receipt.
+        A queued or accepted email does not prove it reached the inbox.
       </p>
       <div className="flex flex-col items-start gap-3">
         <DeliveryRecords documentId={documentId} />
@@ -124,13 +124,13 @@ function DeliveryRecord({
       </p>
       {delivery.status === "uncertain" ? (
         <p>
-          Do not resend automatically. Reconcile the recorded request with the
-          provider before another send.
+          We couldn't confirm this email was sent. Check with the customer
+          before sending it again.
         </p>
       ) : null}
       {deliveryCanRetry(delivery) ? (
         <Button variant="outline" onClick={() => setOpen(true)}>
-          Review delivery retry
+          Try sending again
         </Button>
       ) : null}
       <Dialog
@@ -141,17 +141,16 @@ function DeliveryRecord({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Retry this delivery</DialogTitle>
+            <DialogTitle>Send this email again</DialogTitle>
             <DialogDescription>
-              Current authority, state, limits and the original recipient are
-              rechecked. This does not change the document or create a new
-              recipient.
+              We check your access and the original recipient again. This does
+              not change the document or add a new recipient.
             </DialogDescription>
           </DialogHeader>
           {command.error ? (
             <ErrorAlert
               error={command.error}
-              recovery="Reload the latest delivery before another action."
+              recovery="Reload the latest email before another action."
             />
           ) : null}
           {command.needsReview ? (
@@ -167,7 +166,7 @@ function DeliveryRecord({
                 }
               }}
             >
-              Reload delivery for review
+              Reload email
             </Button>
           ) : null}
           <Field>
@@ -213,8 +212,8 @@ function DeliveryRecord({
               {command.pending
                 ? "Working…"
                 : command.uncertain
-                  ? "Retry original command"
-                  : "Confirm retry"}
+                  ? "Try again"
+                  : "Send again"}
             </Button>
           </DialogFooter>
         </DialogContent>

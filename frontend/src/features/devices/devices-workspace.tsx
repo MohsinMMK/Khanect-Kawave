@@ -100,28 +100,28 @@ const DEVICE_STATUS_SECTIONS: DeviceStatusSection[] = [
   {
     value: "available",
     label: "Available",
-    description: "Units in stock and available for sale.",
+    description: "Devices in stock and available for sale.",
     indicatorClassName: "bg-success",
     defaultOpen: true,
   },
   {
     value: "return_hold",
-    label: "Return hold",
-    description: "Awaiting inspection.",
+    label: "Awaiting inspection",
+    description: "Returned by a customer and waiting for checks.",
     indicatorClassName: "bg-warning",
     defaultOpen: true,
   },
   {
     value: "sold",
     label: "Sold",
-    description: "Units that have been sold.",
+    description: "Devices that have been sold.",
     indicatorClassName: "bg-muted-foreground",
     defaultOpen: false,
   },
   {
     value: "written_off",
-    label: "Written off",
-    description: "Units no longer in use.",
+    label: "Removed from stock",
+    description: "Devices no longer in use.",
     indicatorClassName: "bg-destructive",
     defaultOpen: false,
   },
@@ -161,7 +161,7 @@ function catalogIdentity(
   if (!variant || !product) {
     return {
       name: "Catalog item unavailable",
-      context: `Variant ID ${device.variant_id}`,
+      context: `Item ID ${device.variant_id}`,
     }
   }
   const itemName = [product.name, variant.name]
@@ -279,7 +279,7 @@ export function DevicesListPage() {
       .map((value) => ({
         value,
         label: staffLabel(value),
-        description: "Units in this recorded device state.",
+        description: "Devices with this status.",
         indicatorClassName: "bg-muted-foreground",
         defaultOpen: true,
       }))
@@ -374,7 +374,7 @@ export function DevicesListPage() {
       <div className="grid min-w-0 gap-2 xl:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1.5fr)] xl:items-center">
         <Field className="min-w-0">
           <FieldLabel htmlFor="device-identifier-search" className="sr-only">
-            Search by identifier
+            Search by IMEI or serial number
           </FieldLabel>
           <SearchField
             id="device-identifier-search"
@@ -384,13 +384,13 @@ export function DevicesListPage() {
               setSelectedDeviceId(null)
             }}
             placeholder={`Search full ${identifierKind === "imei" ? "IMEI" : "serial"} number…`}
-            clearLabel="Clear identifier search"
+            clearLabel="Clear search"
           />
         </Field>
         <div className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 xl:contents">
           <Field className="min-w-0">
             <FieldLabel htmlFor="device-identifier-kind" className="sr-only">
-              Identifier type
+              Search by
             </FieldLabel>
             <AppSelect
               id="device-identifier-kind"
@@ -399,7 +399,7 @@ export function DevicesListPage() {
                 setIdentifierKind(value === "serial" ? "serial" : "imei")
                 setSelectedDeviceId(null)
               }}
-              placeholder="Identifier type"
+              placeholder="Search by"
               options={[
                 { value: "imei", label: "IMEI" },
                 { value: "serial", label: "Serial" },
@@ -457,8 +457,8 @@ export function DevicesListPage() {
               </EmptyTitle>
               <EmptyDescription>
                 {isFiltered
-                  ? "Try another exact identifier or status."
-                  : "Devices enter stock through Purchases. Search an IMEI or serial to find one unit."}
+                  ? "Try another exact IMEI or serial number, or status."
+                  : "Devices enter stock through Purchases. Search an IMEI or serial number to find one device."}
               </EmptyDescription>
             </EmptyHeader>
             {isFiltered ? (
@@ -473,15 +473,15 @@ export function DevicesListPage() {
           <div className="flex flex-col gap-4">
             {catalogUnavailable ? (
               <p className="text-sm text-muted-foreground" role="status">
-                Catalog names are unavailable. Variant IDs are shown instead.
+                Catalog names are unavailable. Item IDs are shown instead.
               </p>
             ) : null}
             <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
               <RecordPanel aria-label="Device register" className="min-w-0">
                 <div className="hidden min-h-11 grid-cols-[minmax(0,1.2fr)_minmax(0,1.15fr)_minmax(0,.8fr)_minmax(0,.7fr)_1rem] items-center gap-3 border-b px-4 text-xs font-semibold xl:grid">
-                  <span>Product / variant</span>
+                  <span>Product / item</span>
                   <span>IMEI / serial</span>
-                  <span>SKU</span>
+                  <span>Product code</span>
                   <span>{canBooks ? "Condition / cost" : "Condition"}</span>
                   <span className="sr-only">Inspect</span>
                 </div>
@@ -582,10 +582,12 @@ export function DevicesListPage() {
                                           {formatIdentifier(identifier)}
                                         </span>
                                       ))
-                                    : "No identifier recorded"}
+                                    : "No IMEI or serial number recorded"}
                                 </span>
                                 <span className="col-start-1 row-start-3 min-w-0 ps-12 text-xs break-all text-muted-foreground xl:col-auto xl:row-auto xl:ps-0">
-                                  <span className="xl:hidden">SKU: </span>
+                                  <span className="xl:hidden">
+                                    Product code:{" "}
+                                  </span>
                                   <bdi>{identity.context || "Unavailable"}</bdi>
                                 </span>
                                 <span className="col-start-1 row-start-4 flex min-w-0 flex-wrap gap-x-2 ps-12 text-xs text-muted-foreground xl:col-auto xl:row-auto xl:block xl:ps-0 xl:text-sm">
@@ -730,7 +732,7 @@ export function DeviceDetailPage() {
             primaryAction={
               canBooks && device.data ? (
                 <Button type="button" onClick={() => setCorrectOpen(true)}>
-                  Correct identifier
+                  Correct IMEI or serial number
                 </Button>
               ) : null
             }
@@ -740,7 +742,7 @@ export function DeviceDetailPage() {
                     ...(device.data.status === "return_hold"
                       ? [
                           {
-                            label: "Release return hold",
+                            label: "Release for sale",
                             onSelect: () => setHoldOpen(true),
                           },
                         ]
@@ -799,7 +801,7 @@ export function DeviceDetailPage() {
             <div className="text-sm">
               <p className="font-medium">Warranty history</p>
               {(device.data.warranties ?? []).length === 0 ? (
-                <p className="text-muted-foreground">No snapshot yet.</p>
+                <p className="text-muted-foreground">No warranty yet.</p>
               ) : (
                 <ul className="list-disc ps-5">
                   {(device.data.warranties ?? []).map((row) => (
@@ -849,7 +851,7 @@ export function DeviceDetailPage() {
                 />
               </>
             ) : (
-              <PermissionAlert action="correct identifiers or write off" />
+              <PermissionAlert action="correct IMEI or serial numbers or write off" />
             )}
           </>
         ) : null}
@@ -882,7 +884,7 @@ function CorrectIdentifierSheet({
         reason,
       }),
     onSuccess: async () => {
-      toast.success("Identifier corrected")
+      toast.success("IMEI or serial number corrected")
       await onSaved()
     },
   })
@@ -892,8 +894,8 @@ function CorrectIdentifierSheet({
     <FormSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Correct identifier"
-      description="Audit row. IMEI unique globally. Serial unique per manufacturer scope."
+      title="Correct IMEI or serial number"
+      description="This correction is recorded. Each IMEI must be unique; serial numbers must be unique per brand."
       dirty={dirty}
       pending={correct.isPending}
       footer={
@@ -908,12 +910,12 @@ function CorrectIdentifierSheet({
     >
       <FieldGroup>
         <Field>
-          <FieldLabel htmlFor="ident-id">Identifier</FieldLabel>
+          <FieldLabel htmlFor="ident-id">IMEI or serial number</FieldLabel>
           <AppSelect
             id="ident-id"
             value={identifierId}
             onChange={setIdentifierId}
-            placeholder="Select identifier"
+            placeholder="Select IMEI or serial number"
             options={device.identifiers.map((item) => ({
               value: item.id,
               label: formatIdentifier(item),
@@ -929,7 +931,9 @@ function CorrectIdentifierSheet({
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor="ident-scope">Manufacturer scope</FieldLabel>
+          <FieldLabel htmlFor="ident-scope">
+            Brand (for serial numbers)
+          </FieldLabel>
           <Input
             id="ident-scope"
             value={scope}
@@ -968,7 +972,7 @@ function ReleaseHoldDialog({
   const release = useMutation({
     mutationFn: () => releaseDeviceHold(device.id),
     onSuccess: async () => {
-      toast.success("Hold released")
+      toast.success("Device released for sale")
       await onSaved()
     },
   })
@@ -976,10 +980,10 @@ function ReleaseHoldDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Release return hold</DialogTitle>
+          <DialogTitle>Release for sale</DialogTitle>
           <DialogDescription>
-            {deviceIdentityLabel(device)} becomes available. This is not a
-            write-off.
+            {deviceIdentityLabel(device)} becomes available for sale. This is
+            not a write-off.
           </DialogDescription>
         </DialogHeader>
         {release.error ? (
@@ -993,14 +997,14 @@ function ReleaseHoldDialog({
             variant="outline"
             onClick={() => onOpenChange(false)}
           >
-            Keep hold
+            Keep waiting
           </Button>
           <Button
             type="button"
             disabled={release.isPending}
             onClick={() => release.mutate()}
           >
-            Release return hold
+            Release for sale
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1047,8 +1051,8 @@ function WriteOffDialog({
         <DialogHeader>
           <DialogTitle>Write off device</DialogTitle>
           <DialogDescription>
-            Posts operating expense for {deviceIdentityLabel(device)}. This is
-            not a customer return. Current cost stays visible before post.
+            Writes off {deviceIdentityLabel(device)} as a shop expense. This is
+            not a customer return. The current cost is shown before you save.
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>
@@ -1063,7 +1067,7 @@ function WriteOffDialog({
           </p>
           <PeriodField id="wo-period" value={periodId} onChange={setPeriodId} />
           <FieldDescription>
-            Safe to retry. A retry will not post twice.
+            If it fails, try again — it won't be saved twice.
           </FieldDescription>
           {writeOff.error ? (
             <p role="alert" className="text-sm text-destructive">

@@ -324,16 +324,14 @@ describe("PurchasesWorkspace", () => {
       await user.click(
         await screen.findByRole("button", { name: "New purchase" })
       )
-      await user.click(screen.getByRole("combobox", { name: "Period" }))
+      await user.click(screen.getByRole("combobox", { name: /period/i }))
       await user.click(await screen.findByRole("option", { name: /January/ }))
       await user.click(screen.getByRole("combobox", { name: "Supplier" }))
       await user.click(
         await screen.findByRole("option", { name: "Device supplier" })
       )
       await user.click(screen.getByRole("button", { name: "Continue" }))
-      await user.click(
-        await screen.findByRole("combobox", { name: "Device variant" })
-      )
+      await user.click(await screen.findByRole("combobox", { name: "Device" }))
       await user.click(
         await screen.findByRole("option", { name: "PHONE-A Original phone" })
       )
@@ -348,7 +346,7 @@ describe("PurchasesWorkspace", () => {
         "000-SERIAL-A"
       )
       await user.type(
-        screen.getByLabelText("Serial manufacturer scope"),
+        screen.getByLabelText("Brand the serial number belongs to"),
         "Original maker"
       )
       await user.click(screen.getByRole("button", { name: "Refurbished" }))
@@ -384,69 +382,67 @@ describe("PurchasesWorkspace", () => {
       expect(screen.getByLabelText("Serial", { exact: true })).toHaveValue(
         "000-SERIAL-A"
       )
-      expect(screen.getByLabelText("Serial manufacturer scope")).toHaveValue(
-        "Original maker"
-      )
+      expect(
+        screen.getByLabelText("Brand the serial number belongs to")
+      ).toHaveValue("Original maker")
       expect(screen.getByRole("textbox", { name: "Unit cost" })).toHaveValue(
         "10.50"
       )
       await waitFor(() => {
         expect(
-          screen.getByRole("combobox", { name: "Device variant" })
+          screen.getByRole("combobox", { name: "Device" })
         ).toHaveTextContent("PHONE-A Original phone (unavailable)")
       })
+      expect(screen.getByRole("combobox", { name: "Device" })).toHaveAttribute(
+        "aria-invalid",
+        "true"
+      )
       expect(
-        screen.getByRole("combobox", { name: "Device variant" })
-      ).toHaveAttribute("aria-invalid", "true")
-      expect(
-        screen.getByRole("combobox", { name: "Device variant" })
+        screen.getByRole("combobox", { name: "Device" })
       ).toHaveAccessibleDescription(
-        /This device variant is unavailable.*choose another active variant/
+        /This device is not available.*choose another device/
       )
-      await user.click(
-        screen.getByRole("button", { name: "Add device to bill" })
-      )
+      await user.click(screen.getByRole("button", { name: "Add device" }))
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "Serialized variant and positive QAR unit cost required"
+        "Choose a device and enter a cost above zero"
       )
       expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
       await user.click(screen.getByRole("button", { name: "Continue" }))
       expect(
-        screen.queryByRole("button", { name: "Post purchase" })
+        screen.queryByRole("button", { name: "Save purchase" })
       ).not.toBeInTheDocument()
       expect(posts).toHaveLength(0)
       expect(requests.every((request) => request.method === "GET")).toBe(true)
       await refreshVariants([replacementVariant, originalVariant])
       await waitFor(() =>
         expect(
-          screen.getByRole("combobox", { name: "Device variant" })
+          screen.getByRole("combobox", { name: "Device" })
         ).toHaveTextContent("PHONE-A Original phone")
       )
       expect(
-        screen.getByRole("combobox", { name: "Device variant" })
+        screen.getByRole("combobox", { name: "Device" })
       ).not.toHaveTextContent("unavailable")
-      expect(
-        screen.getByRole("combobox", { name: "Device variant" })
-      ).toHaveAttribute("aria-invalid", "false")
+      expect(screen.getByRole("combobox", { name: "Device" })).toHaveAttribute(
+        "aria-invalid",
+        "false"
+      )
       await refreshVariants(unavailableVariants)
-      await user.click(screen.getByRole("combobox", { name: "Device variant" }))
+      await user.click(screen.getByRole("combobox", { name: "Device" }))
       await user.click(
         await screen.findByRole("option", { name: "PHONE-B Replacement phone" })
       )
       expect(
-        screen.getByRole("combobox", { name: "Device variant" })
+        screen.getByRole("combobox", { name: "Device" })
       ).toHaveTextContent("PHONE-B Replacement phone")
       expect(
         screen.queryByText(/This device variant is unavailable/)
       ).not.toBeInTheDocument()
-      await user.click(
-        screen.getByRole("button", { name: "Add device to bill" })
-      )
+      await user.click(screen.getByRole("button", { name: "Add device" }))
       expect(screen.getByText("1 device")).toBeInTheDocument()
       await user.click(screen.getByRole("button", { name: "Continue" }))
       await user.type(screen.getByLabelText("On account QAR"), "10.50")
       await user.click(screen.getByRole("button", { name: "Continue" }))
-      await user.click(screen.getByRole("button", { name: "Post purchase" }))
+      await user.click(screen.getByRole("button", { name: "Save purchase" }))
       await waitFor(() => expect(posts).toHaveLength(1))
       expect(posts[0]).toMatchObject({
         devices: [
@@ -471,7 +467,7 @@ describe("PurchasesWorkspace", () => {
         { url: "/api/purchases", method: "POST" },
       ])
       await waitFor(() =>
-        expect(screen.getByRole("heading", { name: /posted$/ })).toHaveFocus()
+        expect(screen.getByRole("heading", { name: /saved$/ })).toHaveFocus()
       )
     }
   )
@@ -564,9 +560,7 @@ describe("PurchasesWorkspace", () => {
         await screen.findByRole("option", { name: "Device supplier" })
       )
       await user.click(screen.getByRole("button", { name: "Continue" }))
-      await user.click(
-        await screen.findByRole("combobox", { name: "Device variant" })
-      )
+      await user.click(await screen.findByRole("combobox", { name: "Device" }))
       await user.click(
         await screen.findByRole("option", { name: "PHONE-1 Phone" })
       )
@@ -575,9 +569,7 @@ describe("PurchasesWorkspace", () => {
         "10"
       )
       await user.type(screen.getByLabelText("IMEI 1"), "001234567890123")
-      await user.click(
-        screen.getByRole("button", { name: "Add device to bill" })
-      )
+      await user.click(screen.getByRole("button", { name: "Add device" }))
       await user.click(screen.getByRole("button", { name: "Continue" }))
       await user.type(screen.getByLabelText("On account QAR"), "10")
       await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -593,19 +585,19 @@ describe("PurchasesWorkspace", () => {
           ends_on: "2026-01-31",
         },
       ])
-      await user.click(screen.getByRole("button", { name: "Post purchase" }))
+      await user.click(screen.getByRole("button", { name: "Save purchase" }))
       expect(JSON.parse(posts[0]).period_id).toBe("per1")
       if (initialRejection) {
         await screen.findByText(/Rejected first attempt/)
         expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
-        await user.click(screen.getByRole("button", { name: "Post purchase" }))
-        await screen.findByRole("heading", { name: "Purchase PO-1 posted" })
+        await user.click(screen.getByRole("button", { name: "Save purchase" }))
+        await screen.findByRole("heading", { name: "Purchase PO-1 saved" })
         expect(JSON.parse(posts[1]).idempotency_key).not.toBe(
           JSON.parse(posts[0]).idempotency_key
         )
       } else {
         const retry = await screen.findByRole("button", {
-          name: "Retry purchase",
+          name: "Try again",
         })
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
         await user.click(
@@ -619,11 +611,9 @@ describe("PurchasesWorkspace", () => {
         await user.click(retry)
         await screen.findByText(/Retry rejected/)
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-        expect(
-          screen.getByRole("button", { name: "Retry purchase" })
-        ).toBeEnabled()
-        await user.click(screen.getByRole("button", { name: "Retry purchase" }))
-        await screen.findByRole("heading", { name: "Purchase PO-1 posted" })
+        expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
+        await user.click(screen.getByRole("button", { name: "Try again" }))
+        await screen.findByRole("heading", { name: "Purchase PO-1 saved" })
         expect(posts).toHaveLength(3)
         expect(posts[1]).toBe(posts[0])
         expect(posts[2]).toBe(posts[0])
@@ -692,16 +682,14 @@ describe("PurchasesWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "New purchase" })
     )
-    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(screen.getByRole("combobox", { name: /period/i }))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByRole("combobox", { name: "Supplier" }))
     await user.click(
       await screen.findByRole("option", { name: "Device supplier" })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(
-      await screen.findByRole("combobox", { name: "Device variant" })
-    )
+    await user.click(await screen.findByRole("combobox", { name: "Device" }))
     await user.click(
       await screen.findByRole("option", { name: "PHONE-1 Phone" })
     )
@@ -710,28 +698,28 @@ describe("PurchasesWorkspace", () => {
       "10"
     )
     await user.type(screen.getByLabelText("IMEI 1"), "bad-barcode")
-    await user.click(screen.getByRole("button", { name: "Add device to bill" }))
+    await user.click(screen.getByRole("button", { name: "Add device" }))
     expect(
       screen.getByText(/IMEI must contain 8 to 16 digits/)
     ).toBeInTheDocument()
     await user.clear(screen.getByLabelText("IMEI 1"))
     await user.type(screen.getByLabelText("IMEI 1"), "001234567890123")
     await user.type(screen.getByLabelText("IMEI 2"), "002234567890123")
-    await user.click(screen.getByRole("button", { name: "Add device to bill" }))
+    await user.click(screen.getByRole("button", { name: "Add device" }))
     expect(screen.getByText("1 device")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Copy Device 1 IMEI 2" })
     ).toBeInTheDocument()
     await user.type(screen.getByLabelText("IMEI 1"), "002234567890123")
-    await user.click(screen.getByRole("button", { name: "Add device to bill" }))
+    await user.click(screen.getByRole("button", { name: "Add device" }))
     expect(
-      screen.getByText(/This IMEI is already in the bill/)
+      screen.getByText(/This IMEI is already in this purchase/)
     ).toBeInTheDocument()
     expect(posts).toHaveLength(0)
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("On account QAR"), "10")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(screen.getByRole("button", { name: "Post purchase" }))
+    await user.click(screen.getByRole("button", { name: "Save purchase" }))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({
       devices: [
@@ -771,38 +759,41 @@ describe("PurchasesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderPurchases()
-    await user.click(await screen.findByRole("tab", { name: "Identifiers" }))
-    await user.click(screen.getByRole("button", { name: "Expand bill reader" }))
+    await user.click(
+      await screen.findByRole("tab", { name: "IMEI / serial numbers" })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Expand purchase reader" })
+    )
     expect(
       screen.queryByRole("region", { name: "purchases bill list" })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole("tab", { name: "Identifiers" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
-    await user.click(screen.getByRole("button", { name: "Show bill list" }))
+    expect(
+      screen.getByRole("tab", { name: "IMEI / serial numbers" })
+    ).toHaveAttribute("aria-selected", "true")
+    await user.click(screen.getByRole("button", { name: "Show purchase list" }))
     expect(screen.getByRole("button", { name: "View PO-1" })).toHaveAttribute(
       "aria-pressed",
       "true"
     )
-    expect(screen.getByRole("tab", { name: "Identifiers" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
-    await user.click(screen.getByRole("button", { name: "Close bill reader" }))
     expect(
-      screen.queryByRole("region", { name: "Bill PO-1" })
+      screen.getByRole("tab", { name: "IMEI / serial numbers" })
+    ).toHaveAttribute("aria-selected", "true")
+    await user.click(
+      screen.getByRole("button", { name: "Close purchase reader" })
+    )
+    expect(
+      screen.queryByRole("region", { name: "Purchase PO-1" })
     ).not.toBeInTheDocument()
     const selectedBill = screen.getByRole("button", { name: "View PO-1" })
     await waitFor(() => expect(selectedBill).toHaveFocus())
     await user.click(selectedBill)
     expect(
-      screen.getByRole("region", { name: "Bill PO-1" })
+      screen.getByRole("region", { name: "Purchase PO-1" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("tab", { name: "Identifiers" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
+    expect(
+      screen.getByRole("tab", { name: "IMEI / serial numbers" })
+    ).toHaveAttribute("aria-selected", "true")
   })
 
   it("loads purchase bills past the first document page", async () => {
@@ -885,9 +876,9 @@ describe("PurchasesWorkspace", () => {
         await screen.findByRole("menuitem", { name: "Download CSV" })
       )
       expect(anchorClick).toHaveBeenCalledTimes(1)
-      expect(notice).toHaveBeenCalledWith("Downloaded 50 loaded bills", {
+      expect(notice).toHaveBeenCalledWith("Downloaded 50 loaded purchases", {
         description:
-          "More bills exist. Load more before downloading to include them.",
+          "There are more purchases. Load more before downloading to include them.",
       })
 
       await user.click(screen.getByRole("button", { name: "Load more" }))
@@ -957,7 +948,7 @@ describe("PurchasesWorkspace", () => {
 
     await user.type(
       screen.getByRole("textbox", {
-        name: "Search bill, party, IMEI or serial",
+        name: "Search purchase, supplier, IMEI or serial",
       }),
       "missing bill"
     )
@@ -1070,7 +1061,7 @@ describe("PurchasesWorkspace", () => {
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     await user.click(await screen.findByRole("button", { name: "View PO-1" }))
     await user.click(
-      await screen.findByRole("button", { name: "Start supplier return" })
+      await screen.findByRole("button", { name: "Return to supplier" })
     )
     expect(
       screen.queryByRole("button", { name: /Post.*return/ })
@@ -1080,15 +1071,17 @@ describe("PurchasesWorkspace", () => {
     expect(await screen.findByLabelText("Original purchase")).toHaveTextContent(
       "PO-1"
     )
-    const help = screen.getByRole("button", { name: "About supplier returns" })
+    const help = screen.getByRole("button", {
+      name: "About returns to suppliers",
+    })
     await user.click(help)
     expect(
-      await screen.findByRole("dialog", { name: "About supplier returns" })
+      await screen.findByRole("dialog", { name: "About returns to suppliers" })
     ).toHaveTextContent("Devices must still be available")
     await user.keyboard("{Escape}")
     await waitFor(() => expect(help).toHaveFocus())
     expect(screen.getAllByText("Remaining 2.0000 ea").length).toBeGreaterThan(0)
-    await user.click(await screen.findByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("combobox", { name: /period/i }))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     const qty = await screen.findByLabelText(/remaining 2.0000/i)
     await user.type(qty, "3")
@@ -1107,7 +1100,7 @@ describe("PurchasesWorkspace", () => {
     await user.type(screen.getByLabelText("Cash QAR"), "8")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(
-      screen.getAllByRole("button", { name: "Post purchase return" })[0]
+      screen.getAllByRole("button", { name: "Save return to supplier" })[0]
     )
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({
@@ -1240,12 +1233,12 @@ describe("PurchasesWorkspace", () => {
     renderPurchases()
     await user.click(await screen.findByRole("button", { name: "View PO-1" }))
     await user.click(
-      await screen.findByRole("button", { name: "Start supplier return" })
+      await screen.findByRole("button", { name: "Return to supplier" })
     )
     expect(await screen.findByLabelText("Original purchase")).toHaveTextContent(
       "PO-1"
     )
-    await user.click(await screen.findByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("combobox", { name: /period/i }))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     const deviceBox = await screen.findByRole("checkbox", {
       name: /QA-PHONE Phone 128GB · 111111111111111/,
@@ -1275,7 +1268,7 @@ describe("PurchasesWorkspace", () => {
     await user.type(screen.getByLabelText("Cash QAR"), "1000")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(
-      screen.getAllByRole("button", { name: "Post purchase return" })[0]
+      screen.getAllByRole("button", { name: "Save return to supplier" })[0]
     )
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0].devices).toEqual([{ device_id: "dev1" }])
@@ -1379,22 +1372,22 @@ describe("PurchasesWorkspace", () => {
     renderPurchases()
 
     const search = await screen.findByLabelText(
-      "Search bill, party, IMEI or serial"
+      "Search purchase, supplier, IMEI or serial"
     )
     await user.type(search, "222222222222222")
     expect(screen.getByRole("button", { name: "View SP-000010" })).toBeVisible()
     expect(
       screen.queryByRole("button", { name: "View CP-000011" })
     ).not.toBeInTheDocument()
-    expect(screen.getByText("Original supplier credit")).toBeVisible()
+    expect(screen.getByText("Credit from supplier")).toBeVisible()
     expect(
-      screen.getByText("Recorded at posting; not the current balance.")
+      screen.getByText("Amount when saved; not the current balance.")
     ).toBeVisible()
 
-    await user.click(screen.getByRole("tab", { name: "Identifiers" }))
+    await user.click(screen.getByRole("tab", { name: "IMEI / serial numbers" }))
     // The tab panel renders after the click; wait for it under load.
     expect(
-      await screen.findByText("Historical snapshot · one unit · dual IMEI")
+      await screen.findByText("Saved with the purchase · one unit · dual IMEI")
     ).toBeVisible()
     expect(screen.getByText("111111111111111")).toBeVisible()
     expect(screen.getByText("222222222222222")).toBeVisible()
@@ -1452,7 +1445,7 @@ describe("PurchasesWorkspace", () => {
     expect(
       screen.queryByRole("textbox", { name: "Unit cost" })
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(screen.getByRole("combobox", { name: /period/i }))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByRole("combobox", { name: "Supplier" }))
     await user.click(
@@ -1510,7 +1503,7 @@ describe("PurchasesWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "New purchase" })
     )
-    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(screen.getByRole("combobox", { name: /period/i }))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByRole("combobox", { name: "Supplier" }))
     await user.click(
@@ -1522,14 +1515,14 @@ describe("PurchasesWorkspace", () => {
     )
     // A future date fails date validity, so Source blocks here instead of
     // deferring the failure to the Payment step.
-    fireEvent.change(screen.getByLabelText("Transaction date"), {
+    fireEvent.change(screen.getByLabelText(/^(Transaction date|Date)$/), {
       target: { value: "2026-03-01" },
     })
     expect(
       await screen.findByText("The transaction date cannot be in the future.")
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText("Transaction date"), {
+    fireEvent.change(screen.getByLabelText(/^(Transaction date|Date)$/), {
       target: { value: "" },
     })
     await waitFor(() =>
@@ -1654,7 +1647,7 @@ describe("PurchasesWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "New purchase" })
     )
-    await user.click(screen.getByRole("combobox", { name: "Period" }))
+    await user.click(screen.getByRole("combobox", { name: /period/i }))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByRole("combobox", { name: "Supplier" }))
     await user.click(
@@ -1668,11 +1661,11 @@ describe("PurchasesWorkspace", () => {
     )
     await user.click(await screen.findByRole("combobox", { name: "Accessory" }))
     await user.click(await screen.findByRole("option", { name: /QA-ACC Case/ }))
-    await user.click(screen.getByRole("combobox", { name: "Transaction unit" }))
+    await user.click(screen.getByRole("combobox", { name: "Unit" }))
     await user.click(
       await screen.findByRole("option", { name: /Box \(box\) · 12\/1 ea/ })
     )
-    const qty = screen.getByRole("textbox", { name: /Qty/ })
+    const qty = screen.getByRole("textbox", { name: /Quantity/ })
     await user.clear(qty)
     await user.type(qty, "2")
     await user.type(
@@ -1798,9 +1791,9 @@ describe("PurchasesWorkspace", () => {
       const { queryClient, router } = renderPurchases()
       await user.click(await screen.findByRole("button", { name: "View PO-1" }))
       await user.click(
-        await screen.findByRole("button", { name: "Start supplier return" })
+        await screen.findByRole("button", { name: "Return to supplier" })
       )
-      await user.click(await screen.findByRole("combobox", { name: "Period" }))
+      await user.click(await screen.findByRole("combobox", { name: /period/i }))
       await user.click(await screen.findByRole("option", { name: /January/ }))
       await user.type(await screen.findByLabelText(/remaining 24.0000/i), "12")
       await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -1810,12 +1803,12 @@ describe("PurchasesWorkspace", () => {
         screen.getByRole("region", { name: "Check before posting" })
       ).toHaveTextContent("January")
       await user.click(
-        screen.getByRole("button", { name: "Post purchase return" })
+        screen.getByRole("button", { name: "Save return to supplier" })
       )
       await waitFor(() => expect(posts).toHaveLength(1))
       if (outcome === "unknown") {
         const retry = await screen.findByRole("button", {
-          name: "Retry purchase return",
+          name: "Try again",
         })
         expect(hasRetainedPosting()).toBe(true)
         void router.navigate({ to: "/reports" })
@@ -1837,9 +1830,7 @@ describe("PurchasesWorkspace", () => {
         expect(
           screen.getByRole("region", { name: "Check before posting" })
         ).toHaveTextContent("January")
-        await user.click(
-          screen.getByRole("button", { name: "Retry purchase return" })
-        )
+        await user.click(screen.getByRole("button", { name: "Try again" }))
         await screen.findByText("Document page")
         expect(bodies).toHaveLength(3)
         expect(bodies[1]).toBe(bodies[0])
@@ -1850,7 +1841,7 @@ describe("PurchasesWorkspace", () => {
         expect(blockRetainedPosting()).toBe(false)
         expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
         await user.click(
-          screen.getByRole("button", { name: "Post purchase return" })
+          screen.getByRole("button", { name: "Save return to supplier" })
         )
         await screen.findByText("Document page")
         expect(posts[1].idempotency_key).not.toBe(posts[0].idempotency_key)
@@ -1893,7 +1884,7 @@ describe("PurchasesWorkspace", () => {
       await user.click(await screen.findByRole("button", { name: "View PO-1" }))
       expect(screen.getByRole("dialog")).toBeVisible()
       await user.click(
-        screen.getByRole("button", { name: "Start supplier return" })
+        screen.getByRole("button", { name: "Return to supplier" })
       )
 
       await waitFor(() =>
@@ -1905,7 +1896,7 @@ describe("PurchasesWorkspace", () => {
       await waitFor(() => expect(heading).toHaveFocus())
       expect(
         screen.queryByRole("textbox", {
-          name: "Search bill, party, IMEI or serial",
+          name: "Search purchase, supplier, IMEI or serial",
         })
       ).not.toBeInTheDocument()
     } finally {
@@ -2170,7 +2161,7 @@ describe("PurchasesWorkspace", () => {
       await screen.findByRole("button", { name: "View PO-B-FIRST" })
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill PO-B-FIRST" })
+          screen.getByRole("region", { name: "Purchase PO-B-FIRST" })
         ).toBeInTheDocument()
       })
       expect(
@@ -2190,7 +2181,7 @@ describe("PurchasesWorkspace", () => {
       await user.click(screen.getByRole("button", { name: "View PO-A-LAST" }))
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill PO-A-LAST" })
+          screen.getByRole("region", { name: "Purchase PO-A-LAST" })
         ).toBeInTheDocument()
       })
       expect(
@@ -2214,14 +2205,14 @@ describe("PurchasesWorkspace", () => {
       await queryClient.invalidateQueries({ queryKey: activePageKey })
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill unavailable" })
+          screen.getByRole("region", { name: "Purchase unavailable" })
         ).toBeInTheDocument()
       })
       expect(
         screen.queryByRole("region", { name: /^Bill PO-/ })
       ).not.toBeInTheDocument()
       expect(
-        screen.queryByRole("button", { name: "Start supplier return" })
+        screen.queryByRole("button", { name: "Return to supplier" })
       ).not.toBeInTheDocument()
       expect(
         screen.getByRole("button", { name: "View PO-B-FIRST" })
@@ -2235,7 +2226,7 @@ describe("PurchasesWorkspace", () => {
       await user.click(screen.getByRole("button", { name: "Load more" }))
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill PO-A-LAST" })
+          screen.getByRole("region", { name: "Purchase PO-A-LAST" })
         ).toBeInTheDocument()
       })
       expect(
@@ -2247,7 +2238,7 @@ describe("PurchasesWorkspace", () => {
       await user.click(screen.getByRole("button", { name: "View PO-C-NEWER" }))
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill PO-C-NEWER" })
+          screen.getByRole("region", { name: "Purchase PO-C-NEWER" })
         ).toBeInTheDocument()
       })
       expect(
@@ -2269,7 +2260,7 @@ describe("PurchasesWorkspace", () => {
         else expect(params).toEqual(initialParams)
       }
       await user.click(
-        screen.getByRole("button", { name: "Start supplier return" })
+        screen.getByRole("button", { name: "Return to supplier" })
       )
       const origin = await screen.findByLabelText("Original purchase")
       expect(origin).toHaveTextContent("PO-C-NEWER")
@@ -2359,7 +2350,7 @@ describe("PurchasesWorkspace", () => {
       })
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill PO-G1-B" })
+          screen.getByRole("region", { name: "Purchase PO-G1-B" })
         ).toBeInTheDocument()
       })
       expect(
@@ -2377,14 +2368,14 @@ describe("PurchasesWorkspace", () => {
       })
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill PO-G1-C" })
+          screen.getByRole("region", { name: "Purchase PO-G1-C" })
         ).toBeInTheDocument()
       })
       expect(
         screen.getByRole("button", { name: "View PO-G1-C" })
       ).toHaveAttribute("aria-pressed", "true")
       expect(
-        screen.queryByRole("region", { name: "Bill unavailable" })
+        screen.queryByRole("region", { name: "Purchase unavailable" })
       ).not.toBeInTheDocument()
       expect(requests.every((entry) => entry.method === "GET")).toBe(true)
     } finally {
@@ -2472,7 +2463,7 @@ describe("PurchasesWorkspace", () => {
       )
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill PO-G2-A" })
+          screen.getByRole("region", { name: "Purchase PO-G2-A" })
         ).toBeInTheDocument()
       })
       const pageKey = queryClient
@@ -2491,7 +2482,7 @@ describe("PurchasesWorkspace", () => {
         ).toBeInTheDocument()
       })
       expect(
-        screen.getByRole("region", { name: "Bill PO-G2-A" })
+        screen.getByRole("region", { name: "Purchase PO-G2-A" })
       ).toBeInTheDocument()
       expect(
         screen.getByRole("button", { name: "View PO-G2-A" })
@@ -2500,7 +2491,7 @@ describe("PurchasesWorkspace", () => {
         screen.getByRole("button", { name: "View PO-G2-Z" })
       ).toHaveAttribute("aria-pressed", "false")
       expect(
-        screen.queryByRole("region", { name: "Bill unavailable" })
+        screen.queryByRole("region", { name: "Purchase unavailable" })
       ).not.toBeInTheDocument()
       expect(requests.every((entry) => entry.method === "GET")).toBe(true)
     } finally {
@@ -2747,11 +2738,11 @@ describe("PurchasesWorkspace", () => {
       )
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill PO-H-A" })
+          screen.getByRole("region", { name: "Purchase PO-H-A" })
         ).toBeInTheDocument()
       })
       await user.click(
-        screen.getByRole("button", { name: "Expand bill reader" })
+        screen.getByRole("button", { name: "Expand purchase reader" })
       )
       await waitFor(() => {
         expect(
@@ -2769,16 +2760,18 @@ describe("PurchasesWorkspace", () => {
       await queryClient.invalidateQueries({ queryKey: activePageKey })
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill unavailable" })
+          screen.getByRole("region", { name: "Purchase unavailable" })
         ).toBeInTheDocument()
       })
       expect(
-        screen.getByRole("button", { name: "Show bill list" })
+        screen.getByRole("button", { name: "Show purchase list" })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("button", { name: "Close bill reader" })
+        screen.getByRole("button", { name: "Close purchase reader" })
       ).toBeInTheDocument()
-      await user.click(screen.getByRole("button", { name: "Show bill list" }))
+      await user.click(
+        screen.getByRole("button", { name: "Show purchase list" })
+      )
       await waitFor(() => {
         expect(
           screen.getByRole("button", { name: "View PO-H-B" })
@@ -2795,13 +2788,13 @@ describe("PurchasesWorkspace", () => {
       ).toBeInTheDocument()
       await waitFor(() => {
         expect(
-          screen.getByRole("button", { name: "Expand bill reader" })
+          screen.getByRole("button", { name: "Expand purchase reader" })
         ).toHaveFocus()
       })
       await user.click(screen.getByRole("button", { name: "Load more" }))
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill PO-H-A" })
+          screen.getByRole("region", { name: "Purchase PO-H-A" })
         ).toBeInTheDocument()
       })
       expect(
@@ -2811,11 +2804,11 @@ describe("PurchasesWorkspace", () => {
       await queryClient.invalidateQueries({ queryKey: activePageKey })
       await waitFor(() => {
         expect(
-          screen.getByRole("region", { name: "Bill unavailable" })
+          screen.getByRole("region", { name: "Purchase unavailable" })
         ).toBeInTheDocument()
       })
       await user.click(
-        screen.getByRole("button", { name: "Close bill reader" })
+        screen.getByRole("button", { name: "Close purchase reader" })
       )
       await waitFor(() => {
         expect(
@@ -2823,7 +2816,7 @@ describe("PurchasesWorkspace", () => {
         ).toHaveFocus()
       })
       expect(
-        screen.queryByRole("region", { name: "Bill unavailable" })
+        screen.queryByRole("region", { name: "Purchase unavailable" })
       ).not.toBeInTheDocument()
       expect(
         screen.getByRole("button", { name: "View PO-H-C" })

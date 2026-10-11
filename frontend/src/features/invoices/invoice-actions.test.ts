@@ -198,15 +198,15 @@ describe("invoiceActions", () => {
       "Record payment",
       "Start return",
       "Start replacement sale",
-      "Add fulfillment record",
-      "Issue allowance credit",
+      "Record delivery or pickup",
+      "Give a credit note",
       "Email invoice",
       "Send reminder",
       "Share link",
       "Duplicate as new invoice",
       "View customer",
       "Copy document ID",
-      "Reverse invoice",
+      "Cancel invoice",
     ])
     expect(actions.every((action) => !action.disabledReason)).toBe(true)
     // Destructive reversal is its own final group.
@@ -276,17 +276,17 @@ describe("invoiceActions", () => {
       })
     )
     expect(actions["start-return"]).toMatchObject({
-      disabledReason: "Reversed invoices cannot be returned",
+      disabledReason: "Cancelled invoices cannot be returned",
       link: undefined,
     })
     expect(actions["add-fulfillment"].disabledReason).toBe(
-      "Reversed sales take no new fulfillment records"
+      "Cancelled sales take no new delivery or pickup records"
     )
     expect(actions["issue-allowance"].disabledReason).toBe(
-      "Reversed invoices cannot take allowance credits"
+      "Cancelled invoices cannot take credit notes"
     )
     expect(actions["reverse-invoice"].disabledReason).toBe(
-      "This invoice is already reversed"
+      "This invoice is already cancelled"
     )
   })
 
@@ -296,13 +296,13 @@ describe("invoiceActions", () => {
       context({ role: "cashier", capabilities: ["document_export"] })
     )
     expect(actions["issue-allowance"].disabledReason).toBe(
-      "Only owner or accountant can issue allowance credits"
+      "Only owner or accountant can give credit notes"
     )
     expect(actions["email-invoice"].disabledReason).toBe(
       "Your role cannot email documents"
     )
     expect(actions["reverse-invoice"].disabledReason).toBe(
-      "Only owner or accountant can reverse"
+      "Only owner or accountant can cancel an invoice"
     )
     // Payment, return and replacement remain available to cashiers.
     expect(actions["record-payment"].disabledReason).toBeUndefined()
@@ -316,7 +316,7 @@ describe("invoiceActions", () => {
       context({ role: "accountant", capabilities: ["delivery_request"] })
     )
     expect(actions["issue-allowance"].disabledReason).toBe(
-      "Your role cannot issue corrections"
+      "Your role cannot give credit notes"
     )
   })
 
@@ -324,11 +324,11 @@ describe("invoiceActions", () => {
     expect(
       byId(sale(), context({ allowanceCredits: "pending" }))["issue-allowance"]
         .disabledReason
-    ).toBe("Loading allowance credits…")
+    ).toBe("Loading credit notes…")
     expect(
       byId(sale(), context({ allowanceCredits: "error" }))["issue-allowance"]
         .disabledReason
-    ).toBe("Allowance credits unavailable")
+    ).toBe("Credit notes unavailable")
   })
 
   it("offers a reminder only while the invoice has an open balance", () => {
@@ -339,12 +339,12 @@ describe("invoiceActions", () => {
       ).toBeUndefined()
     const reasons = (paymentState: InvoiceActionContext["paymentState"]) =>
       byId(sale(), context({ paymentState }))["send-reminder"].disabledReason
-    expect(reasons("paid")).toBe("Nothing is outstanding on this invoice")
+    expect(reasons("paid")).toBe("Nothing is still owed on this invoice")
     expect(reasons("pending")).toBe("Checking the current balance…")
     expect(reasons(null)).toBe("Current balance unavailable — reload to check")
     expect(
       byId(sale(), context({ reversed: true }))["send-reminder"].disabledReason
-    ).toBe("Reversed invoices take no reminders")
+    ).toBe("Cancelled invoices take no reminders")
     expect(
       byId(sale(), context({ capabilities: [] }))["send-reminder"]
         .disabledReason
@@ -360,7 +360,7 @@ describe("invoiceActions", () => {
     ).toBeUndefined()
     expect(
       byId(sale(), context({ reversed: true }))["share-link"].disabledReason
-    ).toBe("Reversed invoices cannot be shared")
+    ).toBe("Cancelled invoices cannot be shared")
     expect(
       byId(sale(), context({ capabilities: ["document_export"] }))["share-link"]
         .disabledReason
@@ -368,7 +368,7 @@ describe("invoiceActions", () => {
     expect(
       byId(sale({ render_document: undefined }), context())["share-link"]
         .disabledReason
-    ).toBe("Document snapshot unavailable — reload before sharing")
+    ).toBe("This invoice could not be loaded. Reload, then share again.")
   })
 
   it("needs an issued snapshot to email", () => {
@@ -376,7 +376,7 @@ describe("invoiceActions", () => {
       byId(sale({ render_document_sha256: undefined }), context())[
         "email-invoice"
       ].disabledReason
-    ).toBe("Document snapshot unavailable — reload before emailing")
+    ).toBe("This invoice could not be loaded. Reload, then email again.")
   })
 
   it("explains why fulfillment cannot be added", () => {
@@ -384,12 +384,12 @@ describe("invoiceActions", () => {
       byId(sale(), context({ fulfillment: { state: "pending" } }))[
         "add-fulfillment"
       ].disabledReason
-    ).toBe("Loading after-sales records…")
+    ).toBe("Loading delivery and return records…")
     expect(
       byId(sale(), context({ fulfillment: { state: "error" } }))[
         "add-fulfillment"
       ].disabledReason
-    ).toBe("After-sales records unavailable")
+    ).toBe("Delivery and return records unavailable")
     const servicesOnly = workspace()
     servicesOnly.eligible_lines = servicesOnly.eligible_lines.map((line) => ({
       ...line,
@@ -400,7 +400,7 @@ describe("invoiceActions", () => {
         sale(),
         context({ fulfillment: { state: "ready", workspace: servicesOnly } })
       )["add-fulfillment"].disabledReason
-    ).toBe("No items or enabled services need fulfillment")
+    ).toBe("No items or services need a delivery or pickup record")
   })
 })
 
@@ -432,7 +432,7 @@ describe("reverseInvoiceReason", () => {
     expect(reverseInvoiceReason(sale(), ready)).toBeNull()
     expect(
       reverseInvoiceReason(sale({ sales_work_item_id: "work-1" }), ready)
-    ).toBe("Fulfilled from a sales order — use a return")
+    ).toBe("Made from a sales order — use a return")
     expect(
       reverseInvoiceReason(
         sale(),
@@ -447,7 +447,7 @@ describe("reverseInvoiceReason", () => {
           },
         })
       )
-    ).toBe("Has active fulfillment records")
+    ).toBe("Has delivery or pickup records")
     expect(
       reverseInvoiceReason(
         sale(),
@@ -470,7 +470,7 @@ describe("reverseInvoiceReason", () => {
       )
     ).toBe("Checking after-sales records…")
     expect(reverseInvoiceReason(sale(), context({ role: "cashier" }))).toBe(
-      "Only owner or accountant can reverse"
+      "Only owner or accountant can cancel an invoice"
     )
   })
 })

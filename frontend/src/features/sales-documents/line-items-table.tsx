@@ -304,11 +304,11 @@ function LineItemRowView({
             id={`${id}-unit`}
             value={row.packValue ?? ""}
             onChange={(value) => handlers.onPackChange?.(row.key, value)}
-            placeholder={row.unitLabel ?? "Base unit"}
+            placeholder={row.unitLabel ?? "Unit"}
             options={[
               {
                 value: "",
-                label: row.baseUnitLabel ?? row.unitLabel ?? "Base unit",
+                label: row.baseUnitLabel ?? row.unitLabel ?? "Unit",
               },
               ...row.packOptions,
             ]}

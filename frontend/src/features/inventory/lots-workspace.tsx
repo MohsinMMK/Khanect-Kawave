@@ -156,12 +156,12 @@ export function LotsWorkspace() {
         alert_window_days: Number(alertWindow),
       }),
     onSuccess: () => {
-      setNotice("Lot settings saved.")
+      setNotice("Batch settings saved.")
       setProblem(null)
       void queryClient.invalidateQueries({ queryKey: keys.lots })
     },
     onError: (error) =>
-      setProblem(requestErrorMessage(error, "Saving failed.")),
+      setProblem(requestErrorMessage(error, "Could not save.")),
   })
 
   const attribute = useMutation({
@@ -177,21 +177,21 @@ export function LotsWorkspace() {
       }),
     onSuccess: () => {
       setNotice(
-        "Legacy stock attributed to the real lot. Aggregate stock unchanged."
+        "Old stock is now assigned to its batch. Total stock is unchanged."
       )
       setProblem(null)
       attrKey.rotate()
       void queryClient.invalidateQueries({ queryKey: keys.lots })
     },
     onError: (error) =>
-      setProblem(requestErrorMessage(error, "Attribution failed.")),
+      setProblem(requestErrorMessage(error, "Could not assign the batch.")),
   })
 
   const canEdit = user?.role === "owner" || user?.role === "accountant"
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <SimpleWorkspaceHeader title="Lots & expiry" />
+      <SimpleWorkspaceHeader title="Batches & expiry" />
       {notice ? (
         <Alert>
           <AlertTitle>Done</AlertTitle>
@@ -227,7 +227,7 @@ export function LotsWorkspace() {
           <FieldLabel htmlFor="lot-variant-search">Search items</FieldLabel>
           <SearchField
             id="lot-variant-search"
-            placeholder="Search name or SKU"
+            placeholder="Search name or product code"
             value={variantSearch}
             onValueChange={setVariantSearch}
             disabled={variants.isPending || variants.isError}
@@ -255,7 +255,7 @@ export function LotsWorkspace() {
               setVariantId(next)
             }}
             placeholder={
-              variants.isPending ? "Loading items…" : "Choose quantity item"
+              variants.isPending ? "Loading items…" : "Choose accessory"
             }
             disabled={variants.isPending || variants.isError}
             options={visibleVariants.map((variant) => ({
@@ -271,7 +271,7 @@ export function LotsWorkspace() {
       {normalizedSearch && matchingVariants.length === 0 ? (
         <p role="status" className="text-sm text-muted-foreground">
           No matching item for “{variantSearch.trim()}”. Clear the search to see
-          all quantity items.
+          all accessories.
         </p>
       ) : null}
 
@@ -288,7 +288,7 @@ export function LotsWorkspace() {
             Loaded item:{" "}
             <bdi>
               {loadedIdentity.name.trim() || "Item name unavailable"} ·{" "}
-              {loadedIdentity.sku.trim() || "SKU unavailable"}
+              {loadedIdentity.sku.trim() || "Product code unavailable"}
             </bdi>
             {!loadedIdentity.name.trim() || !loadedIdentity.sku.trim() ? (
               <>
@@ -299,15 +299,15 @@ export function LotsWorkspace() {
           </p>
           {!currentLoadedVariant ? (
             <p className="text-muted-foreground">
-              This loaded item is not in the current choices. Settings and
-              attribution still apply to it. Choose an available item and use
-              Load to switch.
+              This loaded item is not in the current choices. Its settings and
+              batches still apply. Choose an available item and use Load to
+              switch.
             </p>
           ) : null}
           {draftedVariant && variantId !== activeVariant ? (
             <p className="text-muted-foreground">
               The selected item is not loaded. Choose Load to switch. Settings
-              and attribution still apply to the loaded item.
+              and batches still apply to the loaded item.
             </p>
           ) : null}
         </div>
@@ -317,7 +317,7 @@ export function LotsWorkspace() {
           isPending={settings.isPending}
           error={settings.error}
           onRetry={() => settings.refetch()}
-          errorTitle="Could not load lot settings"
+          errorTitle="Could not load batch settings"
         >
           <div className="flex min-w-0 flex-col gap-4">
             <h2 className="font-heading text-lg font-semibold">
@@ -343,7 +343,7 @@ export function LotsWorkspace() {
                     checked={lotTracking}
                     onCheckedChange={setLotTracking}
                   />
-                  <FieldLabel htmlFor="lot-tracking">Lot tracking</FieldLabel>
+                  <FieldLabel htmlFor="lot-tracking">Track batches</FieldLabel>
                 </Field>
                 <Field orientation="horizontal" className="w-auto">
                   <Checkbox
@@ -380,14 +380,14 @@ export function LotsWorkspace() {
           isPending={balances.isPending}
           error={balances.error}
           onRetry={() => balances.refetch()}
-          errorTitle="Could not load lot balances"
+          errorTitle="Could not load batches"
         >
           {(balances.data ?? []).length === 0 ? (
             <Empty kind="nothing-yet" className="min-h-48">
               <EmptyHeader>
-                <EmptyTitle>No lot balances</EmptyTitle>
+                <EmptyTitle>No batches</EmptyTitle>
                 <EmptyDescription>
-                  Identified lots and quarantined stock appear here.
+                  Batches and stock on hold appear here.
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -398,22 +398,26 @@ export function LotsWorkspace() {
                   ...row,
                   id: row.lot_id ?? `legacy-${index}`,
                 }))}
-                caption="Lot balances"
-                emptyTitle="No lot balances"
-                emptyDescription="Identified lots and quarantined stock appear here."
+                caption="Batches"
+                emptyTitle="No batches"
+                emptyDescription="Batches and stock on hold appear here."
                 columns={[
                   {
                     id: "lot",
-                    header: "Supplier lot",
+                    header: "Supplier batch number",
                     cell: (row) =>
-                      row.supplier_lot_code ?? "Unattributed legacy",
+                      row.supplier_lot_code ?? "Batch not recorded",
                   },
                   {
                     id: "expiry",
                     header: "Expiry",
                     cell: (row) => row.expiry_date ?? "—",
                   },
-                  { id: "qty", header: "Qty", cell: (row) => row.quantity },
+                  {
+                    id: "qty",
+                    header: "Quantity",
+                    cell: (row) => row.quantity,
+                  },
                   {
                     id: "location",
                     header: "Location",
@@ -428,19 +432,19 @@ export function LotsWorkspace() {
                   },
                   {
                     id: "sellable",
-                    header: "Sellable",
+                    header: "Can sell?",
                     cell: (row) => (row.sellable ? "Yes" : "No"),
                   },
                   {
                     id: "quarantine",
-                    header: "Quarantine",
+                    header: "Problem",
                     cell: (row) =>
                       row.in_transit
-                        ? "In transit (not sellable)"
+                        ? "On its way (cannot sell)"
                         : row.quarantined
                           ? row.lot_id
                             ? "Expired"
-                            : "Unattributed"
+                            : "Batch not recorded"
                           : "No",
                   },
                 ]}
@@ -459,7 +463,7 @@ export function LotsWorkspace() {
           }}
         >
           <h2 className="font-heading text-lg font-semibold sm:col-span-2">
-            Assign existing stock to a lot
+            Assign existing stock to a batch
           </h2>
           <Field>
             <FieldLabel htmlFor="lot-attr-location_id">Location</FieldLabel>
@@ -493,7 +497,7 @@ export function LotsWorkspace() {
           </Field>
           {locations.isError || suppliers.isError ? (
             <ErrorAlert
-              title="Lot choices unavailable"
+              title="Batch choices unavailable"
               error={locations.error ?? suppliers.error}
               onRetry={() => {
                 void locations.refetch()
@@ -505,7 +509,7 @@ export function LotsWorkspace() {
             [
               {
                 key: "supplier_lot_code",
-                label: "Supplier lot code",
+                label: "Supplier batch number",
                 type: "text",
               },
               { key: "expiry_date", label: "Expiry date", type: "date" },
@@ -540,7 +544,7 @@ export function LotsWorkspace() {
             disabled={attribute.isPending}
             className="sm:col-span-2"
           >
-            Attribute legacy stock
+            Assign old stock to a batch
           </Button>
         </form>
       ) : null}
@@ -556,9 +560,9 @@ export function LotsWorkspace() {
           {(alerts.data ?? []).length === 0 ? (
             <Empty kind="nothing-yet" className="min-h-48">
               <EmptyHeader>
-                <EmptyTitle>No expiring or expired lots</EmptyTitle>
+                <EmptyTitle>No expiring or expired batches</EmptyTitle>
                 <EmptyDescription>
-                  Lots nearing expiry appear here.
+                  Batches nearing expiry appear here.
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -569,17 +573,17 @@ export function LotsWorkspace() {
                 id: row.lot_id,
               }))}
               caption="Expiry alerts"
-              emptyTitle="No expiring or expired lots"
-              emptyDescription="Lots nearing expiry appear here."
+              emptyTitle="No expiring or expired batches"
+              emptyDescription="Batches nearing expiry appear here."
               columns={[
                 {
                   id: "lot",
-                  header: "Supplier lot",
+                  header: "Supplier batch number",
                   cell: (row) => row.supplier_lot_code,
                 },
                 {
                   id: "sku",
-                  header: "SKU",
+                  header: "Product code",
                   cell: (row) => row.variant_sku ?? "—",
                 },
                 {
@@ -587,7 +591,7 @@ export function LotsWorkspace() {
                   header: "Expiry",
                   cell: (row) => row.expiry_date ?? "—",
                 },
-                { id: "qty", header: "Qty", cell: (row) => row.quantity },
+                { id: "qty", header: "Quantity", cell: (row) => row.quantity },
                 { id: "status", header: "Status", cell: (row) => row.status },
               ]}
             />

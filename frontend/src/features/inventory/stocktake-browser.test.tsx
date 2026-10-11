@@ -36,7 +36,7 @@ function session(overrides: Partial<StocktakeSession> = {}): StocktakeSession {
     id: "stocktake-1",
     location_id: "loc-1",
     location_code: "MAIN",
-    location_name: "Current shop",
+    location_name: "Current location",
     status: "draft",
     version: 1,
     snapshot_at: "2026-09-20T10:00:00Z",
@@ -128,7 +128,7 @@ function summary(overrides: Partial<StocktakeSummary> = {}): StocktakeSummary {
     id: "stocktake-1",
     location_id: "loc-1",
     location_code: "MAIN",
-    location_name: "Current shop",
+    location_name: "Current location",
     status: "draft",
     version: 1,
     snapshot_at: "2026-09-20T10:00:00Z",
@@ -190,12 +190,12 @@ describe("StocktakeBrowser line review", () => {
       [summary({ approval_reason: "count_correction", stale: true })]
     )
 
-    expect(screen.getAllByText("Posted")).toHaveLength(3)
+    expect(screen.getAllByText("Applied")).toHaveLength(3)
     expect(
-      screen.getByText("Approved and posted. This session is read-only.")
+      screen.getByText("Applied. This stock count can no longer be changed.")
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "View stocktake" })
+      screen.getByRole("button", { name: "View stock count" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Continue counting" })
@@ -322,8 +322,8 @@ describe("StocktakeBrowser line review", () => {
     expect(item.getByText("9007199254740992.0000")).toBeInTheDocument()
     expect(item.getByText("0.0001")).toBeInTheDocument()
     expect(item.getByText("Counted:")).toBeInTheDocument()
-    expect(item.getByText("Expected:")).toBeInTheDocument()
-    expect(item.getByText("Variance:")).toBeInTheDocument()
+    expect(item.getByText("Should be:")).toBeInTheDocument()
+    expect(item.getByText("Difference:")).toBeInTheDocument()
 
     await user.clear(search)
     await user.click(screen.getByRole("tab", { name: "Variance" }))
@@ -335,7 +335,7 @@ describe("StocktakeBrowser line review", () => {
     renderBrowser(session())
 
     const search = screen.getByRole("textbox", { name: "Search count lines" })
-    expect(search).toHaveAttribute("placeholder", "Search name or SKU")
+    expect(search).toHaveAttribute("placeholder", "Search name or product code")
     expect(
       screen.getByRole("tablist", { name: "Filter count lines" })
     ).toBeInTheDocument()
@@ -466,14 +466,14 @@ describe("StocktakeBrowser line review", () => {
     const zeroCount = review().getAllByText("0")[0]
     expect(zeroCount.closest("bdi")).toHaveAttribute("dir", "ltr")
 
-    const label = review().getAllByText("Variance:")[0]
+    const label = review().getAllByText("Difference:")[0]
     expect(label.closest("bdi")).toHaveAttribute("dir", "ltr")
   })
 
   it("names the empty snapshot distinctly from no-match", () => {
     renderBrowser(session({ lines: [] }))
     expect(
-      screen.getByText("Snapshot is empty. No expected lines to review.")
+      screen.getByText("Nothing to count here. No expected items to review.")
     ).toBeInTheDocument()
     expect(
       screen.getByText("Showing 0 of 0 lines · 0 of 0 counted")

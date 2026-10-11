@@ -155,7 +155,7 @@ describe("DevicesWorkspace", () => {
       await screen.findByRole("button", { name: "Copy IMEI 001234567890123" })
     )
     expect(write).toHaveBeenCalledWith("001234567890123")
-    expect(screen.queryByText(/Current cost/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Cost/)).not.toBeInTheDocument()
     write.mockRestore()
   })
 
@@ -194,12 +194,12 @@ describe("DevicesWorkspace", () => {
     )
     renderPage(<DevicesListPage />)
     expect(await screen.findByText("Available")).toBeInTheDocument()
-    expect(screen.queryByText("Current cost")).not.toBeInTheDocument()
+    expect(screen.queryByText("Cost")).not.toBeInTheDocument()
     expect(screen.queryByText(/QAR 100\.00/)).not.toBeInTheDocument()
     renderPage(<DeviceDetailPage />)
     expect(await screen.findByText(/IMEI 111111111111111/)).toBeInTheDocument()
     expect(screen.queryByText(/Acquisition/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/Current cost/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Cost/)).not.toBeInTheDocument()
   })
 
   it("shows cost for owner", async () => {
@@ -217,7 +217,7 @@ describe("DevicesWorkspace", () => {
       })
     )
     renderPage(<DevicesListPage />)
-    expect(await screen.findByText("Current cost")).toBeInTheDocument()
+    expect(await screen.findByText("Cost")).toBeInTheDocument()
     expect(screen.getAllByText("QAR 100.00")).toHaveLength(2)
   })
 
@@ -429,25 +429,23 @@ describe("DevicesWorkspace", () => {
     ).not.toBeInTheDocument()
 
     await user.type(
-      screen.getByRole("textbox", { name: "Search by identifier" }),
+      screen.getByRole("textbox", { name: "Search by IMEI or serial number" }),
       "111111111111111"
     )
     expect(
       await screen.findByRole("button", { name: rowName })
     ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Clear identifier search" })
-    )
+    await user.click(screen.getByRole("button", { name: "Clear search" }))
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: rowName })
       ).not.toBeInTheDocument()
     )
 
-    await user.click(screen.getByRole("combobox", { name: "Identifier type" }))
+    await user.click(screen.getByRole("combobox", { name: "Search by" }))
     await user.click(await screen.findByRole("option", { name: "Serial" }))
     await user.type(
-      screen.getByRole("textbox", { name: "Search by identifier" }),
+      screen.getByRole("textbox", { name: "Search by IMEI or serial number" }),
       "SERIAL-ONE"
     )
     await waitFor(() =>
@@ -500,7 +498,7 @@ describe("DevicesWorkspace", () => {
     expect(
       within(drawer).getByRole("link", { name: "Open full device" })
     ).toHaveAttribute("href", "/devices/$deviceId")
-    expect(within(drawer).queryByText("Current cost")).not.toBeInTheDocument()
+    expect(within(drawer).queryByText("Cost")).not.toBeInTheDocument()
     await user.click(
       within(drawer).getByRole("button", { name: "Close device details" })
     )
@@ -587,9 +585,11 @@ describe("DevicesWorkspace", () => {
     const user = userEvent.setup()
     renderPage(<DeviceDetailPage />)
     await user.click(
-      await screen.findByRole("button", { name: "Correct identifier" })
+      await screen.findByRole("button", {
+        name: "Correct IMEI or serial number",
+      })
     )
-    await user.click(await screen.findByLabelText("Identifier"))
+    await user.click(await screen.findByLabelText("IMEI or serial number"))
     await user.click(
       await screen.findByRole("option", { name: /IMEI 111111111111111/ })
     )

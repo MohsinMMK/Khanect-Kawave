@@ -37,7 +37,7 @@ function variant(overrides: Partial<Variant> = {}): Variant {
 
 async function selectVariant(name: string) {
   const user = userEvent.setup()
-  await user.click(screen.getByRole("combobox", { name: "Variant" }))
+  await user.click(screen.getByRole("combobox", { name: "Item" }))
   await user.click(await screen.findByRole("option", { name }))
   return user
 }
@@ -156,7 +156,7 @@ describe("CatalogLabelPrint", () => {
 
     expect(
       within(dialog).getByText(
-        "This variant has no barcode. The label will contain identity and SKU only."
+        "This item has no barcode. The label will show the name and product code only."
       )
     ).toBeInTheDocument()
     expect(
@@ -327,7 +327,7 @@ describe("CatalogLabelPrint", () => {
 
     expect(
       await within(dialog).findByText(
-        "Required product identity or SKU does not fit at this label size. Increase the label width or height before printing."
+        "The product name or product code does not fit at this label size. Increase the label width or height before printing."
       )
     ).toBeInTheDocument()
     expect(within(dialog).getByRole("button", { name: /Print/ })).toBeDisabled()

@@ -34,9 +34,9 @@ export function LiveBalances({
       <CardContent>
         <div className="flex flex-col gap-4">
           <p className="text-sm text-muted-foreground">
-            Live ledger values are separate from the amounts recorded on the
-            original document. Allocations do not by themselves prove a cash
-            refund or provider payment.
+            These are today's balances. They can differ from the amounts on the
+            original document. A balance change does not by itself show a cash
+            refund or card payment.
           </p>
           {query.isPending ? (
             <LoadingBlock label="Loading current balance" />
@@ -47,9 +47,7 @@ export function LiveBalances({
               onRetry={() => void query.refetch()}
             />
           ) : query.data.balances.length === 0 ? (
-            <p className="text-sm">
-              No ledger balance entries are recorded for this document.
-            </p>
+            <p className="text-sm">No balance is recorded for this document.</p>
           ) : (
             query.data.balances.map((balance) => (
               <section key={balance.entry_id} className="flex flex-col gap-3">
@@ -59,7 +57,7 @@ export function LiveBalances({
                 <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
                   {[
                     ["Original", balance.original_amount],
-                    ["Allocated", balance.allocated_amount],
+                    ["Applied", balance.allocated_amount],
                     ["Remaining", balance.open_amount],
                   ].map(([label, value]) => (
                     <div key={label}>
@@ -85,14 +83,14 @@ export function LiveBalances({
                         </Link>{" "}
                         · <MoneyText value={allocation.amount} /> ·{" "}
                         {allocation.direction === "source"
-                          ? "Applied from this entry"
-                          : "Applied to this entry"}
+                          ? "Paid from this entry"
+                          : "Paid to this entry"}
                       </li>
                     ))}
                   </ul>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    No recorded allocations are visible.
+                    No payments are applied to this yet.
                   </p>
                 )}
               </section>
@@ -100,7 +98,7 @@ export function LiveBalances({
           )}
           {query.data?.allocation_detail_availability === "partial_for_role" ? (
             <p className="text-sm text-muted-foreground">
-              Some allocation details are unavailable for your access.
+              Some payment details are hidden for your role.
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">

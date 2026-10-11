@@ -430,7 +430,7 @@ export function confirmInvoiceLinePrice(
 
 /** Reloaded line whose saved transaction unit can no longer be sold. */
 export const INACTIVE_PACK_ATTENTION =
-  "This transaction unit is no longer active. Choose another unit."
+  "This unit is no longer available. Choose another unit."
 
 /**
  * Chooses (or clears) a transaction-unit pack; its price must be entered.
@@ -516,7 +516,7 @@ export function invoiceLineBaseError(line: InvoiceEditorLine): string | null {
   }
   if (!line.unit_price.trim())
     return line.pack_version_id
-      ? "Enter the price for this transaction unit."
+      ? "Enter the price for this unit."
       : "No saved price. Enter a QAR price with at most 2 decimals."
   if (!parseStaffMoney(line.unit_price))
     return "Enter a QAR price with no more than 2 decimal places."

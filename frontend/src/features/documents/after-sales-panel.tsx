@@ -133,7 +133,7 @@ export function AfterSalesPanel({
       result.push({ value: "delivery", label: "Delivery" })
     }
     if (workspace.data?.immediate_services_enabled) {
-      result.push({ value: "immediate_service", label: "Immediate service" })
+      result.push({ value: "immediate_service", label: "Service (no stock)" })
     }
     return result
   }, [workspace.data])
@@ -168,7 +168,7 @@ export function AfterSalesPanel({
     },
     onSuccess: () => {
       createAttempt.current = null
-      toast.success("Fulfillment record created")
+      toast.success("Delivery or pickup record saved")
       setCreating(false)
       setAddress("")
       setNotes("")
@@ -206,7 +206,7 @@ export function AfterSalesPanel({
     },
     onSuccess: () => {
       transitionAttempt.current = null
-      toast.success("Operational status updated")
+      toast.success("Status updated")
       void queryClient.invalidateQueries({
         queryKey: keys.fulfillments(documentId),
       })
@@ -216,7 +216,7 @@ export function AfterSalesPanel({
   if (workspace.isPending) {
     return (
       <p className="text-sm text-muted-foreground">
-        Loading after-sales history…
+        Loading delivery and return history…
       </p>
     )
   }
@@ -238,11 +238,10 @@ export function AfterSalesPanel({
           tabIndex={-1}
           className="font-heading text-base font-semibold outline-none"
         >
-          Fulfillment and after-sales
+          Delivery, pickup and returns
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Operational history only. Payment, accounting, stock, and return
-          posting stay separate.
+          History only. Payment, stock and returns are recorded separately.
         </p>
       </div>
 
@@ -250,18 +249,18 @@ export function AfterSalesPanel({
         <Alert>
           <AlertTitle>Delivery controls are off</AlertTitle>
           <AlertDescription>
-            Pickup and applicable immediate-service records remain available.
-            Enable Delivery in Settings only if the shop offers it.
+            Pickup and service records are still available. Turn on Delivery in
+            Settings if your shop offers it.
           </AlertDescription>
         </Alert>
       ) : null}
 
       {workspace.data.sale_status === "reversed" ? (
         <Alert>
-          <AlertTitle>Sale reversed</AlertTitle>
+          <AlertTitle>Sale cancelled</AlertTitle>
           <AlertDescription>
-            Operational history remains readable. New records and forward status
-            changes are disabled.
+            You can still read the history. New records and status changes are
+            turned off.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -269,7 +268,7 @@ export function AfterSalesPanel({
       {creating && canCreate ? (
         <Card ref={formRef}>
           <CardHeader>
-            <CardTitle>New operational record</CardTitle>
+            <CardTitle>New delivery or pickup record</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex flex-col gap-4">
@@ -289,7 +288,7 @@ export function AfterSalesPanel({
               {mode === "delivery" ? (
                 <Field>
                   <FieldLabel htmlFor="fulfillment-address">
-                    Delivery address snapshot
+                    Delivery address
                   </FieldLabel>
                   <Textarea
                     id="fulfillment-address"
@@ -363,7 +362,7 @@ export function AfterSalesPanel({
                 }
                 onClick={() => create.mutate()}
               >
-                Create pending record
+                Save record
               </Button>
               <Button
                 type="button"
@@ -454,10 +453,10 @@ export function AfterSalesPanel({
       {!workspace.data.records.length ? (
         <Empty kind="nothing-yet" variant="compact">
           <EmptyHeader>
-            <EmptyTitle>No fulfillment records yet</EmptyTitle>
+            <EmptyTitle>No delivery or pickup records yet</EmptyTitle>
             <EmptyDescription>
-              Fulfillment and service-completion records appear here once they
-              are created.
+              Delivery, pickup and service records appear here once they are
+              saved.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

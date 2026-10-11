@@ -69,9 +69,7 @@ export function QuoteSnapshotView({
       </div>
       <div className="min-w-0 overflow-x-auto">
         <table className="w-full text-sm">
-          <caption className="sr-only">
-            Frozen quotation lines and totals
-          </caption>
+          <caption className="sr-only">Quote items and totals</caption>
           <thead>
             <tr>
               <th scope="col" className="py-2 text-start">
@@ -112,7 +110,7 @@ export function QuoteSnapshotView({
       </div>
       <dl className="flex flex-col gap-2 text-sm">
         {[
-          ["Gross", snapshot.gross],
+          ["Subtotal", snapshot.gross],
           ["Discount", snapshot.discount],
           ["Total", snapshot.net],
         ].map(([label, value]) => (
@@ -133,13 +131,13 @@ export function QuoteSnapshotView({
         </div>
         {snapshot.customer_reference ? (
           <div>
-            <dt className="font-medium">Customer PO / reference</dt>
+            <dt className="font-medium">Customer order number</dt>
             <dd className="break-words">{snapshot.customer_reference}</dd>
           </div>
         ) : null}
         {snapshot.terms ? (
           <div>
-            <dt className="font-medium">Offered terms</dt>
+            <dt className="font-medium">Terms</dt>
             <dd className="break-words whitespace-pre-line">
               {snapshot.terms}
             </dd>
@@ -167,8 +165,8 @@ export function QuoteSnapshotView({
         </dl>
       ) : null}
       <p className="text-sm text-muted-foreground">
-        Acceptance records this revision. It does not reserve stock, post a sale
-        or record payment. Fulfillment and payment follow separately.
+        Accepting this quote does not reserve stock, make a sale or take
+        payment. Delivery and payment follow separately.
       </p>
       {presentation?.footer_text ? (
         <p

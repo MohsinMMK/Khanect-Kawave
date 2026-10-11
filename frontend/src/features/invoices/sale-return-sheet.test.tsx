@@ -366,7 +366,7 @@ describe("SaleReturnSheet", () => {
     ).not.toBeInTheDocument()
     await user.type(accessory, "1.5001")
     expect(
-      await screen.findByText(/Qty exceeds remaining 1.5000/)
+      await screen.findByText(/Quantity is more than the remaining 1.5000/)
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     await user.clear(accessory)
@@ -384,7 +384,7 @@ describe("SaleReturnSheet", () => {
     ).toBeInTheDocument()
     assertOnlyPreviewPosts(requests)
     expect(posts).toHaveLength(0)
-    await user.click(screen.getByRole("button", { name: "Post return" }))
+    await user.click(screen.getByRole("button", { name: "Save return" }))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({
       period_id: "per1",
@@ -412,7 +412,7 @@ describe("SaleReturnSheet", () => {
     await openReturn(user)
     expect(
       await screen.findByRole("checkbox", {
-        name: "SKU unavailable · Device name unavailable · Identifiers unavailable",
+        name: "Product code unavailable · Device name unavailable · IMEI or serial number unavailable",
       })
     ).toBeInTheDocument()
     expect(
@@ -457,17 +457,17 @@ describe("SaleReturnSheet", () => {
       await openReturn(user)
       expect(
         await screen.findByRole("checkbox", {
-          name: "LIVE-PHONE Current phone · 999999999999999 · Current identity (not recorded at posting)",
+          name: "LIVE-PHONE Current phone · 999999999999999 · Current details (not saved with the sale)",
         })
       ).toBeInTheDocument()
       expect(
         await screen.findByLabelText(
-          "LIVE-CASE Current case remaining 2.0000 live-unit · Current identity (not recorded at posting)"
+          "LIVE-CASE Current case remaining 2.0000 live-unit · Current details (not saved with the sale)"
         )
       ).toBeInTheDocument()
       expect(
         await screen.findByRole("checkbox", {
-          name: "Current setup remaining 1.0000 · Current identity (not recorded at posting)",
+          name: "Current setup remaining 1.0000 · Current details (not saved with the sale)",
         })
       ).toBeInTheDocument()
       expect(
@@ -520,11 +520,13 @@ describe("SaleReturnSheet", () => {
       await screen.findByText("Could not check return refund")
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/Your invoice and items are retained/)
+      screen.getByText(/Your invoice and items are kept/)
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(service).toBeChecked()
-    await user.click(screen.getByRole("button", { name: "Retry refund check" }))
+    await user.click(
+      screen.getByRole("button", { name: "Try refund check again" })
+    )
     expect(
       await screen.findByLabelText("Checking return refund")
     ).toBeInTheDocument()
@@ -557,7 +559,7 @@ describe("SaleReturnSheet", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     assertOnlyPreviewPosts(requests)
     const postButton = await screen.findByRole("button", {
-      name: "Post return",
+      name: "Save return",
     })
     await user.click(postButton)
     expect(await screen.findByText("Request failed")).toBeInTheDocument()
@@ -598,7 +600,7 @@ describe("SaleReturnSheet", () => {
     await user.type(await screen.findByLabelText("Cash QAR"), "37.51")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("button", { name: "Post return" })
+      await screen.findByRole("button", { name: "Save return" })
     ).toBeEnabled()
     assertOnlyPreviewPosts(requests)
     await act(async () => {
@@ -613,7 +615,7 @@ describe("SaleReturnSheet", () => {
       screen.getByRole("heading", { name: "Choose return items" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Post return" })
+      screen.queryByRole("button", { name: "Save return" })
     ).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     await act(async () => {
@@ -636,7 +638,9 @@ describe("SaleReturnSheet", () => {
       screen.getByRole("checkbox", { name: "Original setup remaining 1.0000" })
     ).toBeChecked()
     assertOnlyPreviewPosts(requests)
-    await user.click(screen.getByRole("button", { name: "Retry refund check" }))
+    await user.click(
+      screen.getByRole("button", { name: "Try refund check again" })
+    )
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
     )
@@ -655,7 +659,7 @@ describe("SaleReturnSheet", () => {
     expect(previews[1].body).toEqual(previews[0].body)
     expect(previews[2].body).toEqual(previews[0].body)
     assertOnlyPreviewPosts(requests)
-    await user.click(await screen.findByRole("button", { name: "Post return" }))
+    await user.click(await screen.findByRole("button", { name: "Save return" }))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({
       original_sale_id: sale.id,
@@ -693,7 +697,7 @@ describe("SaleReturnSheet", () => {
       if (step === "review") {
         await user.click(screen.getByRole("button", { name: "Continue" }))
         expect(
-          await screen.findByRole("button", { name: "Post return" })
+          await screen.findByRole("button", { name: "Save return" })
         ).toBeEnabled()
       } else {
         expect(
@@ -715,7 +719,7 @@ describe("SaleReturnSheet", () => {
       assertOnlyPreviewPosts(requests)
       expect(posts).toHaveLength(0)
       await user.click(
-        screen.getByRole("button", { name: "Retry refund check" })
+        screen.getByRole("button", { name: "Try refund check again" })
       )
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
@@ -864,7 +868,7 @@ describe("SaleReturnSheet", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Cash QAR"), "1550")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    const post = screen.getAllByRole("button", { name: "Post return" })[0]
+    const post = screen.getAllByRole("button", { name: "Save return" })[0]
     await user.click(post)
     await waitFor(() => expect(keys).toHaveLength(1))
     await user.click(post)
@@ -972,7 +976,7 @@ describe("SaleReturnSheet", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Cash QAR"), "37.50")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(screen.getAllByRole("button", { name: "Post return" })[0])
+    await user.click(screen.getAllByRole("button", { name: "Save return" })[0])
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toEqual({ service_id: "svc1", quantity: "0.7500" })
   })
@@ -1149,7 +1153,7 @@ describe("SaleReturnSheet", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     await user.type(input, "1.5")
     const wholeError = await screen.findByText(
-      /QA-CASE QA Case: Original whole-stock sale requires an integer accessory qty/
+      /QA-CASE QA Case: This accessory was sold in whole units, so enter a whole number/
     )
     expect(wholeError).toHaveAttribute("id", "sr-acc-v-acc1-error")
     expect(input).toHaveAttribute("aria-invalid", "true")
@@ -1161,7 +1165,7 @@ describe("SaleReturnSheet", () => {
     await user.type(input, "1.23456")
     expect(
       await screen.findByText(
-        /QA-CASE QA Case: Accessory qty must be a decimal up to 4 places/
+        /QA-CASE QA Case: Accessory quantity can have up to 4 decimals/
       )
     ).toBeInTheDocument()
     expect(input).toHaveAttribute("aria-invalid", "true")
@@ -1169,7 +1173,7 @@ describe("SaleReturnSheet", () => {
     await user.type(input, "5")
     expect(
       await screen.findByText(
-        /QA-CASE QA Case: Qty exceeds remaining 2.0000 for that accessory/
+        /QA-CASE QA Case: Quantity is more than the remaining 2.0000 for that accessory/
       )
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
@@ -1440,7 +1444,7 @@ describe("SaleReturnSheet", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(await screen.findByLabelText("Cash QAR"), "10")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    const post = screen.getAllByRole("button", { name: "Post return" })[0]
+    const post = screen.getAllByRole("button", { name: "Save return" })[0]
     await user.click(post)
     await waitFor(() => expect(keys).toHaveLength(1))
     await user.click(screen.getByRole("button", { name: "Back" }))
@@ -1452,7 +1456,7 @@ describe("SaleReturnSheet", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await screen.findByLabelText("Cash QAR")).toHaveValue("10")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(screen.getAllByRole("button", { name: "Post return" })[0])
+    await user.click(screen.getAllByRole("button", { name: "Save return" })[0])
     await waitFor(() => expect(keys).toHaveLength(2))
     expect(keys[0]).toBe(keys[1])
     expect(await screen.findByText("Document page")).toBeInTheDocument()

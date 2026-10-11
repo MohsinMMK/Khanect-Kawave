@@ -94,13 +94,13 @@ export function SalesInvoice({
               <span className="invoice-fact-note">{balanceSummary}</span>
             ) : null}
           </Fact>
-          <Fact label="Transaction date">
+          <Fact label="Date">
             <bdi>{dates.transactionDate}</bdi>
             <span className="invoice-fact-note">
               {dates.transactionDateNote}
             </span>
           </Fact>
-          <Fact label="Recorded at (Qatar)">
+          <Fact label="Saved at">
             <bdi>{dates.recordedAt}</bdi>
           </Fact>
           <Fact label="Tax">{invoiceTaxNote(document)}</Fact>
@@ -125,7 +125,7 @@ export function SalesInvoice({
       </section>
       <section
         className="invoice-overview"
-        aria-label="Invoice totals at posting"
+        aria-label="Invoice totals when saved"
       >
         <div className="invoice-overview-total">
           <h2>Invoice total</h2>
@@ -136,13 +136,13 @@ export function SalesInvoice({
         <div className="invoice-composition">
           <dl>
             <div>
-              <dt>Recorded payment</dt>
+              <dt>Payment</dt>
               <dd>
                 <MoneyText value={tender} />
               </dd>
             </div>
             <div>
-              <dt>On account at posting</dt>
+              <dt>Put on account</dt>
               <dd>
                 <MoneyText value={account} />
               </dd>
@@ -157,7 +157,9 @@ export function SalesInvoice({
               <span />
             </div>
           )}
-          <p dir="auto">Amounts at posting, not today’s outstanding balance.</p>
+          <p dir="auto">
+            Amounts when the invoice was saved, not what is still owed today.
+          </p>
         </div>
       </section>
       {currentBalance}
@@ -172,16 +174,16 @@ export function SalesInvoice({
           className="invoice-panel"
           aria-labelledby="invoice-posting-heading"
         >
-          <h2 id="invoice-posting-heading">At posting</h2>
+          <h2 id="invoice-posting-heading">When saved</h2>
           <p dir="auto" className="invoice-muted">
-            These entries belong to the same invoice posting.
+            These entries were saved together with the invoice.
           </p>
           <ol className="invoice-timeline">
             <li>
               <div>
-                <h3>Invoice posted</h3>
+                <h3>Invoice saved</h3>
                 <p dir="auto">
-                  Recorded at (Qatar): <bdi>{dates.recordedAt}</bdi>
+                  Saved at: <bdi>{dates.recordedAt}</bdi>
                 </p>
               </div>
               <MoneyText value={totals.total} />
@@ -202,8 +204,8 @@ export function SalesInvoice({
             {showAccount && (
               <li>
                 <div>
-                  <h3>On account recorded</h3>
-                  <p dir="auto">Historical amount, not current balance.</p>
+                  <h3>Put on account</h3>
+                  <p dir="auto">Amount when saved, not the current balance.</p>
                 </div>
                 <MoneyText value={account} />
               </li>
@@ -211,7 +213,7 @@ export function SalesInvoice({
           </ol>
           {payments.length === 0 && !showAccount && (
             <p dir="auto" className="invoice-muted">
-              No recorded payments or on-account amount.
+              No payments or on-account amount.
             </p>
           )}
           {document.offset_amount &&
@@ -227,12 +229,12 @@ export function SalesInvoice({
                 <HugeiconsIcon icon={ArrowDown01Icon} size={16} />
               </summary>
               <p dir="auto" className="invoice-muted">
-                Posted costs and journal entries supplied for your role.
+                Costs and journal entries shown for your role.
               </p>
               {document.lines.some((line) => line.unit_cost !== null) && (
                 <div className="invoice-staff-table">
                   <table>
-                    <caption>Recorded unit costs</caption>
+                    <caption>Unit costs</caption>
                     <thead>
                       <tr>
                         <th>Line</th>
@@ -257,7 +259,7 @@ export function SalesInvoice({
               {document.journal_lines.length > 0 && (
                 <div className="invoice-staff-table">
                   <table>
-                    <caption>Posted journal</caption>
+                    <caption>Journal entry</caption>
                     <thead>
                       <tr>
                         <th>Account</th>
@@ -293,19 +295,19 @@ export function SalesInvoice({
             <InvoiceItems document={document} />
             <section
               className="invoice-record-payment"
-              aria-label="Payment summary at posting"
+              aria-label="Payment summary when saved"
             >
-              <h3>Payment summary (at posting)</h3>
+              <h3>Payment summary (when saved)</h3>
               <dl>
                 <div>
-                  <dt>Recorded payment</dt>
+                  <dt>Payment</dt>
                   <dd>
                     <MoneyText value={tender} />
                   </dd>
                 </div>
                 {showAccount && (
                   <div>
-                    <dt>On account at posting</dt>
+                    <dt>Put on account</dt>
                     <dd>
                       <MoneyText value={account} />
                     </dd>
@@ -313,7 +315,7 @@ export function SalesInvoice({
                 )}
               </dl>
               <p dir="auto" className="invoice-muted">
-                Historical amounts, not current balance.
+                Amounts when saved, not the current balance.
               </p>
             </section>
           </section>

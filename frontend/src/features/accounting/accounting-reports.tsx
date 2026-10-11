@@ -281,7 +281,7 @@ export function ReportsPanel({
             <span>
               Unclosed current result
               <span className="ms-2 text-xs font-normal text-muted-foreground">
-                not a KPI
+                not a performance figure
               </span>
             </span>
             <MoneyText value={data.current_result} />
@@ -302,7 +302,7 @@ export function ReportsPanel({
             <div>
               <p className="font-medium">{data.location_context.name}</p>
               <p className="text-sm text-muted-foreground">
-                Stock movements are recorded against this shop location
+                Stock changes are recorded against this shop location
               </p>
             </div>
             <span className="font-mono text-sm">
@@ -314,7 +314,7 @@ export function ReportsPanel({
               href="/stock-movements"
               className="text-sm font-medium underline underline-offset-4"
             >
-              View posted stock movements
+              View stock history
             </a>
           </div>
           <section className="lg:col-span-2" aria-label="Stock by location">
@@ -352,7 +352,7 @@ export function ReportsPanel({
             <RecordsTable
               rows={data.devices.map((row) => ({ ...row, id: row.device_id }))}
               emptyTitle="No valued devices"
-              emptyDescription="Only current posted stock is included."
+              emptyDescription="Only stock you have now is included."
               columns={[
                 { id: "status", header: "Status", cell: (row) => row.status },
                 {
@@ -379,7 +379,7 @@ export function ReportsPanel({
               emptyTitle="No valued accessories"
               emptyDescription="Average cost. Accountant review still required."
               columns={[
-                { id: "sku", header: "SKU", cell: (row) => row.sku },
+                { id: "sku", header: "Product code", cell: (row) => row.sku },
                 {
                   id: "location",
                   header: "Location",
@@ -387,7 +387,7 @@ export function ReportsPanel({
                 },
                 {
                   id: "qty",
-                  header: "Qty",
+                  header: "Quantity",
                   cell: (row) => {
                     const stock = `${row.quantity}${row.base_unit_symbol ? ` ${row.base_unit_symbol}` : ""}`
                     return row.transaction_quantity_equivalent &&
@@ -435,7 +435,9 @@ export function ReportsPanel({
           </Field>
           <RecordsTable
             rows={rows}
-            emptyTitle={search ? "No matching parties" : "Nothing open"}
+            emptyTitle={
+              search ? "No matching customers or suppliers" : "Nothing open"
+            }
             emptyDescription={
               search
                 ? "Try a different name."
@@ -444,7 +446,7 @@ export function ReportsPanel({
             columns={[
               {
                 id: "name",
-                header: "Party",
+                header: "Customer or supplier",
                 cell: (row) => row.display_name,
               },
               {
@@ -470,8 +472,8 @@ export function ReportsPanel({
         <Alert>
           <AlertTitle>Choose an account</AlertTitle>
           <AlertDescription>
-            Select an account above, then apply the date range to load posted
-            lines.
+            Select an account above, then apply the date range to load its
+            entries.
           </AlertDescription>
         </Alert>
       )
@@ -483,10 +485,10 @@ export function ReportsPanel({
           ...row,
           id: `${row.journal_id}-${index}`,
         }))}
-        emptyTitle="No ledger lines"
-        emptyDescription="No posted lines match this account and date range."
+        emptyTitle="No entries"
+        emptyDescription="No entries match this account and date range."
         columns={[
-          { id: "at", header: "Posted", cell: (row) => row.posted_at },
+          { id: "at", header: "Date", cell: (row) => row.posted_at },
           {
             id: "debit",
             header: "Debit",
@@ -582,7 +584,7 @@ export function ReportsPanel({
           <div className="w-full sm:w-72">
             <AccountField
               id="gl-acc"
-              label="GL account"
+              label="General ledger account"
               value={draftAccountId}
               onChange={setDraftAccountId}
             />
@@ -621,12 +623,12 @@ export function ReportsPanel({
               {usesAsOf
                 ? appliedAsOf
                   ? `As of ${appliedAsOf}`
-                  : "As of current posted state"
+                  : "As of today"
                 : usesRange
                   ? appliedFrom || appliedTo
                     ? `${appliedFrom || "Beginning"} to ${appliedTo || "Today"}`
-                    : "All posted dates"
-                  : "Current posted state"}
+                    : "All dates"
+                  : "As of today"}
             </p>
           </div>
           {isMobile ? exportAction : null}

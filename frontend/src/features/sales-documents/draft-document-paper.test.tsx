@@ -49,7 +49,9 @@ describe("DraftDocumentPaper", () => {
       screen.getByRole("heading", { level: 3, name: "Invoice" })
     ).toBeInTheDocument()
     expect(screen.getByText("Draft — not issued")).toBeInTheDocument()
-    expect(screen.getByText("Number assigned when posted")).toBeInTheDocument()
+    expect(
+      screen.getByText("Number given when the invoice is saved")
+    ).toBeInTheDocument()
     expect(screen.getByText("Noor Trading")).toBeInTheDocument()
     expect(screen.getByText("PO-77")).toBeInTheDocument()
     expect(screen.getByText("14 days")).toBeInTheDocument()
@@ -87,7 +89,9 @@ describe("DraftDocumentPaper", () => {
       />
     )
     expect(screen.getByText("Walk-in customer")).toBeInTheDocument()
-    expect(screen.getByText("Number assigned when issued")).toBeInTheDocument()
+    expect(
+      screen.getByText("Number given when the quote is sent")
+    ).toBeInTheDocument()
     expect(screen.getByText("Items you add appear here.")).toBeInTheDocument()
     expect(
       screen.getByText("Totals appear when every line has a valid amount.")
@@ -187,7 +191,7 @@ describe("PaperPreview", () => {
     expect(screen.getByText("Thank you!")).toBeInTheDocument()
     expect(
       screen.getByText(
-        /preview the current Invoices & quotes settings; they are frozen when the quotation is issued/
+        /preview the current Invoices & quotes settings; they are locked in when the quote is sent/
       )
     ).toBeInTheDocument()
   })

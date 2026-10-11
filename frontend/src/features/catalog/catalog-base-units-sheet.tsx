@@ -115,7 +115,7 @@ export function CatalogBaseUnitsSheet({
       }),
     onSuccess: async (profile) => {
       toast.success(
-        `${selectedVariant?.sku ?? "Variant"} now uses ${profile.base_unit_symbol} as ${profile.stock_precision_class} stock`
+        `${selectedVariant?.sku ?? "Item"} now uses ${profile.base_unit_symbol} as ${profile.stock_precision_class} stock`
       )
       setError(null)
       setConfigurationIdempotencyKey(newIdempotencyKey("catalog-unit"))
@@ -167,8 +167,8 @@ export function CatalogBaseUnitsSheet({
     <FormSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Base units"
-      description="Set stock units, quantity precision, and buying or selling packs."
+      title="Units"
+      description="Set the units items are counted in, how exact quantities are, and the packs you buy or sell."
       size="lg"
       dirty={Boolean(
         name || symbol || profileChanged || packName || packSymbol
@@ -231,12 +231,12 @@ export function CatalogBaseUnitsSheet({
               Unit directory
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              Units assigned to variants cannot be deactivated.
+              Units that items use cannot be turned off.
             </p>
           </div>
           {units.length === 0 ? (
             <p className="p-4 text-center text-sm text-muted-foreground">
-              No base units yet.
+              No units yet.
             </p>
           ) : (
             <RecordPanel divided>
@@ -279,16 +279,16 @@ export function CatalogBaseUnitsSheet({
         >
           <div>
             <h3 id="unit-assign-heading" className="font-heading font-semibold">
-              Configure variant stock unit
+              Set an item's unit
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              Existing variants stay Legacy / unconfigured until explicitly
-              saved. Stock or document history locks semantic changes.
+              Existing items have no unit until you save one. Once stock or
+              documents exist, the unit's meaning cannot change.
             </p>
           </div>
           <FieldGroup density="comfortable" className="grid sm:grid-cols-2">
             <Field>
-              <FieldLabel htmlFor="unit-variant">Quantity variant</FieldLabel>
+              <FieldLabel htmlFor="unit-variant">Accessory</FieldLabel>
               <AppSelect
                 id="unit-variant"
                 value={variantId}
@@ -305,7 +305,7 @@ export function CatalogBaseUnitsSheet({
                   )
                   setPackIdempotencyKey(newIdempotencyKey("catalog-pack"))
                 }}
-                placeholder="Select variant"
+                placeholder="Select item"
                 options={quantityVariants.map((variant) => ({
                   value: variant.id,
                   label: `${productsById.get(variant.product_id)?.name ?? "Unknown product"} · ${variant.name} · ${variant.sku}`,
@@ -313,12 +313,12 @@ export function CatalogBaseUnitsSheet({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="unit-assignment">Base unit</FieldLabel>
+              <FieldLabel htmlFor="unit-assignment">Unit</FieldLabel>
               <AppSelect
                 id="unit-assignment"
                 value={baseUnitId}
                 onChange={setBaseUnitId}
-                placeholder="No recorded unit"
+                placeholder="No unit set"
                 disabled={!variantId}
                 options={units
                   .filter((unit) => unit.is_active)
@@ -330,7 +330,7 @@ export function CatalogBaseUnitsSheet({
               <FieldDescription>
                 {selectedProfile?.status === "configured"
                   ? `Configured · version ${selectedProfile.configuration_version}`
-                  : "Legacy / unconfigured · existing quantities keep their original meaning."}
+                  : "No unit set · existing quantities keep their original meaning."}
               </FieldDescription>
             </Field>
             <Field>
@@ -383,18 +383,18 @@ export function CatalogBaseUnitsSheet({
 
           {!variantId ? (
             <p className="p-4 text-center text-sm text-muted-foreground">
-              Select a quantity variant to manage its packs.
+              Select an accessory to manage its packs.
             </p>
           ) : selectedProfile?.status !== "configured" ? (
             <p className="p-4 text-center text-sm text-muted-foreground">
-              Save the stock unit and precision before adding packs.
+              Save the unit and precision before adding packs.
             </p>
           ) : (
             <>
               {selectedProfile.packs.filter((pack) => pack.is_active).length ===
               0 ? (
                 <p className="p-4 text-center text-sm text-muted-foreground">
-                  No configured packs. Base-unit workflows remain unchanged.
+                  No packs yet. Selling by single unit stays the same.
                 </p>
               ) : (
                 <RecordPanel divided>
@@ -462,7 +462,7 @@ export function CatalogBaseUnitsSheet({
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="pack-numerator">
-                    Stock-unit numerator
+                    Units in the pack (top number)
                   </FieldLabel>
                   <Input
                     id="pack-numerator"
@@ -474,7 +474,7 @@ export function CatalogBaseUnitsSheet({
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="pack-denominator">
-                    Stock-unit denominator
+                    Units in the pack (bottom number)
                   </FieldLabel>
                   <Input
                     id="pack-denominator"

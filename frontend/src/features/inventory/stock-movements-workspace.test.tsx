@@ -89,7 +89,7 @@ function movement(
     value_amount: "-5.00",
     location_id: "loc-1",
     location_code: "MAIN",
-    location_name: "Current shop",
+    location_name: "Current location",
     location_provenance: legacy
       ? "legacy_current_shop_backfill"
       : "captured_current_shop",
@@ -187,21 +187,17 @@ describe("StockMovementsWorkspace", () => {
     renderWorkspace()
 
     expect(
-      await screen.findByText("Could not load stock movements")
+      await screen.findByText("Could not load stock history")
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Try again" }))
-    expect(
-      await screen.findByText("No stock movements yet")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
   })
 
   it("shows no-results with Clear filters when filters hide every movement", async () => {
     mockDependencies(json({ rows: [], next_cursor: null, limit: 50 }))
     const user = userEvent.setup()
     renderWorkspace()
-    expect(
-      await screen.findByText("No stock movements yet")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: /Filters/ }))
     await user.type(
       await screen.findByLabelText("Device ID"),
@@ -210,9 +206,7 @@ describe("StockMovementsWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Apply filters" }))
     expect(await screen.findByText("No matching movements")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
-    expect(
-      await screen.findByText("No stock movements yet")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
   })
 
   it("does not expose values to cashiers", async () => {
@@ -221,7 +215,7 @@ describe("StockMovementsWorkspace", () => {
     renderWorkspace()
 
     expect(
-      await screen.findByText("Stock movement history is restricted")
+      await screen.findByText("Stock history is restricted")
     ).toBeInTheDocument()
     expect(
       screen.getByText(
@@ -359,7 +353,7 @@ describe("StockMovementsWorkspace", () => {
                 {
                   id: "loc-1",
                   code: "MAIN",
-                  name: "Current shop",
+                  name: "Current location",
                   is_active: true,
                   is_current: true,
                   can_be_current: true,

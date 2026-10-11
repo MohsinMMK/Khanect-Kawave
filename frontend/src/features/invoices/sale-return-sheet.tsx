@@ -95,13 +95,13 @@ function accessoryQuantityError(
     return null
   }
   if (!isQuantityString(quantity)) {
-    return `${name}: Accessory qty must be a decimal up to 4 places`
+    return `${name}: Accessory quantity can have up to 4 decimals`
   }
   if (line.stock_precision_class === "whole" && !isWholeQuantity(quantity)) {
-    return `${name}: Original whole-stock sale requires an integer accessory qty`
+    return `${name}: This accessory was sold in whole units, so enter a whole number`
   }
   if (qtyExceedsRemaining(quantity, line.remaining)) {
-    return `${name}: Qty exceeds remaining ${line.remaining} for that accessory`
+    return `${name}: Quantity is more than the remaining ${line.remaining} for that accessory`
   }
   return null
 }
@@ -265,11 +265,11 @@ export function SaleReturnSheet({
       attemptedCommand.current = null
       outcomeUnknown.current = false
       setUncertain(false)
-      toast.success(`Posted ${document.doc_number}`)
+      toast.success(`Saved ${document.doc_number}`)
       setIdempotencyKey(newIdempotencyKey("sr"))
       void refreshAfterPosting(queryClient).then((refreshed) => {
         if (!refreshed)
-          toast.error("Return posted. Some displayed data could not refresh.")
+          toast.error("Return saved. Some of this screen could not refresh.")
       })
       await navigate({
         to: "/documents/$documentId",
@@ -296,7 +296,7 @@ export function SaleReturnSheet({
     }
     if (!canPostReturn) {
       setCapError(
-        "Open period, original, returned line, and positive tender required"
+        "Choose an open accounting period, the original invoice, a returned item and a payment above zero"
       )
       return
     }
@@ -314,7 +314,7 @@ export function SaleReturnSheet({
         continue
       }
       if (!isQuantityString(quantity)) {
-        setCapError("Accessory qty must be a decimal up to 4 places")
+        setCapError("Accessory quantity can have up to 4 decimals")
         return
       }
       if (
@@ -322,13 +322,13 @@ export function SaleReturnSheet({
         !isWholeQuantity(quantity)
       ) {
         setCapError(
-          "Original whole-stock sale requires an integer accessory qty"
+          "This accessory was sold in whole units, so enter a whole number"
         )
         return
       }
       if (qtyExceedsRemaining(quantity, line.remaining)) {
         setCapError(
-          `Qty exceeds remaining ${line.remaining} for that accessory`
+          `Quantity is more than the remaining ${line.remaining} for that accessory`
         )
         return
       }
@@ -473,7 +473,7 @@ export function SaleReturnSheet({
         if (!next) onClose()
       }}
       title={`Return for ${original.data?.doc_number ?? "invoice"}`}
-      description="Choose items, refund, and review before posting."
+      description="Choose items and the refund, then check before saving."
       size="lg"
       pending={postingLocked}
       footer={null}
@@ -487,8 +487,8 @@ export function SaleReturnSheet({
             <ErrorAlert
               error={returnPreview.error}
               title="Could not check return refund"
-              recovery="Your invoice and items are retained. Retry the refund check before continuing."
-              retryLabel="Retry refund check"
+              recovery="Your invoice and items are kept. Try the refund check again before continuing."
+              retryLabel="Try refund check again"
               onRetry={() => void returnPreview.refetch()}
             />
           ) : null
@@ -506,12 +506,12 @@ export function SaleReturnSheet({
               {mutation.isPending ? (
                 <>
                   <Spinner data-icon="inline-start" />
-                  Posting…
+                  Saving…
                 </>
               ) : uncertain ? (
-                "Retry return"
+                "Try again"
               ) : (
-                "Post return"
+                "Save return"
               )}
             </Button>
           }
@@ -528,7 +528,7 @@ export function SaleReturnSheet({
                 returnPreviewReady &&
                 returnNet !== null
               ),
-              hint: "Choose a period, an invoice, and valid return items.",
+              hint: "Choose an accounting period, an invoice and valid return items.",
             },
             {
               title: "Refund details",
@@ -539,7 +539,7 @@ export function SaleReturnSheet({
             {
               title: "Review return",
               description:
-                "Check the selected invoice and refund before posting.",
+                "Check the selected invoice and refund before saving.",
             },
           ]}
         >
@@ -547,7 +547,7 @@ export function SaleReturnSheet({
             <section className="flex flex-col gap-5">
               <p className="text-sm text-muted-foreground">
                 Choose quantities from the original invoice. Returned devices
-                are held for inspection.
+                wait for inspection.
               </p>
               <FieldGroup density="compact" layout="responsive-two-column">
                 <PeriodField
@@ -561,7 +561,7 @@ export function SaleReturnSheet({
                     id="sr-origin"
                     value={originalId}
                     onChange={clearDependent}
-                    placeholder="Posted sale"
+                    placeholder="Saved sale"
                     options={originOptions}
                   />
                 </Field>
@@ -577,7 +577,7 @@ export function SaleReturnSheet({
               ) : original.data ? (
                 <p className="text-sm text-foreground/80">
                   Invoice {original.data.doc_number} · Remaining items account
-                  for posted returns.
+                  for saved returns.
                 </p>
               ) : (
                 <Empty>
@@ -587,8 +587,8 @@ export function SaleReturnSheet({
                     </EmptyMedia>
                     <EmptyTitle>No invoice selected</EmptyTitle>
                     <EmptyDescription>
-                      Choose a posted sale to see remaining devices,
-                      accessories, and services.
+                      Choose a saved sale to see remaining devices, accessories,
+                      and services.
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>
@@ -636,7 +636,7 @@ export function SaleReturnSheet({
                 )
                 const label = identity?.recorded_at_posting
                   ? [
-                      identity.sku || "SKU unavailable",
+                      identity.sku || "Product code unavailable",
                       postedItemName(identity, "Device name unavailable"),
                       [
                         ...(identity.imeis ?? []),
@@ -645,9 +645,9 @@ export function SaleReturnSheet({
                           : null,
                       ]
                         .filter(Boolean)
-                        .join(" / ") || "Identifiers unavailable",
+                        .join(" / ") || "IMEI or serial number unavailable",
                     ].join(" · ")
-                  : `${[variant ? `${variant.sku} ${variant.name}` : "Device", ident].filter(Boolean).join(" · ")} · Current identity (not recorded at posting)`
+                  : `${[variant ? `${variant.sku} ${variant.name}` : "Device", ident].filter(Boolean).join(" · ")} · Current details (not saved with the sale)`
                 const fieldId = `sr-dev-${line.device_id}`
                 const checked = selectedDevices.includes(line.device_id)
                 return (
@@ -677,7 +677,7 @@ export function SaleReturnSheet({
                   (row) => row.id === line.variant_id
                 )
                 const name = identity?.recorded_at_posting
-                  ? `${identity.sku || "SKU unavailable"} ${postedItemName(identity, "Accessory name unavailable")}`
+                  ? `${identity.sku || "Product code unavailable"} ${postedItemName(identity, "Accessory name unavailable")}`
                   : variant
                     ? `${variant.sku} ${variant.name}`
                     : "Accessory"
@@ -700,7 +700,7 @@ export function SaleReturnSheet({
                       {name} remaining {line.remaining}
                       {unit ? ` ${unit}` : ""}
                       {!identity?.recorded_at_posting
-                        ? " · Current identity (not recorded at posting)"
+                        ? " · Current details (not saved with the sale)"
                         : ""}
                     </FieldLabel>
                     <Input
@@ -758,7 +758,7 @@ export function SaleReturnSheet({
                         : (service?.name ?? "Service")}{" "}
                       remaining {line.remaining}
                       {!identity?.recorded_at_posting
-                        ? " · Current identity (not recorded at posting)"
+                        ? " · Current details (not saved with the sale)"
                         : ""}
                     </FieldLabel>
                   </Field>
@@ -801,7 +801,7 @@ export function SaleReturnSheet({
                   },
                   { label: "Selected", value: selectedSummary },
                   {
-                    label: "Tender",
+                    label: "Payment",
                     value: tenderTotal ? (
                       <MoneyText value={tenderTotal} />
                     ) : (
@@ -809,14 +809,17 @@ export function SaleReturnSheet({
                     ),
                   },
                   {
-                    label: "After posting",
-                    value: "The return updates stock and accounting.",
+                    label: "After saving",
+                    value:
+                      "The return updates stock and what the customer is owed.",
                   },
                 ]}
                 warning={
                   !periodId || !originalId || selectedCount === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      {!periodId ? "Open period required before post. " : null}
+                      {!periodId
+                        ? "Choose an open accounting period before saving. "
+                        : null}
                       {!originalId ? "Select an original invoice. " : null}
                       {selectedCount === 0
                         ? "Select at least one remaining line."
@@ -837,13 +840,13 @@ export function SaleReturnSheet({
               </div>
               {uncertain ? (
                 <p role="status" className="text-sm text-muted-foreground">
-                  We could not confirm this return. Retry the same return before
-                  leaving; it will not be posted twice.
+                  We couldn&apos;t confirm this was saved. Try again — it
+                  won&apos;t be saved twice.
                 </p>
               ) : null}
               {mutation.error ? <ErrorAlert error={mutation.error} /> : null}
               <p className="text-xs text-muted-foreground">
-                If posting fails, you can safely retry.
+                If saving fails, you can safely try again.
               </p>
             </section>
           </StepPanel>

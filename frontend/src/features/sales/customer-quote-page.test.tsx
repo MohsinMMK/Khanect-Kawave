@@ -177,7 +177,7 @@ function renderCustomerQuote() {
 
 async function openDecline(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "Decline" }))
-  return screen.findByRole("dialog", { name: "Decline this quotation?" })
+  return screen.findByRole("dialog", { name: "Decline this quote?" })
 }
 
 describe("CustomerQuotePage", () => {
@@ -185,7 +185,7 @@ describe("CustomerQuotePage", () => {
     stubPublicQuote()
     renderCustomerQuote()
     const header = (
-      await screen.findByRole("heading", { name: "Review quotation", level: 1 })
+      await screen.findByRole("heading", { name: "Review quote", level: 1 })
     ).closest("header")
     expect(header).not.toBeNull()
     const banner = within(header as HTMLElement)
@@ -207,9 +207,9 @@ describe("CustomerQuotePage", () => {
     )
     expect(within(dialog).getByText(/20\/1000 characters/)).toBeInTheDocument()
     await user.click(
-      within(dialog).getByRole("button", { name: "Decline quotation" })
+      within(dialog).getByRole("button", { name: "Decline quote" })
     )
-    expect(await screen.findByText("Quotation declined")).toBeInTheDocument()
+    expect(await screen.findByText("Quote declined")).toBeInTheDocument()
     expect(declinePosts()).toHaveLength(1)
     const [post] = declinePosts()
     expect(post.url).toBe(
@@ -225,7 +225,7 @@ describe("CustomerQuotePage", () => {
     })
     expect(post.init).toMatchObject({ credentials: "omit" })
     expect(
-      screen.queryByRole("button", { name: "Accept this quotation" })
+      screen.queryByRole("button", { name: "Accept this quote" })
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Decline" })).toBeNull()
   })
@@ -236,7 +236,7 @@ describe("CustomerQuotePage", () => {
     renderCustomerQuote()
     const dialog = await openDecline(user)
     await user.click(
-      within(dialog).getByRole("button", { name: "Decline quotation" })
+      within(dialog).getByRole("button", { name: "Decline quote" })
     )
     await waitFor(() => expect(declinePosts()).toHaveLength(1))
     expect((declinePosts()[0].body as { reason: unknown }).reason).toBeNull()
@@ -252,27 +252,27 @@ describe("CustomerQuotePage", () => {
     const dialog = await openDecline(user)
     await user.type(within(dialog).getByLabelText("Reason (optional)"), "No")
     await user.click(
-      within(dialog).getByRole("button", { name: "Decline quotation" })
+      within(dialog).getByRole("button", { name: "Decline quote" })
     )
     const retry = await within(dialog).findByRole("button", {
-      name: "Retry original decline",
+      name: "Try again",
     })
     expect(
-      within(dialog).getByText(/Retry sends the same decline and request key/)
+      within(dialog).getByText(/We couldn't confirm this was saved/)
     ).toBeInTheDocument()
     expect(within(dialog).getByLabelText("Reason (optional)")).toBeDisabled()
     await user.keyboard("{Escape}")
     expect(
-      screen.getByRole("dialog", { name: "Decline this quotation?" })
+      screen.getByRole("dialog", { name: "Decline this quote?" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", {
-        name: "Accept this quotation",
+        name: "Accept this quote",
         hidden: true,
       })
     ).toBeDisabled()
     await user.click(retry)
-    expect(await screen.findByText("Quotation declined")).toBeInTheDocument()
+    expect(await screen.findByText("Quote declined")).toBeInTheDocument()
     expect(declinePosts()).toHaveLength(2)
     expect(declinePosts()[1].body).toEqual(declinePosts()[0].body)
   })
@@ -289,25 +289,25 @@ describe("CustomerQuotePage", () => {
     renderCustomerQuote()
     const dialog = await openDecline(user)
     await user.click(
-      within(dialog).getByRole("button", { name: "Decline quotation" })
+      within(dialog).getByRole("button", { name: "Decline quote" })
     )
     expect(
-      await within(dialog).findByText(/This quotation changed/)
+      await within(dialog).findByText(/This quote has changed/)
     ).toBeInTheDocument()
     expect(
-      within(dialog).getByRole("button", { name: "Decline quotation" })
+      within(dialog).getByRole("button", { name: "Decline quote" })
     ).toBeDisabled()
     await user.click(
-      within(dialog).getByRole("button", { name: "Reload for review" })
+      within(dialog).getByRole("button", { name: "Reload the quote" })
     )
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: "Decline this quotation?" })
+        screen.queryByRole("dialog", { name: "Decline this quote?" })
       ).toBeNull()
     )
     expect(
       await screen.findByText(
-        /Approval is bound to maya@example.test and revision 3/
+        /This approval is for maya@example.test and quote version 3/
       )
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Decline" })).toBeEnabled()
@@ -319,13 +319,13 @@ describe("CustomerQuotePage", () => {
     renderCustomerQuote()
     const dialog = await openDecline(user)
     await user.click(
-      within(dialog).getByRole("button", { name: "Decline quotation" })
+      within(dialog).getByRole("button", { name: "Decline quote" })
     )
     expect(
-      await screen.findByText("Quotation link unavailable")
+      await screen.findByText("Quote link unavailable")
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("dialog", { name: "Decline this quotation?" })
+      screen.queryByRole("dialog", { name: "Decline this quote?" })
     ).toBeNull()
   })
 
@@ -363,7 +363,7 @@ describe("CustomerQuotePage", () => {
     )
     const view = renderCustomerQuote()
     const header = (
-      await screen.findByRole("heading", { name: "Review quotation", level: 1 })
+      await screen.findByRole("heading", { name: "Review quote", level: 1 })
     ).closest("header") as HTMLElement
     await waitFor(() =>
       expect(header.querySelector("img")).toHaveAttribute(
@@ -406,13 +406,11 @@ describe("CustomerQuotePage", () => {
       ],
     })
     renderCustomerQuote()
-    expect(await screen.findByText("Quotation declined")).toBeInTheDocument()
-    expect(
-      screen.getByText(/This quotation was declined on/)
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Quote declined")).toBeInTheDocument()
+    expect(screen.getByText(/This quote was declined on/)).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Decline" })).toBeNull()
     expect(
-      screen.queryByRole("button", { name: "Accept this quotation" })
+      screen.queryByRole("button", { name: "Accept this quote" })
     ).toBeNull()
   })
 })

@@ -304,7 +304,7 @@ function PartyDirectory({
       ? `${rows.length} ${rows.length === 1 ? "record" : "records"}`
       : `${rows.length} of ${total} ${total === 1 ? "record" : "records"}`
   return (
-    <section aria-label="Party directory" className="min-w-0">
+    <section aria-label="Customers and suppliers" className="min-w-0">
       <header className="flex min-h-14 items-center border-b px-4">
         <h2 className="font-heading text-base font-semibold">
           <bdi>{countLabel}</bdi>
@@ -327,8 +327,8 @@ function PartyDirectory({
 }
 
 function statementKindLabel(entryKind: string): string {
-  if (entryKind === "receivable") return "Receivable"
-  if (entryKind === "payable") return "Payable"
+  if (entryKind === "receivable") return "Customer owes"
+  if (entryKind === "payable") return "You owe"
   if (entryKind === "customer_deposit") return "Customer deposit"
   if (entryKind === "supplier_advance") return "Supplier advance"
   return staffLabel(entryKind)
@@ -579,16 +579,16 @@ function PartyStatementAccounts({
       error={statementError}
       onRetry={onRetryStatement}
       isRetrying={statementFetching}
-      recovery="Account activity could not be loaded. Check the connection and retry."
+      recovery="Account activity could not be loaded. Check the connection and try again."
     >
       {showCustomerAccount ? (
         <PartyStatementSection
           kind="customer"
           title="Customer account"
           headingLevel={headingLevel}
-          description="Receivable documents and customer deposits stay separate."
+          description="Unpaid invoices and deposits are listed separately."
           rows={customerRows}
-          emptyDescription="No customer account activity has been posted."
+          emptyDescription="No customer account activity yet."
           query={customerQuery}
           onQueryChange={setCustomerQuery}
         />
@@ -598,9 +598,9 @@ function PartyStatementAccounts({
           kind="supplier"
           title="Supplier account"
           headingLevel={headingLevel}
-          description="Payable documents and supplier advances stay separate."
+          description="Unpaid purchases and advances are listed separately."
           rows={supplierRows}
-          emptyDescription="No supplier account activity has been posted."
+          emptyDescription="No supplier account activity yet."
           query={supplierQuery}
           onQueryChange={setSupplierQuery}
         />
@@ -646,7 +646,7 @@ function PartyAccountPanel({
   const restore = useMutation({
     mutationFn: () => restoreParty(party.id),
     onSuccess: async () => {
-      toast.success("Party restored to active choices")
+      toast.success("Restored. It appears in lists again.")
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.parties }),
         queryClient.invalidateQueries({ queryKey: keys.party(party.id) }),
@@ -681,7 +681,7 @@ function PartyAccountPanel({
         type="button"
         variant="outline"
         size={presentation === "page" ? "header-status" : "default"}
-        aria-label="Edit party"
+        aria-label="Edit details"
         onClick={() => setEditOpen(true)}
       >
         <HugeiconsIcon
@@ -690,7 +690,7 @@ function PartyAccountPanel({
           aria-hidden="true"
         />
         <span className={cn(presentation === "page" && "hidden md:inline")}>
-          Edit party
+          Edit details
         </span>
       </Button>
       {sellToParty || canArchive ? (
@@ -701,7 +701,7 @@ function PartyAccountPanel({
                 type="button"
                 variant="outline"
                 size="icon"
-                aria-label="More party actions"
+                aria-label="More actions"
               />
             }
           >
@@ -724,7 +724,7 @@ function PartyAccountPanel({
             {canArchive ? (
               <DropdownMenuGroup>
                 <DropdownMenuItem onClick={() => setArchiveOpen(true)}>
-                  Archive party
+                  Archive
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             ) : null}
@@ -815,7 +815,7 @@ function PartyAccountPanel({
         party.contact_role ? (
           <section
             className="mt-3 text-sm"
-            aria-label="Current business identity"
+            aria-label="Current business details"
           >
             <dl className="grid gap-3 sm:grid-cols-2">
               {partyProfileFields.map(({ name, label }) =>
@@ -893,7 +893,7 @@ function PartyAccountPanel({
           </dl>
         ) : null}
         <div className="mt-3">
-          <CopyableId value={party.id} label="Party ID" />
+          <CopyableId value={party.id} label="Customer or supplier ID" />
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-6">
@@ -919,8 +919,8 @@ function PartyAccountPanel({
           <Alert>
             <AlertTitle>Account activity</AlertTitle>
             <AlertDescription>
-              Account documents are books-only. Cashiers can maintain party
-              identity and roles.
+              Account documents are for the owner and accountant. Cashiers can
+              edit names, contact details and roles.
             </AlertDescription>
           </Alert>
         )}
@@ -949,7 +949,7 @@ function PartyAccountPanel({
           open={archiveOpen}
           onOpenChange={setArchiveOpen}
           onArchived={async () => {
-            toast.success("Party archived. Find it under Inactive.")
+            toast.success("Archived. Find it in Inactive.")
             await Promise.all([
               queryClient.invalidateQueries({ queryKey: keys.parties }),
               queryClient.invalidateQueries({ queryKey: keys.party(party.id) }),
@@ -1026,7 +1026,7 @@ export function PartiesListPage() {
 
   const addButton = (
     <Button type="button" onClick={openAdd}>
-      Add party
+      Add customer or supplier
     </Button>
   )
 
@@ -1084,7 +1084,7 @@ export function PartiesListPage() {
               value={search}
               onValueChange={setSearch}
               placeholder="Search names, contacts, addresses"
-              clearLabel="Clear party search"
+              clearLabel="Clear search"
             />
           </Field>
           <div className="shrink-0">{addButton}</div>
@@ -1096,7 +1096,7 @@ export function PartiesListPage() {
             onValueChange={(value) => setRoleFilter(value as PartyRoleFilter)}
           >
             <TabsList
-              aria-label="Filter parties by role"
+              aria-label="Filter by role"
               className="w-full max-xl:h-11"
             >
               {ROLE_FILTERS.map((filter) => (
@@ -1117,10 +1117,7 @@ export function PartiesListPage() {
               setStatusFilter(value as PartyStatusFilter)
             }
           >
-            <TabsList
-              aria-label="Filter parties by status"
-              variant="status-filter"
-            >
+            <TabsList aria-label="Filter by status" variant="status-filter">
               {(["active", "inactive"] as const).map((status) => {
                 const active = status === "active"
                 const label = active ? "Active" : "Inactive"
@@ -1159,7 +1156,7 @@ export function PartiesListPage() {
         error={parties.error}
         onRetry={() => void parties.refetch()}
         isRetrying={parties.isFetching}
-        recovery="Parties could not be loaded. Check the connection and retry."
+        recovery="Customers and suppliers could not be loaded. Check the connection and try again."
       >
         {rows.length ? (
           <RecordPanel className="xl:grid xl:grid-cols-[minmax(20rem,0.38fr)_minmax(0,0.62fr)]">
@@ -1184,8 +1181,8 @@ export function PartiesListPage() {
                   <EmptyHeader>
                     <EmptyTitle>Selected account unavailable</EmptyTitle>
                     <EmptyDescription>
-                      This party is no longer in the current results. Choose a
-                      listed record to view its account.
+                      This customer or supplier is no longer in the current
+                      results. Choose a listed record to view its account.
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>
@@ -1206,11 +1203,11 @@ export function PartiesListPage() {
               <EmptyTitle>
                 {(parties.data ?? []).length === 0
                   ? "No customers or suppliers"
-                  : `No ${statusFilter} parties found`}
+                  : `No ${statusFilter} customers or suppliers found`}
               </EmptyTitle>
               <EmptyDescription>
                 {(parties.data ?? []).length === 0
-                  ? "Add a customer or supplier. The same party can be both."
+                  ? "Add a customer or supplier. The same person or shop can be both."
                   : "Try another name, contact, address, role, or status."}
               </EmptyDescription>
             </EmptyHeader>
@@ -1389,7 +1386,7 @@ function PartyCreateSheet({
     <FormSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Add party"
+      title="Add customer or supplier"
       initialFocusRef={nameInputRef}
       dirty={
         entityType !== "person" ||
@@ -1427,7 +1424,7 @@ function PartyCreateSheet({
                   Object.keys(commercialErrors).length > 0
                 }
               >
-                {isSubmitting ? "Saving…" : "Save party"}
+                {isSubmitting ? "Saving…" : "Save"}
               </Button>
             )}
           </form.Subscribe>
@@ -1455,8 +1452,7 @@ function PartyCreateSheet({
               {createdParty.name} saved
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              The party is now available in pickers across sales, purchasing and
-              documents.
+              They can now be chosen in sales, purchases and documents.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1464,7 +1460,7 @@ function PartyCreateSheet({
               type="button"
               onClick={() => void onCreated(createdParty.id)}
             >
-              View party
+              View details
             </Button>
             <Button type="button" variant="outline" onClick={addAnother}>
               Add another
@@ -1727,7 +1723,7 @@ export function PartyDetailView({ partyId }: { partyId: string }) {
         error={party.error}
         onRetry={() => void party.refetch()}
         isRetrying={party.isFetching}
-        recovery="This party could not be loaded. Check the connection and retry."
+        recovery="This customer or supplier could not be loaded. Check the connection and try again."
       >
         {party.data ? (
           <div className="min-w-0">
@@ -1832,7 +1828,7 @@ function PartyEditSheet({
         })
       ),
     onSuccess: async () => {
-      toast.success("Party updated")
+      toast.success("Details updated")
       await onSaved()
     },
   })

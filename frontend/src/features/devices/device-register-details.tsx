@@ -47,10 +47,8 @@ async function copyIdentifier(label: string, value: string) {
     await navigator.clipboard.writeText(value)
     toast.success(`${label} copied`)
   } catch (error) {
-    console.error("Could not copy device identifier", error)
-    toast.error(
-      "Could not copy identifier. Select the number and copy it manually."
-    )
+    console.error("Could not copy the IMEI or serial number", error)
+    toast.error("Could not copy. Select the number and copy it manually.")
   }
 }
 
@@ -105,8 +103,10 @@ function DetailsBody({
           </div>
         </div>
 
-        <section aria-label="Device identifiers" className="mb-6">
-          <h4 className="border-b pb-2 font-semibold">Device identifiers</h4>
+        <section aria-label="IMEI and serial numbers" className="mb-6">
+          <h4 className="border-b pb-2 font-semibold">
+            IMEI and serial numbers
+          </h4>
           {device.identifiers.length > 0 ? (
             <dl>
               {device.identifiers.map((identifier, index) => (
@@ -143,7 +143,7 @@ function DetailsBody({
             </dl>
           ) : (
             <p className="py-3 text-muted-foreground">
-              No identifier recorded.
+              No IMEI or serial number recorded.
             </p>
           )}
         </section>
@@ -151,7 +151,7 @@ function DetailsBody({
         <section aria-label="Product details">
           <h4 className="border-b pb-2 font-semibold">Product details</h4>
           <dl>
-            <DetailRow label="SKU">{sku || "Unavailable"}</DetailRow>
+            <DetailRow label="Product code">{sku || "Unavailable"}</DetailRow>
             <DetailRow label="Condition">
               {staffLabel(device.condition_at_acquisition)}
             </DetailRow>
@@ -165,7 +165,7 @@ function DetailsBody({
           <section aria-label="Inventory value" className="mt-6">
             <h4 className="border-b pb-2 font-semibold">Inventory value</h4>
             <dl>
-              <DetailRow label="Current cost">
+              <DetailRow label="Cost">
                 {device.current_cost !== null ? (
                   <MoneyText value={device.current_cost} />
                 ) : (
@@ -231,7 +231,7 @@ export function DeviceRegisterDetails({
       open={device !== null}
       onOpenChange={(open) => !open && onClose()}
       title="Device details"
-      description="Individual identifiers and inventory details for the selected device."
+      description="IMEI or serial numbers and stock details for the selected device."
       closeLabel="Close device details"
       height="expanded"
     >

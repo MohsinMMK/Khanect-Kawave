@@ -31,7 +31,8 @@ export type AdjustmentRequestInput = {
  * (see adjustment-request.test.ts).
  */
 export function buildAdjustmentPayload(input: AdjustmentRequestInput) {
-  if (!input.periodId) throw new Error("Choose an open period before posting.")
+  if (!input.periodId)
+    throw new Error("Choose an open accounting period before saving.")
   if (input.reason === "other" && !input.note.trim())
     throw new Error("Add a note for Other.")
   const parsed: {
@@ -60,7 +61,7 @@ export function buildAdjustmentPayload(input: AdjustmentRequestInput) {
     if (!touched) return
     if (!line.variant_id.trim() || !line.quantity_change.trim()) {
       throw new Error(
-        `Row ${rowNumber} is incomplete: enter both variant and quantity change.`
+        `Row ${rowNumber} is incomplete: enter both the item and the quantity change.`
       )
     }
     if (
@@ -77,23 +78,21 @@ export function buildAdjustmentPayload(input: AdjustmentRequestInput) {
         !line.device_id.trim())
     )
       throw new Error(
-        `Row ${rowNumber}: use a known device and quantity -1. Serialized surplus requires identifier-validated intake.`
+        `Row ${rowNumber}: choose the device and use quantity -1. To add devices, record a purchase instead.`
       )
     const shortageRows = line.shortage_lots.filter(
       (row) => row.lot_id.trim() !== "" || row.quantity.trim() !== ""
     )
     for (const row of shortageRows) {
       if (!isQuantityString(row.quantity) || Number(row.quantity) <= 0) {
-        throw new Error(
-          `Row ${rowNumber} has a lot allocation without a quantity.`
-        )
+        throw new Error(`Row ${rowNumber} has a batch without a quantity.`)
       }
     }
     if (shortageRows.length > 0) {
       const shortage = -Number(line.quantity_change.trim())
       if (!(shortage > 0)) {
         throw new Error(
-          `Row ${rowNumber} allocates shortage lots on a non-shortage line.`
+          `Row ${rowNumber} lists batches on a line that is not a shortage.`
         )
       }
       const allocated = shortageRows.reduce(
@@ -102,7 +101,7 @@ export function buildAdjustmentPayload(input: AdjustmentRequestInput) {
       )
       if (addQuantity(allocated, line.quantity_change.trim()) !== "0.0000") {
         throw new Error(
-          `Row ${rowNumber} lot allocations (${shortageRows.map((row) => row.quantity.trim()).join(" + ") || "0"}) must sum to the shortage quantity (${String(shortage)}).`
+          `Row ${rowNumber} batch quantities (${shortageRows.map((row) => row.quantity.trim()).join(" + ") || "0"}) must sum to the shortage quantity (${String(shortage)}).`
         )
       }
     }
@@ -124,7 +123,7 @@ export function buildAdjustmentPayload(input: AdjustmentRequestInput) {
     })
   })
   if (parsed.length === 0) {
-    throw new Error("Enter at least one variant and quantity change.")
+    throw new Error("Enter at least one item and quantity change.")
   }
   return {
     period_id: input.periodId,

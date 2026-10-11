@@ -44,11 +44,11 @@ const REPORT_OPTIONS: {
   booksOnly?: boolean
 }[] = [
   { value: "sales", label: "Sales by item" },
-  { value: "purchases", label: "Purchasing", booksOnly: true },
+  { value: "purchases", label: "Purchases", booksOnly: true },
   { value: "returns", label: "Returns" },
-  { value: "dues", label: "Due balances" },
-  { value: "shifts", label: "Shift history" },
-  { value: "audit", label: "Audit activity", booksOnly: true },
+  { value: "dues", label: "Money owed" },
+  { value: "shifts", label: "Till history" },
+  { value: "audit", label: "Activity log", booksOnly: true },
   { value: "stock_age", label: "Stock age & expiry" },
 ]
 
@@ -99,7 +99,7 @@ function columnsFor(
       },
       {
         id: "quantity",
-        header: "Qty",
+        header: "Quantity",
         numeric: true,
         cell: (row) => quantity(row),
       },
@@ -142,7 +142,7 @@ function columnsFor(
       },
       {
         id: "quantity",
-        header: "Qty",
+        header: "Quantity",
         numeric: true,
         cell: (row) => quantity(row),
       },
@@ -171,7 +171,7 @@ function columnsFor(
       },
       {
         id: "quantity",
-        header: "Qty",
+        header: "Quantity",
         numeric: true,
         cell: (row) => quantity(row),
       },
@@ -187,7 +187,7 @@ function columnsFor(
     return [
       {
         id: "party",
-        header: "Party",
+        header: "Customer or supplier",
         width: "identity",
         cell: (row) => text(row.party_name),
       },
@@ -205,7 +205,7 @@ function columnsFor(
       },
       {
         id: "open",
-        header: "Open amount",
+        header: "Still owed",
         width: "money",
         cell: (row) => money(row.open_amount),
       },
@@ -213,7 +213,11 @@ function columnsFor(
   }
   if (kind === "shifts") {
     return [
-      { id: "staff", header: "Staff", cell: (row) => text(row.opened_by) },
+      {
+        id: "staff",
+        header: "Staff member",
+        cell: (row) => text(row.opened_by),
+      },
       {
         id: "status",
         header: "Status",
@@ -222,19 +226,19 @@ function columnsFor(
       },
       {
         id: "opening",
-        header: "Opening",
+        header: "Start cash",
         width: "money",
         cell: (row) => money(row.opening_cash),
       },
       {
         id: "expected",
-        header: "Expected",
+        header: "Should be",
         width: "money",
         cell: (row) => money(row.expected_cash),
       },
       {
         id: "variance",
-        header: "Variance",
+        header: "Difference",
         hideOnMobile: true,
         width: "money",
         cell: (row) => money(row.variance),
@@ -245,20 +249,20 @@ function columnsFor(
     return [
       {
         id: "action",
-        header: "Action",
+        header: "What changed",
         width: "identity",
         cell: (row) => text(row.action),
       },
-      { id: "actor", header: "Actor", cell: (row) => text(row.actor) },
+      { id: "actor", header: "Who", cell: (row) => text(row.actor) },
       {
         id: "entity",
-        header: "Entity",
+        header: "Record",
         hideOnMobile: true,
         cell: (row) => `${text(row.entity_type)} · ${text(row.entity_id)}`,
       },
       {
         id: "occurred",
-        header: "Occurred",
+        header: "When",
         hideOnMobile: true,
         cell: (row) => text(row.occurred_at),
       },
@@ -267,7 +271,7 @@ function columnsFor(
   return [
     {
       id: "item",
-      header: "Serialized item",
+      header: "Device",
       width: "identity",
       cell: (row) => `${text(row.product_name)} · ${text(row.variant_name)}`,
     },
@@ -288,7 +292,7 @@ function columnsFor(
     {
       id: "expiry",
       header: "Expiry",
-      cell: () => "Unavailable — no persisted expiry",
+      cell: () => "Unavailable — no expiry saved",
     },
     ...(books
       ? [
@@ -459,9 +463,9 @@ export function OperationalReportsWorkspace() {
               onChange={setDraftEntryKind}
               placeholder="Balance kind"
               options={[
-                { value: "receivable", label: "Customer receivables" },
+                { value: "receivable", label: "Customers owe you" },
                 ...(books
-                  ? [{ value: "payable", label: "Supplier payables" }]
+                  ? [{ value: "payable", label: "You owe suppliers" }]
                   : []),
               ]}
             />
@@ -522,8 +526,8 @@ export function OperationalReportsWorkspace() {
               {kind === "dues" ? (
                 <>
                   {applied.entryKind === "payable"
-                    ? "Supplier payables"
-                    : "Customer receivables"}
+                    ? "You owe suppliers"
+                    : "Customers owe you"}
                   {" · "}
                 </>
               ) : null}

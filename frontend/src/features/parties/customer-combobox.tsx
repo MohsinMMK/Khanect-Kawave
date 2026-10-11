@@ -158,9 +158,9 @@ export function CustomerCombobox({
       ) : null}
       {selected?.has_overdue_receivables ? (
         <Alert variant="warning">
-          <AlertTitle>Customer has overdue receivables</AlertTitle>
+          <AlertTitle>This customer has overdue unpaid invoices</AlertTitle>
           <AlertDescription>
-            Warning only. The credit decision is confirmed when posting.
+            Warning only. The credit limit is checked when you save.
           </AlertDescription>
         </Alert>
       ) : null}

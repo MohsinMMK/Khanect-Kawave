@@ -71,7 +71,7 @@ export function CatalogImportSheet({
       }),
     onSuccess: async (result) => {
       toast.success(
-        `Imported ${result.variants_created} variant${result.variants_created === 1 ? "" : "s"}, ${result.trims_created} trim${result.trims_created === 1 ? "" : "s"} and ${result.services_created} service${result.services_created === 1 ? "" : "s"}`
+        `Imported ${result.variants_created} item${result.variants_created === 1 ? "" : "s"}, ${result.trims_created} trim${result.trims_created === 1 ? "" : "s"} and ${result.services_created} service${result.services_created === 1 ? "" : "s"}`
       )
       await onCommitted()
       reset()
@@ -171,8 +171,8 @@ export function CatalogImportSheet({
         if (!nextOpen) reset()
         onOpenChange(nextOpen)
       }}
-      title="Import catalog"
-      description="Preview products, variants, trims, prices and services before importing. Importing does not add stock."
+      title="Import products"
+      description="Preview products, items, trims, prices and services before importing. Importing does not add stock."
       size="xl"
       dirty={rows.length > 0 || services.length > 0}
       pending={pending}
@@ -219,14 +219,14 @@ export function CatalogImportSheet({
                 Existing categories must match by name. Use attributes as
                 Name=Value pairs separated by semicolons. Optional
                 base_unit_symbol must match an active unit and only applies to
-                quantity variants. Add stock_precision_class as whole or
-                measured; optional pack_name, pack_symbol, stock_numerator, and
+                accessories. Add stock_precision_class as whole or measured;
+                optional pack_name, pack_symbol, stock_numerator, and
                 stock_denominator must all be present together and use positive
-                integer ratio values. Optional trim groups variants under an
+                integer ratio values. Optional trim groups items under an
                 edition and is created when missing; optional base_selling_price
                 must be a positive amount. A separate services file adds
                 services with base prices. Older templates without these columns
-                keep legacy unit semantics. Barcodes stay text, so leading
+                keep their original unit meaning. Barcodes stay text, so leading
                 zeroes are preserved.
               </p>
             </CollapsibleContent>

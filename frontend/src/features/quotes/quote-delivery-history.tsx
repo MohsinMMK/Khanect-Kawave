@@ -48,7 +48,7 @@ export function QuoteDeliveryHistory({
         )
       )
         throw new Error(
-          "Delivery records do not match this quotation revision. Reload before continuing."
+          "These email records do not match this quote. Reload before continuing."
         )
       return records
     },
@@ -59,13 +59,13 @@ export function QuoteDeliveryHistory({
   return (
     <section
       className="flex min-w-0 flex-col gap-3"
-      aria-label={`Email delivery · revision ${quote.revision_number}`}
+      aria-label={`Email delivery · version ${quote.revision_number}`}
     >
       <h3 className="text-sm font-medium">
-        Email delivery · revision {quote.revision_number}
+        Email delivery · version {quote.revision_number}
       </h3>
       {deliveries.isPending ? (
-        <LoadingBlock label="Loading quotation delivery records" />
+        <LoadingBlock label="Loading quote emails" />
       ) : deliveries.isError ? (
         <ErrorAlert
           error={deliveries.error}
@@ -88,21 +88,18 @@ export function QuoteDeliveryHistory({
               </p>
               {record.status === "uncertain" ? (
                 <p>
-                  Reconcile the original send with the provider before another
-                  request.
+                  Check whether the first email was sent before trying again.
                 </p>
               ) : null}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-sm">
-          No email delivery requests are recorded for this revision.
-        </p>
+        <p className="text-sm">No emails have been sent for this quote.</p>
       )}
       <p className="text-sm text-muted-foreground">
-        Shows the latest up to 100 requests for this revision. Queued, locally
-        captured, provider-accepted and confirmed outcomes remain separate.
+        Shows up to the latest 100 emails for this quote. Queued, accepted and
+        confirmed emails are listed separately.
       </p>
       <Button
         variant="outline"
@@ -110,7 +107,7 @@ export function QuoteDeliveryHistory({
         disabled={deliveries.isFetching}
         onClick={() => void deliveries.refetch()}
       >
-        Refresh quotation deliveries
+        Refresh quote emails
       </Button>
     </section>
   )

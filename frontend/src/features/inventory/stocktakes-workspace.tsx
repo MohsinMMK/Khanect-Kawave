@@ -68,7 +68,7 @@ function requestErrorMessage(error: unknown, fallback: string) {
 }
 
 const REASON_OPTIONS = [
-  { value: "count_correction", label: "Count correction" },
+  { value: "count_correction", label: "Stock count correction" },
   { value: "damage", label: "Damage" },
   { value: "loss", label: "Loss" },
   { value: "found_stock", label: "Found stock" },
@@ -121,10 +121,6 @@ export function StocktakesWorkspace({
   const [note, setNote] = useState("")
   const [counts, setCounts] = useState<Record<string, string>>({})
   const [rebaseConfirmation, setRebaseConfirmation] =
-    useState<StocktakeSession | null>(null)
-  // Retain display identity while the dialog animates closed; only the
-  // actionable confirmation controls posting.
-  const [lastRebaseConfirmation, setLastRebaseConfirmation] =
     useState<StocktakeSession | null>(null)
   const [recountConfirmed, setRecountConfirmed] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
@@ -196,7 +192,9 @@ export function StocktakesWorkspace({
       await invalidate(session.id)
     },
     onError: (error) =>
-      setFormError(requestErrorMessage(error, "Could not create stocktake.")),
+      setFormError(
+        requestErrorMessage(error, "Could not start the stock count.")
+      ),
   })
   const saveCounts = useMutation({
     mutationFn: (session: StocktakeSession) => {
@@ -204,7 +202,7 @@ export function StocktakesWorkspace({
       // version. The operator must reconcile after a remote update.
       if (editVersion !== null && editVersion !== session.version) {
         throw new Error(
-          `This draft changed while you were editing (version ${editVersion} → ${session.version}). Review the refreshed snapshot and re-enter counts before saving.`
+          `This draft changed while you were editing. Check the updated counts and enter yours again before saving.`
         )
       }
       // Submit only explicitly entered counts. Untouched rows stay uncounted;
@@ -266,7 +264,7 @@ export function StocktakesWorkspace({
     },
     onError: (error, session) => {
       if (selectedIdRef.current === session.id) {
-        setFormError(requestErrorMessage(error, "Could not rebase snapshot."))
+        setFormError(requestErrorMessage(error, "Could not refresh the count."))
       }
     },
   })
@@ -280,11 +278,11 @@ export function StocktakesWorkspace({
     mutationFn: (session: StocktakeSession) => {
       if (approvalBlocked) {
         throw new Error(
-          "Save counts and review refreshed variances before approving."
+          "Save counts and check the updated differences before applying."
         )
       }
       if (!approvePeriod) {
-        throw new Error("Choose an open period before approving.")
+        throw new Error("Choose an open accounting period before applying.")
       }
       const surplusCosts = new Map<string, string>()
       const sessionVariants = new Set(
@@ -295,17 +293,17 @@ export function StocktakesWorkspace({
         const [variant, ...facts] = raw.split(":").map((part) => part.trim())
         if (!variant || !facts[0] || facts.length > 4) {
           throw new Error(
-            "Surplus entries require variant-id:cost[:lot[:expiry[:supplier]]]."
+            "Extra stock needs one line each: item-id:cost[:batch[:expiry[:supplier]]]."
           )
         }
         if (!sessionVariants.has(variant)) {
           throw new Error(
-            `Surplus entry ${index + 1}: unknown variant ID "${variant}" for this session.`
+            `Extra stock line ${index + 1}: unknown item ID "${variant}" for this stock count.`
           )
         }
         if (surplusCosts.has(variant)) {
           throw new Error(
-            `Surplus entry ${index + 1}: duplicate variant ID "${variant}".`
+            `Extra stock line ${index + 1}: duplicate item ID "${variant}".`
           )
         }
         surplusCosts.set(variant, facts.join(":"))
@@ -343,7 +341,7 @@ export function StocktakesWorkspace({
         for (const row of rows) {
           if (!row.quantity.trim()) {
             throw new Error(
-              `Shortage lots for ${line.variant_id} have an allocation without a quantity.`
+              `Short batches for ${line.variant_id} have a batch without a quantity.`
             )
           }
         }
@@ -354,7 +352,7 @@ export function StocktakesWorkspace({
         )
         if (Math.abs(allocated - shortage) > 1e-9) {
           throw new Error(
-            `Shortage lots for ${line.variant_id} must sum to the shortage quantity (${String(shortage)}).`
+            `Short batches for ${line.variant_id} must add up to the shortage (${String(shortage)}).`
           )
         }
         for (const row of rows) {
@@ -418,7 +416,9 @@ export function StocktakesWorkspace({
       // session; show its current state.
       void invalidate(session.id)
       if (selectedIdRef.current === session.id) {
-        setFormError(requestErrorMessage(error, "Could not approve stocktake."))
+        setFormError(
+          requestErrorMessage(error, "Could not apply the stock count.")
+        )
       }
     },
   })
@@ -487,9 +487,9 @@ export function StocktakesWorkspace({
     return (
       <Empty kind="read-only" className="min-h-64">
         <EmptyHeader>
-          <EmptyTitle>Stocktakes are restricted</EmptyTitle>
+          <EmptyTitle>Stock counts are restricted</EmptyTitle>
           <EmptyDescription>
-            Owner or accountant access is required. Cashiers have no stocktake
+            Owner or accountant access is required. Cashiers have no stock count
             access.
           </EmptyDescription>
         </EmptyHeader>
@@ -500,7 +500,7 @@ export function StocktakesWorkspace({
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <CenteredWorkspaceHeader
-        title="Stocktakes"
+        title="Stock counts"
         leading={
           <SidebarTrigger className="relative z-10 size-11 shrink-0 md:hidden" />
         }
@@ -532,13 +532,12 @@ export function StocktakesWorkspace({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Discard unsaved counts and rebase?
+              Discard unsaved counts and refresh?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Rebasing snapshot version {lastRebaseConfirmation?.version}{" "}
-              discards your unsaved count entries after a successful rebase.
-              Saved counts are retained, but you must review them and confirm
-              the recount before saving again.
+              Refreshing the count discards the counts you have typed but not
+              saved. Saved counts are kept, but you must check them and count
+              again before saving.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -555,7 +554,7 @@ export function StocktakesWorkspace({
                 }
               }}
             >
-              Discard unsaved counts and rebase
+              Discard unsaved counts and refresh
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -564,10 +563,10 @@ export function StocktakesWorkspace({
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Start new stocktake draft</DialogTitle>
+            <DialogTitle>Start a new stock count</DialogTitle>
             <DialogDescription>
-              Capture expected stock at the current location. You can save
-              counts before the owner approves and posts the session.
+              Record the expected stock at the current location. You can save
+              counts before the owner applies the stock count.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -608,7 +607,7 @@ export function StocktakesWorkspace({
 
       {formError && !createOpen ? (
         <Alert variant="destructive">
-          <AlertTitle>Stocktake action failed</AlertTitle>
+          <AlertTitle>Stock count action failed</AlertTitle>
           <AlertDescription>{formError}</AlertDescription>
         </Alert>
       ) : null}
@@ -618,7 +617,7 @@ export function StocktakesWorkspace({
         error={sessions.error}
         onRetry={() => sessions.refetch()}
         isRetrying={sessions.isFetching}
-        errorTitle="Could not load stocktakes"
+        errorTitle="Could not load stock counts"
       >
         <StocktakeBrowser
           sessions={sessions.data ?? []}
@@ -648,7 +647,7 @@ export function StocktakesWorkspace({
           error={detail.error}
           onRetry={() => detail.refetch()}
           isRetrying={detail.isFetching}
-          errorTitle="Could not load stocktake draft"
+          errorTitle="Could not load the stock count draft"
         >
           {session ? (
             <RecordPanel
@@ -668,30 +667,30 @@ export function StocktakesWorkspace({
                     window.scrollTo?.({ top: 0, behavior: "smooth" })
                   }}
                 >
-                  Back to sessions
+                  Back to stock counts
                 </Button>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-semibold">
-                  {approved ? "Posted" : "Draft"} at {session.location_code} ·{" "}
+                  {approved ? "Applied" : "Draft"} at {session.location_code} ·{" "}
                   {session.location_name}
                 </h2>
                 <Badge variant="outline">version {session.version}</Badge>
                 {approved ? (
-                  <Badge variant="outline">Posted</Badge>
+                  <Badge variant="outline">Applied</Badge>
                 ) : session.stale ? (
-                  <Badge variant="destructive">Stale snapshot</Badge>
+                  <Badge variant="destructive">Out of date</Badge>
                 ) : (
-                  <Badge variant="secondary">Snapshot current</Badge>
+                  <Badge variant="secondary">Up to date</Badge>
                 )}
               </div>
               {session.stale && !approved ? (
                 <Alert variant="destructive">
-                  <AlertTitle>Stock moved since this snapshot</AlertTitle>
+                  <AlertTitle>Stock changed since the count started</AlertTitle>
                   <AlertDescription>
-                    An intervening stock change makes these expected quantities
-                    stale. Rebase to refresh the snapshot, then confirm the
-                    recount before saving counts.
+                    A stock change since the count started makes these expected
+                    quantities out of date. Refresh the count, then count again
+                    before saving.
                   </AlertDescription>
                 </Alert>
               ) : null}
@@ -699,18 +698,18 @@ export function StocktakesWorkspace({
                 <Alert variant="destructive">
                   <AlertTitle>Draft updated while editing</AlertTitle>
                   <AlertDescription>
-                    Another operator changed this draft. Your entered counts are
-                    kept for review but cannot save against the new version
-                    until you reconcile them.
+                    Someone else changed this draft. Your counts are kept for
+                    you to check, but cannot be saved until you review the
+                    updated draft.
                   </AlertDescription>
                 </Alert>
               ) : null}
               {session.recount_required && !approved ? (
                 <Alert>
-                  <AlertTitle>Recount confirmation required</AlertTitle>
+                  <AlertTitle>Count again before saving</AlertTitle>
                   <AlertDescription>
-                    Saved counts predate a stock movement. Review every line and
-                    save again with recount confirmation.
+                    Saved counts were made before stock changed. Check every
+                    line and save again after counting.
                   </AlertDescription>
                 </Alert>
               ) : null}
@@ -725,8 +724,8 @@ export function StocktakesWorkspace({
               <RecordPanel scroll="horizontal">
                 <RecordsTable
                   rows={session.lines}
-                  caption="Expected versus counted quantities"
-                  emptyTitle="Snapshot is empty"
+                  caption="Expected and counted quantities"
+                  emptyTitle="Nothing to count here"
                   emptyDescription="No expected stock at this location. Counts of found stock can still be recorded once lines exist."
                   columns={[
                     {
@@ -750,7 +749,7 @@ export function StocktakesWorkspace({
                     },
                     {
                       id: "expected",
-                      header: "Expected",
+                      header: "Should be",
                       numeric: true,
                       width: "compact",
                       cell: (row) => row.expected_quantity,
@@ -778,7 +777,7 @@ export function StocktakesWorkspace({
                     },
                     {
                       id: "variance",
-                      header: "Variance",
+                      header: "Difference",
                       numeric: true,
                       width: "money",
                       cell: (row) => (
@@ -806,7 +805,7 @@ export function StocktakesWorkspace({
                   }}
                 />
                 <FieldLabel htmlFor="confirm-recount">
-                  Confirm recount after stock movement
+                  I counted again after stock changed
                 </FieldLabel>
               </Field>
               <div className="flex flex-wrap gap-2">
@@ -817,14 +816,15 @@ export function StocktakesWorkspace({
                     saveCounts.isPending || rebase.isPending || approved
                   }
                 >
-                  {saveCounts.isPending ? "Saving" : "Save counts (no posting)"}
+                  {saveCounts.isPending
+                    ? "Saving"
+                    : "Save counts (stock unchanged)"}
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => {
                     if (Object.keys(counts).length > 0) {
-                      setLastRebaseConfirmation(session)
                       setRebaseConfirmation(session)
                     } else {
                       rebase.mutate(session)
@@ -834,37 +834,37 @@ export function StocktakesWorkspace({
                     rebase.isPending || saveCounts.isPending || approved
                   }
                 >
-                  {rebase.isPending ? "Rebasing" : "Rebase snapshot"}
+                  {rebase.isPending ? "Refreshing" : "Refresh count"}
                 </Button>
               </div>
               {approved ? (
                 <Alert>
                   <AlertTitle>
-                    Posted
+                    Applied
                     {session.approval_reason
                       ? ` · ${session.approval_reason}`
                       : ""}
                   </AlertTitle>
                   <AlertDescription>
-                    Approval and posting were atomic. There is no undo through
-                    generic reversal; post a new adjustment if stock is wrong.
+                    The stock count was applied in one step and cannot be
+                    undone. If stock is wrong, make a stock correction.
                   </AlertDescription>
                 </Alert>
               ) : user?.role === "owner" ? (
                 <RecordPanel
-                  aria-label="Approve and post"
+                  aria-label="Apply count"
                   render={<section />}
                   padding="sm"
                   spacing="compact"
                   className="grid"
                 >
                   <h3 className="text-sm font-semibold">
-                    Approve and post (owner only)
+                    Apply count (owner only)
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Shortages debit the inventory-loss account; surpluses credit
-                    inventory gains. Approval refuses stale snapshots and posts
-                    atomically in the chosen open period.
+                    Missing stock is written off as a loss; extra stock is added
+                    as a gain. An out-of-date count cannot be applied. It is
+                    recorded in the chosen open accounting period.
                   </p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field>
@@ -885,7 +885,7 @@ export function StocktakesWorkspace({
                   </div>
                   <Field>
                     <FieldLabel htmlFor="stocktake-approve-note">
-                      Approval note
+                      Note
                       {approveReason === "other"
                         ? " (required)"
                         : " (optional)"}
@@ -900,15 +900,15 @@ export function StocktakesWorkspace({
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="stocktake-surplus-cost">
-                      Documented unit cost for empty-pool surplus
-                      (variant-id:cost[:lot[:expiry[:supplier]]] per line, comma
+                      Cost of extra stock when none is in stock
+                      (item-id:cost[:batch[:expiry[:supplier]]] per line, comma
                       separated)
                     </FieldLabel>
                     <Input
                       id="stocktake-surplus-cost"
                       value={surplusInput}
                       onChange={(event) => setSurplusInput(event.target.value)}
-                      placeholder="e.g. <variant-id>:4.00 (only used when the pool is empty)"
+                      placeholder="e.g. <item-id>:4.00 (only used when no stock is left)"
                     />
                   </Field>
                   {session.lines
@@ -934,8 +934,8 @@ export function StocktakesWorkspace({
                     ))}
                   {approvalBlocked ? (
                     <p role="status">
-                      Save counts and review refreshed variances before
-                      approving.
+                      Save counts and check the updated differences before
+                      applying.
                     </p>
                   ) : null}
                   <div>
@@ -946,14 +946,14 @@ export function StocktakesWorkspace({
                         approve.isPending || session.stale || approvalBlocked
                       }
                     >
-                      {approve.isPending ? "Posting" : "Approve and post"}
+                      {approve.isPending ? "Applying" : "Apply count"}
                     </Button>
                   </div>
                 </RecordPanel>
               ) : null}
               <p className="text-xs text-muted-foreground">
-                Variance previews only. Saving counts never adjusts stock or the
-                ledger. Only an explicit owner approval posts.
+                Differences are a preview only. Saving counts never changes
+                stock. Only the owner applying the count does.
               </p>
             </RecordPanel>
           ) : null}

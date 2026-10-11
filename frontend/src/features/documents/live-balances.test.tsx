@@ -79,9 +79,7 @@ describe("live residual balance", () => {
     expect(view.container).toHaveTextContent("QAR 25.00")
     expect(view.container).not.toHaveTextContent("Paid")
     expect(
-      screen.getByText(
-        "Some allocation details are unavailable for your access."
-      )
+      screen.getByText("Some payment details are hidden for your role.")
     ).toBeInTheDocument()
     const paymentLink = screen.getByRole("link", {
       name: "Record customer payment",
@@ -119,9 +117,7 @@ describe("live residual balance", () => {
     )
     show(false)
     expect(
-      await screen.findByText(
-        "No ledger balance entries are recorded for this document."
-      )
+      await screen.findByText("No balance is recorded for this document.")
     ).toBeInTheDocument()
     expect(screen.getByText("Current supplier balance")).toBeInTheDocument()
     expect(

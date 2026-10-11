@@ -426,20 +426,18 @@ describe("OperationalReportsWorkspace", () => {
     renderWorkspace()
 
     await user.click(await screen.findByRole("combobox", { name: "Report" }))
-    await user.click(
-      await screen.findByRole("option", { name: "Due balances" })
-    )
+    await user.click(await screen.findByRole("option", { name: "Money owed" }))
     expect(await screen.findByText("Customer balance")).toBeInTheDocument()
     await user.click(screen.getByRole("combobox", { name: "Balance" }))
     await user.click(
-      await screen.findByRole("option", { name: "Supplier payables" })
+      await screen.findByRole("option", { name: "You owe suppliers" })
     )
     await user.click(screen.getByRole("button", { name: "Apply filters" }))
     expect(await screen.findByText("Supplier balance")).toBeInTheDocument()
     expect(
       within(
         screen.getByRole("region", { name: "Operational report results" })
-      ).getByText(/Supplier payables · All dates · All locations/)
+      ).getByText(/You owe suppliers · All dates · All locations/)
     ).toBeInTheDocument()
     expect(requests(false).at(-1)).toContain("entry_kind=payable")
 
@@ -449,16 +447,16 @@ describe("OperationalReportsWorkspace", () => {
     const rendersBeforeDraft = requests(false).length
     await user.click(screen.getByRole("combobox", { name: "Balance" }))
     await user.click(
-      await screen.findByRole("option", { name: "Customer receivables" })
+      await screen.findByRole("option", { name: "Customers owe you" })
     )
     expect(screen.getByRole("combobox", { name: "Balance" })).toHaveTextContent(
-      "Customer receivables"
+      "Customers owe you"
     )
     const results = within(
       screen.getByRole("region", { name: "Operational report results" })
     )
-    expect(results.getByText(/Supplier payables/)).toBeInTheDocument()
-    expect(results.queryByText(/Customer receivables/)).not.toBeInTheDocument()
+    expect(results.getByText(/You owe suppliers/)).toBeInTheDocument()
+    expect(results.queryByText(/Customers owe you/)).not.toBeInTheDocument()
     expect(results.getByText("Supplier page two")).toBeInTheDocument()
     expect(requests(false)).toHaveLength(rendersBeforeDraft)
 
@@ -475,9 +473,9 @@ describe("OperationalReportsWorkspace", () => {
     const appliedResults = within(
       screen.getByRole("region", { name: "Operational report results" })
     )
-    expect(appliedResults.getByText(/Customer receivables/)).toBeInTheDocument()
+    expect(appliedResults.getByText(/Customers owe you/)).toBeInTheDocument()
     expect(
-      appliedResults.queryByText(/Supplier payables/)
+      appliedResults.queryByText(/You owe suppliers/)
     ).not.toBeInTheDocument()
     await waitFor(() =>
       expect(requests(false).at(-1)).toContain("entry_kind=receivable")
@@ -501,7 +499,7 @@ describe("OperationalReportsWorkspace", () => {
         if (entryKind === "receivable" && rejectReceivables) {
           return json(
             {
-              error: { code: "internal", message: "Due balances unavailable" },
+              error: { code: "internal", message: "Money owed unavailable" },
             },
             503
           )
@@ -515,20 +513,18 @@ describe("OperationalReportsWorkspace", () => {
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole("combobox", { name: "Report" }))
-    await user.click(
-      await screen.findByRole("option", { name: "Due balances" })
-    )
+    await user.click(await screen.findByRole("option", { name: "Money owed" }))
     expect(await screen.findByText("Customer balance")).toBeInTheDocument()
     await user.click(screen.getByRole("combobox", { name: "Balance" }))
     await user.click(
-      await screen.findByRole("option", { name: "Supplier payables" })
+      await screen.findByRole("option", { name: "You owe suppliers" })
     )
     await user.click(screen.getByRole("button", { name: "Apply filters" }))
     expect(await screen.findByText("Supplier balance")).toBeInTheDocument()
     rejectReceivables = true
     await user.click(screen.getByRole("combobox", { name: "Balance" }))
     await user.click(
-      await screen.findByRole("option", { name: "Customer receivables" })
+      await screen.findByRole("option", { name: "Customers owe you" })
     )
     await user.click(screen.getByRole("button", { name: "Apply filters" }))
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -547,7 +543,7 @@ describe("OperationalReportsWorkspace", () => {
     expect(
       within(
         screen.getByRole("region", { name: "Operational report results" })
-      ).getByText(/Customer receivables/)
+      ).getByText(/Customers owe you/)
     ).toBeInTheDocument()
     expect(fetchMock.mock.calls.slice(requestsBeforeRetry)).toEqual([
       [expect.stringContaining("entry_kind=receivable"), expect.anything()],

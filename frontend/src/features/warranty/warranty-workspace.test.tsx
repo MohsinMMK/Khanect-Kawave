@@ -928,7 +928,7 @@ describe("WarrantyWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Update status" }))
     expect(screen.getByLabelText("Claim status")).toHaveTextContent("Open")
     await user.click(screen.getByLabelText("Claim status"))
-    await user.click(await screen.findByRole("option", { name: "Noted" }))
+    await user.click(await screen.findByRole("option", { name: "Reviewed" }))
     await user.click(screen.getByRole("button", { name: "Update claim" }))
     await waitFor(() =>
       expect(patched).toEqual([{ id: "c1", status: "noted" }])
@@ -972,7 +972,7 @@ describe("WarrantyWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Update status" }))
     expect(screen.getByLabelText("Claim status")).toHaveTextContent("Open")
     await user.click(screen.getByLabelText("Claim status"))
-    await user.click(await screen.findByRole("option", { name: "Noted" }))
+    await user.click(await screen.findByRole("option", { name: "Reviewed" }))
     await user.click(screen.getByRole("button", { name: "Update claim" }))
     await waitFor(() =>
       expect(patched).toEqual([{ id: "c1", status: "noted" }])
@@ -994,7 +994,7 @@ describe("WarrantyWorkspace", () => {
     expect(
       screen.getByRole("button", { name: "Update status" })
     ).toBeInTheDocument()
-    expect(screen.queryByText("New policy")).not.toBeInTheDocument()
+    expect(screen.queryByText("New warranty terms")).not.toBeInTheDocument()
   })
 
   it("keeps technical copy out of every tab and links policies back to Settings Warranty", async () => {
@@ -1025,7 +1025,7 @@ describe("WarrantyWorkspace", () => {
     await screen.findByText("Saved snapshot: screen and battery cover.")
     expectPlainCopy()
 
-    await user.click(screen.getByRole("tab", { name: "Policies" }))
+    await user.click(screen.getByRole("tab", { name: "Warranty terms" }))
     await screen.findByText("Standard device cover")
     expectPlainCopy()
     const backLink = screen.getByRole("link", { name: "Settings › Warranty" })
@@ -1040,11 +1040,13 @@ describe("WarrantyWorkspace", () => {
       installFetch()
       const user = userEvent.setup()
       renderWarrantyWorkspace()
-      await user.click(await screen.findByRole("tab", { name: "Policies" }))
-      expect(await screen.findByText("No policies")).toBeInTheDocument()
+      await user.click(
+        await screen.findByRole("tab", { name: "Warranty terms" })
+      )
+      expect(await screen.findByText("No warranty terms")).toBeInTheDocument()
       expect(
         screen.getByText(
-          "No policies yet. Only the owner or accountant can add policies."
+          "No warranty terms yet. Only the owner or accountant can add them."
         )
       ).toBeInTheDocument()
     } finally {
@@ -1090,14 +1092,14 @@ describe("WarrantyWorkspace", () => {
       screen.queryByText("Saved snapshot: screen and battery cover.")
     ).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("tab", { name: "Policies" }))
-    expect(screen.getByLabelText("Search policies")).toHaveValue("")
-    expect(screen.getByLabelText("Filter policy status")).toHaveTextContent(
-      "All"
-    )
-    await user.click(screen.getByLabelText("Filter policy status"))
+    await user.click(screen.getByRole("tab", { name: "Warranty terms" }))
+    expect(screen.getByLabelText("Search warranty terms")).toHaveValue("")
+    expect(
+      screen.getByLabelText("Filter warranty terms status")
+    ).toHaveTextContent("All")
+    await user.click(screen.getByLabelText("Filter warranty terms status"))
     await user.click(await screen.findByRole("option", { name: "Inactive" }))
-    expect(screen.getByText("No matching policies")).toBeInTheDocument()
+    expect(screen.getByText("No matching warranty terms")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(screen.getByText("Standard device cover")).toBeInTheDocument()
   })

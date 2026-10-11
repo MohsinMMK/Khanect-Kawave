@@ -125,14 +125,14 @@ function partyName(document: DocumentListRow, parties: Party[]) {
   if (document.party_name) return document.party_name
   return document.party_id
     ? (parties.find((party) => party.id === document.party_id)?.display_name ??
-        "Party unavailable")
-    : "No party"
+        "Customer or supplier unavailable")
+    : "No customer or supplier"
 }
 
 function billTypeLabel(docType: string) {
-  if (docType === "supplier_purchase") return "Supplier purchase"
-  if (docType === "customer_purchase") return "Individual buyback"
-  if (docType === "purchase_return") return "Purchase return"
+  if (docType === "supplier_purchase") return "Purchase"
+  if (docType === "customer_purchase") return "Bought from customer"
+  if (docType === "purchase_return") return "Return to supplier"
   return staffLabel(docType)
 }
 
@@ -245,7 +245,7 @@ function BillReceipt({
 
   return (
     <section
-      aria-label={`Bill ${document.doc_number}`}
+      aria-label={`Purchase ${document.doc_number}`}
       className="purchase-screen-receipt purchase-receipt min-w-0"
       data-presentation={compact ? "preview" : "reader"}
     >
@@ -288,9 +288,11 @@ function BillReceipt({
                   size="icon"
                   ref={toggleButtonRef}
                   aria-label={
-                    expanded ? "Show bill list" : "Expand bill reader"
+                    expanded ? "Show purchase list" : "Expand purchase reader"
                   }
-                  title={expanded ? "Show bill list" : "Expand bill reader"}
+                  title={
+                    expanded ? "Show purchase list" : "Expand purchase reader"
+                  }
                   onClick={onToggleExpand}
                 >
                   <HugeiconsIcon
@@ -303,8 +305,8 @@ function BillReceipt({
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label="Close bill reader"
-                  title="Close bill reader"
+                  aria-label="Close purchase reader"
+                  title="Close purchase reader"
                   onClick={onClose}
                 >
                   <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
@@ -328,7 +330,7 @@ function BillReceipt({
               params={{ documentId: document.id }}
               className={cn(buttonVariants({ variant: "outline" }))}
             >
-              Open full bill
+              Open full purchase
             </Link>
           </div>
         ) : null}
@@ -341,19 +343,19 @@ function BillReceipt({
             className="w-fit max-w-full justify-start overflow-x-auto [&_[data-slot=tabs-trigger]]:flex-none"
           >
             <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="identifiers">Identifiers</TabsTrigger>
+            <TabsTrigger value="identifiers">IMEI / serial numbers</TabsTrigger>
             <TabsTrigger value="returns">Related returns</TabsTrigger>
           </TabsList>
         </div>
         <TabsContent value="overview" className="mt-1">
           <ul
             className="purchase-line-facts divide-y border-b"
-            aria-label="Bill items"
+            aria-label="Purchase items"
           >
             {itemLines.map((line) => {
               const identity = line.identity
                 ? lineIdentityLines(line)
-                : ["Identity not recorded at posting"]
+                : ["IMEI or serial number not saved with this purchase"]
               return (
                 <li key={line.line_no} className="py-4">
                   <p className="font-medium break-words">
@@ -369,7 +371,7 @@ function BillReceipt({
                   ))}
                   <dl className="mt-3 grid grid-cols-3 gap-3 text-xs">
                     <div>
-                      <dt className="text-foreground/70">Qty</dt>
+                      <dt className="text-foreground/70">Quantity</dt>
                       <dd className="mt-1 tabular-nums">
                         <bdi dir="ltr">{lineQuantityLabel(line)}</bdi>
                       </dd>
@@ -397,7 +399,7 @@ function BillReceipt({
           </ul>
           <div className="purchase-line-table">
             <Table
-              aria-label="Bill items"
+              aria-label="Purchase items"
               className="w-full min-w-xl"
               density="compact"
             >
@@ -411,7 +413,7 @@ function BillReceipt({
                 <TableRow>
                   <TableHead>Item</TableHead>
                   <TableHead variant="records" numeric>
-                    Qty
+                    Quantity
                   </TableHead>
                   <TableHead variant="records" numeric>
                     Unit cost
@@ -425,7 +427,7 @@ function BillReceipt({
                 {itemLines.map((line) => {
                   const identity = line.identity
                     ? lineIdentityLines(line)
-                    : ["Identity not recorded at posting"]
+                    : ["IMEI or serial number not saved with this purchase"]
                   return (
                     <TableRow key={line.line_no} className="align-top">
                       <TableCell wrap>
@@ -466,9 +468,7 @@ function BillReceipt({
           </div>
           <div className="flex flex-col gap-4 border-b py-5 text-sm">
             <h3 className="font-heading text-base font-semibold">
-              {document.doc_type === "purchase_return"
-                ? "Recorded refund"
-                : "Recorded settlement"}
+              {document.doc_type === "purchase_return" ? "Refund" : "Payment"}
             </h3>
             {document.settlements.length ? (
               document.settlements.map((settlement) => (
@@ -478,14 +478,14 @@ function BillReceipt({
                 </p>
               ))
             ) : (
-              <p className="text-foreground/70">No settlements recorded.</p>
+              <p className="text-foreground/70">No payments recorded.</p>
             )}
             {(document.original_on_account ?? "0.00") !== "0.00" ? (
               <div className="flex flex-wrap justify-between gap-2 border-t pt-4">
-                <span>Original supplier credit</span>
+                <span>Credit from supplier</span>
                 <MoneyText value={document.original_on_account ?? "0.00"} />
                 <p className="w-full text-xs text-foreground/70">
-                  Recorded at posting; not the current balance.
+                  Amount when saved; not the current balance.
                 </p>
               </div>
             ) : null}
@@ -504,7 +504,7 @@ function BillReceipt({
                   <li key={line.line_no} className="py-5">
                     <p className="font-medium">{title}</p>
                     <p className="mt-1 text-xs text-foreground/70">
-                      Historical snapshot ·{" "}
+                      Saved with the purchase ·{" "}
                       {line.quantity === "1.0000" || line.quantity === "1"
                         ? "one unit"
                         : `${line.quantity} units`}
@@ -544,10 +544,10 @@ function BillReceipt({
                 aria-hidden="true"
               />
               <h3 className="font-heading font-semibold">
-                No recorded identifiers
+                No IMEI or serial numbers saved
               </h3>
               <p className="max-w-sm text-sm text-foreground/70">
-                This posted bill has no historical IMEI or serial snapshots.
+                This purchase has no saved IMEI or serial numbers.
               </p>
             </div>
           )}
@@ -615,7 +615,7 @@ function BillReceipt({
                 className="w-full"
                 onClick={() => onReturn(document.id)}
               >
-                Start supplier return
+                Return to supplier
                 <HugeiconsIcon
                   icon={ArrowRight02Icon}
                   aria-hidden="true"
@@ -623,7 +623,7 @@ function BillReceipt({
                 />
               </Button>
               <p className="text-center text-xs text-foreground/70">
-                Eligible items appear in the next isolated step.
+                Eligible items appear in the next step.
               </p>
             </>
           ) : null}
@@ -841,10 +841,10 @@ export function PurchaseBillBrowser({
     // the server reports more, so staff do not mistake it for the full list.
     if (hasMore) {
       toast.message(
-        `Downloaded ${visible.length} loaded ${visible.length === 1 ? "bill" : "bills"}`,
+        `Downloaded ${visible.length} loaded ${visible.length === 1 ? "purchase" : "purchases"}`,
         {
           description:
-            "More bills exist. Load more before downloading to include them.",
+            "There are more purchases. Load more before downloading to include them.",
         }
       )
     }
@@ -872,7 +872,7 @@ export function PurchaseBillBrowser({
     />
   ) : null
   const unavailableReader = explicitSelectionUnavailable ? (
-    <section aria-label="Bill unavailable" className="min-w-0">
+    <section aria-label="Purchase unavailable" className="min-w-0">
       {isDesktopReader && readerMode !== "closed" ? (
         <div className="no-print flex shrink-0 items-center justify-end gap-1">
           <Button
@@ -881,13 +881,13 @@ export function PurchaseBillBrowser({
             ref={readerToggleButton}
             aria-label={
               readerMode === "expanded"
-                ? "Show bill list"
-                : "Expand bill reader"
+                ? "Show purchase list"
+                : "Expand purchase reader"
             }
             title={
               readerMode === "expanded"
-                ? "Show bill list"
-                : "Expand bill reader"
+                ? "Show purchase list"
+                : "Expand purchase reader"
             }
             onClick={toggleReaderMode}
           >
@@ -899,8 +899,8 @@ export function PurchaseBillBrowser({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Close bill reader"
-            title="Close bill reader"
+            aria-label="Close purchase reader"
+            title="Close purchase reader"
             onClick={closeReader}
           >
             <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
@@ -913,11 +913,11 @@ export function PurchaseBillBrowser({
             <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
           </EmptyMedia>
           <EmptyTitle role="heading" aria-level={2}>
-            Bill unavailable in current results
+            Purchase not in the current results
           </EmptyTitle>
           <EmptyDescription>
-            The selected bill is not among the loaded bills. Load more results
-            or choose another bill.
+            The selected purchase is not among the loaded purchases. Load more
+            results or choose another purchase.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -943,7 +943,7 @@ export function PurchaseBillBrowser({
           setReaderMode("split")
         }}
       >
-        <TabsList aria-label="Purchase bill type" className="w-fit max-w-full">
+        <TabsList aria-label="Purchase list type" className="w-fit max-w-full">
           <TabsTrigger
             value="purchases"
             variant="compact-filter"
@@ -968,11 +968,11 @@ export function PurchaseBillBrowser({
   )
 
   const billList = (
-    <section className="no-print min-w-0" aria-label={`${kind} bill list`}>
+    <section className="no-print min-w-0" aria-label={`${kind} list`}>
       {visible.length ? (
         <>
           <div className="purchase-bill-columns purchase-bill-header grid gap-3 border-b px-3 py-3 text-xs font-medium text-foreground/70">
-            <span>Bill & party</span>
+            <span>Purchase & supplier</span>
             <span className="purchase-bill-type">Type</span>
             <span className="purchase-bill-count">Items</span>
             <span className="text-end">Total</span>
@@ -1110,17 +1110,17 @@ export function PurchaseBillBrowser({
               </EmptyMedia>
               <EmptyTitle role="heading" aria-level={2}>
                 {noMatchingBills
-                  ? "No matching bills"
+                  ? "No matching purchases"
                   : kind === "purchases"
                     ? "No purchases yet"
                     : "No returns yet"}
               </EmptyTitle>
               <EmptyDescription>
                 {noMatchingBills
-                  ? "Try another bill number, party, identifier, type, or date."
+                  ? "Try another purchase number, supplier, IMEI or serial number, type or date."
                   : kind === "purchases"
-                    ? "Your first posted supplier purchase or buyback will appear here."
-                    : "Start a return from an eligible posted purchase."}
+                    ? "Your first purchase from a supplier or customer will appear here."
+                    : "Start a return from a saved purchase."}
               </EmptyDescription>
             </EmptyHeader>
             {noMatchingBills ? (
@@ -1157,8 +1157,8 @@ export function PurchaseBillBrowser({
           <div className="no-print flex min-w-0 flex-col gap-3 lg:grid lg:grid-cols-[minmax(11rem,1fr)_auto_8rem_8rem] lg:items-center lg:gap-2">
             <SearchField
               className="min-w-0"
-              aria-label="Search bill, party, IMEI or serial"
-              placeholder="Search bill, party, product or IMEI"
+              aria-label="Search purchase, supplier, IMEI or serial"
+              placeholder="Search purchase, supplier, product or IMEI"
               value={search}
               onValueChange={(value) => {
                 setSearch(value)
@@ -1197,18 +1197,18 @@ export function PurchaseBillBrowser({
                           { value: "all", label: "All types" },
                           {
                             value: "supplier_purchase",
-                            label: "Supplier purchases",
+                            label: "From suppliers",
                           },
                           {
                             value: "customer_purchase",
-                            label: "Individual buybacks",
+                            label: "Bought from customers",
                           },
                         ]
                       : [
                           { value: "all", label: "All types" },
                           {
                             value: "purchase_return",
-                            label: "Purchase returns",
+                            label: "Returns to suppliers",
                           },
                         ]
                   }
@@ -1266,7 +1266,7 @@ export function PurchaseBillBrowser({
                   </ResizablePanel>
                   <ResizableHandle
                     withHandle
-                    aria-label="Resize bill list and reader"
+                    aria-label="Resize purchase list and reader"
                   />
                   <ResizablePanel id="purchase-detail" minSize="35%">
                     <div className="purchase-detail-pane h-full min-w-0 overflow-y-auto ps-4">
@@ -1293,7 +1293,7 @@ export function PurchaseBillBrowser({
         <FormSheet
           open={previewOpen}
           onOpenChange={setPreviewOpen}
-          title={`${kind === "purchases" ? "Bill" : "Return"} ${selected.doc_number}`}
+          title={`${kind === "purchases" ? "Purchase" : "Return"} ${selected.doc_number}`}
           mobileClosePlacement="header"
           size="half"
           footerDensity="compact"
@@ -1305,13 +1305,11 @@ export function PurchaseBillBrowser({
               selected.status === "posted" ? (
                 <Button
                   className="min-w-0 flex-1"
-                  aria-label="Start supplier return"
+                  aria-label="Return to supplier"
                   onClick={() => startReturn(selected.id)}
                 >
                   <span className="sm:hidden">Start return</span>
-                  <span className="hidden sm:inline">
-                    Start supplier return
-                  </span>
+                  <span className="hidden sm:inline">Return to supplier</span>
                 </Button>
               ) : null}
               <Link
@@ -1322,7 +1320,7 @@ export function PurchaseBillBrowser({
                   "min-w-0 flex-1"
                 )}
               >
-                Open full bill
+                Open full purchase
               </Link>
             </div>
           }

@@ -67,9 +67,7 @@ it("labels contact facts separately with visible optional validation and pending
   expect(title).not.toBeRequired()
   fireEvent.change(email, { target: { value: "not-an-address" } })
   expect(email).toHaveAttribute("aria-invalid", "true")
-  expect(email).toHaveAccessibleDescription(
-    /primary party email.*Enter a contact email/
-  )
+  expect(email).toHaveAccessibleDescription(/main email.*Enter a contact email/)
   fireEvent.change(title, { target: { value: "😀".repeat(201) } })
   expect(title).toHaveAccessibleDescription(
     /does not grant app access.*at most 200 characters/

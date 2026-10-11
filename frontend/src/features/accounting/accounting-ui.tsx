@@ -17,8 +17,8 @@ export function InvalidReport({ onRetry }: { onRetry: () => void }) {
       <AlertTitle>Report data is unavailable</AlertTitle>
       <AlertDescription layout="inline-action">
         <span>
-          The response is missing required balances, so it was not treated as
-          zero.
+          Some balances are missing, so they were not counted as zero. Try
+          again.
         </span>
         <Button type="button" size="sm" variant="outline" onClick={onRetry}>
           Try again
@@ -43,9 +43,7 @@ export function StatementTable({
         {title}
       </h3>
       {rows.length === 0 ? (
-        <p className="py-3 text-sm text-muted-foreground">
-          No posted balances.
-        </p>
+        <p className="py-3 text-sm text-muted-foreground">No balances yet.</p>
       ) : (
         <Table>
           <TableHeader>

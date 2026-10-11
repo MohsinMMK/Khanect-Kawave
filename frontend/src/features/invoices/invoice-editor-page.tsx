@@ -203,7 +203,7 @@ function reviewBlock({
   if (autosaveStatus === "conflict")
     return "This draft changed elsewhere. Review it first."
   if (autosaveStatus === "failed")
-    return "The latest changes are not saved. Retry first."
+    return "The latest changes are not saved. Try again first."
   return null
 }
 
@@ -895,7 +895,7 @@ export function InvoiceEditorPage({
         <ErrorAlert
           error={create.error}
           title="Could not save draft"
-          recovery="Your entries are kept. Retry sends the same draft again."
+          recovery="Your entries are kept. Try again — the draft won't be saved twice."
           onRetry={() => createIfReady(latest.current)}
         />
       ) : null}
@@ -908,7 +908,7 @@ export function InvoiceEditorPage({
         />
       ) : null}
       {postError ? (
-        <ErrorAlert error={postError} title="Could not post invoice" />
+        <ErrorAlert error={postError} title="Could not save invoice" />
       ) : null}
       <FieldGroup density="form-compact">
         <CustomerCombobox
@@ -992,7 +992,7 @@ export function InvoiceEditorPage({
         }
         total={net}
         pending={totalsPending}
-        note="Estimated from current prices and promotions. The posted invoice is authoritative."
+        note="Estimate only. The saved invoice has the final amounts."
       />
       {replacedBy ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -1056,16 +1056,16 @@ export function InvoiceEditorPage({
             {warrantiesEnabled ? (
               <Field>
                 <FieldLabel htmlFor="invoice-warranty">
-                  Warranty policy
+                  Warranty terms
                 </FieldLabel>
                 <AppSelect
                   id="invoice-warranty"
                   value={state.warranty_policy_id}
                   onChange={(value) => patch({ warranty_policy_id: value })}
-                  placeholder="Shop default terms"
+                  placeholder="Default warranty terms"
                   clearLabel={
                     state.warranty_policy_id
-                      ? "Use shop default terms"
+                      ? "Use default warranty terms"
                       : undefined
                   }
                   options={(warranties.data ?? []).map((policy) => ({
@@ -1074,7 +1074,7 @@ export function InvoiceEditorPage({
                   }))}
                 />
                 <FieldDescription>
-                  Saved with each sold device when the invoice is posted.
+                  Saved with each sold device when the invoice is saved.
                 </FieldDescription>
               </Field>
             ) : null}
@@ -1132,8 +1132,8 @@ export function InvoiceEditorPage({
         </CollapsibleContent>
       </Collapsible>
       <p className="text-sm text-muted-foreground">
-        Saving a draft does not reserve stock or post accounting. Prices, stock
-        and credit are checked again when the invoice is posted.
+        Saving a draft does not reserve stock or move money. Prices, stock and
+        credit are checked again when you save the invoice.
       </p>
     </fieldset>
   )
@@ -1319,8 +1319,8 @@ export function InvoiceEditorPage({
           <AlertDialogHeader>
             <AlertDialogTitle>Discard this draft?</AlertDialogTitle>
             <AlertDialogDescription>
-              The draft is closed for everyone and leaves the Drafts list.
-              Nothing has been posted.
+              The draft is closed for everyone and leaves the Drafts list. No
+              invoice has been saved.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {discard.error && !isInvoiceDraftClosed(discard.error) ? (

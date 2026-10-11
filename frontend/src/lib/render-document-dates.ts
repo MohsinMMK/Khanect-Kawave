@@ -41,14 +41,14 @@ export function documentDateFacts(document: {
   return {
     transactionDate: hasDate
       ? formatPostedOn(date)
-      : "Original transaction date unavailable",
+      : "Original date unavailable",
     transactionDateNote: hasDate
       ? source === "explicit"
-        ? "Transaction date entered by staff."
-        : "Qatar business date chosen when posted."
-      : "This snapshot does not provide a verified business date.",
+        ? "Date entered by staff."
+        : "Qatar date chosen when saved."
+      : "This document has no verified date.",
     recordedAt: hasInstant
       ? formatQatarPostedOn(recorded)
-      : "Recorded time unavailable",
+      : "Saved time unavailable",
   }
 }

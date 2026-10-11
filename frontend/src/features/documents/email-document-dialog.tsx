@@ -79,7 +79,7 @@ export function EmailDocumentDialog({
       result = await command.retry()
     } else {
       if (!EMAIL_PATTERN.test(email.trim())) {
-        setValidation("Enter the recipient email before queuing delivery.")
+        setValidation("Enter the recipient email before sending.")
         return
       }
       result = await command.run({
@@ -96,7 +96,7 @@ export function EmailDocumentDialog({
     capture.assertCurrent()
     onOpenChange(false)
     toast.success(
-      `${deliveryStatusLabel(result)}. PDF preparation, provider acceptance and receipt are separate states.`
+      `${deliveryStatusLabel(result)}. That does not prove it reached the customer's inbox.`
     )
     await client.invalidateQueries({
       queryKey: documentDeliveriesQueryKey(document.id),
@@ -114,9 +114,9 @@ export function EmailDocumentDialog({
         <DialogHeader>
           <DialogTitle>Email {document.doc_number}</DialogTitle>
           <DialogDescription>
-            Review the recipient and selected PDF. This creates a separate email
-            request; queued or provider-accepted states do not prove inbox
-            receipt. An uncertain previous send requires reconciliation.
+            Check the recipient and PDF. Sending does not prove the email
+            reached their inbox. If an earlier send was not confirmed, check
+            with the customer first.
           </DialogDescription>
         </DialogHeader>
         {command.error ? (
@@ -124,15 +124,18 @@ export function EmailDocumentDialog({
             error={command.error}
             recovery={
               command.uncertain
-                ? "The response is uncertain. Retry preserves the original document, recipient, selection and request key."
+                ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
                 : command.needsReview
-                  ? "Refresh and review the current document before continuing."
+                  ? "Reload the document and check it before continuing."
                   : undefined
             }
           />
         ) : null}
         {reloadError ? (
-          <ErrorAlert error={reloadError} title="Document refresh failed" />
+          <ErrorAlert
+            error={reloadError}
+            title="Could not reload the document"
+          />
         ) : null}
         {command.needsReview ? (
           <Button
@@ -146,7 +149,7 @@ export function EmailDocumentDialog({
               }
             }}
           >
-            Refresh document for review
+            Reload document
           </Button>
         ) : null}
         {validation ? (
@@ -228,8 +231,8 @@ export function EmailDocumentDialog({
             </Field>
           </FieldGroup>
           <p className="text-sm text-muted-foreground">
-            Snapshot version {document.render_document?.snapshot_version ?? "—"}
-            . Current contact profiles do not change past documents.
+            Changing a customer's contact details does not change past
+            documents.
           </p>
         </FieldGroup>
         <DialogFooter>
@@ -247,10 +250,10 @@ export function EmailDocumentDialog({
             onClick={() => void queue()}
           >
             {command.pending
-              ? "Queuing…"
+              ? "Sending…"
               : command.uncertain
-                ? "Retry original email request"
-                : "Queue email"}
+                ? "Try again"
+                : "Send email"}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -259,19 +259,21 @@ describe("TradeInWorkspace", () => {
       await screen.findByRole("option", { name: /SER · Serial Phone/ })
     )
     await user.type(screen.getByLabelText("Agreed purchase value"), "100")
-    await user.type(screen.getByLabelText("Serial"), "SER-1")
+    await user.type(screen.getByLabelText("Serial number"), "SER-1")
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-    await user.type(screen.getByLabelText("Manufacturer scope"), "Acme")
+    await user.type(screen.getByLabelText("Brand"), "Acme")
     await chooseOutgoingDevice(user)
     await completePayments(user)
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(screen.getByText(/Posting is confirmed before/)).toBeVisible()
     expect(
-      screen.getByText(/until the posted result is confirmed/)
+      screen.getByText(
+        /Stock and accounts only change once saving is confirmed/
+      )
     ).toBeVisible()
+    expect(screen.getByText(/saved twice/)).toBeVisible()
     expect(screen.queryByText(/Server confirmation/)).not.toBeInTheDocument()
     expect(screen.queryByText(/server confirms/)).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Post trade-in" }))
+    await user.click(screen.getByRole("button", { name: "Save trade-in" }))
 
     await waitFor(() => expect(fixture.getPosts()).toBe(1))
     expect(fixture.getPayload()).toMatchObject({
@@ -307,7 +309,7 @@ describe("TradeInWorkspace", () => {
       },
     })
     expect(
-      await screen.findByRole("heading", { name: "Trade-in posted" })
+      await screen.findByRole("heading", { name: "Trade-in saved" })
     ).toBeInTheDocument()
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: businessQueryKey(["documents"]),
@@ -327,7 +329,7 @@ describe("TradeInWorkspace", () => {
       "/documents/purchase-doc"
     )
     expect(
-      screen.queryByRole("button", { name: "Post trade-in" })
+      screen.queryByRole("button", { name: "Save trade-in" })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Back" })
@@ -399,9 +401,9 @@ describe("TradeInWorkspace", () => {
     await user.type(screen.getByLabelText("Applied amount"), "50")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      screen.getByRole("heading", { name: "Ready to post this trade-in?" })
+      screen.getByRole("heading", { name: "Ready to save this trade-in?" })
     ).toHaveFocus()
-    await user.click(screen.getByRole("button", { name: "Post trade-in" }))
+    await user.click(screen.getByRole("button", { name: "Save trade-in" }))
 
     await waitFor(() => expect(fixture.getPosts()).toBe(1))
     expect(fixture.getPayload()).toMatchObject({
@@ -429,8 +431,8 @@ describe("TradeInWorkspace", () => {
       await screen.findByRole("option", { name: /SER · Serial Phone/ })
     )
     await user.type(screen.getByLabelText("Agreed purchase value"), "100")
-    await user.type(screen.getByLabelText("Serial"), "SPLIT-1")
-    await user.type(screen.getByLabelText("Manufacturer scope"), "Acme")
+    await user.type(screen.getByLabelText("Serial number"), "SPLIT-1")
+    await user.type(screen.getByLabelText("Brand"), "Acme")
     await chooseOutgoingDevice(user)
     await completeSplitPayments(user)
     await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -528,7 +530,7 @@ describe("TradeInWorkspace", () => {
     ).toHaveFocus()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(
-      screen.queryByRole("button", { name: "Post trade-in" })
+      screen.queryByRole("button", { name: "Save trade-in" })
     ).not.toBeInTheDocument()
   })
 })

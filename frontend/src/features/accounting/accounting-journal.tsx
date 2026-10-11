@@ -118,7 +118,7 @@ function assertPostedJournal(
     value.lines.length !== command.lines.length
   ) {
     throw new Error(
-      "The journal response could not confirm the original posting."
+      "We couldn't confirm the original journal entry was saved. Check the journal list before trying again."
     )
   }
 }
@@ -378,7 +378,11 @@ export function JournalPanel({
       {postingError ? (
         <ErrorAlert
           error={postingError}
-          title={uncertain ? "Journal outcome unknown" : "Journal rejected"}
+          title={
+            uncertain
+              ? "We couldn't confirm the entry was saved"
+              : "Entry not saved"
+          }
         />
       ) : null}
       {uncertain ? (
@@ -386,9 +390,9 @@ export function JournalPanel({
           id="journal-retry-description"
           className="text-sm text-muted-foreground"
         >
-          Posting could have completed. Keep the original period, accounts and
-          amounts. Retry journal sends the identical journal and key; do not
-          post a replacement.
+          The entry may already be saved. Keep the original accounting period,
+          accounts and amounts, then try again — it won't be saved twice. Do not
+          enter a replacement.
         </p>
       ) : null}
       <StepFlow
@@ -409,7 +413,7 @@ export function JournalPanel({
                 Posting…
               </>
             ) : uncertain ? (
-              "Retry journal"
+              "Try again"
             ) : (
               "Post journal"
             )}
@@ -421,9 +425,9 @@ export function JournalPanel({
           {
             title: "Journal entries",
             description:
-              "Choose the period and enter the balanced journal lines.",
+              "Choose the accounting period and enter the balanced journal lines.",
             valid: retainedCommand !== null || valid,
-            hint: "Choose a period and two accounts. Each line needs a positive debit or credit, and totals must balance.",
+            hint: "Choose an accounting period and two accounts. Each line needs a positive debit or credit, and totals must balance.",
           },
           {
             title: "Review journal",
@@ -530,9 +534,9 @@ export function JournalPanel({
               {
                 label: "Balanced",
                 value: balanced ? (
-                  <Badge variant="secondary">Match</Badge>
+                  <Badge variant="secondary">Matches</Badge>
                 ) : (
-                  <Badge variant="outline">Must match</Badge>
+                  <Badge variant="outline">Not yet</Badge>
                 ),
               },
               {
@@ -543,7 +547,9 @@ export function JournalPanel({
             warning={
               !periodId || !a1 || !a2 ? (
                 <p className="text-sm text-muted-foreground">
-                  {!periodId ? "Open period required before post. " : null}
+                  {!periodId
+                    ? "Choose an open accounting period before posting. "
+                    : null}
                   {!a1 || !a2 ? "Two accounts required." : null}
                 </p>
               ) : undefined

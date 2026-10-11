@@ -55,11 +55,11 @@ function refusalText(error: unknown): string | undefined {
   if (!(error instanceof ApiRequestError)) return undefined
   switch (error.code) {
     case "reminder_too_soon":
-      return "A reminder to this recipient was queued within the last hour. Try again later or choose another recipient."
+      return "A reminder was already sent to this recipient in the last hour. Try again later or choose another recipient."
     case "reminder_not_eligible":
-      return "This invoice has no open balance to remind about any more (paid, reversed or no receivable). Close and check the current balance."
+      return "Nothing is still owed on this invoice (it may be paid or cancelled). Close and check the current balance."
     case "idempotency_mismatch":
-      return "This request key was already used for a different reminder. Close the dialog and start again."
+      return "This reminder was already sent with different details. Close and start again."
     default:
       return undefined
   }
@@ -167,8 +167,8 @@ export function SendReminderDialog({
     setMessage("")
     toast.success(
       result.replayed
-        ? `This reminder to ${result.recipient_email} was already queued.`
-        : `Reminder queued for ${result.recipient_email}. Queued does not prove inbox delivery.`
+        ? `A reminder to ${result.recipient_email} is already on its way.`
+        : `Reminder will be sent to ${result.recipient_email}. Sending does not prove it reached their inbox.`
     )
     await refreshFacts()
   }
@@ -198,9 +198,9 @@ export function SendReminderDialog({
         <DialogHeader>
           <DialogTitle>Send payment reminder</DialogTitle>
           <DialogDescription>
-            Queues one email with the invoice PDF attached. Nothing repeats
-            automatically, and one reminder per recipient each hour is allowed.
-            If the balance changes before sending, the reminder is not sent.
+            Sends one email with the invoice PDF attached. Nothing repeats
+            automatically, and each recipient can get one reminder an hour. If
+            the balance changes before it is sent, the reminder is not sent.
           </DialogDescription>
         </DialogHeader>
         {command.error ? (
@@ -208,12 +208,12 @@ export function SendReminderDialog({
             error={command.error}
             title={
               command.uncertain
-                ? "Reminder outcome unknown"
+                ? "We couldn't confirm the reminder was sent"
                 : "Reminder not sent"
             }
             recovery={
               command.uncertain
-                ? "The response is uncertain. Retry sends the same reminder with the same request key, so it cannot be queued twice."
+                ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
                 : refusal
             }
           />
@@ -269,7 +269,7 @@ export function SendReminderDialog({
               Invoice <bdi>{document.doc_number}</bdi>
             </p>
             <p>
-              Outstanding now:{" "}
+              Still owed now:{" "}
               {outstanding ? <MoneyText value={outstanding} /> : "unavailable"}
             </p>
             <p>{due ? `Due ${due}` : "No due date recorded"}</p>
@@ -279,7 +279,7 @@ export function SendReminderDialog({
               </p>
             ) : null}
             <p className="text-xs text-muted-foreground">
-              The amount and due date are frozen when the email is queued.
+              The amount and due date are fixed when the email is sent.
             </p>
           </section>
           {latest ? (
@@ -299,9 +299,9 @@ export function SendReminderDialog({
             onClick={() => void send()}
           >
             {command.pending
-              ? "Queuing…"
+              ? "Sending…"
               : command.uncertain
-                ? "Retry same reminder"
+                ? "Try again"
                 : "Send reminder"}
           </Button>
         </DialogFooter>

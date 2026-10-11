@@ -49,14 +49,18 @@ describe("party import workflow", () => {
     await user.upload(screen.getByLabelText("CSV or Excel file"), sampleFile())
     await user.click(screen.getByRole("button", { name: "Preview import" }))
     expect(
-      await screen.findByText("1 party ready to import.")
+      await screen.findByText("1 customer or supplier ready to import.")
     ).toBeInTheDocument()
     expect(commit).not.toHaveBeenCalled()
-    await user.click(screen.getByRole("button", { name: "Import parties" }))
+    await user.click(
+      screen.getByRole("button", { name: "Import customers and suppliers" })
+    )
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Connection interrupted"
     )
-    await user.click(screen.getByRole("button", { name: "Import parties" }))
+    await user.click(
+      screen.getByRole("button", { name: "Import customers and suppliers" })
+    )
     await waitFor(() => expect(onCommitted).toHaveBeenCalledOnce())
     expect(commit.mock.calls[0]).toEqual(commit.mock.calls[1])
     expect(onOpenChange).toHaveBeenCalledWith(false)
@@ -82,7 +86,7 @@ describe("party import workflow", () => {
       await screen.findByText("Row 2: Name already exists")
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Import parties" })
+      screen.getByRole("button", { name: "Import customers and suppliers" })
     ).toBeDisabled()
   })
 })
