@@ -23,7 +23,11 @@ import {
   validateAccessoryDraft,
   validateServiceDraft,
 } from "./sale-item-lookup"
-import { transactionUnitPriceSource, type CartLine } from "./sale-lines"
+import {
+  REPEATED_LINE_ATTENTION,
+  transactionUnitPriceSource,
+  type CartLine,
+} from "./sale-lines"
 
 vi.mock("@/lib/api", () => ({
   fetchDevices: vi.fn(),
@@ -461,6 +465,36 @@ describe("line edits", () => {
       canOverridePrice: false,
     })
     expect(unavailable.ok && unavailable.patch).not.toHaveProperty("attention")
+  })
+
+  it("keeps the repeated-line guidance after a held pack quantity correction", async () => {
+    vi.mocked(validateCatalogConversion).mockResolvedValue({
+      pack_version_id: "pack-1",
+      transaction_quantity: "2",
+      stock_quantity: "24",
+      stock_precision_class: "whole",
+    })
+    const result = await editAccessoryLine({
+      line: {
+        ...accessoryLine,
+        pack_version_id: "pack-1",
+        attention: "Invalid held quantity",
+        held_conversion_attention: true,
+        repeated_attention: true,
+      },
+      quantity: "2",
+      unitPrice: "10",
+      customerId: "",
+      canOverridePrice: false,
+    })
+    expect(result).toMatchObject({
+      ok: true,
+      patch: {
+        attention: REPEATED_LINE_ATTENTION,
+        held_conversion_attention: false,
+      },
+    })
+    expect(result.ok && result.patch).not.toHaveProperty("repeated_attention")
   })
 
   it("returns a price patch for device and service edits", async () => {

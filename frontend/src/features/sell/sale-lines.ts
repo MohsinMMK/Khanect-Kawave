@@ -608,6 +608,11 @@ export function saleCanPost({
         moneyEqual(draftNet, tenderTotal)) &&
     (!hasOnAccount || partyId) &&
     pendingPartyId === null &&
-    lines.every((line) => !line.price_needs_confirmation && !line.attention)
+    lines.every(
+      (line) =>
+        !line.price_needs_confirmation &&
+        !line.attention &&
+        !line.repeated_attention
+    )
   )
 }

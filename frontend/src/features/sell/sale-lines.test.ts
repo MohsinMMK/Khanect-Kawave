@@ -610,6 +610,15 @@ describe("saleCanPost", () => {
     expect(saleCanPost({ ...ready, lines: [] })).toBe(false)
     expect(saleCanPost({ ...ready, periodId: "" })).toBe(false)
   })
+
+  it("blocks a sale while a line is still repeated, even without its message", () => {
+    expect(
+      saleCanPost({
+        ...ready,
+        lines: [{ ...service, attention: null, repeated_attention: true }],
+      })
+    ).toBe(false)
+  })
 })
 
 describe("isStalePromotionPreview", () => {

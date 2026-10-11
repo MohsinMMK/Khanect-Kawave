@@ -22,6 +22,7 @@ import { deviceStatusPhrase } from "@/lib/staff-labels"
 import type { DeviceView, ResolvedPrice, Variant } from "@/lib/types"
 import {
   editedLinePrice,
+  REPEATED_LINE_ATTENTION,
   transactionUnitPriceSource,
   type AccessoryCartLine,
   type CartLine,
@@ -464,8 +465,15 @@ export async function editAccessoryLine({
           quantity,
           unit_price: canonicalPrice,
           conversion,
+          // Correcting the quantity resolves only the held conversion
+          // problem; a repeated line still has to be removed.
           ...(line.held_conversion_attention
-            ? { attention: null, held_conversion_attention: false }
+            ? {
+                attention: line.repeated_attention
+                  ? REPEATED_LINE_ATTENTION
+                  : null,
+                held_conversion_attention: false,
+              }
             : {}),
           price_source: transactionUnitPriceSource,
           price_overridden: false,
