@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 
 export function CopyableId({
   value,
-  label = "ID",
+  label = "Support reference",
   children,
 }: {
   value: string

@@ -70,7 +70,7 @@ describe("line identity conversion labels", () => {
     )
     expect(lineQuantityLabel(partial)).toBe("1.0000 ea")
     expect(lineIdentityLines(partial)).toContain(
-      "Partial 3pk fulfillment · exact stock quantity recorded"
+      "Part of a 3pk · exact stock quantity recorded"
     )
   })
 

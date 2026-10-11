@@ -52,13 +52,13 @@ describe("artifact integrity and delivery consequences", () => {
         ...artifact,
         byte_length: bytes.length + 1,
       })
-    ).rejects.toThrow("size or checksum")
+    ).rejects.toThrow("didn't download correctly")
     await expect(
       verifyArtifactBlob(await blob, {
         ...artifact,
         pdf_checksum: "0".repeat(64),
       })
-    ).rejects.toThrow("integrity")
+    ).rejects.toThrow("didn't download correctly")
   })
   it("permits bounded failed/retry commands and blocks uncertain, accepted, bounced, captured and exhausted outcomes", () => {
     expect(deliveryCanRetry(record)).toBe(true)

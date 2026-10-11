@@ -40,7 +40,7 @@ describe("document status presentation", () => {
   })
 
   it("keeps planned-sale wording and adds Declined for a declined revision", () => {
-    expect(salesWorkStatusLabel("partially_fulfilled")).toBe("Partly fulfilled")
+    expect(salesWorkStatusLabel("partially_fulfilled")).toBe("Partly invoiced")
     expect(quoteStatusPresentation("accepted")).toEqual({
       label: "Accepted",
       variant: "success",

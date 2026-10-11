@@ -93,7 +93,9 @@ export function DeviceIdentifierInput({
     try {
       const identifier = await navigator.clipboard.readText()
       if (!identifier.trim()) {
-        toast.error("The clipboard is empty. Copy an identifier first.")
+        toast.error(
+          "Nothing is copied yet. Copy the IMEI or serial number first."
+        )
         return
       }
       acceptIdentifier(identifier)

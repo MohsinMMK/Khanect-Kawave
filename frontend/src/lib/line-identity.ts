@@ -32,7 +32,7 @@ export function lineIdentityLines(line: DocumentLineView): string[] {
   }
   parts.push(...lineCatalogDetailLines(line))
   if (identity.sku) {
-    parts.push(`SKU ${identity.sku}`)
+    parts.push(`Item code ${identity.sku}`)
   }
   for (const imei of identity.imeis) {
     parts.push(`IMEI ${imei}`)
@@ -53,7 +53,7 @@ export function lineIdentityLines(line: DocumentLineView): string[] {
   }
   if (identity.partial_pack_fulfillment && identity.pack_symbol) {
     parts.push(
-      `Partial ${identity.pack_symbol} fulfillment · exact stock quantity recorded`
+      `Part of a ${identity.pack_symbol} · exact stock quantity recorded`
     )
   }
   if (identity.transaction_unit_price && identity.pack_symbol) {

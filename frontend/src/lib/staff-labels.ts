@@ -1,6 +1,6 @@
 const STAFF_STATUS_LABELS: Record<string, string> = {
   return_hold: "Awaiting inspection",
-  written_off: "Removed from stock",
+  written_off: "Written off",
   available: "Available",
   sold: "Sold",
   on_account: "On account",
@@ -25,6 +25,7 @@ const STAFF_STATUS_LABELS: Record<string, string> = {
   used: "Used",
   refurbished: "Refurbished",
   posted: "Saved",
+  reversed: "Cancelled",
   sale: "Invoice",
   sale_return: "Sale return",
   supplier_purchase: "Purchase",
@@ -42,6 +43,30 @@ const STAFF_STATUS_LABELS: Record<string, string> = {
 
 export function staffLabel(value: string): string {
   return STAFF_STATUS_LABELS[value] ?? value
+}
+
+const DEVICE_STATUS_PHRASES: Record<string, string> = {
+  available: "available",
+  return_hold: "awaiting inspection",
+  in_transit: "in transit",
+  sold: "sold",
+  returned_to_supplier: "returned to the supplier",
+  written_off: "written off",
+}
+
+/**
+ * A device status as words that fit inside a sentence ("awaiting
+ * inspection"). An unknown status reads "not available" rather than showing
+ * the raw value.
+ */
+export function deviceStatusPhrase(status: string | null | undefined): string {
+  return (status && DEVICE_STATUS_PHRASES[status]) || "not available"
+}
+
+/** A device status as a short label ("Awaiting inspection"). */
+export function deviceStatusLabel(status: string | null | undefined): string {
+  const phrase = deviceStatusPhrase(status)
+  return phrase.charAt(0).toUpperCase() + phrase.slice(1)
 }
 
 export function formatIdentifier(item: {

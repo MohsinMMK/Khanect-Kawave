@@ -107,17 +107,13 @@ export async function verifyArtifactBlob(
     !Number.isSafeInteger(artifact.byte_length) ||
     !/^[a-f0-9]{64}$/.test(artifact.pdf_checksum)
   )
-    throw new Error(
-      "The PDF does not match its recorded artifact size or checksum."
-    )
+    throw new Error("This PDF didn't download correctly. Try again.")
   const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())
   const checksum = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0")
   ).join("")
   if (checksum !== artifact.pdf_checksum)
-    throw new Error(
-      "The PDF failed artifact integrity verification. Reload and retry."
-    )
+    throw new Error("This PDF didn't download correctly. Try again.")
 }
 export function deliveryCanRetry(delivery: DocumentDelivery) {
   return (
@@ -129,7 +125,15 @@ export function deliveryCanRetry(delivery: DocumentDelivery) {
     !delivery.local_captured_at
   )
 }
-export function deliveryStatusLabel(delivery: DocumentDelivery) {
+/**
+ * Email state as staff words. Accepts a full delivery or just its reported
+ * status (for example a quote send result); an unknown status never shows
+ * its raw value.
+ */
+export function deliveryStatusLabel(delivery: {
+  status: string
+  local_captured_at?: string | null
+}) {
   const labels: Record<DeliveryStatus, string> = {
     queued: "Waiting to send",
     rendering: "Preparing PDF",
@@ -145,7 +149,10 @@ export function deliveryStatusLabel(delivery: DocumentDelivery) {
     uncertain: "Not confirmed · check before sending again",
     suppressed: "Not sent",
   }
-  return labels[delivery.status] ?? delivery.status
+  return (
+    (labels as Record<string, string | undefined>)[delivery.status] ??
+    "Not confirmed · check before sending again"
+  )
 }
 
 export type ArtifactIdentity = {

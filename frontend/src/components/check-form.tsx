@@ -76,14 +76,14 @@ export function CheckForm() {
           <form.Field
             name="sku"
             validators={{
-              onChange: ({ value }) => requiredTrimmed(value, "SKU"),
+              onChange: ({ value }) => requiredTrimmed(value, "Item code"),
               onSubmit: ({ value }) => {
-                const required = requiredTrimmed(value, "SKU")
+                const required = requiredTrimmed(value, "Item code")
                 if (required) {
                   return required
                 }
                 if (/\s/.test(value.trim())) {
-                  return "SKU cannot contain spaces"
+                  return "Item code cannot contain spaces"
                 }
                 return undefined
               },
@@ -93,7 +93,7 @@ export function CheckForm() {
               const invalid = field.state.meta.errors.length > 0
               return (
                 <Field data-invalid={invalid || undefined}>
-                  <FieldLabel htmlFor={field.name}>SKU</FieldLabel>
+                  <FieldLabel htmlFor={field.name}>Item code</FieldLabel>
                   <Input
                     id={field.name}
                     name={field.name}

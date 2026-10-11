@@ -92,7 +92,7 @@ export function BusinessSwitcher() {
                   >
                     {choice.display_name || "Unnamed shop"} ·{" "}
                     {choice.role === "admin"
-                      ? "Shop admin"
+                      ? "Owner"
                       : choice.role === "accountant"
                         ? "Accountant"
                         : "Cashier"}

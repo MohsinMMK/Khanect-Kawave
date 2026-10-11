@@ -179,7 +179,7 @@ describe("DocumentDetail", () => {
       />
     )
     expect(screen.getByText("QA Phone 128GB")).toBeInTheDocument()
-    expect(screen.getByText("SKU QA-PHONE")).toBeInTheDocument()
+    expect(screen.getByText("Item code QA-PHONE")).toBeInTheDocument()
     expect(screen.getByText("IMEI 111111111111111")).toBeInTheDocument()
     expect(screen.getByText("IMEI 222222222222222")).toBeInTheDocument()
     expect(screen.getByText("QA Setup")).toBeInTheDocument()
@@ -203,7 +203,7 @@ describe("DocumentDetail", () => {
       screen.getByText("IMEI or serial number not recorded")
     ).toBeInTheDocument()
     expect(screen.queryByText("QA Phone 128GB")).not.toBeInTheDocument()
-    expect(screen.queryByText("SKU QA-PHONE")).not.toBeInTheDocument()
+    expect(screen.queryByText("Item code QA-PHONE")).not.toBeInTheDocument()
   })
 
   it("shows reversal line total as negated copied economics", () => {
@@ -407,7 +407,11 @@ describe("lineIdentityLines", () => {
         }),
       })
     )
-    expect(parts).toEqual(["QA Phone", "SKU QA-PHONE", "IMEI 111111111111111"])
+    expect(parts).toEqual([
+      "QA Phone",
+      "Item code QA-PHONE",
+      "IMEI 111111111111111",
+    ])
     expect(parts.join(" ")).not.toContain("RENAMED")
   })
 })

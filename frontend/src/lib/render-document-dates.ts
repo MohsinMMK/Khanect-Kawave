@@ -45,7 +45,7 @@ export function documentDateFacts(document: {
     transactionDateNote: hasDate
       ? source === "explicit"
         ? "Date entered by staff."
-        : "Qatar date chosen when saved."
+        : "Date (Qatar time) set when saved."
       : "This document has no verified date.",
     recordedAt: hasInstant
       ? formatQatarPostedOn(recorded)

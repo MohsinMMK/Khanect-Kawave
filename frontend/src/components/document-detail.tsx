@@ -45,6 +45,13 @@ import { staffLabel } from "@/lib/staff-labels"
 import { cn } from "@/lib/utils"
 import type { DocumentView } from "@/lib/types"
 
+/** Plain name of the record a return or cancellation came from. */
+function originalDocumentName(docType: string): string {
+  if (docType === "sale_return") return "original sale"
+  if (docType === "purchase_return") return "original purchase"
+  return "original record"
+}
+
 export function DocumentDetail({
   document,
   partyName,
@@ -104,7 +111,7 @@ export function DocumentDetail({
                     href={`/parties/${document.party_id}`}
                     className="underline underline-offset-4"
                   >
-                    <bdi>{partyName ?? document.party_id}</bdi>
+                    <bdi>{partyName ?? "View customer or supplier"}</bdi>
                   </a>
                 ) : (
                   "No customer or supplier"
@@ -152,14 +159,15 @@ export function DocumentDetail({
                         />
                       </TooltipTrigger>
                       <TooltipContent printHidden>
-                        Saved means recorded, not paid. Click for receipt help.
+                        Saved means final (no longer a draft), not paid. Click
+                        for receipt help.
                       </TooltipContent>
                     </Tooltip>
                     <PopoverContent align="start" printHidden>
                       <PopoverTitle>About this receipt</PopoverTitle>
                       <p>
-                        Saved means this purchase has been recorded. It does not
-                        mean it has been paid.
+                        Saved means this record is final and no longer a draft.
+                        It does not mean it has been paid.
                       </p>
                       <p>
                         Print creates a receipt copy. Payments and cancellations
@@ -207,11 +215,11 @@ export function DocumentDetail({
                 params={{ documentId: document.originating_document_id }}
                 className="underline underline-offset-4"
               >
-                View origin document
+                View {originalDocumentName(document.doc_type)}
               </Link>
               <CopyableId
                 value={document.originating_document_id}
-                label="Origin document ID"
+                label="Support reference"
               />
             </div>
           ) : null}

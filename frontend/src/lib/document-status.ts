@@ -79,9 +79,10 @@ export function paymentStatusPresentation(
   return UNAVAILABLE
 }
 
-/** Planned-sale lifecycle wording used in registers, e.g. "Partly fulfilled". */
+/** Planned-sale lifecycle wording used in registers, e.g. "Partly invoiced". */
 export function salesWorkStatusLabel(status: SalesWorkStatus): string {
-  if (status === "partially_fulfilled") return "Partly fulfilled"
+  if (status === "partially_fulfilled") return "Partly invoiced"
+  if (status === "fulfilled") return "Invoiced"
   if (status === "issued") return "Sent"
   return status.replace(/^./, (value) => value.toUpperCase())
 }

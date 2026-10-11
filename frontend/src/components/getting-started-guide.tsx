@@ -44,7 +44,7 @@ const stages = [
       {
         to: "/parties",
         title: "Customers & suppliers",
-        text: "Choose Add customer or supplier, enter the name, roles and any known contact details, then save. Open the profile for transaction history and account statements. An owner can archive and later restore a record; records are never permanently deleted. Owners and accountants can import CSV or Excel from More.",
+        text: "Choose Add customer or supplier, enter the name, roles and any known contact details, then save. Open the customer or supplier to see their history and account statements. An owner can archive and later restore a record; records are never permanently deleted. Owners and accountants can import CSV or Excel from More.",
       },
     ],
   },
@@ -78,7 +78,7 @@ const stages = [
       {
         to: "/sell",
         title: "New sale",
-        text: "Choose or add the customer when needed, add items, check quantities and prices, then choose payment. Check the final sale before completing it and printing the receipt; it appears on the customer profile afterwards.",
+        text: "Choose or add the customer when needed, add items, check quantities and prices, then choose payment. Check the final sale before completing it and printing the receipt; it then appears on the customer's page.",
       },
       {
         to: "/invoices",
