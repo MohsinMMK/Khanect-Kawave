@@ -18,7 +18,7 @@ function settings(overrides: Partial<ShopSettings> = {}): ShopSettings {
     tax_configured: false,
     compliance_certified: false,
     not_legal_guidance: true,
-    accessory_cost_method: "moving_average",
+    accessory_cost_method: "moving_weighted_average",
     accessory_cost_policy_status: "provisional_review_before_business_use",
     ...overrides,
   } as ShopSettings

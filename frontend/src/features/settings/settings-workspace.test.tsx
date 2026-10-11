@@ -108,7 +108,7 @@ const baseSettings: ShopSettings = {
   compliance_certified: false,
   not_legal_guidance: true,
   device_cost_method: "specific_identification",
-  accessory_cost_method: "moving_average",
+  accessory_cost_method: "moving_weighted_average",
   accessory_cost_policy_status: "provisional",
   allow_retrospective_recosting: false,
   allow_backdated_posting: false,

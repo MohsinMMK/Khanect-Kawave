@@ -21,7 +21,7 @@ function accessoryValuation(settings: ShopSettings): {
   label: string
   description: string
 } {
-  if (settings.accessory_cost_method === "moving_average")
+  if (settings.accessory_cost_method === "moving_weighted_average")
     return {
       label: "Average cost",
       description:
