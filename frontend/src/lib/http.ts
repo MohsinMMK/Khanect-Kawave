@@ -132,25 +132,29 @@ function unavailableError(status: number): ApiRequestError {
 }
 
 /**
- * The backend's 503 after a deadlock or serialization rollback: nothing was
- * saved and the identical request is safe to send again. It keeps its own
- * code and plain message, and stays an uncertain outcome for
+ * The backend's retryable 503s (a deadlock or serialization rollback, or a full
+ * database pool): the identical request is safe to send again. They keep their own
+ * code and plain message, and stay uncertain outcomes for
  * `isDefiniteRejection`, so a retry still reuses the same idempotency key.
  */
-const TRY_AGAIN_MESSAGE =
-  "Another change was saving at the same time. Nothing was saved. Try again."
+const RETRYABLE_UNAVAILABLE_MESSAGES: Record<string, string> = {
+  try_again:
+    "Another change was saving at the same time. Nothing was saved. Try again.",
+  pool_saturated: "The system is busy. Try again in a moment.",
+}
 
 function tryAgainError(body: unknown, status: number): ApiRequestError | null {
   if (status !== 503 || !body || typeof body !== "object" || !("error" in body))
     return null
   const error = (body as ErrorEnvelope).error
-  if (error?.code !== "try_again") return null
+  const code = error?.code
+  if (!code || !Object.hasOwn(RETRYABLE_UNAVAILABLE_MESSAGES, code)) return null
   return new ApiRequestError(
     typeof error.message === "string" && error.message.trim()
       ? error.message
-      : TRY_AGAIN_MESSAGE,
+      : RETRYABLE_UNAVAILABLE_MESSAGES[code],
     status,
-    "try_again",
+    code,
     {
       requestId: typeof error.request_id === "string" ? error.request_id : null,
     }

@@ -105,6 +105,29 @@ describe("http client", () => {
     expect(isDefiniteRejection(error)).toBe(false)
   })
 
+  it("tells staff the system is busy when the database pool is full", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ error: { code: "pool_saturated", message: "" } }),
+            { status: 503, headers: { "Content-Type": "application/json" } }
+          )
+      )
+    )
+
+    const error = await apiRequest("POST", "/api/sales").catch(
+      (caught: unknown) => caught
+    )
+    expect(error).toMatchObject({
+      status: 503,
+      code: "pool_saturated",
+      message: "The system is busy. Try again in a moment.",
+    })
+    expect(isDefiniteRejection(error)).toBe(false)
+  })
+
   it("still hides other server failure codes behind the outage message", async () => {
     vi.stubGlobal(
       "fetch",
