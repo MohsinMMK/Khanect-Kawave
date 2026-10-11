@@ -147,10 +147,10 @@ export function InvoiceDetail({
     "Current balance unavailable"
   ) : receivable ? (
     <>
-      Outstanding now: <MoneyText value={receivable.outstanding} />
+      Still owed now: <MoneyText value={receivable.outstanding} />
     </>
   ) : moneyEqual(originalOnAccount, "0.00") ? (
-    "Nothing outstanding now"
+    "Nothing owed now"
   ) : (
     "Current balance unavailable"
   )

@@ -19,9 +19,9 @@ function balanceLabel(row: {
   expiry_date: string | null
   quantity: string
 }): string {
-  if (row.lot_id === null) return `Legacy unattributed · ${row.quantity}`
+  if (row.lot_id === null) return `Batch not recorded · ${row.quantity}`
   const code = row.supplier_lot_code ?? row.lot_id.slice(0, 8)
-  const expiry = row.expiry_date ? ` · exp ${row.expiry_date}` : ""
+  const expiry = row.expiry_date ? ` · expires ${row.expiry_date}` : ""
   return `${code}${expiry} · ${row.quantity}`
 }
 
@@ -61,7 +61,9 @@ export function ShortageLotEditor({
   )
   return (
     <Field>
-      <FieldLabel>Shortage lots (required for lot-tracked variants)</FieldLabel>
+      <FieldLabel>
+        Batches that are short (required for items with batch tracking)
+      </FieldLabel>
       {balances.isError ? (
         <p className="text-xs text-destructive">
           Could not load lot balances.{" "}
@@ -77,7 +79,7 @@ export function ShortageLotEditor({
       {value.map((row, rowIndex) => (
         <div key={rowIndex} className="flex gap-2">
           <NativeSelect
-            aria-label={`${idPrefix} lot ${rowIndex + 1}`}
+            aria-label={`${idPrefix} batch ${rowIndex + 1}`}
             className="min-w-0 flex-1"
             value={row.lot_id}
             onChange={(event) =>
@@ -104,7 +106,7 @@ export function ShortageLotEditor({
           </NativeSelect>
           <Input
             aria-label={`${idPrefix} quantity ${rowIndex + 1}`}
-            placeholder="Qty"
+            placeholder="Quantity"
             inputMode="decimal"
             className="w-24"
             value={row.quantity}
@@ -137,7 +139,7 @@ export function ShortageLotEditor({
           variant="outline"
           onClick={() => onChange([...value, { lot_id: "", quantity: "" }])}
         >
-          Add lot allocation
+          Add batch
         </Button>
       </div>
     </Field>

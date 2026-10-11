@@ -119,8 +119,8 @@ export function useDuplicateQuote() {
       const omitted = omittedDevicesMessage(current.omittedDevices)
       toast.success(`New draft ${created.work_number} from ${current.label}`, {
         description: omitted
-          ? `${omitted}. Check prices before issuing.`
-          : "Check prices before issuing.",
+          ? `${omitted}. Check prices before sending.`
+          : "Check prices before sending.",
         duration: omitted ? 10_000 : undefined,
       })
       void navigate({

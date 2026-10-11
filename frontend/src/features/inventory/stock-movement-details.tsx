@@ -87,14 +87,16 @@ function DetailsBody({ movement }: { movement: StockMovement }) {
               movement.document_type ??
               "No document"}
           </DetailRow>
-          <DetailRow label="Actor">
-            {movement.actor_username || "System actor"}
+          <DetailRow label="By">
+            {movement.actor_username || "System"}
           </DetailRow>
           {movement.reason ? (
             <DetailRow label="Reason">{movement.reason}</DetailRow>
           ) : null}
           {movement.journal_id ? (
-            <DetailRow label="Journal">{movement.journal_id}</DetailRow>
+            <DetailRow label="Accounting entry">
+              {movement.journal_id}
+            </DetailRow>
           ) : null}
         </dl>
         {movement.location_provenance === "legacy_current_shop_backfill" ? (
@@ -161,7 +163,7 @@ export function StockMovementDetails({
       open={open && movement !== null}
       onOpenChange={(nextOpen) => !nextOpen && onClose()}
       title="Movement details"
-      description="Posted stock movement and source details."
+      description="Stock movement and source details."
       closeLabel="Close movement details"
       height="compact"
     >

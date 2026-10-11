@@ -61,12 +61,12 @@ type CreateCommand = { idempotency_key: string; expires_in_days: number }
 
 function createRecovery(error: unknown, uncertain: boolean) {
   if (uncertain)
-    return "The response is uncertain. Retry sends the same request key, so at most one link is created. If the retry answers without an address, revoke that link and create a new one."
+    return "We couldn't confirm this was saved. Try again — it won't be saved twice."
   if (!(error instanceof ApiRequestError)) return undefined
   if (error.code === "share_link_not_eligible")
-    return "Only posted, unreversed invoices can be shared. Reload the invoice to check its state."
+    return "Only saved invoices that are not cancelled can be shared. Reload the invoice to check."
   if (error.status === 503)
-    return "Public links are not set up for this shop (app address missing)."
+    return "Share links are not set up for this shop yet."
   return undefined
 }
 
@@ -250,8 +250,8 @@ export function ShareLinkDialog({
               <AlertTitle>Link created earlier</AlertTitle>
               <AlertDescription layout="inline-action">
                 <span>
-                  This request had already created a link, but its address
-                  can&apos;t be shown again. Revoke it and create a new link.
+                  A link was already created, but its address can&apos;t be
+                  shown again. Revoke it and create a new link.
                 </span>
                 <Button
                   type="button"
@@ -280,7 +280,7 @@ export function ShareLinkDialog({
                   error={create.error}
                   title={
                     create.uncertain
-                      ? "Link outcome unknown"
+                      ? "We couldn't confirm the link was created"
                       : "Link not created"
                   }
                   recovery={createRecovery(create.error, create.uncertain)}
@@ -315,7 +315,7 @@ export function ShareLinkDialog({
                 {create.pending
                   ? "Creating…"
                   : create.uncertain
-                    ? "Retry same link request"
+                    ? "Try again"
                     : "Create link"}
               </Button>
             </form>

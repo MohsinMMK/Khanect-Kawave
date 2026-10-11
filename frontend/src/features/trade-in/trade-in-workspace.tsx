@@ -76,7 +76,7 @@ const TRADE_IN_STEPS = [
   {
     title: "When should this be recorded?",
     description:
-      "The same open period will be used for the purchase and the sale.",
+      "Both the purchase and the sale use the open accounting period.",
   },
   {
     title: "What are they trading in?",
@@ -85,7 +85,7 @@ const TRADE_IN_STEPS = [
   },
   {
     title: "Which device are they taking?",
-    description: "Choose one available serialized unit and its sale price.",
+    description: "Choose one available device and its sale price.",
   },
   {
     title: "How will the two sides be paid?",
@@ -93,9 +93,9 @@ const TRADE_IN_STEPS = [
       "Record each side separately, then choose the amount applied between their on-account balances.",
   },
   {
-    title: "Ready to post this trade-in?",
+    title: "Ready to save this trade-in?",
     description:
-      "Confirm the customer, devices, values, and payments before anything is posted.",
+      "Check the customer, devices, values and payments before you save.",
   },
 ] as const
 
@@ -418,7 +418,7 @@ export function TradeInWorkspace({
     mutationFn: postTradeIn,
     onSuccess: async (view) => {
       toast.success(
-        `Trade-in posted: ${view.sale.doc_number} / ${view.purchase.doc_number}`
+        `Trade-in saved: ${view.sale.doc_number} / ${view.purchase.doc_number}`
       )
       setPosted({
         sale: { id: view.sale.id, doc_number: view.sale.doc_number },
@@ -476,7 +476,7 @@ export function TradeInWorkspace({
   function submitTradeIn() {
     if (posted || mutation.isPending) return
     if (!canPost) {
-      toast.error("Complete every trade-in question before posting")
+      toast.error("Answer every trade-in question before saving")
       return
     }
     const identifiers =
@@ -538,7 +538,7 @@ export function TradeInWorkspace({
     paymentEditor === "purchase" ? purchasePaymentValid : salePaymentValid
   const activeStepCopy = posted
     ? {
-        title: "Trade-in posted",
+        title: "Trade-in saved",
         description:
           "The linked purchase and sale are complete. Open either document or start another trade-in.",
       }
@@ -633,7 +633,7 @@ export function TradeInWorkspace({
                 <ErrorAlert
                   error={parties.error}
                   title="Customers unavailable"
-                  recovery="Cannot load eligible customers. Retry before continuing."
+                  recovery="Customers could not be loaded. Try again before continuing."
                   onRetry={() => void parties.refetch()}
                   isRetrying={parties.isFetching}
                 />
@@ -715,12 +715,12 @@ export function TradeInWorkspace({
           {activeStep === 2 ? (
             <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
               {variants.isPending ? (
-                <QueryLoading label="Loading serialized stock types…" />
+                <QueryLoading label="Loading devices…" />
               ) : variants.error ? (
                 <ErrorAlert
                   error={variants.error}
-                  title="Variants unavailable"
-                  recovery="Cannot load serialized variants. Retry before continuing."
+                  title="Devices unavailable"
+                  recovery="Devices could not be loaded. Try again before continuing."
                   onRetry={() => void variants.refetch()}
                   isRetrying={variants.isFetching}
                 />
@@ -739,7 +739,7 @@ export function TradeInWorkspace({
                         setBuyImei2("")
                         setBuySerialScope("")
                       }}
-                      placeholder="Serialized variant"
+                      placeholder="Device"
                       options={serializedVariants.map((candidate) => ({
                         value: candidate.id,
                         label: `${candidate.sku} · ${candidate.name}`,
@@ -762,7 +762,7 @@ export function TradeInWorkspace({
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="trade-incoming-identifier">
-                      {identifierKind === "serial" ? "Serial" : "IMEI 1"}
+                      {identifierKind === "serial" ? "Serial number" : "IMEI 1"}
                     </FieldLabel>
                     <Input
                       id="trade-incoming-identifier"
@@ -774,7 +774,7 @@ export function TradeInWorkspace({
                   {identifierKind === "serial" ? (
                     <Field className="sm:col-span-2">
                       <FieldLabel htmlFor="trade-serial-scope">
-                        Manufacturer scope
+                        Brand
                       </FieldLabel>
                       <Input
                         id="trade-serial-scope"
@@ -785,7 +785,7 @@ export function TradeInWorkspace({
                         autoComplete="off"
                       />
                       <FieldDescription>
-                        Keeps serial uniqueness scoped to the manufacturer.
+                        Serial numbers are only unique within one brand.
                       </FieldDescription>
                     </Field>
                   ) : (
@@ -823,7 +823,7 @@ export function TradeInWorkspace({
                     id="trade-device-search"
                     value={deviceSearch}
                     onChange={(event) => setDeviceSearch(event.target.value)}
-                    placeholder="Search model, SKU, IMEI or serial"
+                    placeholder="Search model, product code, IMEI or serial"
                     autoComplete="off"
                   />
                 </InputGroup>
@@ -834,7 +834,7 @@ export function TradeInWorkspace({
                 <ErrorAlert
                   error={devices.error ?? variants.error}
                   title="Available devices unavailable"
-                  recovery="Cannot load exact available devices. Retry before continuing."
+                  recovery="Available devices could not be loaded. Try again before continuing."
                   onRetry={() => {
                     void devices.refetch()
                     void variants.refetch()
@@ -865,7 +865,7 @@ export function TradeInWorkspace({
                             <span className="block truncate font-medium">
                               {deviceVariant
                                 ? `${deviceVariant.sku} · ${deviceVariant.name}`
-                                : "Serialized device"}
+                                : "Device"}
                             </span>
                             <span className="mt-1 block text-sm break-all text-muted-foreground">
                               {deviceIdentityLabel(device)}
@@ -887,8 +887,8 @@ export function TradeInWorkspace({
                     <EmptyTitle>No available device found</EmptyTitle>
                     <EmptyDescription>
                       {availableDevices.length
-                        ? "Try a different model, SKU, IMEI, or serial."
-                        : "No serialized device is currently available to sell."}
+                        ? "Try a different model, product code, IMEI or serial number."
+                        : "No device is in stock to sell."}
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>
@@ -983,7 +983,7 @@ export function TradeInWorkspace({
           {activeStep === 5 && posted ? (
             <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
               <Alert>
-                <AlertTitle>Trade-in posted</AlertTitle>
+                <AlertTitle>Trade-in saved</AlertTitle>
                 <AlertDescription>
                   Sale {posted.sale.doc_number} and purchase{" "}
                   {posted.purchase.doc_number} posted separately.
@@ -1034,7 +1034,7 @@ export function TradeInWorkspace({
                     value: variant ? `${variant.sku} · ${variant.name}` : "—",
                   },
                   {
-                    label: "Incoming identifier",
+                    label: "Incoming IMEI or serial number",
                     value:
                       identifierKind === "serial"
                         ? `${buyImei}${buySerialScope ? ` · ${buySerialScope}` : ""}`
@@ -1053,10 +1053,10 @@ export function TradeInWorkspace({
                     label: "Outgoing device",
                     value: saleVariant
                       ? `${saleVariant.sku} · ${saleVariant.name}`
-                      : "Serialized device",
+                      : "Device",
                   },
                   {
-                    label: "Outgoing identifier",
+                    label: "Outgoing IMEI or serial number",
                     value: saleDevice ? deviceIdentityLabel(saleDevice) : "—",
                   },
                   {
@@ -1108,9 +1108,9 @@ export function TradeInWorkspace({
                 ]}
                 warning={
                   <p dir="auto" className="text-sm text-muted-foreground">
-                    Posting creates a separate purchase and sale, then links the
-                    applied on-account amount. Posting is confirmed before stock
-                    and ledger change.
+                    Saving creates a separate purchase and sale, then links the
+                    on-account amount you applied. Stock and accounts only
+                    change once saving is confirmed.
                   </p>
                 }
               />
@@ -1125,15 +1125,15 @@ export function TradeInWorkspace({
                 {mutation.isPending ? (
                   <>
                     <Spinner data-icon="inline-start" />
-                    Posting…
+                    Saving…
                   </>
                 ) : (
-                  "Post trade-in"
+                  "Save trade-in"
                 )}
               </Button>
               <p dir="auto" className="text-xs text-muted-foreground">
-                Safe retry keeps the same request identity until the posted
-                result is confirmed.
+                If saving is interrupted, try again — the trade-in won't be
+                saved twice.
               </p>
             </div>
           ) : null}

@@ -128,9 +128,7 @@ describe("EmailDocumentDialog", () => {
     )
     const user = userEvent.setup()
     show()
-    expect(
-      await screen.findByText("No email delivery requests are recorded.")
-    ).toBeVisible()
+    expect(await screen.findByText("No emails have been sent.")).toBeVisible()
     await user.click(screen.getByRole("button", { name: "Email invoice" }))
     const dialog = await screen.findByRole("dialog", { name: "Email SI-1" })
     expect(within(dialog).getByLabelText("Recipient email")).toHaveValue(
@@ -138,9 +136,7 @@ describe("EmailDocumentDialog", () => {
     )
     expect(within(dialog).getByLabelText("PDF style")).toHaveValue("simple")
     await user.selectOptions(within(dialog).getByLabelText("PDF paper"), "a4")
-    await user.click(
-      within(dialog).getByRole("button", { name: "Queue email" })
-    )
+    await user.click(within(dialog).getByRole("button", { name: "Send email" }))
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     )
@@ -152,7 +148,7 @@ describe("EmailDocumentDialog", () => {
         display_name: "Buyer at issue",
       },
     })
-    expect(await screen.findByText("Queued")).toBeVisible()
+    expect(await screen.findByText("Waiting to send")).toBeVisible()
     expect(screen.getByText(/Buyer · buyer@example.test/)).toBeVisible()
   })
 
@@ -163,11 +159,9 @@ describe("EmailDocumentDialog", () => {
     show(sale(null))
     await user.click(screen.getByRole("button", { name: "Email invoice" }))
     const dialog = await screen.findByRole("dialog")
-    await user.click(
-      within(dialog).getByRole("button", { name: "Queue email" })
-    )
+    await user.click(within(dialog).getByRole("button", { name: "Send email" }))
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
-      "Enter the recipient email before queuing delivery."
+      "Enter the recipient email before sending."
     )
     expect(
       fetchMock.mock.calls.some(
@@ -195,11 +189,9 @@ describe("EmailDocumentDialog", () => {
     show()
     await user.click(screen.getByRole("button", { name: "Email invoice" }))
     const dialog = await screen.findByRole("dialog")
-    await user.click(
-      within(dialog).getByRole("button", { name: "Queue email" })
-    )
+    await user.click(within(dialog).getByRole("button", { name: "Send email" }))
     const retry = await within(dialog).findByRole("button", {
-      name: "Retry original email request",
+      name: "Try again",
     })
     expect(within(dialog).getByRole("button", { name: "Back" })).toBeDisabled()
     expect(within(dialog).getByLabelText("Recipient email")).toBeDisabled()
@@ -227,15 +219,15 @@ describe("DeliveryHistory", () => {
     )
     show()
     const history = await screen.findByRole("region", {
-      name: "Delivery history",
+      name: "Email history",
     })
     expect(
       await within(history).findByText(
-        "Accepted by email provider · receipt unconfirmed"
+        "Handed to the email service · delivery not confirmed"
       )
     ).toBeVisible()
     expect(
-      within(history).getByText(/Do not resend automatically/)
+      within(history).getByText(/We couldn't confirm this email was sent/)
     ).toBeVisible()
   })
 
@@ -248,7 +240,7 @@ describe("DeliveryHistory", () => {
     )
     show()
     expect(
-      await screen.findByRole("button", { name: "Review delivery retry" })
+      await screen.findByRole("button", { name: "Try sending again" })
     ).toBeVisible()
   })
 
@@ -285,13 +277,15 @@ describe("DeliveryHistory plain words", () => {
     const user = userEvent.setup()
     show()
     await user.click(
-      await screen.findByRole("button", { name: "Review delivery retry" })
+      await screen.findByRole("button", { name: "Try sending again" })
     )
     const dialog = await screen.findByRole("dialog", {
-      name: "Retry this delivery",
+      name: "Send this email again",
     })
     expect(
-      within(dialog).getByText(/Current authority, state, limits/)
+      within(dialog).getByText(
+        /We check your access and the original recipient again/
+      )
     ).toBeVisible()
     expect(
       within(dialog).queryByText(/server rechecks/)

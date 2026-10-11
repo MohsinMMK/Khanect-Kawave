@@ -86,7 +86,7 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
     onError: (error) => {
       if (!isInvoiceDraftClosed(error)) return
       setDiscarding(null)
-      toast.error("This draft was already posted or discarded.")
+      toast.error("This draft was already saved as an invoice or discarded.")
       void queryClient.invalidateQueries({ queryKey: keys.invoiceDraftPages })
     },
   })
@@ -121,7 +121,7 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
             emptyDescription={
               debouncedSearch
                 ? "Try another customer, reference or staff name."
-                : "Drafts save automatically while you build an invoice. Any you leave unposted wait here."
+                : "Drafts save automatically while you build an invoice. Any you leave unfinished wait here."
             }
             emptyAction={
               debouncedSearch ? (
@@ -158,7 +158,7 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
               },
               {
                 id: "lines",
-                header: "Lines",
+                header: "Items",
                 width: "compact",
                 hideOnMobile: true,
                 numeric: true,
@@ -166,7 +166,7 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
               },
               {
                 id: "gross",
-                header: "Estimated gross",
+                header: "Estimated total",
                 width: "money",
                 numeric: true,
                 cell: (draft) =>
@@ -237,7 +237,8 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
               {discarding?.customer_reference
                 ? ` · ${discarding.customer_reference}`
                 : ""}
-              . The draft leaves the list for everyone. Nothing has been posted.
+              . The draft leaves the list for everyone. No invoice has been
+              saved.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {discard.error && !isInvoiceDraftClosed(discard.error) ? (

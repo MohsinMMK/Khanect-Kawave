@@ -60,9 +60,9 @@ export function QuoteAcceptanceDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            Acceptance freezes the chosen prices. It does not reserve stock,
-            record payment or post a sale; availability is checked again when
-            the order is invoiced.
+            Accepting locks the chosen prices. It does not reserve stock, take
+            payment or make a sale; availability is checked again when the order
+            is invoiced.
           </DialogDescription>
         </DialogHeader>
         {transition.error ? <ErrorAlert error={transition.error} /> : null}
@@ -78,7 +78,7 @@ export function QuoteAcceptanceDialog({
             >
               <AcceptanceChoice
                 value="keep"
-                label="Accept captured prices"
+                label="Accept saved prices"
                 preview={work.keep_preview}
                 fallbackNet={keepNet}
               />
@@ -118,7 +118,7 @@ export function QuoteAcceptanceDialog({
               )
             }
           >
-            {transition.pending ? "Working…" : "Confirm acceptance"}
+            {transition.pending ? "Working…" : "Mark as accepted"}
           </Button>
         </DialogFooter>
       </DialogContent>

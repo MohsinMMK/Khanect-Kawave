@@ -304,7 +304,7 @@ export function CatalogLabelPrint({
   const columnsError = integerError(columns, "Columns", PRINT_LIMITS.columns)
   const barcodeError =
     includeBarcode && identity?.barcode && !isCode128Printable(identity.barcode)
-      ? "The stored barcode contains characters that Code 128 cannot encode. Turn off Include stored barcode to print identity and SKU only."
+      ? "The stored barcode contains characters that Code 128 cannot encode. Turn off Include stored barcode to print the name and product code only."
       : null
   const dimensionError =
     widthError ||
@@ -471,7 +471,7 @@ export function CatalogLabelPrint({
     fitError === "barcode-density"
       ? "The barcode would be compressed below the readable module limit at this width. Increase the label width or turn off Include stored barcode."
       : fitError === "content"
-        ? "Required product identity or SKU does not fit at this label size. Increase the label width or height before printing."
+        ? "The product name or product code does not fit at this label size. Increase the label width or height before printing."
         : null
 
   async function printLabels() {
@@ -487,20 +487,20 @@ export function CatalogLabelPrint({
           <DialogHeader>
             <DialogTitle>Product label preview</DialogTitle>
             <DialogDescription>
-              Select an existing variant, size the labels in millimetres, then
-              open the browser print dialog.
+              Select an existing item, size the labels in millimetres, then open
+              the browser print dialog.
             </DialogDescription>
           </DialogHeader>
 
           <div className="catalog-label-dialog-grid">
             <FieldGroup density="comfortable" className="content-start">
               <Field>
-                <FieldLabel htmlFor="catalog-label-variant">Variant</FieldLabel>
+                <FieldLabel htmlFor="catalog-label-variant">Item</FieldLabel>
                 <AppSelect
                   id="catalog-label-variant"
                   value={variantId}
                   onChange={selectVariant}
-                  placeholder="Select a variant"
+                  placeholder="Select an item"
                   options={variants.map((variant) => {
                     const product = productsById.get(variant.product_id)
                     return {
@@ -653,7 +653,7 @@ export function CatalogLabelPrint({
                   <FieldDescription>
                     {identity?.barcode
                       ? "Encoded locally as Code 128; the saved value is unchanged."
-                      : "This variant has no barcode. The label will contain identity and SKU only."}
+                      : "This item has no barcode. The label will show the name and product code only."}
                   </FieldDescription>
                 </div>
               </Field>
@@ -702,7 +702,7 @@ export function CatalogLabelPrint({
                   <p className="max-w-sm text-center text-sm text-muted-foreground">
                     {barcodeError
                       ? "Turn off the stored barcode to preview an identity-only label."
-                      : "Select a variant to preview its product identity and SKU."}
+                      : "Select an item to preview its name and product code."}
                   </p>
                 )}
               </div>

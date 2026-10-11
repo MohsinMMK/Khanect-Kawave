@@ -79,7 +79,7 @@ describe("quotePrimaryAction", () => {
       })
     ).toEqual({
       id: "issue",
-      label: "Issue quotation",
+      label: "Send quote",
       disabledReason: undefined,
     })
     expect(
@@ -176,7 +176,7 @@ describe("quotePrimaryAction", () => {
         revision: declined,
         caps: owner,
       })
-    ).toEqual({ id: "revise", label: "Revise quotation" })
+    ).toEqual({ id: "revise", label: "Edit quote" })
     expect(
       quotePrimaryAction({
         work: issued,
@@ -199,7 +199,7 @@ describe("quotePrimaryAction", () => {
       })
     ).toEqual({
       id: "record-acceptance",
-      label: "Record acceptance",
+      label: "Mark as accepted",
       disabledReason: undefined,
     })
     expect(
@@ -232,7 +232,7 @@ describe("quotePrimaryAction", () => {
       })
     ).toBeNull()
     expect(quotePathNotice(issued, "unknown", revision)).toBe(
-      "Quotation revision unavailable — Reload"
+      "Quote could not be loaded — Reload"
     )
     expect(quotePathNotice(issued, "unknown", { status: "pending" })).toBeNull()
   })
@@ -305,7 +305,7 @@ describe("quoteMenuActions", () => {
     expect(
       actions.find((action) => action.id === "record-acceptance")
         ?.disabledReason
-    ).toBe("Owners and accountants record acceptance.")
+    ).toBe("Owners and accountants mark quotes as accepted.")
     expect(
       actions.find((action) => action.id === "download-pdf")?.disabledReason
     ).toBe("Your role cannot export documents.")
@@ -350,8 +350,8 @@ describe("quoteMenuActions", () => {
       })[0]
     ).toEqual({
       id: "record-acceptance",
-      label: "Record acceptance",
-      disabledReason: "Owners and accountants record acceptance.",
+      label: "Mark as accepted",
+      disabledReason: "Owners and accountants mark quotes as accepted.",
     })
   })
 
@@ -387,7 +387,7 @@ describe("quoteMenuActions", () => {
       "cancel",
     ])
     expect(cashierMenu[0].disabledReason).toBe(
-      "Owners and accountants revise quotations."
+      "Owners and accountants edit sent quotes."
     )
   })
 })

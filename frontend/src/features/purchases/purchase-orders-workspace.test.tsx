@@ -381,7 +381,7 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
     await reviewReceipt(user)
     expect(screen.getAllByText("QAR 10.00").length).toBeGreaterThan(0)
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save receipt" }))
     await screen.findByText("PO-RECEIPT-1")
     expect(receiptBodies).toHaveLength(1)
     expect(receiptBodies[0]).toMatchObject({
@@ -482,7 +482,7 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(secondQuantity).toHaveAttribute("aria-invalid", "false")
     expect(thirdQuantity).toHaveAttribute("aria-invalid", "false")
     await reviewReceipt(user)
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save receipt" }))
     await screen.findByText("PO-RECEIPT-1")
     expect(receiptBodies).toHaveLength(1)
     expect(receiptBodies[0]).toMatchObject({
@@ -578,7 +578,7 @@ describe("PurchaseOrdersWorkspace", () => {
       )
       await reviewReceipt(user)
       expect(screen.getAllByText("QAR 6.18").length).toBeGreaterThan(0)
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
+      await user.click(screen.getByRole("button", { name: "Save receipt" }))
       await screen.findByText("PO-RECEIPT-1")
       expect(receiptBodies).toHaveLength(1)
       expect(receiptBodies[0]).toMatchObject({
@@ -640,7 +640,7 @@ describe("PurchaseOrdersWorkspace", () => {
       name: "Purchase order preview",
     })
     expect(
-      within(drawer).getByText("Purchase PO-RECEIPT-1 posted")
+      within(drawer).getByText("Purchase PO-RECEIPT-1 saved")
     ).toBeInTheDocument()
     await user.click(
       within(drawer).getByRole("button", { name: "Order lines (1)" })
@@ -656,7 +656,7 @@ describe("PurchaseOrdersWorkspace", () => {
       within(drawer).queryByRole("region", { name: "Order lines" })
     ).not.toBeInTheDocument()
     expect(
-      within(drawer).getByRole("link", { name: "View posted purchase" })
+      within(drawer).getByRole("link", { name: "View purchase" })
     ).toHaveAttribute("href", "/documents/document-1")
     historyTab.focus()
     await user.keyboard("{ArrowLeft}")
@@ -710,7 +710,7 @@ describe("PurchaseOrdersWorkspace", () => {
       0
     )
     expect(
-      screen.getByText(/parties without the supplier role remain visible/i)
+      screen.getByText(/customers who are not suppliers, stay visible/i)
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Plan order" })
@@ -962,7 +962,7 @@ describe("PurchaseOrdersWorkspace", () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        /An owner or accountant can view or manage supplier purchase orders/
+        /An owner or accountant can view or manage orders from suppliers/
       )
     ).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
@@ -1053,12 +1053,8 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(
       await screen.findByText("Purchase order changed")
     ).toBeInTheDocument()
-    expect(
-      screen.getByText(/entered values are still here/i)
-    ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Refresh order version" })
-    )
+    expect(screen.getByText(/Your entries are still here/i)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Reload order" }))
     expect(await screen.findByLabelText("Memo")).toHaveValue(
       "Retained receiving plan"
     )
@@ -1150,7 +1146,7 @@ describe("PurchaseOrdersWorkspace", () => {
         screen.getByRole("button", { name: "Put full receipt on account" })
       )
       await user.click(screen.getByRole("button", { name: "Continue" }))
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
+      await user.click(screen.getByRole("button", { name: "Save receipt" }))
       expect(
         await screen.findByText(`PO-RECEIPT-${receiptCount}`)
       ).toBeInTheDocument()

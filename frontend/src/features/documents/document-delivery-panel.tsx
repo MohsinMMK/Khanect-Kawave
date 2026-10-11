@@ -30,7 +30,7 @@ import { documentDeliveriesQueryKey } from "./document-query-keys"
 import { useDocumentPdfDownload } from "./use-document-pdf-download"
 
 /**
- * PDF and email delivery for non-sale documents. Sales invoices use the
+ * PDF and email for non-sale documents. Sales invoices use the
  * Print / PDF dialog, EmailDocumentDialog and DeliveryHistory instead.
  */
 export function DocumentDeliveryPanel({
@@ -84,7 +84,7 @@ export function DocumentDeliveryPanel({
       result = await delivery.retry()
     } else {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-        setValidation("Enter the recipient email before queuing delivery.")
+        setValidation("Enter the recipient email before sending.")
         return
       }
       result = await delivery.run({
@@ -101,7 +101,7 @@ export function DocumentDeliveryPanel({
     capture.assertCurrent()
     setSendOpen(false)
     setSendNotice(
-      `${deliveryStatusLabel(result)}. PDF preparation, provider acceptance and receipt are separate states.`
+      `${deliveryStatusLabel(result)}. That does not prove it reached the customer's inbox.`
     )
     await client.invalidateQueries({
       queryKey: documentDeliveriesQueryKey(document.id),
@@ -111,23 +111,23 @@ export function DocumentDeliveryPanel({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>PDF and email delivery</CardTitle>
+        <CardTitle>PDF and email</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="flex min-w-0 flex-col gap-4">
           <p className="text-sm text-muted-foreground">
-            Downloads and emails use the immutable issued snapshot. Email is
-            optional for walk-in sales. Current contact profiles do not change
-            past documents.
+            Downloads and emails use the invoice as it was issued. Email is
+            optional for walk-in sales. Changing a customer's contact details
+            does not change past documents.
           </p>
           {commandError ? (
             <ErrorAlert
               error={commandError}
               recovery={
                 pdf.uncertain || delivery.uncertain
-                  ? "The response is uncertain. Retry preserves the original document, recipient, selection and request key."
+                  ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
                   : needsReview
-                    ? "Refresh and review the current document before continuing."
+                    ? "Reload the document and check it before continuing."
                     : undefined
               }
             />
@@ -156,7 +156,7 @@ export function DocumentDeliveryPanel({
                 }
               }}
             >
-              Refresh document for review
+              Reload document
             </Button>
           ) : null}
           <fieldset disabled={frozen} className="flex flex-wrap gap-4">
@@ -221,8 +221,8 @@ export function DocumentDeliveryPanel({
                 {pdf.pending
                   ? "Preparing…"
                   : pdf.uncertain
-                    ? "Retry original PDF request"
-                    : "Download verified PDF"}
+                    ? "Try again"
+                    : "Download PDF"}
               </Button>
             ) : null}
             {canSend ? (
@@ -231,14 +231,14 @@ export function DocumentDeliveryPanel({
                 disabled={!snapshotAvailable || frozen || needsReview}
                 onClick={() => setSendOpen(true)}
               >
-                Review email delivery
+                Review email
               </Button>
             ) : null}
           </div>
           {!snapshotAvailable ? (
             <p className="text-sm text-muted-foreground">
               The saved copy is unavailable. Reload the document before
-              requesting an artifact.
+              requesting a PDF.
             </p>
           ) : null}
           {canSend ? <DeliveryRecords documentId={document.id} /> : null}
@@ -250,12 +250,11 @@ export function DocumentDeliveryPanel({
           >
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Queue document email</DialogTitle>
+                <DialogTitle>Email document</DialogTitle>
                 <DialogDescription>
-                  Review the recipient and selected PDF. This creates a separate
-                  email request; queued or provider-accepted states do not prove
-                  inbox receipt. An uncertain previous send requires
-                  reconciliation.
+                  Check the recipient and PDF. Sending does not prove the email
+                  reached their inbox. If an earlier send was not confirmed,
+                  check with the customer first.
                 </DialogDescription>
               </DialogHeader>
               {delivery.error ? <ErrorAlert error={delivery.error} /> : null}
@@ -315,10 +314,10 @@ export function DocumentDeliveryPanel({
                   onClick={() => void requestDelivery()}
                 >
                   {delivery.pending
-                    ? "Queuing…"
+                    ? "Sending…"
                     : delivery.uncertain
-                      ? "Retry original email request"
-                      : "Queue email"}
+                      ? "Try again"
+                      : "Send email"}
                 </Button>
               </DialogFooter>
             </DialogContent>

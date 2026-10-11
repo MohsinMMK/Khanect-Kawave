@@ -239,14 +239,14 @@ export function ModelFamilySheet({
         })
       )
       toast.success(
-        `Saved ${result.variants_created} sellable option${result.variants_created === 1 ? "" : "s"}`
+        `Saved ${result.variants_created} option${result.variants_created === 1 ? "" : "s"}`
       )
       await onCommitted()
       reset()
       onOpenChange(false)
     } catch (cause) {
       setError(
-        `${errorMessage(cause)} Review the options and preview again before retrying.`
+        `${errorMessage(cause)} Check the options and preview again before trying again.`
       )
       setPreview(null)
       setIdempotencyKey(crypto.randomUUID())
@@ -264,7 +264,7 @@ export function ModelFamilySheet({
         onOpenChange(nextOpen)
       }}
       title="Add model and options"
-      description="Brand → model → sellable options. Add only configurations you actually stock."
+      description="Brand → model → options (color, storage). Add only the ones you actually stock."
       size="xl"
       dirty={Boolean(
         brandId ||
@@ -300,10 +300,10 @@ export function ModelFamilySheet({
             hint: "Choose a brand and enter a model.",
           },
           {
-            title: "Sellable options",
+            title: "Options",
             description: "One row per real color, capacity or configuration.",
             valid: optionsReady,
-            hint: "Give each option a name and unique SKU. Enter a valid QAR amount or leave price blank.",
+            hint: "Give each option a name and a unique product code. Enter a valid QAR amount or leave price blank.",
           },
           {
             title: "Review",
@@ -342,8 +342,7 @@ export function ModelFamilySheet({
                 }}
               />
               <FieldDescription>
-                Edition, memory and color belong to the sellable option when
-                they vary.
+                Edition, memory and color belong to the option when they vary.
               </FieldDescription>
             </Field>
             {businessModels.length > 0 ? (
@@ -375,7 +374,7 @@ export function ModelFamilySheet({
                       )
                       .map((variant) => `${variant.name} (${variant.sku})`)
                       .join(", ")}`
-                  : "No sellable options saved for this model yet."}
+                  : "No options added for this model yet."}
               </div>
             ) : null}
             {marketModels.length > 0 ? (
@@ -467,12 +466,12 @@ export function ModelFamilySheet({
             {trackingMode === "serialized" ? (
               <Field>
                 <FieldLabel htmlFor="family-identifier">
-                  Identifier recorded on receiving
+                  Recorded when you receive the device
                 </FieldLabel>
                 <AppSelect
                   id="family-identifier"
                   value={identifierKind}
-                  placeholder="Identifier"
+                  placeholder="IMEI or serial number"
                   onChange={(value) => {
                     if (value === "imei" || value === "serial")
                       setIdentifierKind(value)
@@ -588,7 +587,7 @@ export function ModelFamilySheet({
                   <div className="grid gap-3 sm:grid-cols-3">
                     <Field>
                       <FieldLabel htmlFor={`${option.id}-sku`}>
-                        Shop SKU
+                        Shop product code
                       </FieldLabel>
                       <div className="flex gap-1">
                         <Input

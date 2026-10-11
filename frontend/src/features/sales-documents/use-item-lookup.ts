@@ -123,7 +123,7 @@ export function variantTitle(
 
 function variantIdentifiers(variant: CatalogVariant): string[] {
   return [
-    `SKU ${variant.sku}`,
+    `Product code ${variant.sku}`,
     ...(variant.barcode ? [`Barcode ${variant.barcode}`] : []),
   ]
 }
@@ -165,7 +165,7 @@ export function itemSuggestions(
             kind: "device_model",
             id: variant.id,
             title: variantTitle(variant, productNames),
-            detail: `${variant.sku} · choose a unit`,
+            detail: `${variant.sku} · choose a device`,
           }
     )
   const serviceSuggestions: ItemSuggestion[] = services

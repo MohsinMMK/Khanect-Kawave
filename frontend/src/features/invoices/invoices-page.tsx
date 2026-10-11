@@ -220,7 +220,7 @@ export function InvoicesPage({
               <DropdownMenuContent align="end" className="w-60">
                 <DropdownMenuGroup>
                   <DropdownMenuItem onClick={() => openSale()}>
-                    New counter sale
+                    New sale
                     <Kbd className="ms-auto">Alt+N</Kbd>
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
@@ -368,8 +368,8 @@ function RegisterList({
             : filtered
               ? "Try another invoice number, customer or date."
               : invoices
-                ? "Build a full invoice with New invoice, or ring up a quick counter sale. Posted invoices and counter sales appear here."
-                : "Returns start from a posted invoice: open it and choose Start return in its Actions menu."
+                ? "Build a full invoice with New invoice, or ring up a quick sale. Saved invoices and sales appear here."
+                : "Returns start from a saved invoice: open it and choose Start return in its Actions menu."
         }
         action={
           filtered ? (
@@ -380,7 +380,7 @@ function RegisterList({
             // New invoice is the header's primary action, so the empty
             // state offers the secondary counter sale instead of repeating it.
             <Button type="button" variant="outline" onClick={onNewSale}>
-              New counter sale
+              New sale
             </Button>
           ) : (
             <Button
@@ -475,8 +475,8 @@ function RegisterEmpty({
 
 function startReturnReason(row: DocumentSummary): string | undefined {
   if (row.reversed || row.status === "reversed")
-    return "Reversed invoices cannot be returned"
-  if (row.status !== "posted") return "Only posted invoices can be returned"
+    return "Cancelled invoices cannot be returned"
+  if (row.status !== "posted") return "Only saved invoices can be returned"
   return undefined
 }
 
@@ -641,7 +641,7 @@ function registerColumns(
     invoices
       ? {
           id: "outstanding",
-          header: "Outstanding",
+          header: "Still owed",
           hideOnMobile: true,
           numeric: true,
           cell: (row) =>

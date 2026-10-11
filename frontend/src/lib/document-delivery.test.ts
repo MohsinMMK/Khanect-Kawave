@@ -91,12 +91,12 @@ describe("artifact integrity and delivery consequences", () => {
     ).toContain("not sent")
     expect(
       deliveryStatusLabel({ ...record, status: "provider_accepted" })
-    ).toContain("receipt unconfirmed")
+    ).toContain("delivery not confirmed")
     expect(
       deliveryStatusLabel({ ...record, status: "delivered_confirmed" })
-    ).toBe("Delivery confirmed")
+    ).toBe("Delivered")
     expect(deliveryStatusLabel({ ...record, status: "uncertain" })).toContain(
-      "reconciliation"
+      "check before sending again"
     )
   })
 })
@@ -131,7 +131,7 @@ describe("quote versus ledger artifact identity", () => {
         ...expected,
         checksum: "b".repeat(64),
       })
-    ).toThrow("reviewed document")
+    ).toThrow("document you checked")
     expect(() =>
       assertArtifactIdentity({ ...artifact, snapshot_version: 1 }, expected)
     ).toThrow()

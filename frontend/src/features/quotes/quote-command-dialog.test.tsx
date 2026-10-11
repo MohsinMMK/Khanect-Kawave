@@ -61,7 +61,7 @@ function renderIssue(
   return { run, user: userEvent.setup() }
 }
 
-describe("Issue detailed quotation defaults", () => {
+describe("Send quote defaults", () => {
   it("prefills validity and offered terms from Invoices & quotes settings", async () => {
     const { run, user } = renderIssue({
       quote_validity_days: 10,
@@ -73,16 +73,16 @@ describe("Issue detailed quotation defaults", () => {
     expect(
       screen.getByText(/Prefilled from the 10-day quote validity/)
     ).toBeInTheDocument()
-    const terms = screen.getByLabelText("Offered terms (optional)")
+    const terms = screen.getByLabelText("Terms (optional)")
     expect(terms).toHaveValue("50% deposit on order.")
     expect(terms).toHaveAccessibleDescription(
-      "Default terms from Invoices & quotes settings. Edit or clear them for this quotation."
+      "Default terms from Invoices & quotes settings. Edit or clear them for this quote."
     )
     await user.type(terms, " Delivery in 3 days.")
     expect(terms).toHaveAccessibleDescription(
-      "Edited for this quotation. The default terms in settings are unchanged."
+      "Edited for this quote. The default terms in settings are unchanged."
     )
-    await user.click(screen.getByRole("button", { name: "Issue quote" }))
+    await user.click(screen.getByRole("button", { name: "Send quote" }))
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: "issue",
@@ -95,7 +95,7 @@ describe("Issue detailed quotation defaults", () => {
 
   it("starts empty with the seven-day default when nothing is configured", () => {
     renderIssue({ quote_validity_days: null, quote_default_terms: null })
-    expect(screen.getByLabelText("Offered terms (optional)")).toHaveValue("")
+    expect(screen.getByLabelText("Terms (optional)")).toHaveValue("")
     expect(screen.queryByText(/Prefilled from the/)).toBeNull()
     const expiry = screen.getByLabelText("Valid until (Qatar time)")
     expect((expiry as HTMLInputElement).value).not.toMatch(/T23:59$/)
@@ -113,7 +113,7 @@ it("hides the issue price choice when the reviewed totals are equal", async () =
   )
   expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
   expect(screen.getByText(/Total to issue/)).toHaveTextContent("QAR 24.00")
-  await user.click(screen.getByRole("button", { name: "Issue quote" }))
+  await user.click(screen.getByRole("button", { name: "Send quote" }))
   expect(run).toHaveBeenCalledWith(
     expect.objectContaining({
       body: expect.objectContaining({
@@ -134,7 +134,7 @@ it("offers both issue totals when prices differ", () => {
     }
   )
   expect(
-    screen.getByRole("radio", { name: /Keep captured prices/ })
+    screen.getByRole("radio", { name: /Keep saved prices/ })
   ).toBeInTheDocument()
   expect(
     screen.getByRole("radio", { name: /Use refreshed prices/ })

@@ -95,21 +95,21 @@ export function UnitPickerDialog({
       )
     : choices
 
-  const title = "Choose a unit"
-  const description = `${model.title} is sold by IMEI or serial. Choose the unit for this document.`
+  const title = "Choose a device"
+  const description = `${model.title} is sold by IMEI or serial. Choose the device for this document.`
 
   let body
   if (available.isPending) {
     body = (
       <p role="status" className="flex items-center gap-2 text-sm">
         <Spinner aria-hidden="true" />
-        Loading available units…
+        Loading available devices…
       </p>
     )
   } else if (available.isError) {
     body = (
       <Alert variant="destructive">
-        <AlertTitle>Could not load available units</AlertTitle>
+        <AlertTitle>Could not load available devices</AlertTitle>
         <AlertDescription>
           {available.error instanceof ApiRequestError
             ? available.error.message
@@ -123,12 +123,12 @@ export function UnitPickerDialog({
         <EmptyHeader>
           <EmptyTitle>
             {units.length
-              ? `No other ${model.title} units in stock`
-              : `No ${model.title} units in stock`}
+              ? `No other ${model.title} devices in stock`
+              : `No ${model.title} devices in stock`}
           </EmptyTitle>
           <EmptyDescription>
             {units.length
-              ? "Every available unit is already on this document."
+              ? "Every available device is already on this document."
               : "Receive stock first, or scan another item."}
           </EmptyDescription>
         </EmptyHeader>
@@ -154,7 +154,7 @@ export function UnitPickerDialog({
             ? `${choices.length}${hasMore ? "+" : ""} available`
             : `${shown.length} of ${choices.length}${hasMore ? " loaded" : ""} available`}
         </p>
-        <ul aria-label={`Available ${model.title} units`}>
+        <ul aria-label={`Available ${model.title} devices`}>
           {shown.map((unit) => (
             <li key={unit.id}>
               <Button
@@ -179,22 +179,22 @@ export function UnitPickerDialog({
           <>
             {needle ? (
               <p className="text-xs text-muted-foreground">
-                The filter covers the units loaded so far. Load more, or scan or
-                type the IMEI or serial to add another unit.
+                The filter covers the devices loaded so far. Load more, or scan
+                or type the IMEI or serial to add another device.
               </p>
             ) : null}
             <LoadMoreRecords
               hasMore={hasMore}
               pending={available.isFetchingNextPage}
               onLoad={() => void available.fetchNextPage()}
-              label="Load more units"
-              pendingLabel="Loading units…"
+              label="Load more devices"
+              pendingLabel="Loading devices…"
             />
           </>
         ) : null}
         {available.isFetchNextPageError ? (
           <p role="alert" className="text-sm text-destructive">
-            Could not load more units. Try Load more again.
+            Could not load more devices. Try Load more again.
           </p>
         ) : null}
       </div>

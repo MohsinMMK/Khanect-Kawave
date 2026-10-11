@@ -454,7 +454,7 @@ describe("generic frozen document dates", () => {
       />
     )
     expect(container).toHaveTextContent("Transaction date1 June 2026")
-    expect(container).toHaveTextContent("Transaction date entered by staff.")
+    expect(container).toHaveTextContent("Date entered by staff.")
     expect(container).toHaveTextContent("Recorded at (Qatar)")
     expect(container).toHaveTextContent("13:00")
     expect(container).not.toHaveTextContent("2030")
@@ -463,9 +463,7 @@ describe("generic frozen document dates", () => {
   })
   it("labels the missing historical date rather than borrowing the live recorded date", () => {
     render(<DocumentDetail document={saleDoc()} />)
-    expect(
-      screen.getByText("Original transaction date unavailable")
-    ).toBeInTheDocument()
+    expect(screen.getByText("Original date unavailable")).toBeInTheDocument()
     expect(screen.getByText("Recorded at (Qatar)")).toBeInTheDocument()
     expect(screen.getByText("1 Jan 2026, 03:00")).toBeInTheDocument()
   })

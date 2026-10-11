@@ -295,8 +295,8 @@ export function PurchasesWorkspace({
           title={workspaceMode === "new" ? "New purchase" : "Supplier return"}
           description={
             workspaceMode === "new"
-              ? "Record stock already received, then review payment before posting."
-              : "Choose a posted purchase and record the items returned to its supplier."
+              ? "Record the stock you received, then check payment before saving."
+              : "Choose a saved purchase and record the items you are returning to the supplier."
           }
           compact={workspaceMode === "return"}
           actions={
@@ -369,7 +369,7 @@ export function PurchasesWorkspace({
                       </DropdownMenuGroup>
                       <DropdownMenuSeparator />
                       <DropdownMenuGroup>
-                        <DropdownMenuLabel>Sort bills</DropdownMenuLabel>
+                        <DropdownMenuLabel>Sort purchases</DropdownMenuLabel>
                         <DropdownMenuRadioGroup
                           value={sortDirection}
                           onValueChange={(value) => {
@@ -489,7 +489,7 @@ function PurchaseReturnHelp() {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label="About supplier returns"
+                  aria-label="About returns to suppliers"
                 />
               }
             />
@@ -497,17 +497,17 @@ function PurchaseReturnHelp() {
         >
           <HugeiconsIcon icon={CircleQuestionMarkIcon} aria-hidden="true" />
         </TooltipTrigger>
-        <TooltipContent>About supplier returns</TooltipContent>
+        <TooltipContent>About returns to suppliers</TooltipContent>
       </Tooltip>
       <PopoverContent align="end">
-        <PopoverTitle>About supplier returns</PopoverTitle>
+        <PopoverTitle>About returns to suppliers</PopoverTitle>
         <p>
-          A supplier return is linked to a posted purchase. Posting updates
-          stock and supplier accounting.
+          A return to a supplier is linked to a saved purchase. Saving it sends
+          stock back and changes what you owe the supplier.
         </p>
         <p>
-          Accessory quantities cannot exceed the remaining amount on that bill.
-          Devices must still be available.
+          Accessory quantities cannot be more than what is left on that
+          purchase. Devices must still be available.
         </p>
       </PopoverContent>
     </Popover>
@@ -519,8 +519,8 @@ function PurchasePolicy({ kind }: { kind: "purchase" | "return" }) {
     <p className="max-w-4xl rounded-lg bg-primary/5 px-4 py-2.5 text-sm text-foreground/80">
       {kind === "purchase" ? (
         <>
-          This purchase posts received stock and accounting together. To order
-          stock for later, use{" "}
+          This purchase adds the stock you received and updates what you owe the
+          supplier. To order stock for later, use{" "}
           <Link
             to="/purchase-orders"
             className="font-medium text-primary underline underline-offset-4"
@@ -530,7 +530,7 @@ function PurchasePolicy({ kind }: { kind: "purchase" | "return" }) {
           .
         </>
       ) : (
-        "A supplier return is linked to an existing posted purchase. Posting it updates stock and supplier accounting."
+        "This return is linked to a saved purchase. Saving it sends stock back and changes what you owe the supplier."
       )}
     </p>
   )
@@ -597,16 +597,16 @@ function PurchaseForm() {
     ],
     unsupportedReason:
       source !== "supplier"
-        ? "Customer purchases and trade-ins support today’s transaction date only."
+        ? "Buying from customers and trade-ins can only use today’s date."
         : buildSettlements(settlement, true).some(
               (entry) =>
                 entry.method === "cash" || entry.method === "card_terminal"
             )
-          ? "Historical purchases require bank transfer or on-account settlement."
+          ? "Past-dated purchases must be paid by bank transfer or put on account."
           : accessories.some(
                 (line) => line.supplier_lot_code || line.expiry_date
               )
-            ? "Lot or expiry intake supports today’s transaction date only."
+            ? "Batch or expiry stock can only use today’s date."
             : null,
   })
 
@@ -659,7 +659,7 @@ function PurchaseForm() {
       const document = await postPurchase(command)
       if (!document?.id || !document.doc_number)
         throw new Error(
-          "Purchase result is unavailable. Retry the same purchase."
+          "We couldn't confirm this was saved. Try again — it won't be saved twice."
         )
       return document
     },
@@ -746,7 +746,7 @@ function PurchaseForm() {
   )
   const lineSummary =
     devices.length === 0 && accessories.length === 0
-      ? "Empty bill"
+      ? "No items yet"
       : [
           devices.length
             ? `${devices.length} device${devices.length === 1 ? "" : "s"}`
@@ -795,7 +795,7 @@ function PurchaseForm() {
     }
     if (!canPost) {
       toast.error(
-        "Complete period, party, valid line, and matching tender before posting"
+        "Choose the accounting period and supplier, add a valid item, and make the payment match the total."
       )
       return
     }
@@ -817,7 +817,7 @@ function PurchaseForm() {
     setIntakeError(null)
     const variant = serialized.find((item) => item.id === variantId)
     if (!variant || !parseStaffMoney(unitCost)) {
-      setIntakeError("Serialized variant and positive QAR unit cost required")
+      setIntakeError("Choose a device and enter a cost above zero")
       return
     }
     if (
@@ -825,7 +825,7 @@ function PurchaseForm() {
       (variant.required_identifier_kind === "serial" && !serial.trim())
     ) {
       setIntakeError(
-        `${variant.required_identifier_kind === "serial" ? "Serial" : "IMEI"} required for this variant`
+        `${variant.required_identifier_kind === "serial" ? "Serial" : "IMEI"} needed for this device`
       )
       return
     }
@@ -863,7 +863,7 @@ function PurchaseForm() {
       imeis.some((identifier) => draftImeis.includes(identifier.value))
     ) {
       setIntakeError(
-        "This IMEI is already in the bill. Each physical device needs its own identifiers."
+        "This IMEI is already in this purchase. Each physical device needs its own IMEI or serial number."
       )
       return
     }
@@ -902,10 +902,10 @@ function PurchaseForm() {
               tabIndex={-1}
               className="font-heading text-lg font-semibold outline-none"
             >
-              Purchase {postedPurchase.docNumber} posted
+              Purchase {postedPurchase.docNumber} saved
             </h2>
             <p className="text-sm text-muted-foreground">
-              Stock and supplier accounting are recorded together.
+              Stock and what you owe the supplier are updated together.
             </p>
           </header>
           <div className="flex flex-wrap gap-2">
@@ -936,12 +936,12 @@ function PurchaseForm() {
               {mutation.isPending ? (
                 <>
                   <Spinner data-icon="inline-start" />
-                  Posting…
+                  Saving…
                 </>
               ) : uncertain ? (
-                "Retry purchase"
+                "Try again"
               ) : (
-                "Post purchase"
+                "Save purchase"
               )}
             </Button>
           }
@@ -951,7 +951,7 @@ function PurchaseForm() {
               markPeriodTouched()
               setReviewPeriodName(
                 periods.data?.find((period) => period.id === periodId)?.name ??
-                  "Selected period unavailable"
+                  "Selected accounting period unavailable"
               )
             }
             setStep(next)
@@ -960,9 +960,9 @@ function PurchaseForm() {
           steps={[
             {
               title: "Source",
-              description: "Choose the date, period and supplier.",
+              description: "Choose the date, accounting period and supplier.",
               valid: postingLocked || sourceValid,
-              hint: "Enter a valid transaction date, an open period and an eligible party.",
+              hint: "Enter a valid date, an open accounting period and a supplier or seller.",
             },
             {
               title: "Items",
@@ -978,7 +978,7 @@ function PurchaseForm() {
             },
             {
               title: "Review",
-              description: "Check stock intake and payment before posting.",
+              description: "Check the stock and payment before saving.",
             },
           ]}
         >
@@ -1003,7 +1003,7 @@ function PurchaseForm() {
                 className="grid @2xl/page-frame:grid-cols-2"
               >
                 <Field>
-                  <FieldLabel htmlFor="po-period">Period</FieldLabel>
+                  <FieldLabel htmlFor="po-period">Accounting period</FieldLabel>
                   <AppSelect
                     id="po-period"
                     value={periodId}
@@ -1011,7 +1011,7 @@ function PurchaseForm() {
                       markPeriodTouched()
                       setPeriodId(value)
                     }}
-                    placeholder="Open period"
+                    placeholder="Open accounting period"
                     options={(periods.data ?? [])
                       .filter((period) => period.status === "open")
                       .map((period) => ({
@@ -1035,13 +1035,15 @@ function PurchaseForm() {
                   >
                     <ToggleGroupItem value="supplier">Supplier</ToggleGroupItem>
                     <ToggleGroupItem value="individual">
-                      Individual buyback
+                      Buy from customer
                     </ToggleGroupItem>
                   </ToggleGroup>
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="po-party">
-                    {source === "supplier" ? "Supplier" : "Individual seller"}
+                    {source === "supplier"
+                      ? "Supplier"
+                      : "Customer selling to you"}
                   </FieldLabel>
                   <div className="flex items-center gap-2">
                     <div className="min-w-0 flex-1">
@@ -1052,7 +1054,7 @@ function PurchaseForm() {
                         placeholder={
                           source === "supplier"
                             ? "Select supplier"
-                            : "Select seller"
+                            : "Select customer"
                         }
                         options={(parties.data ?? [])
                           .filter(
@@ -1089,7 +1091,7 @@ function PurchaseForm() {
                 <p className="text-sm text-muted-foreground">
                   {source === "supplier"
                     ? `Receiving from ${selectedParty?.display_name ?? "the chosen supplier"}.`
-                    : `Buying back from ${selectedParty?.display_name ?? "the chosen seller"}.`}
+                    : `Buying from ${selectedParty?.display_name ?? "the chosen customer"}.`}
                 </p>
               </header>
               <Tabs
@@ -1109,7 +1111,7 @@ function PurchaseForm() {
                   <TabsTrigger value="accessory">Accessory</TabsTrigger>
                 </TabsList>
                 <p className="text-xs text-muted-foreground">
-                  Missing a SKU?{" "}
+                  Missing an item?{" "}
                   <Link
                     to="/catalog"
                     search={{ create: true }}
@@ -1119,7 +1121,7 @@ function PurchaseForm() {
                   >
                     Add it in Catalog
                   </Link>{" "}
-                  in a new tab. Your purchase draft stays open.
+                  in a new tab. Your purchase stays open.
                 </p>
                 <Button
                   type="button"
@@ -1140,9 +1142,7 @@ function PurchaseForm() {
                       className="grid @2xl/page-frame:grid-cols-2"
                     >
                       <Field data-invalid={deviceVariantUnavailable}>
-                        <FieldLabel htmlFor="po-variant">
-                          Device variant
-                        </FieldLabel>
+                        <FieldLabel htmlFor="po-variant">Device</FieldLabel>
                         <AppSelect
                           id="po-variant"
                           value={variantId}
@@ -1160,7 +1160,7 @@ function PurchaseForm() {
                               setSelectedDeviceChoice(choice)
                             }
                           }}
-                          placeholder="Serialized variant"
+                          placeholder="Device"
                           options={deviceChoices}
                           aria-invalid={deviceVariantUnavailable}
                           aria-describedby={
@@ -1171,9 +1171,8 @@ function PurchaseForm() {
                         />
                         {deviceVariantUnavailable ? (
                           <FieldDescription id="po-variant-unavailable">
-                            This device variant is unavailable. Refresh item
-                            choices or choose another active variant before
-                            adding this device.
+                            This device is not available. Refresh item choices
+                            or choose another device before adding it.
                           </FieldDescription>
                         ) : null}
                       </Field>
@@ -1226,7 +1225,7 @@ function PurchaseForm() {
                         />
                         <FieldDescription>
                           Scan the device label or paste its number. Saved when
-                          the purchase is posted.
+                          you save the purchase.
                         </FieldDescription>
                       </Field>
                       <Field>
@@ -1254,7 +1253,7 @@ function PurchaseForm() {
                       </Field>
                       <Field>
                         <FieldLabel htmlFor="po-scope">
-                          Serial manufacturer scope
+                          Brand the serial number belongs to
                         </FieldLabel>
                         <Input
                           id="po-scope"
@@ -1267,7 +1266,7 @@ function PurchaseForm() {
                       </Field>
                     </FieldGroup>
                     <Button type="button" variant="outline" onClick={addDevice}>
-                      Add device to bill
+                      Add device
                     </Button>
                     {intakeError ? (
                       <p
@@ -1295,7 +1294,7 @@ function PurchaseForm() {
                             setAccVariant(value)
                             setAccPackId("")
                           }}
-                          placeholder="Quantity variant"
+                          placeholder="Accessory"
                           options={quantity.map((variant) => ({
                             value: variant.id,
                             label: `${variant.sku} ${variant.name}${variant.base_unit_symbol ? ` · per ${variant.base_unit_symbol}` : ""}`,
@@ -1303,25 +1302,23 @@ function PurchaseForm() {
                         />
                       </Field>
                       <Field>
-                        <FieldLabel htmlFor="po-aunit">
-                          Transaction unit
-                        </FieldLabel>
+                        <FieldLabel htmlFor="po-aunit">Unit</FieldLabel>
                         <AppSelect
                           id="po-aunit"
                           value={accPackId}
                           onChange={setAccPackId}
                           placeholder={
                             selectedAccUnit
-                              ? `Stock unit (${selectedAccUnit})`
-                              : "Stock unit"
+                              ? `Unit (${selectedAccUnit})`
+                              : "Unit"
                           }
                           disabled={!accVariant}
                           options={[
                             {
                               value: "",
                               label: selectedAccUnit
-                                ? `Stock unit (${selectedAccUnit})`
-                                : "Stock unit",
+                                ? `Unit (${selectedAccUnit})`
+                                : "Unit",
                             },
                             ...selectedAccPacks.map((pack) => ({
                               value: pack.id,
@@ -1332,7 +1329,7 @@ function PurchaseForm() {
                       </Field>
                       <Field>
                         <FieldLabel htmlFor="po-aqty">
-                          Qty
+                          Quantity
                           {selectedAccPack
                             ? ` (${selectedAccPack.symbol})`
                             : selectedAccUnit
@@ -1366,7 +1363,7 @@ function PurchaseForm() {
                           value={accExpiry}
                           onChange={(event) => setAccExpiry(event.target.value)}
                           autoComplete="off"
-                          placeholder="Required if expiry-tracked"
+                          placeholder="Required if the item has an expiry date"
                         />
                       </Field>
                       <Field>
@@ -1392,7 +1389,7 @@ function PurchaseForm() {
                           {selectedAccPack.stock_denominator}{" "}
                           {selectedAccUnit ?? "stock"}
                         </bdi>
-                        . Exact stock quantity is checked before the line is
+                        . The exact stock quantity is checked before the item is
                         added.
                       </p>
                     ) : null}
@@ -1412,7 +1409,7 @@ function PurchaseForm() {
                             !parseStaffMoney(accCost)
                           ) {
                             toast.error(
-                              "Quantity variant, positive quantity up to 4 decimals, and QAR cost required"
+                              "Choose an accessory, enter a quantity above zero (up to 4 decimals) and a cost"
                             )
                             return
                           }
@@ -1471,7 +1468,8 @@ function PurchaseForm() {
                 </div>
                 {devices.length === 0 && accessories.length === 0 ? (
                   <p className="rounded-lg bg-muted/50 px-4 py-5 text-sm text-muted-foreground">
-                    Add a device or accessory received from this party.
+                    Add a device or accessory received from this customer or
+                    supplier.
                   </p>
                 ) : (
                   <RecordPanel divided>
@@ -1572,10 +1570,12 @@ function PurchaseForm() {
           <StepPanel step={2}>
             <section className="flex flex-col gap-5">
               <header className="flex flex-col gap-1">
-                <h3 className="font-heading text-base font-semibold">Tender</h3>
+                <h3 className="font-heading text-base font-semibold">
+                  Payment
+                </h3>
                 <p className="text-sm text-muted-foreground">
-                  Settlements must equal line total. Card stores terminal
-                  reference only, never PAN.
+                  Payments must add up to the purchase total. For card, only the
+                  terminal reference is saved, never the card number.
                 </p>
               </header>
               <div className="flex items-center justify-between gap-4 border-b pb-3 text-base font-medium">
@@ -1602,21 +1602,21 @@ function PurchaseForm() {
               <PostingReview
                 items={[
                   {
-                    label: "Transaction date",
+                    label: "Date",
                     value: transactionDate.reviewDate,
                   },
                   {
-                    label: "Recorded time",
-                    value: "Recorded when posted",
+                    label: "Saved at",
+                    value: "Set when you save",
                   },
-                  { label: "Period", value: reviewPeriodName },
-                  { label: "Lines", value: lineSummary },
+                  { label: "Accounting period", value: reviewPeriodName },
+                  { label: "Items", value: lineSummary },
                   {
                     label: "Draft total",
                     value: draftTotal ? <MoneyText value={draftTotal} /> : "—",
                   },
                   {
-                    label: "Tender",
+                    label: "Payment",
                     value: tenderTotal ? (
                       <MoneyText value={tenderTotal} />
                     ) : (
@@ -1624,19 +1624,19 @@ function PurchaseForm() {
                     ),
                   },
                   {
-                    label: "Tender match",
+                    label: "Payment matches total",
                     value:
                       draftTotal &&
                       tenderTotal &&
                       moneyEqual(draftTotal, tenderTotal) ? (
-                        <Badge variant="secondary">Match</Badge>
+                        <Badge variant="secondary">Matches</Badge>
                       ) : (
-                        <Badge variant="outline">Must match</Badge>
+                        <Badge variant="outline">Not yet</Badge>
                       ),
                   },
                   {
-                    label: "Posted totals",
-                    value: "The posted bill decides stock and accounts.",
+                    label: "Final totals",
+                    value: "These totals change stock and what you owe.",
                   },
                 ]}
                 warning={
@@ -1644,10 +1644,14 @@ function PurchaseForm() {
                   !partyId ||
                   (devices.length === 0 && accessories.length === 0) ? (
                     <p className="text-sm text-muted-foreground">
-                      {!periodId ? "Open period required before post. " : null}
-                      {!partyId ? "Party required before post. " : null}
+                      {!periodId
+                        ? "Choose an open accounting period before saving. "
+                        : null}
+                      {!partyId
+                        ? "Choose a supplier or seller before saving. "
+                        : null}
                       {devices.length === 0 && accessories.length === 0
-                        ? "Add at least one line before post."
+                        ? "Add at least one item before saving."
                         : null}
                     </p>
                   ) : undefined
@@ -1656,8 +1660,8 @@ function PurchaseForm() {
               {mutation.error ? <ErrorAlert error={mutation.error} /> : null}
 
               <p className="text-xs text-muted-foreground">
-                If posting is interrupted, retrying sends the same purchase
-                again. It will not post twice.
+                If saving is interrupted, try again — the purchase won't be
+                saved twice.
               </p>
             </section>
           </StepPanel>
@@ -1746,7 +1750,7 @@ function PurchaseReturnForm({
     ...(buybacks.data ?? []),
   ].map((row) => ({
     value: row.id,
-    label: `${row.doc_number} · ${row.doc_type === "supplier_purchase" ? "Supplier purchase" : "Individual purchase"}`,
+    label: `${row.doc_number} · ${row.doc_type === "supplier_purchase" ? "Purchase" : "Bought from customer"}`,
   }))
   if (
     original.data &&
@@ -1754,7 +1758,7 @@ function PurchaseReturnForm({
   ) {
     originOptions.unshift({
       value: original.data.id,
-      label: `${original.data.doc_number} · ${original.data.doc_type === "supplier_purchase" ? "Supplier purchase" : "Individual purchase"}`,
+      label: `${original.data.doc_number} · ${original.data.doc_type === "supplier_purchase" ? "Purchase" : "Bought from customer"}`,
     })
   }
 
@@ -1764,7 +1768,9 @@ function PurchaseReturnForm({
     ) => {
       const document = await postPurchaseReturn(command)
       if (!document?.id || !document.doc_number)
-        throw new Error("Return result is unavailable. Retry the same return.")
+        throw new Error(
+          "We couldn't confirm this was saved. Try again — it won't be saved twice."
+        )
       return document
     },
     onError: (error) => {
@@ -1780,7 +1786,7 @@ function PurchaseReturnForm({
       attemptedCommand.current = null
       outcomeUnknown.current = false
       setUncertain(false)
-      toast.success(`Posted ${document.doc_number}`)
+      toast.success(`Saved ${document.doc_number}`)
       returnKey.rotate()
       void queryClient.invalidateQueries({
         queryKey: businessQueryKey(["documents"]),
@@ -1802,7 +1808,7 @@ function PurchaseReturnForm({
     }
     if (!canPostReturn) {
       setCapError(
-        "Open period, original, returned line, and positive tender required"
+        "Choose an open accounting period, the original purchase, a returned item and a payment above zero"
       )
       return
     }
@@ -1820,7 +1826,7 @@ function PurchaseReturnForm({
         continue
       }
       if (!isQuantityString(quantity)) {
-        setCapError("Accessory qty must be a decimal up to 4 places")
+        setCapError("Accessory quantity can have up to 4 decimals")
         return
       }
       if (
@@ -1828,14 +1834,12 @@ function PurchaseReturnForm({
         !isWholeQuantity(quantity)
       ) {
         setCapError(
-          "Original whole-stock purchase requires an integer accessory qty"
+          "This accessory was bought in whole units, so enter a whole number"
         )
         return
       }
       if (accessoryQtyExceedsRemaining(quantity, line.remaining)) {
-        setCapError(
-          `Qty for ${line.variant_id} exceeds remaining ${line.remaining}`
-        )
+        setCapError(`Quantity is more than the ${line.remaining} remaining`)
         return
       }
     }
@@ -1911,7 +1915,7 @@ function PurchaseReturnForm({
           if (step === 0 && next > 0) {
             setReviewPeriodName(
               periods.data?.find((period) => period.id === periodId)?.name ??
-                "Selected period unavailable"
+                "Selected accounting period unavailable"
             )
           }
           setStep(next)
@@ -1925,12 +1929,12 @@ function PurchaseReturnForm({
             {mutation.isPending ? (
               <>
                 <Spinner data-icon="inline-start" />
-                Posting…
+                Saving…
               </>
             ) : uncertain ? (
-              "Retry purchase return"
+              "Try again"
             ) : (
-              "Post purchase return"
+              "Save return to supplier"
             )}
           </Button>
         }
@@ -1938,7 +1942,7 @@ function PurchaseReturnForm({
         steps={[
           {
             title: "Return items",
-            description: "Select a purchase and the available items to return.",
+            description: "Choose a purchase and the items to return.",
             valid:
               postingLocked ||
               Boolean(
@@ -1948,7 +1952,7 @@ function PurchaseReturnForm({
                 selectedCount > 0 &&
                 returnTotal
               ),
-            hint: "Choose a period, a purchase, and valid return items.",
+            hint: "Choose an accounting period, a purchase and valid return items.",
           },
           {
             title: "Refund details",
@@ -1957,8 +1961,8 @@ function PurchaseReturnForm({
             hint: "Enter valid refunds matching the return amount.",
           },
           {
-            title: "Review supplier return",
-            description: "Check the purchase and refund before posting.",
+            title: "Review return to supplier",
+            description: "Check the purchase and refund before saving.",
           },
         ]}
       >
@@ -1985,7 +1989,7 @@ function PurchaseReturnForm({
                     setCapError(null)
                     setSettlement(EMPTY_SETTLEMENT)
                   }}
-                  placeholder="Posted purchase"
+                  placeholder="Saved purchase"
                   options={originOptions}
                 />
               </Field>
@@ -1998,8 +2002,8 @@ function PurchaseReturnForm({
                   </EmptyMedia>
                   <EmptyTitle>No purchase selected</EmptyTitle>
                   <EmptyDescription>
-                    Choose a posted purchase to see remaining accessory qty and
-                    available devices.
+                    Choose a saved purchase to see remaining accessory
+                    quantities and available devices.
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
@@ -2070,7 +2074,7 @@ function PurchaseReturnForm({
                         </ItemContent>
                         <Field className="w-28 shrink-0" data-invalid={invalid}>
                           <FieldLabel htmlFor={`pr-acc-${line.variant_id}`}>
-                            Return qty
+                            Return quantity
                           </FieldLabel>
                           <Input
                             id={`pr-acc-${line.variant_id}`}
@@ -2223,7 +2227,8 @@ function PurchaseReturnForm({
               </h3>
               <p className="text-sm text-muted-foreground">
                 Match the refund to the return total. On-account refunds reduce
-                supplier credit; card refunds store a terminal reference only.
+                what you owe the supplier; for card refunds only the terminal
+                reference is saved.
               </p>
             </header>
             <div className="flex items-center justify-between gap-4 border-b pb-3 text-base font-medium">
@@ -2247,7 +2252,7 @@ function PurchaseReturnForm({
           <section className="flex flex-col gap-5">
             <PostingReview
               items={[
-                { label: "Period", value: reviewPeriodName },
+                { label: "Accounting period", value: reviewPeriodName },
                 {
                   label: "Original",
                   value: original.data
@@ -2256,7 +2261,7 @@ function PurchaseReturnForm({
                 },
                 { label: "Selected", value: selectedSummary },
                 {
-                  label: "Tender",
+                  label: "Payment",
                   value: tenderTotal ? (
                     <MoneyText value={tenderTotal} />
                   ) : (
@@ -2267,7 +2272,9 @@ function PurchaseReturnForm({
               warning={
                 !periodId || !originalId || selectedCount === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    {!periodId ? "Open period required before post. " : null}
+                    {!periodId
+                      ? "Choose an open accounting period before saving. "
+                      : null}
                     {!originalId ? "Select an original purchase. " : null}
                     {selectedCount === 0
                       ? "Select at least one remaining line."
@@ -2288,8 +2295,8 @@ function PurchaseReturnForm({
             </div>
             {uncertain ? (
               <p role="status" className="text-sm text-muted-foreground">
-                The outcome is unconfirmed. Retry the same return before
-                leaving.
+                We couldn't confirm this was saved. Try again — it won't be
+                saved twice — before leaving.
               </p>
             ) : null}
             {mutation.error ? <ErrorAlert error={mutation.error} /> : null}

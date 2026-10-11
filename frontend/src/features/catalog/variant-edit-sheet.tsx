@@ -80,7 +80,7 @@ export function VariantEditSheet({
       }),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: keys.variants })
-      toast.success("Variant updated")
+      toast.success("Item updated")
       onClose()
     },
     onError: (cause) => setError(errorMessage(cause)),
@@ -93,7 +93,7 @@ export function VariantEditSheet({
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
-      title="Edit variant"
+      title="Edit item"
       size="lg"
       contentSizing="content"
       desktopContentSizing="fill"
@@ -138,21 +138,21 @@ export function VariantEditSheet({
               save.isPending
             }
           >
-            Save variant
+            Save item
           </Button>
         </div>
       )}
     >
       <FieldGroup>
         <FieldSet>
-          <FieldLegend>Sellable option</FieldLegend>
+          <FieldLegend>Item</FieldLegend>
           <FieldDescription>
-            Color and capacity belong to this option. Product specifications are
-            shared across its variants.
+            Color and capacity belong to this item. Product specifications are
+            shared across its items.
           </FieldDescription>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="variant-edit-name">Variant name</FieldLabel>
+              <FieldLabel htmlFor="variant-edit-name">Item name</FieldLabel>
               <Input
                 id="variant-edit-name"
                 value={draft.name}
@@ -262,10 +262,10 @@ export function VariantEditSheet({
           </FieldGroup>
         </FieldSet>
         <FieldSet>
-          <FieldLegend>Identifiers</FieldLegend>
+          <FieldLegend>Codes</FieldLegend>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="variant-edit-sku">SKU</FieldLabel>
+              <FieldLabel htmlFor="variant-edit-sku">Product code</FieldLabel>
               <Input
                 id="variant-edit-sku"
                 value={draft.sku}
@@ -274,7 +274,7 @@ export function VariantEditSheet({
                 }
               />
               <FieldDescription>
-                Your unique stock code for this sellable option.
+                Your unique stock code for this item.
               </FieldDescription>
             </Field>
             <Field>
@@ -287,8 +287,8 @@ export function VariantEditSheet({
                 }
               />
               <FieldDescription>
-                Use the packaging barcode or a unique internal label. Individual
-                IMEIs are recorded on Devices.
+                Use the packaging barcode or a unique internal label. Each
+                device's IMEI is recorded under Devices.
               </FieldDescription>
             </Field>
           </FieldGroup>
@@ -317,7 +317,7 @@ export function VariantEditSheet({
                   })
                 }
                 options={[
-                  { value: "serialized", label: "Individual device" },
+                  { value: "serialized", label: "Device (IMEI or serial)" },
                   { value: "quantity", label: "Quantity" },
                 ]}
               />
@@ -325,11 +325,11 @@ export function VariantEditSheet({
             {draft.tracking_mode === "serialized" ? (
               <Field>
                 <FieldLabel htmlFor="variant-edit-identifier">
-                  Required identifier
+                  IMEI or serial number needed
                 </FieldLabel>
                 <AppSelect
                   id="variant-edit-identifier"
-                  placeholder="Choose identifier"
+                  placeholder="Choose IMEI or serial number"
                   value={draft.required_identifier_kind ?? "imei"}
                   onChange={(value) =>
                     setDraft({ ...draft, required_identifier_kind: value })
@@ -342,7 +342,7 @@ export function VariantEditSheet({
               </Field>
             ) : (
               <Field>
-                <FieldLabel htmlFor="variant-edit-unit">Base unit</FieldLabel>
+                <FieldLabel htmlFor="variant-edit-unit">Unit</FieldLabel>
                 <AppSelect
                   id="variant-edit-unit"
                   placeholder="Choose unit"

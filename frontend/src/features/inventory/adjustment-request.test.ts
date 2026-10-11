@@ -78,6 +78,6 @@ describe("buildAdjustmentPayload", () => {
           },
         ],
       })
-    ).toThrow("Enter at least one variant and quantity change.")
+    ).toThrow("Enter at least one item and quantity change.")
   })
 })

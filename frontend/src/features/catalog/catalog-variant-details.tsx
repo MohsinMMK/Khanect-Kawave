@@ -168,7 +168,7 @@ export function CatalogVariantDetails({
                   onClick={() => setEditor("product")}
                 />
                 <CatalogIconAction
-                  label="Add variant"
+                  label="Add item"
                   icon={Add01Icon}
                   onClick={() => {
                     handleClose()
@@ -185,7 +185,7 @@ export function CatalogVariantDetails({
                 <DropdownMenuItem
                   onClick={() => void copyCatalogText(variant.sku)}
                 >
-                  Copy SKU
+                  Copy product code
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={!variant.barcode}
@@ -211,7 +211,7 @@ export function CatalogVariantDetails({
                 {canWrite ? (
                   <>
                     <DropdownMenuItem onClick={() => setEditor("variant")}>
-                      Edit variant & identifiers
+                      Edit item & IMEI or serial rule
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setEditor("images")}>
                       Manage photos
@@ -289,14 +289,14 @@ export function CatalogVariantDetails({
             ) : null}
           </div>
         )}
-        <section aria-label="Variant details" className="mb-6">
+        <section aria-label="Item details" className="mb-6">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-heading text-base font-semibold">
-              Variant details
+              Item details
             </h3>
             {canWrite ? (
               <CatalogIconAction
-                label="Edit variant details"
+                label="Edit item details"
                 icon={Edit02Icon}
                 onClick={() => setEditor("variant")}
               />
@@ -364,19 +364,19 @@ export function CatalogVariantDetails({
             </p>
           ) : null}
         </section>
-        <section aria-label="Stock and identifiers" className="mb-6">
+        <section aria-label="Stock and IMEI or serial numbers" className="mb-6">
           <h3 className="font-heading text-base font-semibold">
-            Stock & identifiers
+            Stock & IMEI or serial numbers
           </h3>
           <dl className="grid grid-cols-2 gap-x-6">
-            <DetailField label="SKU" value={variant.sku} />
+            <DetailField label="Product code" value={variant.sku} />
             <DetailField label="Barcode" value={variant.barcode || "Not set"} />
             <DetailField
               label="Tracking"
               value={staffLabel(variant.tracking_mode)}
             />
             <DetailField
-              label="Identifier"
+              label="IMEI or serial number"
               value={
                 variant.required_identifier_kind
                   ? staffLabel(variant.required_identifier_kind)
@@ -385,7 +385,7 @@ export function CatalogVariantDetails({
             />
             {variant.tracking_mode === "quantity" ? (
               <DetailField
-                label="Base unit"
+                label="Unit"
                 value={variant.base_unit_name || "Not configured"}
               />
             ) : null}
@@ -421,7 +421,7 @@ export function CatalogVariantDetails({
             ) : null}
             {suppliers.isSuccess && !suppliers.data.length ? (
               <p className="mt-2 text-muted-foreground">
-                No posted supplier purchases for this SKU yet.
+                No supplier purchases for this product code yet.
               </p>
             ) : null}
             {suppliers.isSuccess ? (
@@ -451,7 +451,7 @@ export function CatalogVariantDetails({
         {canWrite ? (
           <>
             <Button className="flex-1" onClick={() => setEditor("variant")}>
-              Edit variant
+              Edit item
             </Button>
             <a
               href="/purchases?create=true"

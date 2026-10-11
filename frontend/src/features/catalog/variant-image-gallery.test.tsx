@@ -153,7 +153,7 @@ describe("VariantImageGallery", () => {
     )
     renderGallery(false)
     expect(
-      await screen.findByRole("img", { name: "Primary image for this variant" })
+      await screen.findByRole("img", { name: "Primary image for this item" })
     ).toHaveAttribute("src", "/api/variants/variant-1/images/first")
     expect(screen.queryByLabelText(/Add image/)).not.toBeInTheDocument()
     expect(

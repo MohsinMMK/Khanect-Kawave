@@ -191,7 +191,7 @@ export function CustomerQuotePage({
       .then((result) => {
         if (!current) return
         if (result.quote_id !== quoteId)
-          throw new Error("This link does not match the quotation.")
+          throw new Error("This link does not match the quote.")
         setQuote(result)
         setLoading(false)
         setError(null)
@@ -246,7 +246,7 @@ export function CustomerQuotePage({
       setValidation(
         !signer.trim()
           ? "Enter your name."
-          : "Review and confirm the consent statement."
+          : "Read the statement and tick the box to agree."
       )
       if (!signer.trim()) signerInput.current?.focus()
       else document.getElementById("customer-quote-consent")?.focus()
@@ -277,7 +277,7 @@ export function CustomerQuotePage({
     ) {
       setError(
         new Error(
-          "The approval response does not match this revision. Reopen the link to verify its state."
+          "We couldn't confirm your answer. Open the link again to check."
         )
       )
       return
@@ -313,7 +313,7 @@ export function CustomerQuotePage({
       setDeclineOpen(false)
       setError(
         new Error(
-          "The decline response does not match this revision. Reopen the link to verify its state."
+          "We couldn't confirm your answer. Open the link again to check."
         )
       )
       return
@@ -349,24 +349,21 @@ export function CustomerQuotePage({
             logoSrc={logoSrc}
           />
         ) : null}
-        <h1 className="font-heading text-2xl font-semibold">
-          Review quotation
-        </h1>
+        <h1 className="font-heading text-2xl font-semibold">Review quote</h1>
       </header>
       {receipt ? (
         <Alert>
-          <AlertTitle>Quotation accepted</AlertTitle>
+          <AlertTitle>Quote accepted</AlertTitle>
           <AlertDescription>
-            Revision accepted on{" "}
-            {new Date(receipt.accepted_at).toLocaleString()}. Stock, sale
-            posting and payment follow separately.
+            Quote accepted on {new Date(receipt.accepted_at).toLocaleString()}.
+            Stock and payment are handled separately.
           </AlertDescription>
         </Alert>
       ) : declineReceipt ? (
         <Alert role="status">
-          <AlertTitle>Quotation declined</AlertTitle>
+          <AlertTitle>Quote declined</AlertTitle>
           <AlertDescription>
-            You declined this quotation on{" "}
+            You declined this quote on{" "}
             {new Date(declineReceipt.declined_at).toLocaleString()}. The
             business can see your decline. Contact them if you would like a new
             offer.
@@ -374,18 +371,18 @@ export function CustomerQuotePage({
         </Alert>
       ) : unavailable ? (
         <Alert>
-          <AlertTitle>Quotation link unavailable</AlertTitle>
+          <AlertTitle>Quote link unavailable</AlertTitle>
           <AlertDescription>
             This link is invalid, expired, revoked or no longer current. Ask the
-            business for a new quotation link.
+            business for a new quote link.
           </AlertDescription>
         </Alert>
       ) : loading ? (
-        <LoadingBlock label="Loading quotation" />
+        <LoadingBlock label="Loading quote" />
       ) : error ? (
         <ErrorAlert
           error={error}
-          title="Quotation unavailable"
+          title="Quote unavailable"
           onRetry={() => {
             setLoading(true)
             setAttempt((value) => value + 1)
@@ -404,7 +401,7 @@ export function CustomerQuotePage({
             >
               <FieldGroup density="form-compact">
                 <p className="text-sm">
-                  Approval is bound to {quote.recipient_email} and revision{" "}
+                  This approval is for {quote.recipient_email} and quote version{" "}
                   {quote.revision_number}.
                 </p>
                 {command.error && !linkUnavailable(command.error) ? (
@@ -412,9 +409,9 @@ export function CustomerQuotePage({
                     error={command.error}
                     recovery={
                       command.uncertain
-                        ? "The result is uncertain. Retry uses the same revision, consent and request key."
+                        ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
                         : command.needsReview
-                          ? "Reload this link and review the current revision before continuing."
+                          ? "Open this link again and check the latest quote before continuing."
                           : undefined
                     }
                   />
@@ -430,7 +427,7 @@ export function CustomerQuotePage({
                       }
                     }}
                   >
-                    Reload for review
+                    Reload the quote
                   </Button>
                 ) : null}
                 {validation ? (
@@ -488,19 +485,19 @@ export function CustomerQuotePage({
                     }
                   >
                     {command.pending
-                      ? "Recording acceptance…"
+                      ? "Sending your answer…"
                       : command.uncertain
-                        ? "Retry original acceptance"
-                        : "Accept this quotation"}
+                        ? "Try again"
+                        : "Accept this quote"}
                   </Button>
                 </div>
               </FieldGroup>
             </form>
           ) : quote.state === "declined" ? (
             <Alert>
-              <AlertTitle>Quotation declined</AlertTitle>
+              <AlertTitle>Quote declined</AlertTitle>
               <AlertDescription>
-                This quotation was declined
+                This quote was declined
                 {quote.declined_at
                   ? ` on ${new Date(quote.declined_at).toLocaleString()}`
                   : ""}
@@ -511,7 +508,7 @@ export function CustomerQuotePage({
             <Alert>
               <AlertTitle>Approval unavailable</AlertTitle>
               <AlertDescription>
-                The quotation is{" "}
+                The quote is{" "}
                 {quote.state === "pending" ? "expired" : quote.state}. Ask the
                 business for the next step.
               </AlertDescription>
@@ -528,11 +525,10 @@ export function CustomerQuotePage({
           >
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Decline this quotation?</DialogTitle>
+                <DialogTitle>Decline this quote?</DialogTitle>
                 <DialogDescription>
-                  The business will see that you declined revision{" "}
-                  {quote.revision_number}. This revision can no longer be
-                  accepted afterwards.
+                  The business will see that you declined this quote. It can no
+                  longer be accepted afterwards.
                 </DialogDescription>
               </DialogHeader>
               <form
@@ -549,9 +545,9 @@ export function CustomerQuotePage({
                     error={declineCommand.error}
                     recovery={
                       declineCommand.uncertain
-                        ? "The result is uncertain. Retry sends the same decline and request key."
+                        ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
                         : declineCommand.needsReview
-                          ? "This quotation changed. Reload it and review the current revision before deciding."
+                          ? "This quote has changed. Reload it to see the latest version."
                           : undefined
                     }
                   />
@@ -585,7 +581,7 @@ export function CustomerQuotePage({
                         }
                       }}
                     >
-                      Reload for review
+                      Reload the quote
                     </Button>
                   ) : (
                     <Button
@@ -607,10 +603,10 @@ export function CustomerQuotePage({
                     }
                   >
                     {declineCommand.pending
-                      ? "Recording decline…"
+                      ? "Sending your answer…"
                       : declineCommand.uncertain
-                        ? "Retry original decline"
-                        : "Decline quotation"}
+                        ? "Try again"
+                        : "Decline quote"}
                   </Button>
                 </DialogFooter>
               </form>

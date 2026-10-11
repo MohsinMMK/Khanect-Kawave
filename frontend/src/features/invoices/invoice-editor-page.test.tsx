@@ -703,7 +703,7 @@ describe("InvoiceEditorPage", () => {
     )
     renderInvoices("/invoices/drafts/draft-1")
     expect(
-      await screen.findByText("This draft was already posted")
+      await screen.findByText("This draft was already saved as an invoice")
     ).toBeInTheDocument()
     expect(
       screen.getByRole("link", { name: "View invoice SI-9" })
@@ -732,7 +732,7 @@ describe("InvoiceEditorPage", () => {
     renderInvoices("/invoices/drafts/draft-1")
     await user.type(await screen.findByLabelText("Internal memo"), "!")
     expect(
-      await screen.findByText("This draft was already posted")
+      await screen.findByText("This draft was already saved as an invoice")
     ).toBeInTheDocument()
     expect(
       await screen.findByRole("link", { name: "View invoice SI-10" })
@@ -769,7 +769,7 @@ describe("InvoiceEditorPage", () => {
     expect(within(check).getByText("Payment details")).toBeInTheDocument()
     expect(within(check).getByText("On account QAR 24.00")).toBeInTheDocument()
     await user.click(
-      within(sheet).getByRole("button", { name: "Post invoice" })
+      within(sheet).getByRole("button", { name: "Save invoice" })
     )
     return sheet
   }
@@ -817,7 +817,7 @@ describe("InvoiceEditorPage", () => {
     })
     await within(sheet).findByRole("combobox", { name: "Period" })
     expect(
-      within(sheet).getByText(/Selected period: October\./)
+      within(sheet).getByText(/Selected accounting period: October\./)
     ).toBeInTheDocument()
     expect(
       within(sheet).getByRole("combobox", { name: "Period" })
@@ -851,9 +851,9 @@ describe("InvoiceEditorPage", () => {
     ).toHaveTextContent("October")
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     await user.click(
-      within(sheet).getByRole("button", { name: "Post invoice" })
+      within(sheet).getByRole("button", { name: "Save invoice" })
     )
-    await screen.findByText("Invoice SI-77 posted")
+    await screen.findByText("Invoice SI-77 saved")
     expect(salePosts(calls)).toHaveLength(1)
     expect(salePosts(calls)[0].body).toEqual({
       idempotency_key: expect.any(String),
@@ -899,10 +899,10 @@ describe("InvoiceEditorPage", () => {
     renderInvoices("/invoices/drafts/draft-1")
     await screen.findByLabelText("Internal memo")
     await reviewAndPost(user)
-    expect(await screen.findByText("Invoice SI-77 posted")).toBeInTheDocument()
+    expect(await screen.findByText("Invoice SI-77 saved")).toBeInTheDocument()
     await waitFor(() =>
       expect(
-        screen.getByRole("heading", { name: "Invoice SI-77 posted" })
+        screen.getByRole("heading", { name: "Invoice SI-77 saved" })
       ).toHaveFocus()
     )
     const sales = calls.filter(
@@ -966,13 +966,13 @@ describe("InvoiceEditorPage", () => {
     await screen.findByLabelText("Internal memo")
     const sheet = await reviewAndPost(user)
     expect(
-      await within(sheet).findByText("Invoice outcome unknown")
+      await within(sheet).findByText(
+        "We couldn't confirm the invoice was saved"
+      )
     ).toBeInTheDocument()
     expect(hasRetainedPosting()).toBe(true)
-    await user.click(
-      within(sheet).getByRole("button", { name: "Retry same invoice" })
-    )
-    expect(await screen.findByText("Invoice SI-78 posted")).toBeInTheDocument()
+    await user.click(within(sheet).getByRole("button", { name: "Try again" }))
+    expect(await screen.findByText("Invoice SI-78 saved")).toBeInTheDocument()
     const sales = calls.filter(
       (call) => call.url.endsWith("/api/sales") && call.method === "POST"
     )
@@ -1043,13 +1043,13 @@ describe("InvoiceEditorPage", () => {
     await waitFor(() => expect(review).toBeEnabled())
     await user.click(review)
     const sheet = await screen.findByRole("dialog", { name: "Review invoice" })
-    const post = within(sheet).queryByRole("button", { name: "Post invoice" })
+    const post = within(sheet).queryByRole("button", { name: "Save invoice" })
     if (!post)
       await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     await user.click(
-      within(sheet).getByRole("button", { name: "Post invoice" })
+      within(sheet).getByRole("button", { name: "Save invoice" })
     )
-    expect(await screen.findByText("Invoice SI-79 posted")).toBeInTheDocument()
+    expect(await screen.findByText("Invoice SI-79 saved")).toBeInTheDocument()
     const posts = calls.filter(
       (call) => call.url.endsWith("/api/sales") && call.method === "POST"
     )
@@ -1120,7 +1120,7 @@ describe("InvoiceEditorPage", () => {
     renderInvoices("/invoices/drafts/draft-1")
     expect(
       await screen.findByText(
-        "This transaction unit is no longer active. Choose another unit."
+        "This unit is no longer available. Choose another unit."
       )
     ).toBeInTheDocument()
 
@@ -1153,7 +1153,7 @@ describe("InvoiceEditorPage", () => {
       await screen.findByRole("option", { name: "Carton (ctn)" })
     )
     expect(
-      await screen.findByText("Enter the price for this transaction unit.")
+      await screen.findByText("Enter the price for this unit.")
     ).toBeInTheDocument()
   })
 
@@ -1683,9 +1683,9 @@ describe("InvoiceEditorPage payment terms (0081)", () => {
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     expect(within(sheet).getByText("Payment terms")).toBeInTheDocument()
     await user.click(
-      within(sheet).getByRole("button", { name: "Post invoice" })
+      within(sheet).getByRole("button", { name: "Save invoice" })
     )
-    expect(await screen.findByText("Invoice SI-81 posted")).toBeInTheDocument()
+    expect(await screen.findByText("Invoice SI-81 saved")).toBeInTheDocument()
     expect(salePosts(calls)).toHaveLength(1)
     expect(salePosts(calls)[0].body).toMatchObject({ payment_terms_days: 45 })
     expect(salePosts(calls)[0].body).not.toHaveProperty("due_on")
@@ -1862,9 +1862,9 @@ describe("InvoiceEditorPage line discounts (0081)", () => {
       within(sheet).getByText("2 × QAR 12.00 · line discount QAR 4.00")
     ).toBeInTheDocument()
     await user.click(
-      within(sheet).getByRole("button", { name: "Post invoice" })
+      within(sheet).getByRole("button", { name: "Save invoice" })
     )
-    expect(await screen.findByText("Invoice SI-81 posted")).toBeInTheDocument()
+    expect(await screen.findByText("Invoice SI-81 saved")).toBeInTheDocument()
     const body = salePosts(calls)[0].body as {
       lines: Record<string, unknown>[]
     }
@@ -2062,7 +2062,7 @@ describe("InvoiceEditorPage more details", () => {
     const sheet = await openReviewOnAccount(user, "24.00")
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     await user.click(
-      within(sheet).getByRole("button", { name: "Post invoice" })
+      within(sheet).getByRole("button", { name: "Save invoice" })
     )
     // The definite rejection closes the sheet and surfaces beside its field.
     await waitFor(() =>
@@ -2071,7 +2071,7 @@ describe("InvoiceEditorPage more details", () => {
       ).not.toBeInTheDocument()
     )
     expect(
-      await screen.findByText("Could not post invoice")
+      await screen.findByText("Could not save invoice")
     ).toBeInTheDocument()
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByLabelText("Customer reference (PO)")).toBeInTheDocument()

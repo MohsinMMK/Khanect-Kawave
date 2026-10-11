@@ -50,7 +50,7 @@ function summary(overrides: Partial<StocktakeSummary> = {}): StocktakeSummary {
     id: "stocktake-1",
     location_id: "loc-1",
     location_code: "MAIN",
-    location_name: "Current shop",
+    location_name: "Current location",
     status: "draft",
     version: 2,
     snapshot_at: "2026-09-20T10:00:00Z",
@@ -70,7 +70,7 @@ function detail(overrides: Partial<StocktakeSession> = {}): StocktakeSession {
     id: "stocktake-1",
     location_id: "loc-1",
     location_code: "MAIN",
-    location_name: "Current shop",
+    location_name: "Current location",
     status: "draft",
     version: 2,
     snapshot_at: "2026-09-20T10:00:00Z",
@@ -155,12 +155,14 @@ describe("Stocktake approval", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at MAIN · Current shop")
+    await screen.findByText("Draft at MAIN · Current location")
 
     // Period options load from open periods.
-    await user.click(screen.getByRole("button", { name: "Approve and post" }))
+    await user.click(screen.getByRole("button", { name: "Apply count" }))
     // Blocked client-side until a period is chosen.
-    expect(await screen.findByText(/Choose an open period/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/Choose an open accounting period/)
+    ).toBeInTheDocument()
 
     expect(posts).toHaveLength(0)
   })
@@ -178,10 +180,10 @@ describe("Stocktake approval", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at MAIN · Current shop")
-    expect(screen.queryByLabelText("Approve and post")).not.toBeInTheDocument()
+    await screen.findByText("Draft at MAIN · Current location")
+    expect(screen.queryByLabelText("Apply count")).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Approve and post" })
+      screen.queryByRole("button", { name: "Apply count" })
     ).not.toBeInTheDocument()
   })
 
@@ -206,14 +208,14 @@ describe("Stocktake approval", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    expect((await screen.findAllByText("Posted"))[0]).toBeInTheDocument()
+    expect((await screen.findAllByText("Applied"))[0]).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Open" }))
-    expect(await screen.findByText(/no undo through/)).toBeInTheDocument()
+    expect(await screen.findByText(/cannot be undone/)).toBeInTheDocument()
     expect(
       screen.getByLabelText("Counted quantity for variant-q~")
     ).toBeDisabled()
     expect(
-      screen.queryByRole("button", { name: "Approve and post" })
+      screen.queryByRole("button", { name: "Apply count" })
     ).not.toBeInTheDocument()
   })
 
@@ -252,10 +254,10 @@ describe("Stocktake approval", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at MAIN · Current shop")
+    await screen.findByText("Draft at MAIN · Current location")
     await user.click(await screen.findByRole("combobox", { name: "Period" }))
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-    await user.click(screen.getByRole("button", { name: "Approve and post" }))
+    await user.click(screen.getByRole("button", { name: "Apply count" }))
     await waitFor(() => expect(posts).toHaveLength(1))
     const body = JSON.parse(posts[0].body)
     expect(body).toMatchObject({
@@ -265,6 +267,6 @@ describe("Stocktake approval", () => {
     })
     expect(typeof body.idempotency_key).toBe("string")
     expect(body.idempotency_key.length).toBeGreaterThan(0)
-    expect(await screen.findByText(/no undo through/)).toBeInTheDocument()
+    expect(await screen.findByText(/cannot be undone/)).toBeInTheDocument()
   })
 })

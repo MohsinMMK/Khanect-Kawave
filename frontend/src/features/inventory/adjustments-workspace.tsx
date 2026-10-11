@@ -64,7 +64,7 @@ import { keys } from "@/lib/query-keys"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
 
 const REASONS = [
-  { value: "count_correction", label: "Count correction" },
+  { value: "count_correction", label: "Stock count correction" },
   { value: "damage", label: "Damage" },
   { value: "loss", label: "Loss" },
   { value: "found_stock", label: "Found stock" },
@@ -218,7 +218,9 @@ export function AdjustmentsWorkspace({
       setFormError(null)
       setStep(2)
     } catch (error) {
-      setFormError(requestErrorMessage(error, "Check adjustment details."))
+      setFormError(
+        requestErrorMessage(error, "Check the stock correction details.")
+      )
     }
   }
   const detailsValid =
@@ -232,7 +234,7 @@ export function AdjustmentsWorkspace({
   const create = useMutation({
     mutationFn: () => {
       if (!reviewedPayload)
-        throw new Error("Review the adjustment before posting.")
+        throw new Error("Review the stock correction before saving.")
       return createAdjustment({
         ...reviewedPayload,
         idempotency_key: nextAdjKey(),
@@ -272,7 +274,9 @@ export function AdjustmentsWorkspace({
             error.status < 500
           )
       )
-      setFormError(requestErrorMessage(error, "Could not post adjustment."))
+      setFormError(
+        requestErrorMessage(error, "Could not save the stock correction.")
+      )
     },
   })
 
@@ -292,10 +296,9 @@ export function AdjustmentsWorkspace({
           <EmptyMedia variant="icon">
             <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
           </EmptyMedia>
-          <EmptyTitle>Adjustments are restricted</EmptyTitle>
+          <EmptyTitle>Stock corrections are restricted</EmptyTitle>
           <EmptyDescription>
-            Only the owner may post reasoned inventory adjustments. Cashiers
-            have no access.
+            Only the owner can make stock corrections. Cashiers have no access.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -325,7 +328,7 @@ export function AdjustmentsWorkspace({
       <Link
         to="/documents/$documentId"
         params={{ documentId: id }}
-        aria-label="View adjustment document"
+        aria-label="View stock correction"
         className="inline-flex size-9 shrink-0 items-center justify-center rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
       >
         <HugeiconsIcon icon={File01Icon} size={18} />
@@ -339,13 +342,13 @@ export function AdjustmentsWorkspace({
         leading={<SidebarTrigger className="size-11 shrink-0 md:hidden" />}
         title={
           <>
-            <span className="md:hidden">Adjustments</span>
-            <span className="hidden md:inline">Inventory adjustments</span>
+            <span className="md:hidden">Stock corrections</span>
+            <span className="hidden md:inline">Stock corrections</span>
           </>
         }
         trailing={
           <Button
-            aria-label="New adjustment"
+            aria-label="New stock correction"
             className="ms-auto shrink-0"
             onClick={() => {
               // Reopening while the outcome is unconfirmed lands on Review:
@@ -356,7 +359,7 @@ export function AdjustmentsWorkspace({
           >
             <HugeiconsIcon icon={Add01Icon} size={17} />
             <span className="md:hidden">New</span>
-            <span className="hidden md:inline">New adjustment</span>
+            <span className="hidden md:inline">New stock correction</span>
           </Button>
         }
       />
@@ -368,7 +371,7 @@ export function AdjustmentsWorkspace({
             role="heading"
             aria-level={2}
           >
-            Adjustment posted
+            Stock correction saved
           </AlertTitle>
           <AlertDescription>
             <Link
@@ -376,7 +379,7 @@ export function AdjustmentsWorkspace({
               to="/documents/$documentId"
               params={{ documentId: postedDocument }}
             >
-              View posted document
+              View saved document
             </Link>
           </AlertDescription>
         </Alert>
@@ -395,20 +398,20 @@ export function AdjustmentsWorkspace({
         >
           <SheetHeader variant="task">
             <SheetTitle variant="task">
-              {step === 2 ? "Review adjustment" : "New adjustment"}
+              {step === 2 ? "Review stock correction" : "New stock correction"}
             </SheetTitle>
             <SheetDescription className="sr-only">
-              Enter stock changes, review, then confirm irreversible posting.
+              Enter stock changes, review, then confirm. This cannot be undone.
             </SheetDescription>
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
             {formError ? (
               <Alert variant="destructive">
-                <AlertTitle>Adjustment failed</AlertTitle>
+                <AlertTitle>Stock correction failed</AlertTitle>
                 <AlertDescription>
                   {formError}
                   {uncertain &&
-                    " The outcome is unconfirmed. Retry unchanged to safely resolve it."}
+                    " We couldn't confirm this was saved. Try again — it won't be saved twice."}
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -428,19 +431,19 @@ export function AdjustmentsWorkspace({
                   title: "Location and reason",
                   description: "Choose where and why stock changes.",
                   valid: create.isPending || uncertain || detailsValid,
-                  hint: "Choose an open period. The Other reason needs a note.",
+                  hint: "Choose an open accounting period. The Other reason needs a note.",
                   inlineNavigation: true,
                 },
                 {
-                  title: "Lines",
+                  title: "Items",
                   description: "Enter the stock going in or out.",
                   valid: create.isPending || uncertain || linesValid,
-                  hint: "Enter at least one valid variant and quantity change.",
+                  hint: "Enter at least one valid item and quantity change.",
                   inlineNavigation: true,
                 },
                 {
                   title: "Review",
-                  description: "Check the adjustment before posting.",
+                  description: "Check the stock correction before saving.",
                 },
               ]}
               finalAction={
@@ -448,7 +451,7 @@ export function AdjustmentsWorkspace({
                   disabled={create.isPending}
                   onClick={() => create.mutate()}
                 >
-                  {create.isPending ? "Posting…" : "Post adjustment"}
+                  {create.isPending ? "Saving…" : "Save stock correction"}
                 </Button>
               }
             >
@@ -468,14 +471,16 @@ export function AdjustmentsWorkspace({
                     Back to edit
                   </Button>
                   <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-sm">
-                    <dt className="text-muted-foreground">Period</dt>
+                    <dt className="text-muted-foreground">Accounting period</dt>
                     <dd>
                       {periods.data?.find((period) => period.id === periodId)
                         ?.name ?? periodId}
                     </dd>
                     <dt className="text-muted-foreground">Location</dt>
                     <dd>
-                      {locationId ? locationName(locationId) : "Current shop"}
+                      {locationId
+                        ? locationName(locationId)
+                        : "Current location"}
                     </dd>
                     <dt className="text-muted-foreground">Reason</dt>
                     <dd>{reasonName(reason)}</dd>
@@ -513,7 +518,7 @@ export function AdjustmentsWorkspace({
                         )}
                         {line.shortage_lots?.map((lot, lotIndex) => (
                           <p key={lotIndex}>
-                            Lot {lot.lot_id || "Legacy unattributed"}:{" "}
+                            Batch {lot.lot_id || "Batch not recorded"}:{" "}
                             {lot.quantity}
                           </p>
                         ))}
@@ -521,11 +526,11 @@ export function AdjustmentsWorkspace({
                     ))}
                   </div>
                   <Alert>
-                    <AlertTitle>Posting is permanent</AlertTitle>
+                    <AlertTitle>Saving is permanent</AlertTitle>
                     <AlertDescription>
-                      Availability and the open period are checked, then stock
-                      and accounting are recorded together. Final value is
-                      confirmed after posting. There is no undo.
+                      Availability and the open accounting period are checked,
+                      then stock and accounts are updated together. The final
+                      value is confirmed after saving. There is no undo.
                     </AlertDescription>
                   </Alert>
                 </div>
@@ -540,8 +545,8 @@ export function AdjustmentsWorkspace({
                     />
                     {periods.isSuccess && periods.data.length === 0 && (
                       <p className="text-xs text-muted-foreground">
-                        No open accounting period. Open a period in Finance
-                        before reviewing an adjustment.
+                        No open accounting period. Open one in Accounting before
+                        reviewing a stock correction.
                       </p>
                     )}
                     {locations.isError && (
@@ -571,8 +576,8 @@ export function AdjustmentsWorkspace({
                             }))
                           )
                         }}
-                        clearLabel="Current shop"
-                        placeholder="Current shop"
+                        clearLabel="Current location"
+                        placeholder="Current location"
                         options={locationOptions}
                       />
                     </Field>
@@ -623,9 +628,7 @@ export function AdjustmentsWorkspace({
                       className="grid gap-3 border-t pt-4 md:gap-4 md:pt-5"
                     >
                       <h2 className="font-semibold">
-                        {lines.length === 1
-                          ? "Item line"
-                          : `Item line ${index + 1}`}
+                        {lines.length === 1 ? "Item" : `Item ${index + 1}`}
                       </h2>
                       <Field>
                         <FieldLabel htmlFor={`variant-${index}`}>
@@ -769,17 +772,17 @@ export function AdjustmentsWorkspace({
                       </Field>
                       <details className="text-sm">
                         <summary className="cursor-pointer py-1 font-medium">
-                          Advanced stock details
+                          More stock details
                         </summary>
                         <div className="mt-4 grid gap-3">
                           {variants.data?.find(
                             (item) => item.id === line.variant_id
                           )?.tracking_mode === "serialized" ? (
                             <Field>
-                              <FieldLabel>Known device</FieldLabel>
+                              <FieldLabel>Device</FieldLabel>
                               <Input
-                                aria-label={`Known device row ${index + 1}`}
-                                placeholder="Known device (serialized items)"
+                                aria-label={`Device row ${index + 1}`}
+                                placeholder="Device (IMEI or serial)"
                                 value={line.device_id}
                                 onChange={(event) =>
                                   setLines((current) =>
@@ -816,8 +819,8 @@ export function AdjustmentsWorkspace({
                                 }
                               />
                               <Input
-                                aria-label={`Supplier lot row ${index + 1}`}
-                                placeholder="Supplier lot (surplus on lot-tracked)"
+                                aria-label={`Supplier batch row ${index + 1}`}
+                                placeholder="Supplier batch (for extra stock)"
                                 value={line.supplier_lot_code}
                                 onChange={(event) =>
                                   setLines((current) =>
@@ -851,8 +854,8 @@ export function AdjustmentsWorkspace({
                                 }
                               />
                               <Input
-                                aria-label={`Lot supplier row ${index + 1}`}
-                                placeholder="Lot supplier"
+                                aria-label={`Batch supplier row ${index + 1}`}
+                                placeholder="Batch supplier"
                                 value={line.supplier_id}
                                 onChange={(event) =>
                                   setLines((current) =>
@@ -927,7 +930,7 @@ export function AdjustmentsWorkspace({
                       onClick={prepareReview}
                       disabled={!linesValid}
                     >
-                      Review adjustment
+                      Review stock correction
                     </Button>
                   </div>
                 </section>
@@ -942,7 +945,7 @@ export function AdjustmentsWorkspace({
         error={list.error}
         onRetry={() => list.refetch()}
         isRetrying={list.isFetching}
-        errorTitle="Could not load adjustments"
+        errorTitle="Could not load stock corrections"
       >
         {!list.data?.length ? (
           <Empty kind="nothing-yet" className="min-h-64">
@@ -950,9 +953,10 @@ export function AdjustmentsWorkspace({
               <EmptyMedia variant="icon">
                 <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
               </EmptyMedia>
-              <EmptyTitle>No adjustments yet</EmptyTitle>
+              <EmptyTitle>No stock corrections yet</EmptyTitle>
               <EmptyDescription>
-                Posted adjustments appear here with their document link.
+                Saved stock corrections appear here with a link to their
+                document.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
@@ -983,9 +987,9 @@ export function AdjustmentsWorkspace({
           <RecordPanel scroll="horizontal">
             <RecordsTable
               rows={list.data ?? []}
-              caption="Posted adjustments"
-              emptyTitle="No adjustments yet"
-              emptyDescription="Posted adjustments appear here with their document link."
+              caption="Saved stock corrections"
+              emptyTitle="No stock corrections yet"
+              emptyDescription="Saved stock corrections appear here with a link to their document."
               columns={[
                 {
                   id: "reason",

@@ -130,7 +130,7 @@ export function VariantImageGallery({
   }
 
   return (
-    <section aria-label="Variant images" className="mt-6 border-t pt-5">
+    <section aria-label="Item images" className="mt-6 border-t pt-5">
       <h3 className="font-heading text-base font-semibold">Images</h3>
       {images.isPending ? (
         <p className="mt-3 text-muted-foreground">Loading images…</p>
@@ -157,8 +157,8 @@ export function VariantImageGallery({
             <EmptyTitle>No images yet</EmptyTitle>
             <EmptyDescription>
               {canWrite
-                ? "Upload an image to show this variant."
-                : "No images saved for this variant."}
+                ? "Upload an image to show this item."
+                : "No images saved for this item."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -167,7 +167,7 @@ export function VariantImageGallery({
         <figure className="mt-4 overflow-hidden rounded-md bg-muted/40">
           <img
             src={variantImageUrl(variantId, primary.id)}
-            alt={`${primary.is_primary ? "Primary" : "Variant"} image for this variant`}
+            alt={`${primary.is_primary ? "Primary" : "Item"} image for this item`}
             className="aspect-square w-full object-contain"
           />
           <figcaption className="px-3 py-2 text-xs text-muted-foreground">
@@ -181,7 +181,7 @@ export function VariantImageGallery({
             <li key={image.id} className="min-w-0 rounded-md border p-2">
               <img
                 src={variantImageUrl(variantId, image.id)}
-                alt={`Variant image ${index + 1}`}
+                alt={`Item image ${index + 1}`}
                 className="aspect-square w-full object-contain"
               />
               <p className="mt-2 text-xs text-muted-foreground">

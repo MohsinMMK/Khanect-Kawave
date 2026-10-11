@@ -141,7 +141,7 @@ function FilterFields({
         <div className="md:col-span-2 lg:col-span-4">
           <ErrorAlert
             error={variantError}
-            title="Could not load variant filters"
+            title="Could not load item filters"
             onRetry={onRetryVariants}
           />
         </div>
@@ -187,13 +187,13 @@ function FilterFields({
         />
       </Field>
       <Field className="min-w-0">
-        <FieldLabel htmlFor={`${idPrefix}-variant`}>Variant</FieldLabel>
+        <FieldLabel htmlFor={`${idPrefix}-variant`}>Item</FieldLabel>
         <AppSelect
           id={`${idPrefix}-variant`}
           value={draft.variant_id ?? ""}
           onChange={(value) => onUpdate("variant_id", value)}
-          placeholder="All variants"
-          clearLabel="All variants"
+          placeholder="All items"
+          clearLabel="All items"
           disabled={variantPending || Boolean(variantError)}
           options={variants.map((item) => ({
             value: item.id,
@@ -245,12 +245,12 @@ function MovementRegister({
             <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
           </EmptyMedia>
           <EmptyTitle>
-            {filtered ? "No matching movements" : "No stock movements yet"}
+            {filtered ? "No matching movements" : "No stock history yet"}
           </EmptyTitle>
           <EmptyDescription>
             {filtered
-              ? "Try another date range, location, type, variant, or device."
-              : "Posted sales, purchases, adjustments, and transfers appear here."}
+              ? "Try another date range, location, type, item or device."
+              : "Sales, purchases, stock corrections and transfers appear here."}
           </EmptyDescription>
         </EmptyHeader>
         {filtered ? (
@@ -266,7 +266,7 @@ function MovementRegister({
 
   return (
     <RecordPanel
-      aria-label="Posted stock movement history"
+      aria-label="Stock history"
       render={<section />}
       className="min-w-0"
     >
@@ -275,7 +275,7 @@ function MovementRegister({
         <span>Movement</span>
         <span>Item</span>
         <span className="hidden 2xl:block">Location</span>
-        <span className="text-end">Qty</span>
+        <span className="text-end">Quantity</span>
         <span className="text-end">Value</span>
         <span>Source</span>
       </div>
@@ -368,7 +368,7 @@ function MovementRegister({
                       params={{ documentId: row.document_id }}
                       className="relative z-20 inline-flex min-h-7 items-center text-primary underline underline-offset-4 hover:text-primary/80"
                     >
-                      {row.document_number ?? "Posted document"}
+                      {row.document_number ?? "Document"}
                     </Link>
                   ) : (
                     <span>{row.document_type ?? "No document"}</span>
@@ -453,7 +453,7 @@ export function StockMovementsWorkspace() {
     devices.data
       ?.find((device) => device.id === deviceId)
       ?.identifiers.map((identifier) => identifier.value)
-      .join(" · ") || "Serialized device"
+      .join(" · ") || "Device"
   const requestFilters = { ...applied, cursor, limit: 50 }
   const movements = useQuery({
     queryKey: keys.stockMovements(requestFilters),
@@ -465,7 +465,7 @@ export function StockMovementsWorkspace() {
     return (
       <Empty kind="read-only" className="min-h-64">
         <EmptyHeader>
-          <EmptyTitle>Stock movement history is restricted</EmptyTitle>
+          <EmptyTitle>Stock history is restricted</EmptyTitle>
           <EmptyDescription>
             An owner or accountant can view inventory costs and values.
           </EmptyDescription>
@@ -531,7 +531,7 @@ export function StockMovementsWorkspace() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <CenteredWorkspaceHeader
-        title="Stock movements"
+        title="Stock history"
         leading={
           <SidebarTrigger className="relative z-10 size-11 shrink-0 md:hidden" />
         }
@@ -601,7 +601,7 @@ export function StockMovementsWorkspace() {
               <div>
                 <DrawerTitle variant="toolbar">Filter movements</DrawerTitle>
                 <DrawerDescription className="sr-only">
-                  Choose filters for the posted movement history.
+                  Choose filters for the stock history.
                 </DrawerDescription>
               </div>
               <Button
@@ -651,7 +651,7 @@ export function StockMovementsWorkspace() {
         error={movements.error}
         onRetry={() => void movements.refetch()}
         isRetrying={movements.isFetching}
-        errorTitle="Could not load stock movements"
+        errorTitle="Could not load stock history"
       >
         <div
           className={cn(
@@ -680,7 +680,7 @@ export function StockMovementsWorkspace() {
                   on this page
                 </span>
                 <RegisterPagination
-                  label="Stock movement pages"
+                  label="Stock history pages"
                   canNext={Boolean(movements.data?.next_cursor)}
                   pending={movements.isFetching}
                   nextLabel="Next page"

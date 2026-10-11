@@ -39,11 +39,11 @@ export function QuoteRevisionPaper({ quote }: { quote: QuoteRevision }) {
   return (
     <article
       className="customer-invoice"
-      aria-label={`Quotation ${snapshot.quote_number} revision ${quote.revision_number}`}
+      aria-label={`Quote ${snapshot.quote_number} version ${quote.revision_number}`}
     >
       <PaperHeader
         issuerName={snapshot.business.display_name}
-        title="Quotation"
+        title="Quote"
         documentNumber={snapshot.quote_number}
         headingLevel={2}
         logoSrc={presentation?.logoSrc}
@@ -55,7 +55,7 @@ export function QuoteRevisionPaper({ quote }: { quote: QuoteRevision }) {
         <PaperMetaFact
           label="Valid until (Qatar)"
           value={formatQatar(quote.expires_at)}
-          note={`Revision ${quote.revision_number} · ${snapshot.tax_label}`}
+          note={`Version ${quote.revision_number} · ${snapshot.tax_label}`}
         />
       </PaperMeta>
       {hasDetails ? (
@@ -65,7 +65,7 @@ export function QuoteRevisionPaper({ quote }: { quote: QuoteRevision }) {
         >
           {snapshot.customer_reference ? (
             <div>
-              <strong>Customer PO / reference</strong>
+              <strong>Customer order number</strong>
               <p dir="auto">{snapshot.customer_reference}</p>
             </div>
           ) : null}
@@ -77,7 +77,7 @@ export function QuoteRevisionPaper({ quote }: { quote: QuoteRevision }) {
           ) : null}
           {snapshot.terms ? (
             <div>
-              <strong>Offered terms</strong>
+              <strong>Terms</strong>
               <p dir="auto" className="whitespace-pre-line">
                 {snapshot.terms}
               </p>
@@ -89,8 +89,8 @@ export function QuoteRevisionPaper({ quote }: { quote: QuoteRevision }) {
         <PaperHeading level={3}>Items</PaperHeading>
         <div className="invoice-items">
           <PaperItemsTable
-            caption="Quotation items"
-            reference={`Quotation ${snapshot.quote_number}`}
+            caption="Quote items"
+            reference={`Quote ${snapshot.quote_number}`}
             rows={rows}
             emptyText="No item lines recorded."
           />

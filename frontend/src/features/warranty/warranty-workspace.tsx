@@ -97,7 +97,7 @@ const WARRANTY_SNAPSHOT_STATUSES: { value: string; label: string }[] = [
 
 const CLAIM_STATUSES: { value: ClaimStatus; label: string }[] = [
   { value: "open", label: "Open" },
-  { value: "noted", label: "Noted" },
+  { value: "noted", label: "Reviewed" },
   { value: "closed", label: "Closed" },
 ]
 
@@ -313,7 +313,7 @@ function ClaimList({
                   <span className="mt-1 block truncate text-xs text-muted-foreground">
                     {record.device?.identifiers.length
                       ? record.device.identifiers.length > 1
-                        ? `${record.device.identifiers.length} identifiers`
+                        ? `${record.device.identifiers.length} IMEI or serial numbers`
                         : record.device.identifiers[0]?.manufacturer_scope?.trim() ||
                           "Saved device"
                       : "Device details unavailable"}
@@ -502,8 +502,8 @@ function ClaimDetail({
             {snapshot ? <WarrantyStatusBadge value={snapshot.status} /> : null}
           </div>
           <p className="sr-only">
-            This is the warranty snapshot saved with the sold device, not the
-            current policy.
+            This is the warranty saved when the device was sold, not the current
+            warranty terms.
           </p>
           {snapshot ? (
             <div className="mt-3 flex flex-col gap-4">
@@ -530,7 +530,7 @@ function ClaimDetail({
             </div>
           ) : (
             <Alert className="mt-3">
-              <AlertTitle>Warranty snapshot unavailable</AlertTitle>
+              <AlertTitle>Warranty unavailable</AlertTitle>
               <AlertDescription>
                 The saved warranty referenced by this claim could not be loaded.
               </AlertDescription>
@@ -690,7 +690,7 @@ function ClaimsReader({
             description={
               records.length
                 ? "Clear the search or change the claim status filter."
-                : "Claim notes track a warranty conversation only. They are not a repair board or legal entitlement decision."
+                : "Claim notes record a conversation about a warranty. They are not a repair job or a legal decision."
             }
             action={
               records.length ? (
@@ -710,7 +710,7 @@ function ClaimsReader({
         open={isMobile && detailOpen && Boolean(selectedRecord)}
         onOpenChange={setDetailOpen}
         title="Claim note"
-        description="Saved note and sold-device warranty snapshot."
+        description="Note and the warranty recorded at sale."
         hideMobileHeader
         showMobileClose={false}
         footer={
@@ -778,7 +778,7 @@ function DeviceWarranties({
         onRetry={onRetry}
         isRetrying={isRetrying}
         errorTitle="Could not load device warranties"
-        recovery="Device warranty snapshots or device identifiers could not be loaded. Try again."
+        recovery="Device warranties or IMEI and serial numbers could not be loaded. Try again."
       >
         {searchSettling ? (
           <p
@@ -813,7 +813,7 @@ function DeviceWarranties({
                           <bdi>{deviceLabel(device)}</bdi>
                         </h2>
                         <p className="mt-1 text-sm text-muted-foreground">
-                          Saved device warranty snapshot
+                          Warranty recorded at sale
                         </p>
                       </div>
                       <WarrantyStatusBadge value={snapshot.status} />
@@ -858,7 +858,7 @@ function DeviceWarranties({
                 ? "Clear the search or change the status filter."
                 : hasMore
                   ? "No warranties on the loaded page yet. Load more warranties to keep looking."
-                  : "Sold-device warranty snapshots appear here when available."
+                  : "Warranties on sold devices appear here when available."
             }
             action={
               isFiltered ? (
@@ -948,8 +948,8 @@ function PoliciesList({
         error={error}
         onRetry={onRetry}
         isRetrying={isRetrying}
-        errorTitle="Could not load warranty policies"
-        recovery="Warranty policies could not be loaded. Try again."
+        errorTitle="Could not load warranty terms"
+        recovery="Warranty terms could not be loaded. Try again."
       >
         {visible.length ? (
           <RecordPanel divided>
@@ -991,13 +991,17 @@ function PoliciesList({
                   ? "nothing-yet"
                   : "read-only"
             }
-            title={policies.length ? "No matching policies" : "No policies"}
+            title={
+              policies.length
+                ? "No matching warranty terms"
+                : "No warranty terms"
+            }
             description={
               policies.length
                 ? "Clear the search or change the status filter."
                 : books
-                  ? "Policies provide shop wording for future warranty snapshots."
-                  : "No policies yet. Only the owner or accountant can add policies."
+                  ? "Warranty terms give the shop wording used for future sales."
+                  : "No warranty terms yet. Only the owner or accountant can add them."
             }
             action={
               policies.length ? (
@@ -1010,7 +1014,7 @@ function PoliciesList({
                 </Button>
               ) : books ? (
                 <Button type="button" onClick={onNewPolicy}>
-                  New policy
+                  New warranty terms
                 </Button>
               ) : undefined
             }
@@ -1120,8 +1124,8 @@ export function WarrantyWorkspace({
           }
         : {
             id: "policy-search",
-            label: "Search policies",
-            placeholder: "Search policy name, coverage or status…",
+            label: "Search warranty terms",
+            placeholder: "Search name, coverage or status…",
           }
   const statusOptions =
     activeTab === "claims"
@@ -1137,7 +1141,7 @@ export function WarrantyWorkspace({
       ? "Filter claim status"
       : activeTab === "devices"
         ? "Filter device warranty status"
-        : "Filter policy status"
+        : "Filter warranty terms status"
   const clearFilters = () => {
     setSearch("")
     setStatus("all")
@@ -1173,7 +1177,7 @@ export function WarrantyWorkspace({
                 <DropdownMenuContent align="end">
                   <DropdownMenuGroup>
                     <DropdownMenuItem onClick={() => setPolicyOpen(true)}>
-                      New policy
+                      New warranty terms
                     </DropdownMenuItem>
                   </DropdownMenuGroup>
                 </DropdownMenuContent>
@@ -1230,7 +1234,7 @@ export function WarrantyWorkspace({
               <span className="hidden xl:inline">Device warranties</span>
             </TabsTrigger>
             <TabsTrigger value="policies" className="min-w-0 xl:flex-none">
-              Policies
+              Warranty terms
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -1373,8 +1377,8 @@ function PolicySheet({
         if (!next) reset()
         onOpenChange(next)
       }}
-      title="New policy"
-      description="Owner or accountant write. Coverage text is shop wording, not statutory guidance."
+      title="New warranty terms"
+      description="Only the owner or accountant can add these. Coverage text is the shop's own wording, not legal advice."
       dirty={dirty}
       pending={pending}
       onDiscard={reset}
@@ -1393,7 +1397,7 @@ function PolicySheet({
                   coverage_text: text.trim(),
                 })
               )
-              toast.success("Policy saved")
+              toast.success("Warranty terms saved")
               await onSaved()
               reset()
               onOpenChange(false)
@@ -1409,7 +1413,7 @@ function PolicySheet({
               <Spinner data-icon="inline-start" /> Saving…
             </>
           ) : (
-            "Save policy"
+            "Save warranty terms"
           )}
         </Button>
       }
@@ -1440,7 +1444,7 @@ function PolicySheet({
             onChange={(event) => setText(event.target.value)}
           />
           <FieldDescription>
-            Claims are notes. This is not a workshop or legal guidance.
+            Claims are notes. This is not a repair job or legal advice.
           </FieldDescription>
         </Field>
         {error ? (
@@ -1578,9 +1582,7 @@ function ClaimNoteSheet({
         onClick={async () => {
           const target = selectedRow
           if (!target || !notes.trim()) {
-            setError(
-              "Choose an active saved warranty snapshot before saving the note."
-            )
+            setError("Choose an active warranty before saving the note.")
             return
           }
           setPending(true)
@@ -1624,7 +1626,7 @@ function ClaimNoteSheet({
         onOpenChange(next)
       }}
       title="Record claim note"
-      description="Save a note against an active sold-device warranty snapshot."
+      description="Save a note against the warranty of a sold device."
       dirty={dirty}
       pending={pending}
       onDiscard={reset}
@@ -1677,12 +1679,11 @@ function ClaimNoteSheet({
                 id="cl-warranty"
                 value={warrantyId}
                 onChange={selectWarranty}
-                placeholder="Active snapshot"
+                placeholder="Active warranty"
                 options={warrantyOptions}
               />
               <FieldDescription>
-                Only currently active saved snapshots can receive a new claim
-                note.
+                Only active warranties can receive a new claim note.
               </FieldDescription>
             </Field>
             <LoadMoreRecords
@@ -1707,7 +1708,8 @@ function ClaimNoteSheet({
                 placeholder="Describe the customer-reported issue or conversation."
               />
               <FieldDescription>
-                Notes do not create a repair job or determine legal entitlement.
+                Notes do not create a repair job or decide what the customer is
+                owed by law.
               </FieldDescription>
             </Field>
           </FieldGroup>
@@ -1739,9 +1741,7 @@ function ClaimNoteSheet({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm text-muted-foreground">
-                  Warranty snapshot
-                </p>
+                <p className="text-sm text-muted-foreground">Warranty</p>
                 <WarrantyStatusBadge value={selectedSnapshot.status} />
               </div>
               <div>
@@ -1762,7 +1762,7 @@ function ClaimNoteSheet({
             <Alert variant="destructive">
               <AlertTitle>Active warranty unavailable</AlertTitle>
               <AlertDescription>
-                Return and choose an active saved warranty snapshot.
+                Go back and choose an active warranty.
               </AlertDescription>
             </Alert>
           )}
@@ -1810,7 +1810,7 @@ function ClaimStatusSheet({
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
       title="Update claim status"
-      description="Claim status is separate from the saved warranty status."
+      description="Claim status is separate from the warranty status."
       dirty={Boolean(selected && !saved && status !== selected.status)}
       pending={pending}
       initialFocusRef={headingRef}
@@ -1873,8 +1873,8 @@ function ClaimStatusSheet({
         <Alert>
           <AlertTitle>Claim status updated</AlertTitle>
           <AlertDescription>
-            This claim is now {staffLabel(status)}. Its saved warranty snapshot
-            was not changed.
+            This claim is now {staffLabel(status)}. The warranty itself was not
+            changed.
           </AlertDescription>
         </Alert>
       ) : selected ? (
@@ -1901,7 +1901,7 @@ function ClaimStatusSheet({
               options={CLAIM_STATUSES}
             />
             <FieldDescription>
-              Open, noted, and closed describe the note workflow only.
+              Open, reviewed and closed describe the claim note only.
             </FieldDescription>
           </Field>
         </FieldGroup>

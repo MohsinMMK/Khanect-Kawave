@@ -289,7 +289,7 @@ describe("invoice lines", () => {
     expect(invoiceLineError(line({ quantity: "1.5" }))).toMatch(/integer/)
     const pack = withInvoicePack(line(), { id: "pack-1", symbol: "box" })
     expect(pack.unit_price).toBe("")
-    expect(invoiceLineError(pack)).toMatch(/transaction unit/)
+    expect(invoiceLineError(pack)).toMatch(/for this unit/)
     expect(
       invoiceLineError({ ...pack, quantity: "1.5", unit_price: "90" })
     ).toBeNull()
@@ -457,8 +457,8 @@ describe("hydrateInvoiceDraftLines", () => {
         resolvePrice: vi.fn(async () => saved("15.00")),
       }
     )
-    expect(inactiveUnit.attention).toMatch(/transaction unit is no longer/)
-    expect(invoiceLineError(inactiveUnit)).toMatch(/transaction unit/)
+    expect(inactiveUnit.attention).toMatch(/This unit is no longer/)
+    expect(invoiceLineError(inactiveUnit)).toMatch(/no longer available/)
 
     // An active pack replaces it: only the new pack price is still needed.
     const repacked = withInvoicePack(inactiveUnit, {

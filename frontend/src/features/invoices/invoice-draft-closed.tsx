@@ -48,15 +48,15 @@ export function InvoiceDraftClosed({
       <Alert variant={consumed ? "default" : "warning"}>
         <AlertTitle>
           {consumed
-            ? "This draft was already posted"
+            ? "This draft was already saved as an invoice"
             : draft?.status === "discarded"
               ? "This draft was discarded"
               : "This draft is closed"}
         </AlertTitle>
         <AlertDescription>
           {consumed
-            ? "The invoice was posted from this draft and cannot be edited. Open the posted invoice for payments, returns and printing."
-            : "Nothing was posted from this draft. Start a new invoice if you still need one."}
+            ? "The invoice was saved from this draft and cannot be edited. Open the invoice for payments, returns and printing."
+            : "No invoice was saved from this draft. Start a new invoice if you still need one."}
         </AlertDescription>
       </Alert>
       <div className="flex flex-wrap gap-2">

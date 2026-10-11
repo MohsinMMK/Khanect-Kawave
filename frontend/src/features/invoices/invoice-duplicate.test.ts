@@ -156,10 +156,10 @@ describe("duplicate helpers", () => {
     ).toBe(true)
     expect(omittedDevicesMessage(0)).toBeNull()
     expect(omittedDevicesMessage(1)).toBe(
-      "1 device line was left out — scan new units"
+      "1 device line was left out — scan the devices again"
     )
     expect(omittedDevicesMessage(3)).toBe(
-      "3 device lines were left out — scan new units"
+      "3 device lines were left out — scan the devices again"
     )
   })
 })

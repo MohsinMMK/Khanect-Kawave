@@ -170,10 +170,10 @@ describe("AfterSalesPanel", () => {
     expect(screen.queryByText(/replacement sale/i)).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Close form" }))
     expect(
-      screen.queryByRole("button", { name: "Create pending record" })
+      screen.queryByRole("button", { name: "Save record" })
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("heading", { name: "Fulfillment and after-sales" })
+      screen.getByRole("heading", { name: "Delivery, pickup and returns" })
     ).toHaveFocus()
   })
 
@@ -184,12 +184,12 @@ describe("AfterSalesPanel", () => {
     )
     const user = userEvent.setup()
     renderPanel()
-    expect(await screen.findByText("Sale reversed")).toBeVisible()
+    expect(await screen.findByText("Sale cancelled")).toBeVisible()
     await user.click(
       screen.getByRole("button", { name: "Add fulfillment record" })
     )
     expect(
-      screen.queryByRole("button", { name: "Create pending record" })
+      screen.queryByRole("button", { name: "Save record" })
     ).not.toBeInTheDocument()
   })
 
@@ -235,9 +235,7 @@ describe("AfterSalesPanel", () => {
       await screen.findByRole("button", { name: "Add fulfillment record" })
     )
     await user.type(screen.getByLabelText(/USB-C cable · up to 2.0000/), "1")
-    await user.click(
-      screen.getByRole("button", { name: "Create pending record" })
-    )
+    await user.click(screen.getByRole("button", { name: "Save record" }))
     expect(await screen.findByText("Version 1")).toBeVisible()
     const createRequest = requests.find(
       (request) =>
@@ -301,13 +299,9 @@ describe("AfterSalesPanel", () => {
       await screen.findByRole("button", { name: "Add fulfillment record" })
     )
     await user.type(screen.getByLabelText(/USB-C cable · up to 2.0000/), "1")
-    await user.click(
-      screen.getByRole("button", { name: "Create pending record" })
-    )
+    await user.click(screen.getByRole("button", { name: "Save record" }))
     await waitFor(() => expect(postAttempts).toBe(1))
-    await user.click(
-      screen.getByRole("button", { name: "Create pending record" })
-    )
+    await user.click(screen.getByRole("button", { name: "Save record" }))
     expect(await screen.findByText("Version 1")).toBeVisible()
     expect(postAttempts).toBe(2)
     expect(requestBodies[1]).toEqual(requestBodies[0])

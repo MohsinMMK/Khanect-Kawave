@@ -77,7 +77,7 @@ describe("QuotePdfDialog paper", () => {
   it("starts at the Invoices & quotes default paper", async () => {
     const release = stubSettings()
     show()
-    const paper = screen.getByLabelText("Quotation PDF paper")
+    const paper = screen.getByLabelText("Quote PDF paper")
     expect(paper).toHaveValue("a4")
     release()
     await waitFor(() => expect(paper).toHaveValue("a5"))
@@ -87,7 +87,7 @@ describe("QuotePdfDialog paper", () => {
     const release = stubSettings()
     const user = userEvent.setup()
     show()
-    const paper = screen.getByLabelText("Quotation PDF paper")
+    const paper = screen.getByLabelText("Quote PDF paper")
     await user.selectOptions(paper, "thermal")
     release()
     await waitFor(() =>

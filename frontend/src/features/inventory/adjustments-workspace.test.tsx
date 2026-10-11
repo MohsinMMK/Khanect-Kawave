@@ -100,7 +100,7 @@ describe("AdjustmentsWorkspace", () => {
     vi.stubGlobal("fetch", fetchMock)
     renderWorkspace()
     expect(
-      await screen.findByText(/Only the owner may post/)
+      await screen.findByText(/Only the owner can make stock corrections/)
     ).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -121,8 +121,10 @@ describe("AdjustmentsWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await screen.findByText("No adjustments yet")
-    await user.click(screen.getByRole("button", { name: "New adjustment" }))
+    await screen.findByText("No stock corrections yet")
+    await user.click(
+      screen.getByRole("button", { name: "New stock correction" })
+    )
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(screen.queryByRole("combobox", { name: "Item" })).toBeNull()
     await user.click(screen.getByRole("combobox", { name: "Period" }))
@@ -168,7 +170,7 @@ describe("AdjustmentsWorkspace", () => {
         }
         if (input.endsWith("/api/inventory/locations")) {
           return json([
-            { id: "loc-main", code: "MAIN", name: "Current shop" },
+            { id: "loc-main", code: "MAIN", name: "Current location" },
             { id: "loc_transit", code: "TRANSIT-1", name: "In transit" },
             { id: "user-transit", code: "TRANSIT", name: "User warehouse" },
           ])
@@ -204,9 +206,15 @@ describe("AdjustmentsWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    expect(await screen.findByText("No adjustments yet")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Post adjustment" })).toBeNull()
-    await user.click(screen.getByRole("button", { name: "New adjustment" }))
+    expect(
+      await screen.findByText("No stock corrections yet")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Save stock correction" })
+    ).toBeNull()
+    await user.click(
+      screen.getByRole("button", { name: "New stock correction" })
+    )
 
     // In-transit locations are never offered as adjustment locations.
     await user.click(screen.getByRole("combobox", { name: /Location/ }))
@@ -232,16 +240,22 @@ describe("AdjustmentsWorkspace", () => {
     )
     await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
     await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
-    await user.click(screen.getByRole("button", { name: "Review adjustment" }))
+    await user.click(
+      screen.getByRole("button", { name: "Review stock correction" })
+    )
     expect(posts).toHaveLength(0)
-    expect(screen.getByText("Posting is permanent")).toBeInTheDocument()
+    expect(screen.getByText("Saving is permanent")).toBeInTheDocument()
     expect(
-      screen.getByText(/Availability and the open period are checked/)
+      screen.getByText(
+        /Availability and the open accounting period are checked/
+      )
     ).toBeVisible()
     expect(
       screen.queryByText(/server checks availability/)
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Post adjustment" }))
+    await user.click(
+      screen.getByRole("button", { name: "Save stock correction" })
+    )
 
     await waitFor(() => expect(posts).toHaveLength(1))
     const body = JSON.parse(posts[0].body)
@@ -292,7 +306,9 @@ describe("AdjustmentsWorkspace", () => {
           ])
         }
         if (input.endsWith("/api/inventory/locations")) {
-          return json([{ id: "loc-main", code: "MAIN", name: "Current shop" }])
+          return json([
+            { id: "loc-main", code: "MAIN", name: "Current location" },
+          ])
         }
         if (
           input.endsWith("/api/inventory/adjustments") &&
@@ -306,9 +322,15 @@ describe("AdjustmentsWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    expect(await screen.findByText("No adjustments yet")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Post adjustment" })).toBeNull()
-    await user.click(screen.getByRole("button", { name: "New adjustment" }))
+    expect(
+      await screen.findByText("No stock corrections yet")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Save stock correction" })
+    ).toBeNull()
+    await user.click(
+      screen.getByRole("button", { name: "New stock correction" })
+    )
     await user.click(screen.getByRole("combobox", { name: "Period" }))
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -325,7 +347,7 @@ describe("AdjustmentsWorkspace", () => {
       await screen.findByRole("option", { name: "Charger · CHG" })
     )
     expect(
-      screen.getByRole("button", { name: "Review adjustment" })
+      screen.getByRole("button", { name: "Review stock correction" })
     ).toBeDisabled()
     expect(posts).toHaveLength(0)
   })
@@ -364,7 +386,9 @@ describe("AdjustmentsWorkspace", () => {
           ])
         }
         if (input.endsWith("/api/inventory/locations")) {
-          return json([{ id: "loc-main", code: "MAIN", name: "Current shop" }])
+          return json([
+            { id: "loc-main", code: "MAIN", name: "Current location" },
+          ])
         }
         if (input.includes("/lot-balances")) {
           return json([
@@ -405,9 +429,15 @@ describe("AdjustmentsWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    expect(await screen.findByText("No adjustments yet")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Post adjustment" })).toBeNull()
-    await user.click(screen.getByRole("button", { name: "New adjustment" }))
+    expect(
+      await screen.findByText("No stock corrections yet")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Save stock correction" })
+    ).toBeNull()
+    await user.click(
+      screen.getByRole("button", { name: "New stock correction" })
+    )
     await user.click(screen.getByRole("combobox", { name: "Period" }))
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -416,15 +446,19 @@ describe("AdjustmentsWorkspace", () => {
     )
     await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
     await user.type(screen.getByLabelText("Quantity change row 1"), "-4")
-    await user.click(screen.getByText("Advanced stock details"))
-    await user.click(screen.getByRole("button", { name: "Add lot allocation" }))
+    await user.click(screen.getByText("More stock details"))
+    await user.click(screen.getByRole("button", { name: "Add batch" }))
     await user.selectOptions(
-      await screen.findByLabelText("Shortage row 1 lot 1"),
+      await screen.findByLabelText("Shortage row 1 batch 1"),
       "lot-b"
     )
     await user.type(screen.getByLabelText("Shortage row 1 quantity 1"), "4")
-    await user.click(screen.getByRole("button", { name: "Review adjustment" }))
-    await user.click(screen.getByRole("button", { name: "Post adjustment" }))
+    await user.click(
+      screen.getByRole("button", { name: "Review stock correction" })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Save stock correction" })
+    )
     await waitFor(() => expect(posts).toHaveLength(1))
     const body = JSON.parse(posts[0].body)
     expect(body.lines[0]).toMatchObject({
@@ -467,7 +501,9 @@ describe("AdjustmentsWorkspace", () => {
           ])
         }
         if (input.endsWith("/api/inventory/locations")) {
-          return json([{ id: "loc-main", code: "MAIN", name: "Current shop" }])
+          return json([
+            { id: "loc-main", code: "MAIN", name: "Current location" },
+          ])
         }
         if (input.endsWith("/api/parties")) {
           return json([{ id: "sup-1", display_name: "Gulf Supplier" }])
@@ -487,8 +523,12 @@ describe("AdjustmentsWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    expect(await screen.findByText("No adjustments yet")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "New adjustment" }))
+    expect(
+      await screen.findByText("No stock corrections yet")
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "New stock correction" })
+    )
     await user.click(screen.getByRole("combobox", { name: "Period" }))
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -499,13 +539,15 @@ describe("AdjustmentsWorkspace", () => {
       await screen.findByRole("option", { name: "Phone · PHONE" })
     )
     await user.type(screen.getByLabelText("Quantity change row 1"), "-1")
-    await user.type(screen.getByLabelText("Known device row 1"), "dev-9")
+    await user.type(screen.getByLabelText("Device row 1"), "dev-9")
     await user.click(screen.getByRole("button", { name: "Add another line" }))
     await user.click(screen.getAllByRole("combobox", { name: "Item" })[1])
     await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
     await user.type(screen.getByLabelText("Quantity change row 2"), "2")
-    await user.type(screen.getByLabelText("Lot supplier row 2"), "sup-1")
-    await user.click(screen.getByRole("button", { name: "Review adjustment" }))
+    await user.type(screen.getByLabelText("Batch supplier row 2"), "sup-1")
+    await user.click(
+      screen.getByRole("button", { name: "Review stock correction" })
+    )
     expect(
       await screen.findByText(/Device: 490154203237518/)
     ).toBeInTheDocument()
@@ -558,7 +600,7 @@ describe("AdjustmentsWorkspace", () => {
           }
           if (input.endsWith("/api/inventory/locations")) {
             return json([
-              { id: "loc-main", code: "MAIN", name: "Current shop" },
+              { id: "loc-main", code: "MAIN", name: "Current location" },
             ])
           }
           if (
@@ -591,11 +633,15 @@ describe("AdjustmentsWorkspace", () => {
       )
       const user = userEvent.setup()
       const { router, queryClient } = renderWorkspace()
-      expect(await screen.findByText("No adjustments yet")).toBeInTheDocument()
       expect(
-        screen.queryByRole("button", { name: "Post adjustment" })
+        await screen.findByText("No stock corrections yet")
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Save stock correction" })
       ).toBeNull()
-      await user.click(screen.getByRole("button", { name: "New adjustment" }))
+      await user.click(
+        screen.getByRole("button", { name: "New stock correction" })
+      )
       await user.click(screen.getByRole("combobox", { name: "Period" }))
       await user.click(await screen.findByRole("option", { name: /2026-09/ }))
       await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -607,10 +653,14 @@ describe("AdjustmentsWorkspace", () => {
       )
       await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
       await user.click(
-        screen.getByRole("button", { name: "Review adjustment" })
+        screen.getByRole("button", { name: "Review stock correction" })
       )
-      await user.click(screen.getByRole("button", { name: "Post adjustment" }))
-      expect(await screen.findByText("Adjustment failed")).toBeInTheDocument()
+      await user.click(
+        screen.getByRole("button", { name: "Save stock correction" })
+      )
+      expect(
+        await screen.findByText("Stock correction failed")
+      ).toBeInTheDocument()
       // The outcome is unconfirmed: the post may have committed, so header
       // Back, step changes and editing lock while the identical retry stays
       // available.
@@ -619,7 +669,7 @@ describe("AdjustmentsWorkspace", () => {
         screen.getByRole("button", { name: "Back to edit" })
       ).toBeDisabled()
       expect(
-        screen.getByRole("button", { name: "Post adjustment" })
+        screen.getByRole("button", { name: "Save stock correction" })
       ).toBeEnabled()
       queryClient.setQueryData(keys.variants, [
         { id: "variant-q", tracking_mode: "serialized" },
@@ -631,15 +681,17 @@ describe("AdjustmentsWorkspace", () => {
       expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
       await user.keyboard("{Escape}")
       expect(
-        screen.getByRole("button", { name: "Post adjustment" })
+        screen.getByRole("button", { name: "Save stock correction" })
       ).toBeVisible()
-      await user.click(screen.getByRole("button", { name: "Post adjustment" }))
+      await user.click(
+        screen.getByRole("button", { name: "Save stock correction" })
+      )
       await waitFor(() => expect(attempts).toHaveLength(2))
       // Byte-identical body and key: the retry replays, never double-posts.
       expect(attempts[1]).toBe(attempts[0])
       await waitFor(() => expect(hasRetainedPosting()).toBe(false))
       await waitFor(() =>
-        expect(screen.getByText("Adjustment posted")).toHaveFocus()
+        expect(screen.getByText("Stock correction saved")).toHaveFocus()
       )
     }
   )
@@ -672,7 +724,9 @@ describe("AdjustmentsWorkspace", () => {
           ])
         }
         if (input.endsWith("/api/inventory/locations")) {
-          return json([{ id: "loc-main", code: "MAIN", name: "Current shop" }])
+          return json([
+            { id: "loc-main", code: "MAIN", name: "Current location" },
+          ])
         }
         if (
           input.endsWith("/api/inventory/adjustments") &&
@@ -706,24 +760,38 @@ describe("AdjustmentsWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    expect(await screen.findByText("No adjustments yet")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "New adjustment" }))
+    expect(
+      await screen.findByText("No stock corrections yet")
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "New stock correction" })
+    )
     await user.click(screen.getByRole("combobox", { name: "Period" }))
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(await screen.findByRole("combobox", { name: "Item" }))
     await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
     await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
-    await user.click(screen.getByRole("button", { name: "Review adjustment" }))
-    await user.click(screen.getByRole("button", { name: "Post adjustment" }))
-    expect(await screen.findByText("Adjustment failed")).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Review stock correction" })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Save stock correction" })
+    )
+    expect(
+      await screen.findByText("Stock correction failed")
+    ).toBeInTheDocument()
     // A definite rejection leaves navigation unlocked and Back to edit
     // available; it is the only path that rotates the key.
     expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Back to edit" })).toBeEnabled()
     await user.click(screen.getByRole("button", { name: "Back to edit" }))
-    await user.click(screen.getByRole("button", { name: "Review adjustment" }))
-    await user.click(screen.getByRole("button", { name: "Post adjustment" }))
+    await user.click(
+      screen.getByRole("button", { name: "Review stock correction" })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Save stock correction" })
+    )
     await waitFor(() => expect(attempts).toHaveLength(2))
     const first = JSON.parse(attempts[0])
     const second = JSON.parse(attempts[1])
@@ -773,10 +841,12 @@ describe("adjustment review safeguards", () => {
     const user = userEvent.setup()
     renderWorkspace()
     expect(
-      await screen.findByRole("link", { name: "View adjustment document" })
+      await screen.findByRole("link", { name: "View stock correction" })
     ).toHaveAttribute("href", "/documents/doc-1")
     expect(screen.getByText("Main shop")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "New adjustment" }))
+    await user.click(
+      screen.getByRole("button", { name: "New stock correction" })
+    )
     await user.click(screen.getByRole("combobox", { name: "Period" }))
     await user.click(await screen.findByRole("option", { name: /September/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -785,8 +855,10 @@ describe("adjustment review safeguards", () => {
     await user.click(
       screen.getByRole("button", { name: "Decrease quantity row 1" })
     )
-    await user.click(screen.getByRole("button", { name: "Review adjustment" }))
-    expect(screen.getByText("Posting is permanent")).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Review stock correction" })
+    )
+    expect(screen.getByText("Saving is permanent")).toBeInTheDocument()
     expect(screen.getByText("-1.0000")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Back to edit" }))
     expect(screen.getByLabelText("Quantity change row 1")).toHaveValue(
@@ -802,7 +874,7 @@ describe("adjustment review safeguards", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await user.click(
-      await screen.findByRole("button", { name: "New adjustment" })
+      await screen.findByRole("button", { name: "New stock correction" })
     )
     await user.click(screen.getByRole("combobox", { name: "Period" }))
     await user.click(await screen.findByRole("option", { name: /September/ }))
@@ -816,7 +888,7 @@ describe("adjustment review safeguards", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     await user.type(
       screen.getByLabelText("Note (required)"),
-      "Count correction"
+      "Stock count correction"
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(await screen.findByRole("combobox", { name: "Item" }))
@@ -825,8 +897,10 @@ describe("adjustment review safeguards", () => {
     // A zero quantity keeps Lines invalid: review is unreachable, so the
     // draft can never reach posting.
     expect(
-      screen.getByRole("button", { name: "Review adjustment" })
+      screen.getByRole("button", { name: "Review stock correction" })
     ).toBeDisabled()
-    expect(screen.queryByRole("button", { name: "Post adjustment" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Save stock correction" })
+    ).toBeNull()
   })
 })

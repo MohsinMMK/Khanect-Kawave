@@ -290,9 +290,7 @@ describe("AccountingWorkspace", () => {
     )
     expect(await screen.findByText("Current shop")).toBeInTheDocument()
     expect(
-      screen.getByText(
-        "Stock movements are recorded against this shop location"
-      )
+      screen.getByText("Stock changes are recorded against this shop location")
     ).toBeVisible()
     expect(screen.getByText("MAIN")).toBeVisible()
     expect(requestedReports).toHaveLength(4)
@@ -312,7 +310,7 @@ describe("AccountingWorkspace", () => {
       await screen.findByText("Report data is unavailable")
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/missing required balances.*not treated as zero/i)
+      screen.getByText(/Some balances are missing.*not counted as zero/i)
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
   })
@@ -574,11 +572,11 @@ describe("AccountingWorkspace", () => {
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByLabelText("Opening accessory"))
     await user.click(await screen.findByRole("option", { name: /QA-ACC/ }))
-    await user.click(screen.getByLabelText("Transaction unit"))
+    await user.click(screen.getByLabelText("Unit"))
     await user.click(
       await screen.findByRole("option", { name: /Box \(box\) · 12\/1 ea/ })
     )
-    await user.type(screen.getByLabelText(/Accessory qty/), "2")
+    await user.type(screen.getByLabelText(/Accessory quantity/), "2")
     await user.type(screen.getByLabelText(/Accessory unit cost/), "100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(screen.getByLabelText("Account 1"))
@@ -634,7 +632,7 @@ describe("AccountingWorkspace", () => {
       await screen.findByRole("option", { name: "General ledger" })
     )
     expect(await screen.findByText("Choose an account")).toBeInTheDocument()
-    await user.click(screen.getByLabelText("GL account"))
+    await user.click(screen.getByLabelText("General ledger account"))
     await user.click(
       await screen.findByRole("option", { name: /6100 Operating expense/ })
     )
@@ -645,12 +643,12 @@ describe("AccountingWorkspace", () => {
         true
       )
     )
-    expect(screen.getByLabelText("GL account")).toHaveTextContent(
+    expect(screen.getByLabelText("General ledger account")).toHaveTextContent(
       "6100 Operating expense"
     )
-    expect(screen.getByLabelText("GL account")).not.toHaveTextContent(
-      "acc-opex"
-    )
+    expect(
+      screen.getByLabelText("General ledger account")
+    ).not.toHaveTextContent("acc-opex")
   })
 })
 
@@ -808,7 +806,7 @@ describe("Manual journal retained command recovery", () => {
     await act(async () =>
       ledger.gates[0].reject(new TypeError("lost after dispatch"))
     )
-    await screen.findByRole("button", { name: "Retry journal" })
+    await screen.findByRole("button", { name: "Try again" })
     act(() => {
       queryClient.setQueryData(keys.openPeriods, [])
       queryClient.setQueryData(keys.periods, [])
@@ -816,7 +814,7 @@ describe("Manual journal retained command recovery", () => {
     })
     expect(within(review).getByText("January")).toBeVisible()
     expect(within(review).getAllByText("Operating expense")).toHaveLength(2)
-    await user.click(screen.getByRole("button", { name: "Retry journal" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(ledger.posts).toHaveLength(2))
     expect(ledger.posts[1].rawBody).toBe(ledger.posts[0].rawBody)
     expect(directoryReads()).toHaveLength(2)
@@ -915,7 +913,9 @@ describe("Manual journal retained command recovery", () => {
     await act(async () =>
       ledger.gates[0].reject(new TypeError("Connection lost after dispatch"))
     )
-    expect(await screen.findByText("Journal outcome unknown")).toBeVisible()
+    expect(
+      await screen.findByText("We couldn't confirm the entry was saved")
+    ).toBeVisible()
     expectJournalLocked()
     expect(screen.getByText("Kept journal")).toBeVisible()
     await user.click(screen.getByRole("button", { name: "Back" }))
@@ -923,7 +923,7 @@ describe("Manual journal retained command recovery", () => {
       screen.getByRole("button", { name: "Back to accounting actions" })
     )
     expectJournalLocked()
-    const retry = screen.getByRole("button", { name: "Retry journal" })
+    const retry = screen.getByRole("button", { name: "Try again" })
     act(() => {
       retry.click()
       retry.click()
@@ -969,7 +969,7 @@ describe("Manual journal retained command recovery", () => {
           )
         )
       )
-      expect(await screen.findByText("Journal rejected")).toBeVisible()
+      expect(await screen.findByText("Entry not saved")).toBeVisible()
       expect(
         screen.getByText(new RegExp("Journal rejected by server"))
       ).toBeVisible()
@@ -1006,17 +1006,21 @@ describe("Manual journal retained command recovery", () => {
           json({ error: { code: "internal", message: "Lost result" } }, 500)
         )
       )
-      expect(await screen.findByText("Journal outcome unknown")).toBeVisible()
-      await user.click(screen.getByRole("button", { name: "Retry journal" }))
+      expect(
+        await screen.findByText("We couldn't confirm the entry was saved")
+      ).toBeVisible()
+      await user.click(screen.getByRole("button", { name: "Try again" }))
       await waitFor(() => expect(ledger.posts).toHaveLength(2))
       await act(async () =>
         ledger.gates[1].resolve(
           json({ error: { code, message: "Retry rejected" } }, status)
         )
       )
-      expect(await screen.findByText("Journal outcome unknown")).toBeVisible()
+      expect(
+        await screen.findByText("We couldn't confirm the entry was saved")
+      ).toBeVisible()
       expectJournalLocked()
-      await user.click(screen.getByRole("button", { name: "Retry journal" }))
+      await user.click(screen.getByRole("button", { name: "Try again" }))
       await waitFor(() => expect(ledger.posts).toHaveLength(3))
       expect(ledger.posts.map((post) => post.rawBody)).toEqual(
         Array(3).fill(ledger.posts[0].rawBody)
@@ -1059,9 +1063,11 @@ describe("Manual journal retained command recovery", () => {
     await user.click(screen.getByRole("button", { name: "Post journal" }))
     await waitFor(() => expect(ledger.posts).toHaveLength(1))
     await act(async () => ledger.gates[0].resolve(json(response, status)))
-    expect(await screen.findByText("Journal outcome unknown")).toBeVisible()
+    expect(
+      await screen.findByText("We couldn't confirm the entry was saved")
+    ).toBeVisible()
     expectJournalLocked()
-    await user.click(screen.getByRole("button", { name: "Retry journal" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(ledger.posts).toHaveLength(2))
     expect(ledger.posts[1].rawBody).toBe(ledger.posts[0].rawBody)
     await act(async () =>
@@ -1122,10 +1128,12 @@ describe("Manual journal retained command recovery", () => {
           json(malformation === "empty response" ? null : response)
         )
       )
-      expect(await screen.findByText("Journal outcome unknown")).toBeVisible()
+      expect(
+        await screen.findByText("We couldn't confirm the entry was saved")
+      ).toBeVisible()
       expect(screen.queryByText("Journal posted")).not.toBeInTheDocument()
       expectJournalLocked()
-      await user.click(screen.getByRole("button", { name: "Retry journal" }))
+      await user.click(screen.getByRole("button", { name: "Try again" }))
       await waitFor(() => expect(ledger.posts).toHaveLength(2))
       expect(ledger.posts[1].rawBody).toBe(ledger.posts[0].rawBody)
       await act(async () =>
@@ -1201,9 +1209,9 @@ describe("Manual journal retained command recovery", () => {
         expectJournalLocked()
         expect(screen.getByRole("button", { name: /Posting…/ })).toBeDisabled()
         expect(screen.queryByText("Journal posted")).not.toBeInTheDocument()
-        expect(screen.queryByText("Journal rejected")).not.toBeInTheDocument()
+        expect(screen.queryByText("Entry not saved")).not.toBeInTheDocument()
         expect(
-          screen.queryByText("Journal outcome unknown")
+          screen.queryByText("We couldn't confirm the entry was saved")
         ).not.toBeInTheDocument()
         expect(clients).toHaveLength(2)
         for (const client of clients)

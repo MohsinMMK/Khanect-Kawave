@@ -204,7 +204,7 @@ describe("CustomerInvoice", () => {
     }
     const detailed = render(<CustomerInvoice document={document} />)
     const details = screen.getByRole("region", {
-      name: "Details recorded at issue",
+      name: "Details when issued",
     })
     expect(details).toHaveTextContent("Customer referencePO-7781")
     expect(details).toHaveTextContent(
@@ -297,7 +297,7 @@ describe("SalesInvoice", () => {
       screen.queryByRole("heading", { name: "Items" })
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("heading", { name: "At posting" })
+      screen.getByRole("heading", { name: "When saved" })
     ).toBeInTheDocument()
   })
 
@@ -314,7 +314,7 @@ describe("SalesInvoice", () => {
     expect(screen.queryByText("Staff accounting")).not.toBeInTheDocument()
     expect(container.querySelector(".invoice-payment-bar")).toBeNull()
     expect(
-      screen.getByRole("region", { name: "Invoice totals at posting" })
+      screen.getByRole("region", { name: "Invoice totals when saved" })
     ).toHaveTextContent("QAR 350.00")
   })
 })
@@ -510,7 +510,7 @@ describe("frozen document contract v1", () => {
         else expect(view.container).not.toHaveTextContent(value)
       }
       const details = screen.queryByRole("region", {
-        name: "Details recorded at issue",
+        name: "Details when issued",
       })
       if (template === "detailed") expect(details).toBeInTheDocument()
       else expect(details).not.toBeInTheDocument()
@@ -518,7 +518,7 @@ describe("frozen document contract v1", () => {
         "Business at issue",
         "Customer at issue",
         "SI-TEST-42",
-        "Original transaction date unavailable",
+        "Original date unavailable",
         formatQatarPostedOn("2026-09-13T09:00:00Z"),
         "Identity recorded at issue.",
         "Frozen cable",
@@ -563,7 +563,7 @@ describe("frozen document contract v1", () => {
     expect(screen.getByRole("heading", { name: "Receipt" })).toBeInTheDocument()
     expect(screen.getByText("Walk-in customer")).toBeInTheDocument()
     expect(
-      screen.queryByRole("region", { name: "Details recorded at issue" })
+      screen.queryByRole("region", { name: "Details when issued" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("billing@original.test")).not.toBeInTheDocument()
   })
@@ -712,9 +712,9 @@ describe("frozen economic date in document preview/print", () => {
       const { container } = render(
         <CustomerInvoice document={doc} template={template} />
       )
-      expect(container).toHaveTextContent("Transaction date1 June 2026")
-      expect(container).toHaveTextContent("Transaction date entered by staff.")
-      expect(container).toHaveTextContent("Recorded at (Qatar)")
+      expect(container).toHaveTextContent("Date1 June 2026")
+      expect(container).toHaveTextContent("Date entered by staff.")
+      expect(container).toHaveTextContent("Saved at")
       expect(container).toHaveTextContent(
         formatQatarPostedOn("2026-10-02T10:00:00Z")
       )
@@ -729,8 +729,8 @@ describe("frozen economic date in document preview/print", () => {
   it("keeps screen facts and posting timeline tied to the sealed actual issue time", async () => {
     const { container } = await renderScreen(datedInvoice())
     const header = screen.getByRole("region", { name: "Invoice facts" })
-    expect(header).toHaveTextContent("Transaction date1 June 2026")
-    expect(header).toHaveTextContent("Recorded at (Qatar)")
+    expect(header).toHaveTextContent("Date1 June 2026")
+    expect(header).toHaveTextContent("Saved at")
     expect(header).toHaveTextContent(
       formatQatarPostedOn("2026-10-02T10:00:00Z")
     )
@@ -755,7 +755,7 @@ describe("frozen economic date in document preview/print", () => {
       )!
       for (const output of [preview, printed]) {
         expect(output).toHaveTextContent("1 June 2026")
-        expect(output).toHaveTextContent("Recorded at (Qatar)")
+        expect(output).toHaveTextContent("Saved at")
         expect(output).toHaveTextContent(
           formatQatarPostedOn("2026-10-02T10:00:00Z")
         )

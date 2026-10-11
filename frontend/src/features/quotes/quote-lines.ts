@@ -59,9 +59,9 @@ export function draftLinesPayload(lines: readonly DraftLine[]) {
 
 export function kindLabel(kind: SalesWorkKind): string {
   return kind === "held_cart"
-    ? "Earlier held sale"
+    ? "Held sale"
     : kind === "quotation"
-      ? "Quotation"
+      ? "Quote"
       : "Sales order"
 }
 
@@ -94,7 +94,7 @@ export function stockItemPrerequisite(
   if (line.kind !== "accessory" || !line.variant_id) return null
   const variant = catalog.variantById.get(line.variant_id)
   if (!variant)
-    return "This item is unavailable. Refresh catalog choices or choose another item."
+    return "This item is not available. Refresh the item list or choose another item."
   if (
     !variant.base_unit_id ||
     (catalog.baseUnits.isSuccess &&
@@ -102,7 +102,7 @@ export function stockItemPrerequisite(
         (unit) => unit.id === variant.base_unit_id && unit.is_active
       ))
   ) {
-    return "This item needs an active base unit before it can be planned. In Catalog, assign its base unit if editing is available, then refresh catalog choices; otherwise choose a configured item."
+    return "This item needs a unit before it can be quoted. In Catalog, set its unit if you can edit it, then refresh the item list; otherwise choose another item."
   }
   return null
 }

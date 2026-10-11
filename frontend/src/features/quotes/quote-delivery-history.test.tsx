@@ -73,7 +73,7 @@ describe("staff quote delivery history", () => {
     show()
     expect(
       await screen.findByText(
-        "Accepted by email provider · receipt unconfirmed"
+        "Handed to the email service · delivery not confirmed"
       )
     ).toBeInTheDocument()
     expect(screen.getByText("recipient@example.test")).toBeInTheDocument()
@@ -109,7 +109,7 @@ describe("staff quote delivery history", () => {
     show()
     expect(
       await screen.findByText(
-        "Delivery records do not match this quotation revision. Reload before continuing."
+        "These email records do not match this quote. Reload before continuing."
       )
     ).toBeInTheDocument()
     expect(screen.queryByText("foreign@example.test")).not.toBeInTheDocument()
@@ -120,7 +120,7 @@ describe("staff quote delivery history", () => {
     show(false)
     expect(fetch).not.toHaveBeenCalled()
     expect(
-      screen.queryByText("Email delivery · revision 2")
+      screen.queryByText("Email delivery · version 2")
     ).not.toBeInTheDocument()
   })
 })

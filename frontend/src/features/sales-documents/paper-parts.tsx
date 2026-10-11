@@ -101,12 +101,12 @@ export function PaperDateFacts({
 }) {
   return (
     <div>
-      <span>Transaction date</span>
+      <span>Date</span>
       <strong>
         <bdi>{transactionDate}</bdi>
       </strong>
       <span>{transactionDateNote}</span>
-      <span>Recorded at (Qatar)</span>
+      <span>Saved at</span>
       <strong>
         <bdi>{recordedAt}</bdi>
       </strong>

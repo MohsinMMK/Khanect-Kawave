@@ -16,7 +16,7 @@ describe("immutable document transaction-date presentation v1", () => {
       posted_at: "2030-01-01T00:00:00Z",
     })
     expect(facts.transactionDate).toBe("1 June 2026")
-    expect(facts.transactionDateNote).toBe("Transaction date entered by staff.")
+    expect(facts.transactionDateNote).toBe("Date entered by staff.")
     expect(facts.recordedAt).toBe(formatQatarPostedOn(recorded))
     expect(facts.recordedAt).toContain("01:30")
     expect(facts.recordedAt).not.toContain("2030")
@@ -31,7 +31,7 @@ describe("immutable document transaction-date presentation v1", () => {
         },
         posted_at: recorded,
       }).transactionDateNote
-    ).toBe("Qatar business date chosen when posted.")
+    ).toBe("Qatar date chosen when saved.")
   })
   it.each([
     { snapshot_version: 1, issued_at: recorded },
@@ -45,7 +45,7 @@ describe("immutable document transaction-date presentation v1", () => {
       expect(
         documentDateFacts({ render_document, posted_at: recorded })
           .transactionDate
-      ).toBe("Original transaction date unavailable")
+      ).toBe("Original date unavailable")
     }
   )
   it("does not substitute a live posted timestamp for sealed null issue time", () => {
@@ -54,11 +54,11 @@ describe("immutable document transaction-date presentation v1", () => {
         render_document: { ...snapshot, issued_at: null },
         posted_at: recorded,
       }).recordedAt
-    ).toBe("Recorded time unavailable")
+    ).toBe("Saved time unavailable")
   })
   it("shows the known actual posted instant for snapshot-less data without claiming an effective date", () => {
     const facts = documentDateFacts({ posted_at: recorded })
-    expect(facts.transactionDate).toBe("Original transaction date unavailable")
+    expect(facts.transactionDate).toBe("Original date unavailable")
     expect(facts.recordedAt).toBe(formatQatarPostedOn(recorded))
   })
   it("does not manufacture an actual time from an issued calendar date", () => {
@@ -67,7 +67,7 @@ describe("immutable document transaction-date presentation v1", () => {
         render_document: { ...snapshot, issued_at: "2026-06-01" },
         posted_at: recorded,
       }).recordedAt
-    ).toBe("Recorded time unavailable")
+    ).toBe("Saved time unavailable")
   })
   it("does not mutate frozen bytes or use the browser clock", () => {
     const before = JSON.stringify(snapshot)

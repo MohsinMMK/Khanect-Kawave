@@ -68,11 +68,13 @@ export function invoiceIsReversed(
 export function fulfillmentCreateReason(
   fulfillment: InvoiceFulfillmentState
 ): string | null {
-  if (fulfillment.state === "pending") return "Loading after-sales records…"
-  if (fulfillment.state === "error") return "After-sales records unavailable"
+  if (fulfillment.state === "pending")
+    return "Loading delivery and return records…"
+  if (fulfillment.state === "error")
+    return "Delivery and return records unavailable"
   const { workspace } = fulfillment
   if (workspace.sale_status !== "posted")
-    return "Reversed sales take no new fulfillment records"
+    return "Cancelled sales take no new delivery or pickup records"
   const hasPhysical = workspace.eligible_lines.some(
     (line) => line.line_kind !== "service"
   )
@@ -81,7 +83,7 @@ export function fulfillmentCreateReason(
   )
   if (hasPhysical || (workspace.immediate_services_enabled && hasService))
     return null
-  return "No items or enabled services need fulfillment"
+  return "No items or services need a delivery or pickup record"
 }
 
 /** Why a retained-item allowance cannot be proposed from this invoice's facts. */
@@ -89,9 +91,9 @@ export function allowanceEligibilityReason(
   document: Pick<DocumentView, "status" | "party_id" | "render_document">,
   reversed = false
 ): string | null {
-  if (reversed) return "Reversed invoices cannot take allowance credits"
+  if (reversed) return "Cancelled invoices cannot take credit notes"
   if (document.status !== "posted")
-    return "Only posted invoices take allowance credits"
+    return "Only saved invoices take credit notes"
   if (!document.party_id) return NO_CUSTOMER_ACCOUNT
   const snapshot = document.render_document
   if (
@@ -99,7 +101,7 @@ export function allowanceEligibilityReason(
     snapshot.snapshot_version <= 0 ||
     !snapshot.lines.some((line) => line.net_amount !== null)
   )
-    return "No recorded line entitlements on this invoice"
+    return "This invoice has no item amounts to credit"
   return null
 }
 
@@ -121,22 +123,22 @@ export function reverseInvoiceReason(
   context: Pick<InvoiceActionContext, "role" | "reversed" | "fulfillment">
 ): string | null {
   if (!context.role || !isBooksRole(context.role))
-    return "Only owner or accountant can reverse"
-  if (context.reversed) return "This invoice is already reversed"
+    return "Only owner or accountant can cancel an invoice"
+  if (context.reversed) return "This invoice is already cancelled"
   if (document.sales_work_item_id)
-    return "Fulfilled from a sales order — use a return"
+    return "Made from a sales order — use a return"
   if (context.fulfillment.state === "pending")
     return "Checking after-sales records…"
   if (context.fulfillment.state === "error")
-    return "After-sales records unavailable — reload to check"
+    return "Delivery and return records unavailable — reload to check"
   if (context.fulfillment.workspace.sale_status !== "posted")
-    return "This invoice is already reversed"
+    return "This invoice is already cancelled"
   if (
     context.fulfillment.workspace.records.some(
       (record) => record.status !== "cancelled"
     )
   )
-    return "Has active fulfillment records"
+    return "Has delivery or pickup records"
   return null
 }
 
@@ -150,8 +152,8 @@ export function reminderReason(
 ): string | null {
   if (!context.capabilities?.includes("delivery_request"))
     return "Your role cannot send reminders"
-  if (context.reversed) return "Reversed invoices take no reminders"
-  if (document.status !== "posted") return "Only posted invoices take reminders"
+  if (context.reversed) return "Cancelled invoices take no reminders"
+  if (document.status !== "posted") return "Only saved invoices take reminders"
   switch (context.paymentState) {
     case "unpaid":
     case "partially_paid":
@@ -160,9 +162,9 @@ export function reminderReason(
     case "pending":
       return "Checking the current balance…"
     case "paid":
-      return "Nothing is outstanding on this invoice"
+      return "Nothing is still owed on this invoice"
     case "not_applicable":
-      return "No open balance on this invoice"
+      return "No balance to pay on this invoice"
     default:
       return "Current balance unavailable — reload to check"
   }
@@ -175,10 +177,10 @@ export function shareLinkReason(
 ): string | null {
   if (!context.capabilities?.includes("delivery_request"))
     return "Your role cannot share invoice links"
-  if (context.reversed) return "Reversed invoices cannot be shared"
-  if (document.status !== "posted") return "Only posted invoices can be shared"
+  if (context.reversed) return "Cancelled invoices cannot be shared"
+  if (document.status !== "posted") return "Only saved invoices can be shared"
   if (!document.render_document)
-    return "Document snapshot unavailable — reload before sharing"
+    return "This invoice could not be loaded. Reload, then share again."
   return null
 }
 
@@ -197,9 +199,9 @@ export function invoiceActions(
   const { handlers, reversed } = context
   const partyId = document.party_id
   const returnReason = reversed
-    ? "Reversed invoices cannot be returned"
+    ? "Cancelled invoices cannot be returned"
     : document.status !== "posted"
-      ? "Only posted invoices can be returned"
+      ? "Only saved invoices can be returned"
       : null
   const allowanceReason = canIssueAllowanceCredits(
     context.role,
@@ -207,17 +209,17 @@ export function invoiceActions(
   )
     ? (allowanceEligibilityReason(document, reversed) ??
       (context.allowanceCredits === "pending"
-        ? "Loading allowance credits…"
+        ? "Loading credit notes…"
         : context.allowanceCredits === "error"
-          ? "Allowance credits unavailable"
+          ? "Credit notes unavailable"
           : null))
     : context.role && isBooksRole(context.role)
-      ? "Your role cannot issue corrections"
-      : "Only owner or accountant can issue allowance credits"
+      ? "Your role cannot give credit notes"
+      : "Only owner or accountant can give credit notes"
   const emailReason = !context.capabilities?.includes("delivery_request")
     ? "Your role cannot email documents"
     : !document.render_document || !document.render_document_sha256
-      ? "Document snapshot unavailable — reload before emailing"
+      ? "This invoice could not be loaded. Reload, then email again."
       : null
 
   return [
@@ -248,13 +250,13 @@ export function invoiceActions(
         },
         {
           id: "add-fulfillment",
-          label: "Add fulfillment record",
+          label: "Record delivery or pickup",
           onSelect: handlers.addFulfillmentRecord,
           disabledReason: reason(fulfillmentCreateReason(context.fulfillment)),
         },
         {
           id: "issue-allowance",
-          label: "Issue allowance credit",
+          label: "Give a credit note",
           onSelect: handlers.issueAllowanceCredit,
           disabledReason: reason(allowanceReason),
         },
@@ -321,7 +323,7 @@ export function invoiceActions(
       actions: [
         {
           id: "reverse-invoice",
-          label: "Reverse invoice",
+          label: "Cancel invoice",
           variant: "destructive",
           onSelect: handlers.reverseInvoice,
           disabledReason: reason(reverseInvoiceReason(document, context)),

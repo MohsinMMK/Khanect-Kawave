@@ -174,7 +174,7 @@ async function hydrateLine(
     ...base,
     title: catalog.variantTitles?.get(variant.id) ?? variant.name,
     identifiers: [
-      `SKU ${variant.sku}`,
+      `Product code ${variant.sku}`,
       ...(variant.barcode ? [`Barcode ${variant.barcode}`] : []),
     ],
     base_unit_symbol:

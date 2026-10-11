@@ -40,8 +40,8 @@ export type QuoteRevisionState =
 
 const DOCUMENT_STATES: Record<DocumentState, StatusPresentation> = {
   draft: { label: "Draft", variant: "outline" },
-  posted: { label: "Posted", variant: "secondary" },
-  reversed: { label: "Reversed", variant: "destructive" },
+  posted: { label: "Saved", variant: "secondary" },
+  reversed: { label: "Cancelled", variant: "destructive" },
 }
 
 const PAYMENT_STATES: Record<
@@ -81,9 +81,9 @@ export function paymentStatusPresentation(
 
 /** Planned-sale lifecycle wording used in registers, e.g. "Partly fulfilled". */
 export function salesWorkStatusLabel(status: SalesWorkStatus): string {
-  return status === "partially_fulfilled"
-    ? "Partly fulfilled"
-    : status.replace(/^./, (value) => value.toUpperCase())
+  if (status === "partially_fulfilled") return "Partly fulfilled"
+  if (status === "issued") return "Sent"
+  return status.replace(/^./, (value) => value.toUpperCase())
 }
 
 /** Badge role for a planned-sale lifecycle state. */

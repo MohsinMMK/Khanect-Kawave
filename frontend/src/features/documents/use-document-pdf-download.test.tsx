@@ -136,7 +136,7 @@ describe("useDocumentPdfDownload", () => {
     expect(delivery.downloadDocumentArtifact).not.toHaveBeenCalled()
     expect(delivery.requestPdfDownload).not.toHaveBeenCalled()
     expect(String(hook.result.current.downloadError)).toMatch(
-      /does not match the reviewed document/
+      /does not match the document you checked/
     )
   })
 

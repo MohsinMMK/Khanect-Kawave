@@ -156,7 +156,7 @@ describe("SendReminderDialog", () => {
     const recipient = within(dialog).getByLabelText("Recipient email")
     await waitFor(() => expect(recipient).toHaveValue("maya@shop.test"))
     expect(
-      within(dialog).getByText(/The amount and due date are frozen/)
+      within(dialog).getByText(/The amount and due date are fixed/)
     ).toBeVisible()
     expect(within(dialog).queryByText(/server freezes/)).not.toBeInTheDocument()
     await user.type(
@@ -167,7 +167,7 @@ describe("SendReminderDialog", () => {
       name: "Email summary",
     })
     expect(preview).toHaveTextContent("Invoice SI-1")
-    expect(preview).toHaveTextContent("Outstanding now: QAR 60.00")
+    expect(preview).toHaveTextContent("Still owed now: QAR 60.00")
     expect(preview).toHaveTextContent("Due 15 Oct 2026")
     expect(preview).toHaveTextContent("Thank you!")
     expect(
@@ -178,7 +178,7 @@ describe("SendReminderDialog", () => {
             element.textContent?.startsWith("Last reminder: old@shop.test")
           )
       )
-    ).toHaveTextContent("Not sent (balance changed or paid)")
+    ).toHaveTextContent("Not sent (paid or the balance changed)")
     await user.click(
       within(dialog).getByRole("button", { name: "Send reminder" })
     )
@@ -228,15 +228,13 @@ describe("SendReminderDialog", () => {
       within(dialog).getByRole("button", { name: "Send reminder" })
     )
     expect(
-      await within(dialog).findByText(/The response is uncertain/)
+      await within(dialog).findByText(/We couldn't confirm this was saved/)
     ).toBeInTheDocument()
     expect(within(dialog).getByLabelText("Recipient email")).toBeDisabled()
     expect(
       within(dialog).getByRole("button", { name: "Cancel" })
     ).toBeDisabled()
-    await user.click(
-      within(dialog).getByRole("button", { name: "Retry same reminder" })
-    )
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }))
     expect(await screen.findByText("Dialog closed")).toBeInTheDocument()
     const [first, second] = reminderPosts(calls)
     expect(second.body).toEqual(first.body)
@@ -262,7 +260,7 @@ describe("SendReminderDialog", () => {
     )
     expect(
       await within(dialog).findByText(
-        /A reminder to this recipient was queued within the last hour/
+        /A reminder was already sent to this recipient in the last hour/
       )
     ).toBeInTheDocument()
     const send = within(dialog).getByRole("button", { name: "Send reminder" })
@@ -297,7 +295,7 @@ describe("SendReminderDialog", () => {
       within(dialog).getByRole("button", { name: "Send reminder" })
     )
     expect(
-      await within(dialog).findByText(/no open balance to remind about/)
+      await within(dialog).findByText(/Nothing is still owed on this invoice/)
     ).toBeInTheDocument()
     await user.type(within(dialog).getByLabelText("Message (optional)"), "x")
     expect(
@@ -467,7 +465,7 @@ describe("ShareLinkDialog", () => {
     )
     await user.click(
       await within(dialog).findByRole("button", {
-        name: "Retry same link request",
+        name: "Try again",
       })
     )
     expect(
@@ -564,7 +562,7 @@ describe("ShareLinkDialog", () => {
     )
     expect(
       await within(dialog).findByText(
-        /Only posted, unreversed invoices can be shared/
+        /Only saved invoices that are not cancelled can be shared/
       )
     ).toBeInTheDocument()
   })

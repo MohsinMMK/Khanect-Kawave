@@ -59,11 +59,11 @@ function defaultQuantities(work: SalesWorkItem): Record<string, string> {
 
 function entitlementDescription(line: SalesWorkLine): string {
   return line.fulfillment_value_mode === "legacy_per_movement"
-    ? "Legacy order: each movement uses historical per-movement rounding."
+    ? "Older order: amounts are rounded for each delivery."
     : line.remaining_net_entitlement !== null &&
         line.remaining_net_entitlement !== undefined
-      ? `Frozen net remaining: QAR ${line.remaining_net_entitlement}${line.fulfilled_net_entitlement ? ` · already fulfilled QAR ${line.fulfilled_net_entitlement}` : ""}`
-      : `Frozen gross remaining: QAR ${line.remaining_amount ?? line.line_amount}`
+      ? `Net remaining: QAR ${line.remaining_net_entitlement}${line.fulfilled_net_entitlement ? ` · already invoiced QAR ${line.fulfilled_net_entitlement}` : ""}`
+      : `Remaining: QAR ${line.remaining_amount ?? line.line_amount}`
 }
 
 function quantityError(line: SalesWorkLine, raw: string | undefined) {
@@ -195,7 +195,7 @@ export function ConvertToInvoiceSheet({
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
       title={
         posted
-          ? "Invoice posted"
+          ? "Invoice saved"
           : work.status === "partially_fulfilled"
             ? `Invoice remaining · ${work.work_number}`
             : `Convert ${work.work_number} to invoice`
@@ -203,7 +203,7 @@ export function ConvertToInvoiceSheet({
       description={
         posted
           ? "The invoice is saved. View it or return to the order."
-          : "Choose quantities and payment, then review before posting."
+          : "Choose quantities and payment, then check them before saving."
       }
       size="lg"
       pending={posting}
@@ -219,10 +219,10 @@ export function ConvertToInvoiceSheet({
               aria-level={2}
               tabIndex={-1}
             >
-              Invoice {posted.document.doc_number} posted
+              Invoice {posted.document.doc_number} saved
             </AlertTitle>
             <AlertDescription>
-              Stock and accounting are posted.{" "}
+              Stock and accounts are updated.{" "}
               {posted.work_item.status === "fulfilled"
                 ? "The order is fully invoiced."
                 : "Remaining quantities stay open on the order."}
@@ -238,10 +238,9 @@ export function ConvertToInvoiceSheet({
         <div className="flex min-h-full flex-col gap-5">
           {fulfill.error ? (
             <div className="flex flex-col gap-2">
-              <ErrorAlert error={fulfill.error} title="Invoice not posted" />
+              <ErrorAlert error={fulfill.error} title="Invoice not saved" />
               <p className="text-sm text-muted-foreground">
-                Your quantities and payment are kept. Review them and post
-                again.
+                Your quantities and payment are kept. Check them and save again.
               </p>
             </div>
           ) : null}
@@ -260,10 +259,10 @@ export function ConvertToInvoiceSheet({
                 {posting ? (
                   <>
                     <Spinner data-icon="inline-start" />
-                    Posting…
+                    Saving…
                   </>
                 ) : (
-                  "Post invoice"
+                  "Save invoice"
                 )}
               </Button>
             }
@@ -276,16 +275,16 @@ export function ConvertToInvoiceSheet({
               },
               {
                 title: "Payment",
-                description: "Record how the invoice is settled.",
+                description: "Record how the invoice is paid.",
                 valid: paymentValid,
                 hint:
                   total === "0.00"
                     ? "Choose an open period."
-                    : `Choose an open period and settle exactly QAR ${total}.`,
+                    : `Choose an open period and pay exactly QAR ${total}.`,
               },
               {
                 title: "Review invoice",
-                description: "Check the invoice before posting.",
+                description: "Check the invoice before saving.",
               },
             ]}
           >
@@ -352,7 +351,7 @@ export function ConvertToInvoiceSheet({
               />
               {!settlementMatches && tendered !== "0.00" ? (
                 <p className="text-sm text-destructive">
-                  Settlement must equal QAR {total}.
+                  Payment must equal QAR {total}.
                 </p>
               ) : null}
             </StepPanel>
@@ -364,9 +363,9 @@ export function ConvertToInvoiceSheet({
                     label: "Customer",
                     value: work.party_name ?? "Walk-in customer",
                   },
-                  { label: "Period", value: periodName },
+                  { label: "Accounting period", value: periodName },
                   {
-                    label: "Lines",
+                    label: "Items",
                     value: selectedLines
                       .map(
                         (line) =>
@@ -379,17 +378,16 @@ export function ConvertToInvoiceSheet({
                     value: <MoneyText value={total} />,
                   },
                   {
-                    label: "Settled",
+                    label: "Paid",
                     value: <MoneyText value={tendered ?? "0.00"} />,
                   },
                 ]}
                 warning={
                   <Alert>
-                    <AlertTitle>Ready to post QAR {total}</AlertTitle>
+                    <AlertTitle>Ready to save QAR {total}</AlertTitle>
                     <AlertDescription>
-                      Posting creates the invoice, reduces stock and posts its
-                      settlement and accounting entries. It cannot be edited
-                      afterward.
+                      Saving creates the invoice, reduces stock and records the
+                      payment. It cannot be edited afterward.
                     </AlertDescription>
                   </Alert>
                 }

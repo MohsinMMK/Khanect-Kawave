@@ -155,12 +155,12 @@ export function InvoiceReviewSheet({
     ),
     unsupportedReason:
       hasDevice || state.warranty_policy_id
-        ? "Warranty-creating device sales support today’s transaction date only."
+        ? "Sales with warranty devices can only use today’s date."
         : buildSettlements(settlement, true).some(
               (entry) =>
                 entry.method === "cash" || entry.method === "card_terminal"
             )
-          ? "Historical sales require bank transfer or on-account settlement."
+          ? "Past-dated sales must be paid by bank transfer or put on account."
           : null,
   })
 
@@ -312,7 +312,7 @@ export function InvoiceReviewSheet({
     posting.submit(() => {
       if (!canPost || !draftLink) {
         toast.error(
-          "Complete the period, payment matching the total, and a customer for on-account invoices"
+          "Choose the period, make the payment match the total, and pick a customer for on-account invoices"
         )
         return null
       }
@@ -321,9 +321,7 @@ export function InvoiceReviewSheet({
         transaction = transactionDate.prepare()
       } catch (error) {
         toast.error(
-          error instanceof Error
-            ? error.message
-            : "Could not prepare transaction date"
+          error instanceof Error ? error.message : "Could not use this date"
         )
         return null
       }
@@ -349,7 +347,7 @@ export function InvoiceReviewSheet({
   const paymentHint = termsError
     ? `Payment terms: ${termsError}`
     : !periodId
-      ? "Choose an open period."
+      ? "Choose an open accounting period."
       : hasOnAccount && !partyId
         ? "On-account invoices need a customer. Close this review and choose one."
         : lines.some((line) => line.price_needs_confirmation)
@@ -359,18 +357,18 @@ export function InvoiceReviewSheet({
               !moneyEqual(totals.draftNet, tenderTotal)
             ? `Payment must equal QAR ${totals.draftNet}.`
             : zeroNet
-              ? "Choose an open period."
+              ? "Choose an open accounting period."
               : "Record how the invoice is paid; the amounts must equal the total."
 
   return (
     <FormSheet
       open={open}
       onOpenChange={changeOpen}
-      title={posted ? "Invoice posted" : "Review invoice"}
+      title={posted ? "Invoice saved" : "Review invoice"}
       description={
         posted
           ? posted.doc_number
-          : "Choose payment and date, then review before posting."
+          : "Choose payment and date, then check the invoice before saving."
       }
       size="lg"
       pending={posting.isPending || posting.isRetained()}
@@ -386,11 +384,11 @@ export function InvoiceReviewSheet({
               aria-level={2}
               tabIndex={-1}
             >
-              Invoice {posted.doc_number} posted
+              Invoice {posted.doc_number} saved
             </AlertTitle>
             <AlertDescription>
-              The invoice, stock and payment entries were saved together. The
-              draft is closed and the posted invoice cannot be edited.
+              The invoice, stock and payment were saved together. The draft is
+              closed and the invoice cannot be edited.
             </AlertDescription>
           </Alert>
           <PostedInvoiceActions document={posted}>
@@ -408,8 +406,8 @@ export function InvoiceReviewSheet({
             <Alert variant="warning">
               <AlertTitle>Promotion review changed</AlertTitle>
               <AlertDescription>
-                The promotion changed. Review the renewed total and payment
-                before posting again.
+                The promotion changed. Check the new total and payment before
+                saving again.
               </AlertDescription>
               <Button
                 type="button"
@@ -443,25 +441,25 @@ export function InvoiceReviewSheet({
                 {posting.isPending ? (
                   <>
                     <Spinner data-icon="inline-start" />
-                    Posting…
+                    Saving…
                   </>
                 ) : posting.uncertain ? (
-                  "Retry same invoice"
+                  "Try again"
                 ) : (
-                  "Post invoice"
+                  "Save invoice"
                 )}
               </Button>
             }
             steps={[
               {
                 title: "Payment & date",
-                description: "Choose the period, transaction date and payment.",
+                description: "Choose the accounting period, date and payment.",
                 valid: canPost || posting.uncertain,
                 hint: paymentHint,
               },
               {
                 title: "Review invoice",
-                description: "Check the invoice before posting.",
+                description: "Check the invoice before saving.",
               },
             ]}
           >
@@ -490,8 +488,8 @@ export function InvoiceReviewSheet({
                   />
                   {reviewedPeriodUnavailable ? (
                     <p className="text-sm text-muted-foreground">
-                      Selected period: {periodLabel}. It is unavailable; choose
-                      another period to continue.
+                      Selected accounting period: {periodLabel}. It is
+                      unavailable; choose another accounting period to continue.
                     </p>
                   ) : null}
                 </FieldGroup>
@@ -507,16 +505,18 @@ export function InvoiceReviewSheet({
                     {termsError ? (
                       <p role="alert" className="text-destructive">
                         {termsError} Close this review and change the due date,
-                        or choose another transaction date.
+                        or choose another date.
                       </p>
                     ) : null}
                   </div>
                 ) : null}
                 {customerHasOverdue ? (
                   <Alert variant="warning">
-                    <AlertTitle>Customer has overdue receivables</AlertTitle>
+                    <AlertTitle>
+                      This customer has overdue unpaid invoices
+                    </AlertTitle>
                     <AlertDescription>
-                      Warning only. Credit eligibility is checked when posting.
+                      Warning only. The credit limit is checked when you save.
                     </AlertDescription>
                   </Alert>
                 ) : null}
@@ -570,11 +570,13 @@ export function InvoiceReviewSheet({
               ) : null}
               {posting.uncertain ? (
                 <Alert variant="warning">
-                  <AlertTitle>Invoice outcome unknown</AlertTitle>
+                  <AlertTitle>
+                    We couldn't confirm the invoice was saved
+                  </AlertTitle>
                   <AlertDescription>
-                    The invoice may already be posted. Keep this review open and
-                    retry the same invoice to recover it. The payment, lines and
-                    retry key stay locked until the saved invoice is confirmed.
+                    The invoice may already be saved. Keep this review open and
+                    try again — it won't be saved twice. The payment and items
+                    stay locked until the invoice is confirmed.
                   </AlertDescription>
                 </Alert>
               ) : null}
@@ -584,20 +586,20 @@ export function InvoiceReviewSheet({
                   posting.attemptedReview ? undefined : (
                     <Alert>
                       <AlertTitle>
-                        Ready to post
+                        Ready to save
                         {totals.draftNet ? ` QAR ${totals.draftNet}` : ""}
                       </AlertTitle>
                       <AlertDescription>
-                        Posting creates the invoice, reduces stock and records
-                        its payment and accounting entries. It cannot be edited
-                        afterward; the draft closes.
+                        Saving creates the invoice, reduces stock and records
+                        the payment. It cannot be edited afterward; the draft
+                        closes.
                       </AlertDescription>
                     </Alert>
                   )
                 }
               />
               {!posting.uncertain && posting.error ? (
-                <ErrorAlert error={posting.error} title="Invoice not posted" />
+                <ErrorAlert error={posting.error} title="Invoice not saved" />
               ) : null}
             </StepPanel>
           </StepFlow>

@@ -34,7 +34,7 @@ import type { DocumentView } from "@/lib/types"
 import { allowanceEligibilityReason } from "@/features/invoices/invoice-actions"
 import { creditNotesQueryKey } from "./document-query-keys"
 /**
- * Retained-item allowance credits for a sale. The page's Actions menu opens
+ * Credit notes for items the customer keeps for a sale. The page's Actions menu opens
  * the proposal through `proposing`; a proposal opens with empty fields.
  */
 export function CreditNotesPanel({
@@ -126,7 +126,7 @@ export function CreditNotesPanel({
       lines.some((line) => !line.amount || !moneyPositive(line.amount))
     ) {
       setValidation(
-        "Choose an open period, enter a reason and at least one positive allowance amount."
+        "Choose an open period, enter a reason and at least one credit amount above zero."
       )
       return
     }
@@ -157,24 +157,24 @@ export function CreditNotesPanel({
             className="outline-none"
             id="allowance-credits-heading"
           >
-            Retained-item allowance credits
+            Credit notes for items the customer keeps
           </h2>
         </CardTitle>
       </CardHeader>
       <CardContent>
         <div className="flex flex-col gap-4">
           <p className="text-sm text-muted-foreground">
-            Use a linked return for returned stock. An allowance keeps the items
-            with the customer, creates no stock or cost event and records no
-            cash refund. Remaining entitlement and the current balance are
-            checked before issue.
+            Use a return for goods coming back. A credit note here lets the
+            customer keep the items, does not change stock and gives no cash
+            refund. The amount left to credit and what is still owed are checked
+            before it is saved.
           </p>
           {query.isPending ? (
-            <LoadingBlock label="Loading allowance credits" />
+            <LoadingBlock label="Loading credit notes" />
           ) : query.isError ? (
             <ErrorAlert
               error={query.error}
-              title="Allowance credits unavailable"
+              title="Credit notes unavailable"
               onRetry={() => void query.refetch()}
             />
           ) : query.data.rows.length ? (
@@ -186,14 +186,14 @@ export function CreditNotesPanel({
               />
             ))
           ) : (
-            <p className="text-sm">No allowance credits are recorded.</p>
+            <p className="text-sm">No credit notes yet.</p>
           )}
           <Button
             variant="outline"
             disabled={query.isFetching}
             onClick={() => void query.refetch()}
           >
-            Refresh allowance credits
+            Refresh credit notes
           </Button>
           {query.data?.next_before_id ? (
             <p className="text-sm text-muted-foreground">
@@ -204,7 +204,7 @@ export function CreditNotesPanel({
             <form
               ref={form}
               noValidate
-              aria-label="Allowance proposal"
+              aria-label="New credit note"
               onSubmit={(event) => void submit(event)}
             >
               <FieldGroup density="form-compact">
@@ -213,9 +213,9 @@ export function CreditNotesPanel({
                     error={command.error}
                     recovery={
                       command.needsReview
-                        ? "Your proposal remains. Refresh the invoice and current balances before trying again."
+                        ? "Your entries are kept. Refresh the invoice and what is still owed before trying again."
                         : command.uncertain
-                          ? "Retry uses the exact original request."
+                          ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
                           : undefined
                     }
                   />
@@ -233,7 +233,7 @@ export function CreditNotesPanel({
                       }
                     }}
                   >
-                    Refresh and review proposal
+                    Refresh and check
                   </Button>
                 ) : null}
                 {validation ? (
@@ -252,7 +252,7 @@ export function CreditNotesPanel({
                   />
                   <Field>
                     <FieldLabel htmlFor="allowance-disposition">
-                      Credit destination
+                      Credit goes to
                     </FieldLabel>
                     <NativeSelect
                       id="allowance-disposition"
@@ -266,10 +266,10 @@ export function CreditNotesPanel({
                       }}
                     >
                       <NativeSelectOption value="reduce_receivable">
-                        Reduce this invoice's receivable
+                        Reduce what this invoice still owes
                       </NativeSelectOption>
                       <NativeSelectOption value="customer_credit">
-                        Create customer credit liability
+                        Give the customer store credit
                       </NativeSelectOption>
                     </NativeSelect>
                   </Field>
@@ -294,7 +294,7 @@ export function CreditNotesPanel({
                       <Input
                         id={`allowance-${line.line_no}`}
                         inputMode="decimal"
-                        aria-label={`Allowance for line ${line.line_no}`}
+                        aria-label={`Credit for line ${line.line_no}`}
                         value={amounts[line.line_no] ?? ""}
                         onChange={(event) =>
                           setAmounts({
@@ -314,8 +314,8 @@ export function CreditNotesPanel({
                     {command.pending
                       ? "Creating…"
                       : command.uncertain
-                        ? "Retry original allowance request"
-                        : "Create allowance draft"}
+                        ? "Try again"
+                        : "Save credit note draft"}
                   </Button>
                   <Button
                     type="button"
@@ -323,7 +323,7 @@ export function CreditNotesPanel({
                     disabled={command.frozen}
                     onClick={() => setCreating(false)}
                   >
-                    Close proposal
+                    Close
                   </Button>
                 </div>
               </FieldGroup>
@@ -331,9 +331,8 @@ export function CreditNotesPanel({
           ) : null}
           {!eligible ? (
             <p className="text-sm text-muted-foreground">
-              Requires a posted customer invoice with recorded original net
-              entitlements. Older or unattributed invoices use the existing
-              linked-return workflow.
+              Needs a saved customer invoice with item amounts. For older
+              invoices, use a return instead.
             </p>
           ) : null}
         </div>
@@ -367,8 +366,8 @@ function CreditRecord({
         <MoneyText value={note.amount} />
         <span className="text-sm">
           {note.disposition === "reduce_receivable"
-            ? "Receivable reduction"
-            : "Customer credit liability"}
+            ? "Reduces what the invoice owes"
+            : "Store credit for the customer"}
         </span>
       </div>
       <p className="text-sm">{note.reason}</p>
@@ -382,13 +381,13 @@ function CreditRecord({
             />
           }
         >
-          Open issued credit note
+          Open credit note
         </Button>
       ) : null}
       {note.status === "draft" ? (
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setAction("issue")}>
-            Review issue
+            Review and give
           </Button>
           <Button variant="outline" onClick={() => setAction("cancel")}>
             Cancel draft
@@ -405,29 +404,29 @@ function CreditRecord({
           <DialogHeader>
             <DialogTitle>
               {action === "issue"
-                ? "Issue allowance credit"
-                : "Cancel allowance draft"}
+                ? "Give a credit note"
+                : "Cancel credit note draft"}
             </DialogTitle>
             <DialogDescription>
               {action === "issue"
-                ? "Issue posts the stored allowance to customer receivables or customer credit. It does not return stock or record a cash refund. An issued allowance cannot be edited or cancelled."
-                : "Cancellation has no stock, journal or payment effect. The draft cannot be issued afterwards."}
+                ? "This gives the customer the credit, either against what they owe or as store credit. It does not return stock or give a cash refund. Once given, a credit note cannot be edited or cancelled."
+                : "Cancelling changes no stock or money. The draft cannot be given afterwards."}
             </DialogDescription>
           </DialogHeader>
           <p>
             <MoneyText value={note.amount} /> ·{" "}
             {note.disposition === "reduce_receivable"
-              ? "Reduce receivable"
-              : "Customer credit"}
+              ? "Reduces what the invoice owes"
+              : "Store credit"}
           </p>
           {command.error ? (
             <ErrorAlert
               error={command.error}
               recovery={
                 command.needsReview
-                  ? "Close and reload the latest note before another action."
+                  ? "Close and reload the latest credit note before another action."
                   : command.uncertain
-                    ? "Retry retains the original action and request."
+                    ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
                     : undefined
               }
             />
@@ -445,7 +444,7 @@ function CreditRecord({
                 }
               }}
             >
-              Reload note for review
+              Reload credit note
             </Button>
           ) : null}
           <DialogFooter>
@@ -476,10 +475,10 @@ function CreditRecord({
               {command.pending
                 ? "Working…"
                 : command.uncertain
-                  ? "Retry original action"
+                  ? "Try again"
                   : action === "issue"
-                    ? "Issue credit"
-                    : "Confirm cancellation"}
+                    ? "Give credit"
+                    : "Cancel credit note"}
             </Button>
           </DialogFooter>
         </DialogContent>

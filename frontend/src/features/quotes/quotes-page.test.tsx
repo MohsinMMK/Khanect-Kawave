@@ -78,13 +78,13 @@ describe("QuotesPage", () => {
         `/quotes?type=held_cart${view === "board" ? "&view=board" : ""}`
       )
       const link = await screen.findByRole("link", {
-        name: /Open HC-000001, Earlier held sale/,
+        name: /Open HC-000001, Held sale/,
       })
       expect(link).toHaveAttribute("href", "/quotes/held-1")
       expect(screen.queryByRole("link", { name: /QT-000001/ })).toBeNull()
       expect(
         screen.getByRole("combobox", { name: "Filter by type" })
-      ).toHaveTextContent("Earlier held sales")
+      ).toHaveTextContent("Held sales")
       expect(screen.getByRole("status")).toHaveTextContent(
         "New held sales live in Sell › Held."
       )
@@ -182,7 +182,7 @@ describe("QuotesPage", () => {
       await screen.findByRole("heading", { name: "Create your first quote" })
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/Quotations and sales orders you save appear here/)
+      screen.getByText(/Quotes and sales orders you save appear here/)
     ).toHaveTextContent("New held sales live in Sell › Held.")
     await user.click(screen.getByRole("button", { name: "Board" }))
     expect(
@@ -283,7 +283,7 @@ describe("QuotesPage", () => {
     ).toHaveValue("nothing-matches")
     expect(
       screen.getByRole("combobox", { name: "Filter by type" })
-    ).toHaveTextContent("Earlier held sales")
+    ).toHaveTextContent("Held sales")
     expect(
       await screen.findByText(/Try another number, customer, type, or stage/)
     ).toHaveTextContent("New held sales live in Sell › Held.")
@@ -324,11 +324,11 @@ describe("QuotesPage", () => {
     renderQuotes("/quotes")
     const link = await screen.findByRole("link", { name: /Open QT-000001/ })
     expect(within(link).getAllByText("Declined").length).toBeGreaterThan(0)
-    expect(within(link).queryByText("Issued")).toBeNull()
+    expect(within(link).queryByText("Sent")).toBeNull()
     const order = screen.getByRole("link", { name: /Open SO-000001/ })
     expect(within(order).getAllByText("Fulfilled").length).toBeGreaterThan(0)
     await userEvent.setup().click(screen.getByRole("button", { name: "Board" }))
-    const issued = await screen.findByRole("region", { name: "Issued stage" })
+    const issued = await screen.findByRole("region", { name: "Sent stage" })
     expect(within(issued).getByText("Declined")).toBeInTheDocument()
   })
 })

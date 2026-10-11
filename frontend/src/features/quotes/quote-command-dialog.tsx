@@ -41,27 +41,27 @@ import type {
 } from "./use-quote-revision-command"
 
 const TITLES: Record<QuoteCommandAction, string> = {
-  issue: "Issue detailed quotation",
-  send: "Send quotation for approval",
-  accept: "Accept this revision",
-  revise: "Revise this quotation",
+  issue: "Send quote",
+  send: "Send quote for approval",
+  accept: "Mark as accepted",
+  revise: "Edit quote",
 }
 
 const DESCRIPTIONS: Record<QuoteCommandAction, string> = {
   issue:
-    "Issue freezes the reviewed business, customer, lines and terms. It does not post stock or accounting.",
-  send: "Queue an email with this exact revision and PDF. A queued response does not mean the recipient has received it.",
+    "Sending locks the shop details, customer, items and terms you reviewed. No stock or money moves.",
+  send: "Email this quote and its PDF to the customer. Sending does not prove it reached their inbox.",
   accept:
-    "Record staff acceptance of this immutable offer. Acceptance does not reserve stock, record payment or post a sale.",
+    "Mark this quote as accepted for the customer. It does not reserve stock, take payment or make a sale.",
   revise:
-    "Reopen the work for a new revision. Old approval links become obsolete and a changed offer requires renewed acceptance.",
+    "Edit the quote. Old links stop working and the customer must accept again.",
 }
 
 const CONFIRM: Record<QuoteCommandAction, string> = {
-  issue: "Issue revision",
-  send: "Queue approval email",
-  accept: "Confirm acceptance",
-  revise: "Confirm revision",
+  issue: "Send quote",
+  send: "Email approval link",
+  accept: "Mark as accepted",
+  revise: "Edit quote",
 }
 
 /**
@@ -184,7 +184,7 @@ function QuoteCommandForm({
     !moneyEqual(keepNet, refreshNet)
   )
   const chosenPriceAction = showPriceChoice ? priceAction : "keep"
-  const issueLabel = quote ? CONFIRM.issue : "Issue quote"
+  const issueLabel = quote ? CONFIRM.issue : "Send quote"
 
   async function resultChanged(
     result: Awaited<ReturnType<typeof command.run>>
@@ -192,18 +192,16 @@ function QuoteCommandForm({
     if (!result) return
     if ("delivery_status" in result)
       toast.success(
-        `Delivery ${result.delivery_status}. Provider acceptance and inbox receipt are separate states.`
+        `Email ${result.delivery_status}. That does not prove it reached the customer's inbox.`
       )
     else if ("accepted_at" in result)
-      toast.success(
-        "Revision accepted. Convert to invoice to post the actual sale."
-      )
+      toast.success("Quote accepted. Next: turn it into an invoice.")
     else if ("snapshot" in result) {
       client.setQueryData(quoteRevisionKey(work.id), result)
-      toast.success("Detailed revision issued. No stock or accounting posted.")
+      toast.success("Quote sent. No stock or money has moved.")
     } else
       toast.success(
-        "Revision reopened for a new reviewed offer. Earlier approval links are obsolete."
+        "Quote reopened for editing. Earlier approval links no longer work."
       )
     onActionChange(null)
     await client.invalidateQueries({
@@ -217,7 +215,7 @@ function QuoteCommandForm({
       }
     } catch {
       onNotice(
-        "The action was recorded, but the latest quotation could not be refreshed. Reload before another action."
+        "The action was saved, but the latest quote could not be refreshed. Reload before another action."
       )
     }
   }
@@ -237,7 +235,7 @@ function QuoteCommandForm({
           : work.revalidation_token
       if (!date || date.getTime() <= Date.now() || !revalidation) {
         setValidation(
-          "Choose a future expiry and refresh the saved quote before issue."
+          "Choose a future expiry and refresh the saved quote before sending."
         )
         return
       }
@@ -264,7 +262,7 @@ function QuoteCommandForm({
           date.getTime() > new Date(quote.expires_at).getTime()
         ) {
           setValidation(
-            "Enter the recipient email and a future link expiry within the quotation's validity."
+            "Enter the recipient email and a future link expiry within the quote's validity."
           )
           return
         }
@@ -283,7 +281,7 @@ function QuoteCommandForm({
         }
       } else {
         if (!reason.trim()) {
-          setValidation("Record the reason for this action.")
+          setValidation("Enter the reason for this action.")
           return
         }
         operation = {
@@ -312,9 +310,9 @@ function QuoteCommandForm({
           error={command.error}
           recovery={
             command.needsReview
-              ? "Reload the revision and review the latest facts before another action."
+              ? "Reload the quote and check the latest details before another action."
               : command.uncertain
-                ? "Retry retains the original action, fields and request key."
+                ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
                 : undefined
           }
         />
@@ -334,7 +332,7 @@ function QuoteCommandForm({
               setValidation(
                 failure instanceof Error
                   ? failure.message
-                  : "The latest quotation could not be loaded. Retry review."
+                  : "The latest quote could not be loaded. Try again."
               )
             }
           }}
@@ -387,7 +385,7 @@ function QuoteCommandForm({
                   >
                     <PriceChoice
                       value="keep"
-                      label="Keep captured prices"
+                      label="Keep saved prices"
                       net={work.keep_preview?.net ?? work.total}
                     />
                     <PriceChoice
@@ -414,9 +412,7 @@ function QuoteCommandForm({
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="quote-terms">
-                  Offered terms (optional)
-                </FieldLabel>
+                <FieldLabel htmlFor="quote-terms">Terms (optional)</FieldLabel>
                 <Textarea
                   id="quote-terms"
                   value={terms}
@@ -432,8 +428,8 @@ function QuoteCommandForm({
                 {defaultTerms ? (
                   <FieldDescription id="quote-terms-default">
                     {terms.trim() === defaultTerms
-                      ? "Default terms from Invoices & quotes settings. Edit or clear them for this quotation."
-                      : "Edited for this quotation. The default terms in settings are unchanged."}
+                      ? "Default terms from Invoices & quotes settings. Edit or clear them for this quote."
+                      : "Edited for this quote. The default terms in settings are unchanged."}
                   </FieldDescription>
                 ) : null}
               </Field>

@@ -430,7 +430,7 @@ export function CatalogWorkspace({
         })
       )
       await queryClient.invalidateQueries({ queryKey: keys.variants })
-      toast.success(variant.is_active ? "Variant archived" : "Variant restored")
+      toast.success(variant.is_active ? "Item archived" : "Item restored")
     } catch (cause) {
       toast.error(errorMessage(cause))
     } finally {
@@ -442,7 +442,7 @@ export function CatalogWorkspace({
     () => [
       {
         id: "sku",
-        header: "SKU",
+        header: "Product code",
         hideOnMobile: true,
         cell: (row) => row.sku,
       },
@@ -500,7 +500,7 @@ export function CatalogWorkspace({
       },
       {
         id: "unit",
-        header: "Base unit",
+        header: "Unit",
         hideOnMobile: true,
         cell: (row) =>
           row.tracking_mode === "quantity"
@@ -509,7 +509,7 @@ export function CatalogWorkspace({
       },
       {
         id: "ident",
-        header: "Identifier",
+        header: "IMEI or serial number",
         hideOnMobile: true,
         cell: (row) =>
           row.required_identifier_kind
@@ -520,16 +520,13 @@ export function CatalogWorkspace({
         id: "actions",
         header: "Actions",
         cell: (row) => (
-          <CatalogRowMenu
-            label={`Actions for ${row.sku} variant`}
-            title={row.sku}
-          >
+          <CatalogRowMenu label={`Actions for ${row.sku} item`} title={row.sku}>
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => setSelectedVariantId(row.id)}>
-                View variant details
+                View item details
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => void copyCatalogText(row.sku)}>
-                Copy SKU
+                Copy product code
               </DropdownMenuItem>
               <DropdownMenuLabel>
                 Status: {row.is_active ? "Active" : "Archived"}
@@ -658,7 +655,7 @@ export function CatalogWorkspace({
             },
           },
           {
-            label: "Manage base units",
+            label: "Manage units",
             onSelect: () => setBaseUnitsSheetOpen(true),
           },
           {
@@ -668,7 +665,10 @@ export function CatalogWorkspace({
               setPricingSheetOpen(true)
             },
           },
-          { label: "Import catalog", onSelect: () => setImportSheetOpen(true) },
+          {
+            label: "Import products",
+            onSelect: () => setImportSheetOpen(true),
+          },
           {
             label: "Add model and options",
             onSelect: () => setModelFamilyOpen(true),
@@ -742,13 +742,13 @@ export function CatalogWorkspace({
               value={search}
               onValueChange={updateSearch}
               onClear={clearSearch}
-              placeholder="Search catalog or SKU"
+              placeholder="Search catalog or product code"
             />
           </Field>
 
           <TabsList className="w-full min-w-0 shrink-0 md:col-start-1 md:row-start-2 lg:w-auto">
             <TabsTrigger value="products">Products</TabsTrigger>
-            <TabsTrigger value="variants">Variants</TabsTrigger>
+            <TabsTrigger value="variants">Items</TabsTrigger>
             <TabsTrigger value="services">Services</TabsTrigger>
           </TabsList>
           {activeTab !== "services" ? (
@@ -841,7 +841,7 @@ export function CatalogWorkspace({
               }}
               isRetrying={products.isFetching || variants.isFetching}
               errorTitle="Could not load catalog"
-              recovery="We couldn’t load products and variants. Try again to continue."
+              recovery="We couldn’t load products and items. Try again to continue."
             >
               <ProductBrandGroups
                 groups={groupedProducts}
@@ -894,18 +894,18 @@ export function CatalogWorkspace({
                 void products.refetch()
               }}
               isRetrying={variants.isFetching || products.isFetching}
-              errorTitle="Could not load variants"
-              recovery="We couldn’t load variants and their products. Try again to continue."
+              errorTitle="Could not load items"
+              recovery="We couldn’t load items and their products. Try again to continue."
             >
               <RecordsTable
                 rows={variantRows}
                 fixedLayout
                 emptyKind={query ? "no-results" : "nothing-yet"}
-                emptyTitle={query ? "No matching variants" : "No variants"}
+                emptyTitle={query ? "No matching items" : "No items"}
                 emptyDescription={
                   query
-                    ? "Try another variant name, product, brand, SKU, or tracking mode."
-                    : "Serialized phones need IMEI or serial. Quantity is for accessories."
+                    ? "Try another item name, product, brand, product code or tracking type."
+                    : "Phones need an IMEI or serial number. Accessories are counted by quantity."
                 }
                 emptyAction={
                   query ? (
@@ -1265,8 +1265,8 @@ function ProductBrandGroups({
           </EmptyTitle>
           <EmptyDescription>
             {query
-              ? "Try another product, brand, variant, SKU, or tracking mode."
-              : "Add a product, then add a variant before selling or buying it."}
+              ? "Try another product, brand, item, product code or tracking type."
+              : "Add a product, then add an item before selling or buying it."}
           </EmptyDescription>
         </EmptyHeader>
         {query && hasProducts ? (
@@ -1374,8 +1374,8 @@ function ProductBrandGroups({
       <Table aria-label="Products grouped by brand" className="lg:table-fixed">
         <TableHeader variant="grouped">
           <TableRow variant="column-heading">
-            <TableHead>Product / variant</TableHead>
-            <TableHead className="w-28">SKU</TableHead>
+            <TableHead>Product / item</TableHead>
+            <TableHead className="w-28">Product code</TableHead>
             <TableHead className="w-32">Tracking</TableHead>
             <TableHead className="w-36">Category</TableHead>
             <TableHead className="w-40 md:w-36">
@@ -1545,13 +1545,13 @@ function ProductBrandGroups({
                             </button>
                           </TableCell>
                           <TableCell
-                            aria-label="Products do not have SKUs"
+                            aria-label="Products do not have product codes"
                             className="hidden lg:table-cell"
                           >
                             <span className="text-muted-foreground">—</span>
                           </TableCell>
                           <TableCell
-                            aria-label="Tracking is set on variants"
+                            aria-label="Tracking is set on items"
                             className="hidden lg:table-cell"
                           >
                             <span className="text-muted-foreground">—</span>
@@ -1569,7 +1569,7 @@ function ProductBrandGroups({
                                     onClick={() => onEditProduct(product)}
                                   />
                                   <CatalogIconAction
-                                    label={`Add variant to ${product.name}`}
+                                    label={`Add item to ${product.name}`}
                                     icon={Add01Icon}
                                     onClick={() => onAddVariant(product.id)}
                                   />
@@ -1584,8 +1584,8 @@ function ProductBrandGroups({
                                     onClick={() => toggleProduct(product.id)}
                                   >
                                     {isExpanded
-                                      ? "Collapse variants"
-                                      : "Expand variants"}
+                                      ? "Collapse items"
+                                      : "Expand items"}
                                   </DropdownMenuItem>
                                   <DropdownMenuItem
                                     onClick={() =>
@@ -1603,7 +1603,7 @@ function ProductBrandGroups({
                                   {productVariants.length ? (
                                     <DropdownMenuSub>
                                       <DropdownMenuSubTrigger>
-                                        View variant details
+                                        View item details
                                       </DropdownMenuSubTrigger>
                                       <DropdownMenuSubContent>
                                         <DropdownMenuGroup>
@@ -1634,12 +1634,12 @@ function ProductBrandGroups({
                                       <DropdownMenuItem
                                         onClick={() => onAddVariant(product.id)}
                                       >
-                                        Add variant
+                                        Add item
                                       </DropdownMenuItem>
                                       {productVariants.length ? (
                                         <DropdownMenuSub>
                                           <DropdownMenuSubTrigger>
-                                            Manage variant pricing
+                                            Manage item pricing
                                           </DropdownMenuSubTrigger>
                                           <DropdownMenuSubContent>
                                             <DropdownMenuGroup>
@@ -1777,7 +1777,7 @@ function ProductBrandGroups({
                                   </TableCell>
                                   <TableCell variant="catalog-actions">
                                     <CatalogRowMenu
-                                      label={`Actions for ${variant.sku} variant`}
+                                      label={`Actions for ${variant.sku} item`}
                                       title={`${variant.name} · ${variant.sku}`}
                                     >
                                       <DropdownMenuGroup>
@@ -1786,14 +1786,14 @@ function ProductBrandGroups({
                                             onOpenVariant(variant.id)
                                           }
                                         >
-                                          View variant details
+                                          View item details
                                         </DropdownMenuItem>
                                         <DropdownMenuItem
                                           onClick={() =>
                                             void copyCatalogText(variant.sku)
                                           }
                                         >
-                                          Copy SKU
+                                          Copy product code
                                         </DropdownMenuItem>
                                       </DropdownMenuGroup>
                                       {canWrite ? (
@@ -1805,7 +1805,7 @@ function ProductBrandGroups({
                                                 onAddVariant(product.id)
                                               }
                                             >
-                                              Add another variant
+                                              Add another item
                                             </DropdownMenuItem>
                                             <DropdownMenuItem
                                               onClick={() =>
@@ -1832,8 +1832,8 @@ function ProductBrandGroups({
                                             }
                                           >
                                             {variant.is_active
-                                              ? "Archive variant"
-                                              : "Restore variant"}
+                                              ? "Archive item"
+                                              : "Restore item"}
                                           </DropdownMenuItem>
                                         ) : null}
                                       </DropdownMenuGroup>
@@ -1853,8 +1853,8 @@ function ProductBrandGroups({
                                   }
                                 >
                                   <span className="text-muted-foreground">
-                                    No variants yet. Product alone is not
-                                    sellable.
+                                    No items yet. A product alone cannot be
+                                    sold.
                                   </span>
                                 </TableCell>
                               </TableRow>
@@ -2051,7 +2051,7 @@ function AddItemSheet({
             })),
           })
         )
-        toast.success(`Product saved. Add variant for ${product.name}.`)
+        toast.success(`Product saved. Add an item for ${product.name}.`)
         await onProductCreated(product)
       } catch (err) {
         setError(errorMessage(err))
@@ -2079,7 +2079,7 @@ function AddItemSheet({
       }),
     onSuccess: async () => {
       toast.success(
-        "Variant saved. Receive stock in Purchases, then set its selling price."
+        "Item saved. Receive stock in Purchases, then set its selling price."
       )
       await onVariantCreated()
     },
@@ -2141,13 +2141,13 @@ function AddItemSheet({
     kind === "product"
       ? "Add model or accessory"
       : kind === "variant"
-        ? "Add variant"
+        ? "Add item"
         : "Add service"
   const submitLabel =
     kind === "product"
       ? "Save model"
       : kind === "variant"
-        ? "Save variant"
+        ? "Save item"
         : "Save service"
   const contextualProductName = products.find(
     (product) => product.id === initialProductId
@@ -2334,7 +2334,7 @@ function AddItemSheet({
               disabled={!productId || trimsQuery.isPending}
             />
             <FieldDescription>
-              Optional. Trims group variants under editions like Pro or Pro Max.
+              Optional. Trims group items under editions like Pro or Pro Max.
             </FieldDescription>
             {trimId ? (
               <Button
@@ -2395,8 +2395,8 @@ function AddItemSheet({
                   </Field>
                 </div>
                 <FieldDescription>
-                  Enter this option’s actual color and capacity. They form its
-                  saved variant name.
+                  Enter this item’s actual color and capacity. They form its
+                  saved name.
                 </FieldDescription>
               </FieldGroup>
             </FieldSet>
@@ -2412,7 +2412,7 @@ function AddItemSheet({
             </Button>
           )}
           <Field>
-            <FieldLabel htmlFor="var-sku">SKU</FieldLabel>
+            <FieldLabel htmlFor="var-sku">Product code</FieldLabel>
             <Input
               id="var-sku"
               value={sku}
@@ -2420,7 +2420,7 @@ function AddItemSheet({
             />
             {duplicateSku ? (
               <FieldError>
-                This SKU already exists. Enter a unique shop code.
+                This product code already exists. Enter a unique shop code.
               </FieldError>
             ) : null}
           </Field>
@@ -2461,24 +2461,26 @@ function AddItemSheet({
               <Field orientation="horizontal">
                 <RadioGroupItem value="serialized" id="var-mode-serialized" />
                 <FieldLabel htmlFor="var-mode-serialized">
-                  Serialized device
+                  Device (IMEI or serial)
                 </FieldLabel>
               </Field>
               <Field orientation="horizontal">
                 <RadioGroupItem value="quantity" id="var-mode-quantity" />
                 <FieldLabel htmlFor="var-mode-quantity">
-                  Quantity accessory
+                  Accessory (counted by quantity)
                 </FieldLabel>
               </Field>
             </RadioGroup>
             <FieldDescription>
-              Serialized requires IMEI or serial. Quantity forbids identifier
-              kind.
+              Devices need an IMEI or serial number. Accessories are counted by
+              quantity and have none.
             </FieldDescription>
           </FieldSet>
           {mode === "serialized" ? (
             <FieldSet>
-              <FieldLegend variant="label">Required identifier</FieldLegend>
+              <FieldLegend variant="label">
+                IMEI or serial number needed
+              </FieldLegend>
               <RadioGroup
                 value={identKind}
                 onValueChange={(value) => {
@@ -2499,17 +2501,17 @@ function AddItemSheet({
             </FieldSet>
           ) : (
             <Field>
-              <FieldLabel htmlFor="var-base-unit">Base unit</FieldLabel>
+              <FieldLabel htmlFor="var-base-unit">Unit</FieldLabel>
               <AppSelect
                 id="var-base-unit"
                 value={baseUnitId}
                 onChange={setBaseUnitId}
-                placeholder="No recorded unit"
+                placeholder="No unit set"
                 options={unitOptions}
               />
               <FieldDescription>
-                Optional metadata only. No pack conversion or new decimal rule
-                is applied.
+                Optional. It does not change pack sizes or how many decimals are
+                allowed.
               </FieldDescription>
               {baseUnitId ? (
                 <Button
@@ -2519,7 +2521,7 @@ function AddItemSheet({
                   className="self-start"
                   onClick={() => setBaseUnitId("")}
                 >
-                  Leave unit unrecorded
+                  Leave the unit empty
                 </Button>
               ) : null}
             </Field>
@@ -2569,7 +2571,7 @@ function AddItemSheet({
       title={title}
       description={
         contextualVariant
-          ? `Add a sellable option for ${contextualProductName ?? "this model"}.`
+          ? `Add an item for ${contextualProductName ?? "this model"}.`
           : "Choose what you are adding to the catalog."
       }
       dirty={dirty}
@@ -2615,20 +2617,20 @@ function AddItemSheet({
           contextualVariant
             ? [
                 {
-                  title: "Variant details",
+                  title: "Item details",
                   description:
-                    "Add the SKU, name, tracking mode, and identifier rule.",
+                    "Add the product code, name, tracking type, and IMEI or serial rule.",
                 },
               ]
             : [
                 {
                   title: "Choose item type",
-                  description: "Select a model, sellable option or service.",
+                  description: "Choose a model, item or service.",
                   titleAction: (
                     <CatalogHelpHint>
                       A model groups a device or accessory. Add at least one
-                      sellable option with its own SKU before selling it. A
-                      service is an immediate fee.
+                      item with its own product code before selling it. A
+                      service is a fee with no stock.
                     </CatalogHelpHint>
                   ),
                 },
@@ -2672,9 +2674,9 @@ function AddItemSheet({
                   <Field orientation="horizontal">
                     <RadioGroupItem value="variant" id="kind-variant" />
                     <FieldLabel htmlFor="kind-variant">
-                      Sellable option{" "}
+                      Item{" "}
                       <span className="text-muted-foreground">
-                        · exact item and SKU
+                        · exact item and product code
                       </span>
                     </FieldLabel>
                   </Field>

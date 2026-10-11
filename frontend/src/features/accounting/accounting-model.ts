@@ -72,17 +72,17 @@ export const REPORTS: {
   {
     value: "receivables",
     label: "Receivables",
-    description: "Current open customer amounts.",
+    description: "Amounts customers still owe you now.",
   },
   {
     value: "payables",
     label: "Payables",
-    description: "Current open supplier amounts.",
+    description: "Amounts you still owe suppliers now.",
   },
   {
     value: "general_ledger",
     label: "General ledger",
-    description: "Posted lines for one account across a date range.",
+    description: "Entries for one account across a date range.",
   },
 ]
 

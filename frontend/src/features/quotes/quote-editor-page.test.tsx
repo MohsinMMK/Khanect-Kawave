@@ -98,7 +98,7 @@ describe("QuoteEditorPage", () => {
       const user = userEvent.setup()
       await user.click(await screen.findByRole("combobox", { name: "Type" }))
       expect(
-        await screen.findByRole("option", { name: "Quotation" })
+        await screen.findByRole("option", { name: "Quote" })
       ).toBeInTheDocument()
       expect(
         screen.getByRole("option", { name: "Sales order" })
@@ -159,11 +159,11 @@ describe("QuoteEditorPage", () => {
       const user = userEvent.setup()
       const { router } = renderQuotes("/quotes/new")
       expect(
-        await screen.findByRole("heading", { name: "New quotation" })
+        await screen.findByRole("heading", { name: "New quote" })
       ).toBeInTheDocument()
       await addItem(user, "Legacy", /Legacy cable/)
       expect(
-        await screen.findByText(/This item needs an active base unit/)
+        await screen.findByText(/This item needs a unit/)
       ).toBeInTheDocument()
       const quantity = screen.getByLabelText("Quantity")
       await user.clear(quantity)
@@ -178,9 +178,7 @@ describe("QuoteEditorPage", () => {
         screen.getByRole("button", { name: "Refresh catalog choices" })
       )
       await waitFor(() =>
-        expect(
-          screen.queryByText(/This item needs an active base unit/)
-        ).toBeNull()
+        expect(screen.queryByText(/This item needs a unit/)).toBeNull()
       )
       expect(quantity).toHaveValue("3")
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("15.00")
@@ -268,7 +266,7 @@ describe("QuoteEditorPage", () => {
       )
     )
     expect(
-      screen.getByRole("heading", { name: "New quotation" })
+      screen.getByRole("heading", { name: "New quote" })
     ).toBeInTheDocument()
   })
 
@@ -423,7 +421,7 @@ describe("QuoteEditorPage", () => {
     await waitFor(() => expect(autosaveStatus()).toBe("conflict"))
     expect(puts[0]?.expected_version).toBe(2)
     expect(
-      screen.getAllByRole("button", { name: "Issue quotation" })[0]
+      screen.getAllByRole("button", { name: "Send quote" })[0]
     ).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Review" }))
     const dialog = await screen.findByRole("dialog", {
@@ -506,22 +504,22 @@ describe("QuoteEditorPage", () => {
       if (action === "issue") {
         await waitFor(() =>
           expect(
-            screen.getAllByRole("button", { name: "Issue quotation" })[0]
+            screen.getAllByRole("button", { name: "Send quote" })[0]
           ).toBeEnabled()
         )
         await user.click(
-          screen.getAllByRole("button", { name: "Issue quotation" })[0]
+          screen.getAllByRole("button", { name: "Send quote" })[0]
         )
       } else {
         await user.click(screen.getByRole("button", { name: "Actions" }))
         await user.click(
-          await screen.findByRole("menuitem", { name: "Cancel quotation" })
+          await screen.findByRole("menuitem", { name: "Cancel quote" })
         )
       }
       const dialog = await screen.findByRole("dialog")
       await user.click(
         within(dialog).getByRole("button", {
-          name: action === "issue" ? "Issue quotation" : "Cancel draft",
+          name: action === "issue" ? "Send quote" : "Cancel draft",
         })
       )
       await waitFor(() => expect(requests).toHaveLength(1))
@@ -600,16 +598,18 @@ describe("QuoteEditorPage", () => {
     await screen.findByRole("heading", { name: "SO-000002" })
     await waitFor(() =>
       expect(
-        screen.getAllByRole("button", { name: "Accept order" })[0]
+        screen.getAllByRole("button", { name: "Mark as accepted" })[0]
       ).toBeEnabled()
     )
-    await user.click(screen.getAllByRole("button", { name: "Accept order" })[0])
+    await user.click(
+      screen.getAllByRole("button", { name: "Mark as accepted" })[0]
+    )
     const dialog = await screen.findByRole("dialog", {
       name: "Accept SO-000002",
     })
     expect(
       within(dialog).getByRole("radio", {
-        name: /Accept captured prices · QAR 18.00/,
+        name: /Accept saved prices · QAR 18.00/,
       })
     ).toBeChecked()
     await user.click(
@@ -618,7 +618,7 @@ describe("QuoteEditorPage", () => {
       })
     )
     await user.click(
-      within(dialog).getByRole("button", { name: "Confirm acceptance" })
+      within(dialog).getByRole("button", { name: "Mark as accepted" })
     )
     await waitFor(() => expect(accepts).toHaveLength(1))
     expect(accepts[0]).toEqual({
@@ -651,7 +651,9 @@ describe("QuoteEditorPage", () => {
     )
     renderQuotes("/quotes/work-1")
     await screen.findByRole("heading", { name: "QT-000001" })
-    expect(screen.queryByRole("button", { name: "Accept order" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Mark as accepted" })
+    ).toBeNull()
   })
 
   it("creates a quotation from an old new-held URL, keeping the customer and customer price", async () => {
@@ -692,7 +694,7 @@ describe("QuoteEditorPage", () => {
       "/quotes/new?type=held_cart&customer=customer-1"
     )
     expect(
-      await screen.findByRole("heading", { name: "New quotation" })
+      await screen.findByRole("heading", { name: "New quote" })
     ).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Customer" })).toHaveValue(
@@ -749,7 +751,7 @@ describe("QuoteEditorPage", () => {
     renderQuotes("/quotes/work-1")
     const price = await screen.findByLabelText("Unit price (QAR)")
     expect(screen.getByRole("combobox", { name: "Type" })).toHaveTextContent(
-      "Earlier held sale"
+      "Held sale"
     )
     expect(price).toHaveValue("15.00")
     await user.click(screen.getByRole("combobox", { name: "Customer" }))
@@ -763,7 +765,7 @@ describe("QuoteEditorPage", () => {
     })
     await user.click(screen.getByRole("tab", { name: "Preview" }))
     const preview = await screen.findByRole("article", {
-      name: "Draft quotation preview",
+      name: "Draft quote preview",
     })
     expect(within(preview).getByText("Maya Stores")).toBeInTheDocument()
     expect(within(preview).getByText("30 days")).toBeInTheDocument()
@@ -1247,12 +1249,10 @@ describe("QuoteEditorPage more details and success", () => {
     expect(screen.queryByLabelText("Memo")).not.toBeInTheDocument()
     await user.click(screen.getByRole("tab", { name: "Preview" }))
     expect(
-      await screen.findByText(
-        "Add a customer and an item to see the quotation."
-      )
+      await screen.findByText("Add a customer and an item to see the quote.")
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("article", { name: "Draft quotation preview" })
+      screen.queryByRole("article", { name: "Draft quote preview" })
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole("tab", { name: "Edit" }))
     await user.click(screen.getByRole("button", { name: "More details" }))
@@ -1347,24 +1347,20 @@ describe("QuoteEditorPage more details and success", () => {
     const { router } = renderQuotes("/quotes/work-1")
     await waitFor(() =>
       expect(
-        screen.getAllByRole("button", { name: "Issue quotation" })[0]
+        screen.getAllByRole("button", { name: "Send quote" })[0]
       ).toBeEnabled()
     )
-    await user.click(
-      screen.getAllByRole("button", { name: "Issue quotation" })[0]
-    )
+    await user.click(screen.getAllByRole("button", { name: "Send quote" })[0])
     const dialog = await screen.findByRole("dialog", {
-      name: "Issue quotation?",
+      name: "Send quote?",
     })
-    await user.click(
-      within(dialog).getByRole("button", { name: "Issue quotation" })
-    )
+    await user.click(within(dialog).getByRole("button", { name: "Send quote" }))
     // The editor swaps to the record page, which is the "View quote"
     // destination, with a success alert and a New quote next action.
     expect(
       await screen.findByRole("heading", { name: "QT-000001" })
     ).toBeInTheDocument()
-    expect(await screen.findByText("Quote issued")).toBeInTheDocument()
+    expect(await screen.findByText("Quote sent")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "New quote" })).toHaveAttribute(
       "href",
       "/quotes/new"
@@ -1377,7 +1373,7 @@ describe("QuoteEditorPage more details and success", () => {
     // Dismissing clears the flag but stays on the record page.
     await user.click(screen.getByRole("button", { name: "Dismiss" }))
     await waitFor(() => expect(router.state.location.search).toMatchObject({}))
-    expect(screen.queryByText("Quote issued")).not.toBeInTheDocument()
+    expect(screen.queryByText("Quote sent")).not.toBeInTheDocument()
     expect(
       screen.getByRole("heading", { name: "QT-000001" })
     ).toBeInTheDocument()

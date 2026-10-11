@@ -131,19 +131,19 @@ export function deliveryCanRetry(delivery: DocumentDelivery) {
 }
 export function deliveryStatusLabel(delivery: DocumentDelivery) {
   const labels: Record<DeliveryStatus, string> = {
-    queued: "Queued",
-    rendering: "Rendering PDF",
+    queued: "Waiting to send",
+    rendering: "Preparing PDF",
     ready: delivery.local_captured_at
-      ? "Captured locally · not sent"
+      ? "Kept on this computer · not sent"
       : "PDF ready",
-    dispatching: "Dispatch in progress",
-    provider_accepted: "Accepted by email provider · receipt unconfirmed",
-    delivered_confirmed: "Delivery confirmed",
-    bounced: "Bounced",
-    retry: "Retry scheduled",
+    dispatching: "Sending",
+    provider_accepted: "Handed to the email service · delivery not confirmed",
+    delivered_confirmed: "Delivered",
+    bounced: "Could not be delivered",
+    retry: "Will try again",
     failed: "Failed",
-    uncertain: "Outcome uncertain · reconciliation required",
-    suppressed: "Suppressed",
+    uncertain: "Not confirmed · check before sending again",
+    suppressed: "Not sent",
   }
   return labels[delivery.status] ?? delivery.status
 }
@@ -168,7 +168,7 @@ export function assertArtifactIdentity(
     artifact.selection.paper !== expected.selection.paper
   )
     throw new Error(
-      "The artifact does not match the reviewed document, revision and output selection. Reload before downloading."
+      "This download does not match the document you checked. Reload and try again."
     )
 }
 /** Requests a browser download only after caller verifies the private artifact bytes. */

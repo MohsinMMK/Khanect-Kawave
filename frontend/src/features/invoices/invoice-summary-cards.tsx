@@ -20,8 +20,8 @@ const CARDS: readonly {
   /** What the amount sums: outstanding for open/overdue, totals for paid. */
   amountCaption: string
 }[] = [
-  { value: "open", label: "Open", amountCaption: "outstanding" },
-  { value: "overdue", label: "Overdue", amountCaption: "outstanding" },
+  { value: "open", label: "Open", amountCaption: "still owed" },
+  { value: "overdue", label: "Overdue", amountCaption: "still owed" },
   { value: "paid", label: "Paid", amountCaption: "invoiced" },
 ]
 
@@ -162,7 +162,7 @@ function SummaryScope({
   return (
     <p className="text-xs text-muted-foreground">
       {dated ? "Totals for the selected date" : "Totals for all dates"}
-      {searchApplied ? "; search does not narrow them" : ""}. Reversed invoices
+      {searchApplied ? "; search does not narrow them" : ""}. Cancelled invoices
       are not counted.
     </p>
   )

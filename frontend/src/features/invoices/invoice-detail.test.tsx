@@ -291,7 +291,7 @@ describe("InvoiceDetail", () => {
     expect(
       within(paper).getByRole("heading", { level: 2, name: "Shop at issue" })
     ).toBeInTheDocument()
-    expect(screen.getByText("Posted")).toBeInTheDocument()
+    expect(screen.getByText("Saved")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Print / PDF" })
     ).toBeInTheDocument()
@@ -321,7 +321,7 @@ describe("InvoiceDetail", () => {
     expect(screen.getByText("Current payment status:")).toHaveClass("sr-only")
     expect(
       screen.getByRole("region", { name: "Invoice facts" })
-    ).toHaveTextContent("Outstanding now: QAR 40.00")
+    ).toHaveTextContent("Still owed now: QAR 40.00")
   })
 
   it("shows no payment badge while live balances are unavailable", async () => {
@@ -354,7 +354,7 @@ describe("InvoiceDetail", () => {
     expect(saleAction.open).toHaveBeenCalledWith("sale-test")
     menu = await openActions(user)
     await user.click(
-      within(menu).getByRole("menuitem", { name: "Reverse invoice" })
+      within(menu).getByRole("menuitem", { name: "Cancel invoice" })
     )
     expect(onReverse).toHaveBeenCalledOnce()
     // Start return appears only in the Actions menu.
@@ -400,12 +400,14 @@ describe("InvoiceDetail", () => {
       within(menu).getByRole("menuitem", { name: /Email invoice/ })
     ).toHaveAccessibleDescription("Your role cannot email documents")
     expect(
-      within(menu).getByRole("menuitem", { name: /Reverse invoice/ })
-    ).toHaveAccessibleDescription("Only owner or accountant can reverse")
-    expect(
-      within(menu).getByRole("menuitem", { name: /Issue allowance credit/ })
+      within(menu).getByRole("menuitem", { name: /Cancel invoice/ })
     ).toHaveAccessibleDescription(
-      "Only owner or accountant can issue allowance credits"
+      "Only owner or accountant can cancel an invoice"
+    )
+    expect(
+      within(menu).getByRole("menuitem", { name: /Give a credit note/ })
+    ).toHaveAccessibleDescription(
+      "Only owner or accountant can give credit notes"
     )
   })
 
@@ -448,22 +450,20 @@ describe("InvoiceDetail", () => {
     })
     await screen.findByText("Unpaid")
     await waitFor(() =>
-      expect(
-        screen.getByText("No allowance credits are recorded.")
-      ).toBeVisible()
+      expect(screen.getByText("No credit notes yet.")).toBeVisible()
     )
     expect(
-      screen.getByText(/Remaining entitlement and the current balance/)
+      screen.getByText(/The amount left to credit and what is still owed/)
     ).toBeVisible()
     expect(
       screen.queryByText(/server checks remaining/)
     ).not.toBeInTheDocument()
     let menu = await openActions(user)
     await user.click(
-      within(menu).getByRole("menuitem", { name: "Issue allowance credit" })
+      within(menu).getByRole("menuitem", { name: "Give a credit note" })
     )
     expect(
-      await screen.findByRole("form", { name: "Allowance proposal" })
+      await screen.findByRole("form", { name: "New credit note" })
     ).toBeInTheDocument()
     menu = await openActions(user)
     await user.click(
@@ -481,7 +481,7 @@ describe("InvoiceDetail", () => {
     await user.click(await screen.findByRole("button", { name: "Print / PDF" }))
     const dialog = await screen.findByRole("dialog", { name: "Print / PDF" })
     expect(
-      within(dialog).getByRole("button", { name: "Download verified PDF" })
+      within(dialog).getByRole("button", { name: "Download PDF" })
     ).toBeEnabled()
     expect(within(dialog).getByRole("button", { name: "Print" })).toBeEnabled()
   })
@@ -511,11 +511,11 @@ describe("InvoiceDetail", () => {
     await user.selectOptions(within(dialog).getByLabelText("Paper size"), "a5")
     expect(dialog.querySelector(".invoice-paper-a5")).not.toBeNull()
     await user.click(
-      within(dialog).getByRole("button", { name: "Download verified PDF" })
+      within(dialog).getByRole("button", { name: "Download PDF" })
     )
     expect(
       await within(dialog).findByRole("button", {
-        name: "Retry original PDF request",
+        name: "Try again",
       })
     ).toBeEnabled()
     expect(artifactBodies[0]).toMatchObject({
@@ -566,14 +566,14 @@ describe("InvoiceDetail", () => {
         workspace: { ...fulfillmentWorkspace, sale_status: "reversed" },
       },
     })
-    expect(await screen.findByText("Reversed")).toBeInTheDocument()
+    expect(await screen.findByText("Cancelled")).toBeInTheDocument()
     const menu = await openActions(user)
     expect(
       within(menu).getByRole("menuitem", { name: /Start return/ })
-    ).toHaveAccessibleDescription("Reversed invoices cannot be returned")
+    ).toHaveAccessibleDescription("Cancelled invoices cannot be returned")
     expect(
-      within(menu).getByRole("menuitem", { name: /Reverse invoice/ })
-    ).toHaveAccessibleDescription("This invoice is already reversed")
+      within(menu).getByRole("menuitem", { name: /Cancel invoice/ })
+    ).toHaveAccessibleDescription("This invoice is already cancelled")
     for (const label of ["Paid", "Partly paid", "Unpaid", "Overdue"])
       expect(screen.queryByText(label)).not.toBeInTheDocument()
   })
@@ -658,7 +658,7 @@ describe("InvoiceDetail", () => {
     activityEvents = Array.from({ length: 7 }, (_, index) => ({
       at: `2026-10-0${index + 1}T09:00:00Z`,
       kind: index === 0 ? "posted" : "payment_received",
-      label: index === 0 ? "Invoice posted" : `Payment ${index}`,
+      label: index === 0 ? "Invoice saved" : `Payment ${index}`,
       actor_name: index === 0 ? "Sara" : undefined,
       detail: index === 0 ? "QAR 100.00" : undefined,
       document_id: index === 6 ? "receipt-6" : undefined,
@@ -693,7 +693,7 @@ describe("InvoiceDetail", () => {
     const oldest = within(earlier)
       .getAllByRole("listitem")
       .at(-1) as HTMLElement
-    expect(oldest).toHaveTextContent("Invoice posted")
+    expect(oldest).toHaveTextContent("Invoice saved")
     expect(oldest).toHaveTextContent("QAR 100.00")
     expect(oldest).toHaveTextContent("Sara")
     expect(oldest.querySelector("time")).toHaveAttribute(
@@ -745,7 +745,7 @@ describe("InvoiceDetail", () => {
     })
     expect(
       within(reminder).getByRole("region", { name: "Email summary" })
-    ).toHaveTextContent("Outstanding now: QAR 40.00")
+    ).toHaveTextContent("Still owed now: QAR 40.00")
     await user.click(within(reminder).getByRole("button", { name: "Cancel" }))
     menu = await openActions(user)
     await user.click(within(menu).getByRole("menuitem", { name: "Share link" }))
@@ -763,7 +763,7 @@ describe("InvoiceDetail", () => {
     const item = within(menu).getByRole("menuitem", { name: /Send reminder/ })
     expect(item).toHaveAttribute("aria-disabled", "true")
     expect(item).toHaveAccessibleDescription(
-      "Nothing is outstanding on this invoice"
+      "Nothing is still owed on this invoice"
     )
     expect(
       within(menu).getByRole("menuitem", { name: "Share link" })

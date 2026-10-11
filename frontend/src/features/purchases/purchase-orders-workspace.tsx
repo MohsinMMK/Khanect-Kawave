@@ -153,7 +153,7 @@ function saveFailure(error: unknown) {
     return {
       title: "Purchase order changed",
       recovery:
-        "Your entered values are still here. Refresh the order version, review the retained draft, then retry.",
+        "Your entries are still here. Reload the order, check your changes, then try again.",
       kind: "version" as const,
     }
   }
@@ -360,8 +360,7 @@ export function PurchaseOrdersWorkspace({
           <EmptyHeader>
             <EmptyTitle>Purchase orders are restricted</EmptyTitle>
             <EmptyDescription>
-              An owner or accountant can view or manage supplier purchase
-              orders.
+              An owner or accountant can view or manage orders from suppliers.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -533,7 +532,7 @@ export function PurchaseOrdersWorkspace({
                 ? "Choose a supplier and quantities, then save a draft or confirm the order."
                 : mode === "receive"
                   ? "Record the quantities physically received against this order."
-                  : "Review the order, outstanding quantities, and posted receipts."
+                  : "Review the order, quantities still to receive, and saved receipts."
           }
           backLabel={mode === "receive" ? "Back to order" : "Back to orders"}
           onBack={() => setMode(mode === "receive" ? "detail" : "list")}
@@ -541,25 +540,25 @@ export function PurchaseOrdersWorkspace({
       )}
       {mode === "list" ? (
         <p className="hidden rounded-lg bg-primary/5 px-4 py-2.5 text-sm text-foreground/80 md:block">
-          Confirming an order records intent only. Receiving posts stock and
-          supplier accounting in a linked purchase.{" "}
+          Confirming an order does not change stock. Receiving adds the stock
+          and creates a linked purchase.{" "}
           <Link
             to="/purchases"
             className="font-medium text-primary underline underline-offset-4"
           >
-            View posted purchases
+            View purchases
           </Link>
         </p>
       ) : mode === "edit" || mode === "receive" ? (
         <p className="rounded-lg bg-primary/5 px-4 py-2.5 text-sm text-foreground/80">
           {mode === "edit"
-            ? "An order plans what to buy. Saving or confirming it does not add stock or create a payable."
-            : "Posting this receipt adds the received stock and creates a linked purchase with supplier accounting."}{" "}
+            ? "An order is a plan. Saving or confirming it does not add stock or money owed."
+            : "Saving this receipt adds the stock and creates a linked purchase."}{" "}
           <Link
             to="/purchases"
             className="font-medium text-primary underline underline-offset-4"
           >
-            View posted purchases
+            View purchases
           </Link>
         </p>
       ) : null}
@@ -630,14 +629,14 @@ export function PurchaseOrdersWorkspace({
             {
               title: "Supplier and order lines",
               description:
-                "Choose an active supplier and ordered quantities. Serial numbers belong to receiving, not ordering.",
+                "Choose an active supplier and the quantities to order. IMEI or serial numbers are entered when you receive.",
               valid: draftValid,
               hint: "Choose a supplier and add unique items with positive quantities and costs.",
             },
             {
               title: "Review purchase order",
               description:
-                "Confirm the commercial intent or save it as a draft. Neither action receives stock.",
+                "Confirm the order or save it as a draft. Neither adds stock.",
             },
           ]}
         >
@@ -728,7 +727,7 @@ export function PurchaseOrdersWorkspace({
                             )
                           )
                         }
-                        placeholder="Select variant"
+                        placeholder="Select item"
                         options={activeVariants.map((item) => ({
                           value: item.id,
                           label: `${item.sku} · ${item.name}`,
@@ -737,12 +736,12 @@ export function PurchaseOrdersWorkspace({
                       />
                       {variant?.tracking_mode === "serialized" ? (
                         <FieldDescription>
-                          Order whole units. IMEI or serial is captured only
-                          when received.
+                          Order whole devices. IMEI or serial numbers are
+                          entered when received.
                         </FieldDescription>
                       ) : variant ? (
                         <FieldDescription>
-                          Quantity precision up to four decimals
+                          Up to four decimals
                           {variant.base_unit_symbol
                             ? ` · ${variant.base_unit_symbol}`
                             : ""}
@@ -753,12 +752,12 @@ export function PurchaseOrdersWorkspace({
                     {variant?.tracking_mode === "quantity" ? (
                       <Field>
                         <FieldLabel htmlFor={`order-unit-${line.local_id}`}>
-                          Transaction unit
+                          Unit
                         </FieldLabel>
                         <AppSelect
                           id={`order-unit-${line.local_id}`}
                           value={line.pack_version_id ?? ""}
-                          placeholder="Stock unit"
+                          placeholder="Unit"
                           onChange={(pack_version_id) =>
                             setLines((current) =>
                               current.map((item) =>
@@ -777,8 +776,8 @@ export function PurchaseOrdersWorkspace({
                             {
                               value: "",
                               label: variant.base_unit_symbol
-                                ? `Stock unit (${variant.base_unit_symbol})`
-                                : "Stock unit",
+                                ? `Unit (${variant.base_unit_symbol})`
+                                : "Unit",
                             },
                             ...(profileByVariantId.get(variant.id)?.packs ?? [])
                               .filter(
@@ -928,7 +927,7 @@ export function PurchaseOrdersWorkspace({
                     ? () => void refreshEditingVersion()
                     : undefined
                 }
-                retryLabel="Refresh order version"
+                retryLabel="Reload order"
               />
             ) : null}
             <div className="flex flex-wrap justify-end gap-2">
@@ -1033,8 +1032,9 @@ function ReorderPlanning({
     <section className="flex flex-col gap-5" aria-label="Reorder suggestions">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Suggestions use current on-hand stock and outstanding confirmed
-          orders. Drafts, cancelled orders, and serialized items are excluded.
+          Suggestions use the stock you have now and confirmed orders still to
+          arrive. Drafts, cancelled orders and devices with an IMEI or serial
+          number are left out.
         </p>
         <Button
           type="button"
@@ -1058,8 +1058,8 @@ function ReorderPlanning({
           <div>
             <h3 className="font-semibold">Reorder policy</h3>
             <p className="text-sm text-muted-foreground">
-              Thresholds use stock units and allow up to four decimals. A plan
-              uses one active pack only when its exact equivalent is known.
+              Limits are counted in units and can have up to four decimals. A
+              plan uses a pack only when its exact size is known.
             </p>
           </div>
           {savePolicy.error || removePolicy.error ? (
@@ -1074,12 +1074,12 @@ function ReorderPlanning({
             className="grid md:grid-cols-2 xl:grid-cols-4"
           >
             <Field className="md:col-span-2">
-              <FieldLabel htmlFor="reorder-variant">Quantity item</FieldLabel>
+              <FieldLabel htmlFor="reorder-variant">Accessory</FieldLabel>
               <AppSelect
                 id="reorder-variant"
                 value={variantId}
                 onChange={setVariantId}
-                placeholder="Select quantity item"
+                placeholder="Select accessory"
                 options={quantityVariants.map((variant) => ({
                   value: variant.id,
                   label: `${variant.sku} · ${variant.name}`,
@@ -1174,7 +1174,7 @@ function ReorderPlanning({
             <EmptyHeader>
               <EmptyTitle>No reorder policies configured</EmptyTitle>
               <EmptyDescription>
-                Configure a quantity item to see when it needs reordering.
+                Set up an accessory to see when it needs reordering.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
@@ -1188,7 +1188,7 @@ function ReorderPlanning({
                 }))}
                 caption="Configured reorder policies"
                 emptyTitle="No reorder policies configured"
-                emptyDescription="Configure a quantity item to calculate its current-shop reorder suggestion."
+                emptyDescription="Set up an accessory to see when it needs reordering."
                 columns={[
                   {
                     id: "item",
@@ -1360,8 +1360,8 @@ function ReorderPlanning({
                 item.preferred_supplier_id && !item.preferred_supplier_eligible
             ) ? (
               <p className="text-sm text-muted-foreground">
-                Inactive parties and parties without the supplier role remain
-                visible but are not preselected in new drafts.
+                Inactive suppliers, and customers who are not suppliers, stay
+                visible but are not chosen automatically in new drafts.
               </p>
             ) : null}
           </>
@@ -1422,7 +1422,7 @@ function OrderReview({
             },
             {
               id: "qty",
-              header: "Qty",
+              header: "Quantity",
               numeric: true,
               cell: (line) => line.quantity,
             },
@@ -1520,7 +1520,7 @@ function OrderDetail({
         <ErrorAlert
           error={error}
           title="Could not cancel purchase order"
-          recovery="Refresh the order before retrying if another user changed it. Orders with posted receipts cannot be cancelled."
+          recovery="Reload the order before trying again if someone else changed it. Orders with saved receipts cannot be cancelled."
         />
       ) : null}
       {order.memo ? <p className="text-sm">{order.memo}</p> : null}
@@ -1616,7 +1616,7 @@ function OrderDetail({
             id="posted-receipts-title"
             className="font-heading text-lg font-semibold"
           >
-            Posted receipts
+            Saved receipts
           </h3>
           <RecordPanel divided>
             {order.receipts.map((receipt) => (
@@ -1633,8 +1633,8 @@ function OrderDetail({
                     {receipt.document_number}
                   </Link>
                   <p className="text-xs text-muted-foreground">
-                    Posted purchase · {receipt.posted_at.slice(0, 10)} · stock
-                    and journal details on document
+                    Saved purchase · {receipt.posted_at.slice(0, 10)} · stock
+                    details on the document
                   </p>
                 </div>
                 <MoneyText value={receipt.total} />
@@ -1642,13 +1642,13 @@ function OrderDetail({
             ))}
           </RecordPanel>
           <p className="text-sm text-muted-foreground">
-            Supplier returns are separate posted documents and do not reopen
+            Returns to suppliers are separate documents and do not reopen the
             ordered quantity.
           </p>
         </section>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No stock or accounting has been posted for this order yet.
+          No stock has been received for this order yet.
         </p>
       )}
     </section>
@@ -1702,14 +1702,13 @@ function ReceiptFlow({
     let error: string | null = null
     if (value) {
       if (!isQuantityString(value) || value.startsWith("-"))
-        error = "Enter a nonnegative quantity with up to 4 decimal places."
+        error = "Enter a quantity of zero or more, with up to 4 decimals."
       else if (quantityGreater(value, line.remaining_quantity))
-        error = `Cannot exceed the remaining quantity of ${line.remaining_quantity}.`
+        error = `Cannot be more than the ${line.remaining_quantity} remaining.`
       else if (line.tracking_mode === "serialized") {
-        if (!isWholeQuantity(value))
-          error = "Serialized units require a whole quantity."
+        if (!isWholeQuantity(value)) error = "Devices need a whole number."
         else if (quantityGreater(value, "200"))
-          error = "Receive at most 200 serialized units at a time."
+          error = "Receive at most 200 devices at a time."
       }
     }
     quantityErrors[line.id] = error
@@ -1743,7 +1742,7 @@ function ReceiptFlow({
   const imeiError = receiptImeis.some((value) => !/^\d{8,16}$/.test(value))
     ? "IMEI must contain 8 to 16 digits. Check the scanned or pasted number."
     : new Set(receiptImeis).size !== receiptImeis.length
-      ? "This IMEI is repeated in the receipt. Each physical device needs its own identifiers."
+      ? "This IMEI is repeated in the receipt. Each physical device needs its own IMEI or serial number."
       : null
   const identifiersValid =
     quantitiesValid &&
@@ -1870,21 +1869,21 @@ function ReceiptFlow({
         {
           title: "Received items",
           description:
-            "Enter only quantities physically received now. Confirmed order costs are fixed.",
+            "Enter only the quantities you are receiving now. Costs were fixed when the order was confirmed.",
           valid: identifiersValid,
-          hint: "Enter a positive quantity within remaining stock and identifiers for every serialized unit.",
+          hint: "Enter a quantity within what remains, and an IMEI or serial number for every device.",
         },
         {
-          title: "Settlement and period",
+          title: "Payment and accounting period",
           description:
-            "Allocate the exact receipt total using the existing purchase settlement rules.",
+            "Split the exact receipt total between payment and money still owed.",
           valid: settlementValid,
-          hint: "Choose an open period and enter settlements equal to the receipt total.",
+          hint: "Choose an open accounting period and make the payments equal the receipt total.",
         },
         {
           title: "Review receipt",
           description:
-            "Posting updates stock, supplier accounting, receipt progress, and audit history together.",
+            "Saving updates stock, what you owe the supplier and the order progress together.",
         },
       ]}
     >
@@ -1909,7 +1908,7 @@ function ReceiptFlow({
                     {line.base_unit_symbol ? ` ${line.base_unit_symbol}` : ""}
                     {line.pack_symbol
                       ? ` · Ordered ${line.transaction_quantity} ${line.pack_symbol} at`
-                      : " · Snapshot cost"}{" "}
+                      : " · Confirmed cost"}{" "}
                     <MoneyText value={line.unit_cost} />
                     {line.pack_symbol ? ` per ${line.pack_symbol}` : ""}
                   </p>
@@ -1934,9 +1933,9 @@ function ReceiptFlow({
                     placeholder="0"
                   />
                   <FieldDescription id={`receipt-quantity-help-${line.id}`}>
-                    Cannot exceed {line.remaining_quantity}.{" "}
+                    Cannot be more than {line.remaining_quantity}.{" "}
                     {line.pack_symbol
-                      ? "Packed-order receipts allocate remaining confirmed line value by stock quantity; final receipt exhausts remaining cents."
+                      ? "For packs, the confirmed price is shared across the units received."
                       : ""}
                   </FieldDescription>
                   {quantityErrors[line.id] ? (
@@ -1964,7 +1963,7 @@ function ReceiptFlow({
                             [line.id]: event.target.value,
                           }))
                         }
-                        placeholder="Required when variant is lot-tracked"
+                        placeholder="Required for items with batch tracking"
                         autoComplete="off"
                       />
                     </Field>
@@ -2156,28 +2155,30 @@ function ReceiptFlow({
               { label: "Order", value: order.order_number },
               { label: "Items received now", value: selectedLines.length },
               {
-                label: "Posted purchase total",
+                label: "Purchase total",
                 value: <MoneyText value={receiptTotal} />,
               },
               {
-                label: "Settlement",
+                label: "Payment",
                 value: <MoneyText value={settlementTotal ?? "0.00"} />,
               },
-              { label: "Pricing", value: "Confirmed unit-cost snapshots" },
+              {
+                label: "Pricing",
+                value: "Prices fixed when the order was confirmed",
+              },
             ]}
             warning={
               <p className="text-sm text-muted-foreground">
-                This creates a posted purchase, stock events, journal, supplier
-                subledger entry when on account, and receipt progress in one
-                transaction.
+                This saves the purchase, adds the stock and, if on account,
+                records what you owe the supplier — all together.
               </p>
             }
           />
           {mutation.error ? (
             <ErrorAlert
               error={mutation.error}
-              title="Could not post receipt"
-              recovery="Your receipt entries are still here. Correct the stated issue or refresh the order if its remaining quantity changed."
+              title="Could not save receipt"
+              recovery="Your entries are still here. Fix the problem shown, or reload the order if the remaining quantity changed."
             />
           ) : null}
           <div className="flex justify-end">
@@ -2188,7 +2189,7 @@ function ReceiptFlow({
               }
               onClick={() => mutation.mutate()}
             >
-              Post receipt
+              Save receipt
             </Button>
           </div>
         </div>

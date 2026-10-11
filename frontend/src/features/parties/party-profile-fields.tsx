@@ -53,7 +53,7 @@ export function PartyProfileFields({
           const id = `${idPrefix}-${field.name}`
           const help =
             field.name === "contact_email"
-              ? "Named contact’s email. The primary party email and delivery defaults stay unchanged."
+              ? "Named contact’s email. The main email and delivery settings stay unchanged."
               : field.name === "contact_role"
                 ? "Job title only; this does not grant app access."
                 : undefined

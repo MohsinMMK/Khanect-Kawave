@@ -38,15 +38,15 @@ export function QuotePdfDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Download quotation PDF</DialogTitle>
+          <DialogTitle>Download quote PDF</DialogTitle>
           <DialogDescription>
-            Revision {quote.revision_number} of {quote.snapshot.quote_number}.
-            The PDF preserves this frozen revision.
+            Version {quote.revision_number} of {quote.snapshot.quote_number}.
+            The PDF matches this version of the quote.
           </DialogDescription>
         </DialogHeader>
         <Field>
           <FieldLabel htmlFor={`quote-pdf-paper-${quote.revision_id}`}>
-            Quotation PDF paper
+            Quote PDF paper
           </FieldLabel>
           <NativeSelect
             id={`quote-pdf-paper-${quote.revision_id}`}
@@ -69,23 +69,20 @@ export function QuotePdfDialog({
             error={pdf.command.error}
             recovery={
               pdf.command.uncertain
-                ? "Retry keeps the original revision, output selection and request key."
+                ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
                 : pdf.command.needsReview
-                  ? "Refresh this frozen revision and review it before a new request."
+                  ? "Reload this quote and check it before trying again."
                   : undefined
             }
           />
         ) : null}
         {pdf.command.needsReview ? (
           <Button variant="outline" onClick={() => void pdf.reviewAgain()}>
-            Review this frozen revision again
+            Reload and check this quote
           </Button>
         ) : null}
         {pdf.error ? (
-          <ErrorAlert
-            error={pdf.error}
-            title="Quotation artifact unavailable"
-          />
+          <ErrorAlert error={pdf.error} title="Quote PDF not ready" />
         ) : null}
         {pdf.notice ? (
           <p role="status" className="text-sm">
