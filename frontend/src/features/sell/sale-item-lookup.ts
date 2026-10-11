@@ -110,14 +110,14 @@ export async function lookupSellableDevice(
     return {
       status: "rejected",
       reason: "ambiguous",
-      message: "Multiple devices match this serial. Use a unique identifier.",
+      message: "More than one device has this serial number. Use its IMEI.",
     }
   }
   if (!device) {
     return {
       status: "rejected",
       reason: "not_found",
-      message: "No device for that identifier",
+      message: "No device found with that IMEI or serial number",
     }
   }
   if (device.status !== "available") {
@@ -181,7 +181,7 @@ export async function lookupVariantByBarcode(
         status: "rejected",
         reason: "serialized",
         message:
-          "Barcode resolved to a serialized item. Use the Device tab's IMEI or serial field.",
+          "This barcode is a device. Enter its IMEI or serial number instead.",
       }
     }
     return { status: "found", value: variant }
@@ -190,7 +190,7 @@ export async function lookupVariantByBarcode(
       status: "rejected",
       reason: "not_found",
       message:
-        "Barcode was not found. Check saved catalog barcode and scanner settings.",
+        "Barcode not found. Check the product's barcode and the scanner settings.",
     }
   }
 }
@@ -479,7 +479,7 @@ export async function editAccessoryLine({
         message:
           error instanceof ApiRequestError
             ? error.message
-            : "Could not recheck pack conversion",
+            : "Could not check the unit size. Remove the line and add it again.",
       }
     }
   }

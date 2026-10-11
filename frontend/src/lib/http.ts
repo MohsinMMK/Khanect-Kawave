@@ -1,4 +1,8 @@
 import { BusinessScopeChangedError } from "./business-scope"
+import {
+  CHANGED_ELSEWHERE_MESSAGE,
+  GENERIC_FAILURE_MESSAGE,
+} from "./plain-messages"
 import { isBusinessRequest, sessionRuntime } from "./session-runtime"
 
 export class ApiRequestError extends Error {
@@ -106,6 +110,19 @@ async function readBody(response: Response): Promise<unknown> {
   }
 }
 
+/**
+ * Plain sentence for a failed request that carried no readable reason. The
+ * status code is for developers and is never shown to staff.
+ */
+function fallbackMessage(status: number): string {
+  if (status === 401) return "Please sign in again."
+  if (status === 403) return "You do not have permission to do this."
+  if (status === 404) return "We couldn’t find that. Reload and try again."
+  if (status === 409) return CHANGED_ELSEWHERE_MESSAGE
+  if (status === 429) return "The system is busy. Try again in a moment."
+  return GENERIC_FAILURE_MESSAGE
+}
+
 function unavailableError(status: number): ApiRequestError {
   return new ApiRequestError(
     "Service unavailable. Check connection and retry.",
@@ -121,7 +138,7 @@ function errorFromBody(body: unknown, status: number): ApiRequestError {
   if (body && typeof body === "object" && "error" in body) {
     const envelope = body as ErrorEnvelope
     const code = envelope.error?.code ?? "internal"
-    const message = envelope.error?.message ?? `Request failed (${status})`
+    const message = envelope.error?.message ?? fallbackMessage(status)
     const details = envelope.error
     const currentVersion =
       details?.details?.current_version ?? details?.current_version
@@ -143,9 +160,9 @@ function errorFromBody(body: unknown, status: number): ApiRequestError {
     })
   }
   if (typeof body === "string" && body.trim()) {
-    return new ApiRequestError("API response was not JSON", status)
+    return new ApiRequestError(fallbackMessage(status), status)
   }
-  return new ApiRequestError(`Request failed (${status})`, status)
+  return new ApiRequestError(fallbackMessage(status), status)
 }
 
 export type RequestOptions = {
@@ -284,7 +301,7 @@ export async function apiRequest<T>(
     )
   }
   if (body === null) {
-    throw new ApiRequestError("Empty API response", response.status)
+    throw new ApiRequestError(fallbackMessage(response.status), response.status)
   }
   return body as T
 }
@@ -346,7 +363,7 @@ export async function apiText(
         throw error
       }
       throw new ApiRequestError(
-        `Request failed (${response.status})`,
+        fallbackMessage(response.status),
         response.status
       )
     }
@@ -394,7 +411,7 @@ export async function apiBlob(
   }
   if (!response.headers.get("Content-Type")?.startsWith("application/pdf"))
     throw new ApiRequestError(
-      "The artifact response is not a PDF.",
+      "The file we received is not a PDF. Try again.",
       502,
       "artifact_integrity"
     )
@@ -402,7 +419,7 @@ export async function apiBlob(
   assertCurrent()
   if (blob.size <= 0 || blob.size > 10 * 1024 * 1024)
     throw new ApiRequestError(
-      "The artifact size is invalid.",
+      "The PDF could not be read. Try again.",
       502,
       "artifact_integrity"
     )

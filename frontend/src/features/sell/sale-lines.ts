@@ -469,12 +469,12 @@ export function saleReviewItems(
   const includePaymentDetails = context.includePaymentDetails !== false
   return [
     {
-      label: "Transaction date",
+      label: "Date",
       value: command.transaction_date ?? context.reviewDate,
     },
     {
-      label: "Period",
-      value: context.periodLabel ?? "Selected accounting period",
+      label: "Accounting period",
+      value: context.periodLabel ?? "Accounting period",
     },
     {
       label: "Customer",
@@ -485,7 +485,7 @@ export function saleReviewItems(
       value: `${line.kind === "device" ? `${line.identifier} · ` : ""}${line.kind === "accessory" ? line.quantity : "1"} × QAR ${line.unit_price}${line.kind === "accessory" && line.conversion ? ` · ${line.conversion.stock_quantity} ${line.base_unit_symbol ?? "stock"}` : ""}${lineDiscountReview(line)}`,
     })),
     { label: "Subtotal", value: context.draftGross, money: true },
-    { label: "Total after discounts", value: context.draftNet, money: true },
+    { label: "Total", value: context.draftNet, money: true },
     { label: "Payment total", value: context.tenderTotal, money: true },
     ...(includePaymentDetails
       ? [

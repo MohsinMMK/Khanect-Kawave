@@ -207,7 +207,7 @@ describe("MoneyWorkspace session generation retirement", () => {
 
   async function openReceiptEntry(user: ReturnType<typeof userEvent.setup>) {
     await user.click(
-      await screen.findByRole("button", { name: /Receive customer payment/ })
+      await screen.findByRole("button", { name: /Take customer payment/ })
     )
     expect(
       await screen.findByRole("heading", { name: "Choose customer" })
@@ -215,7 +215,7 @@ describe("MoneyWorkspace session generation retirement", () => {
   }
 
   async function fillPeriodParty(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByLabelText(/^(Customer|Supplier)$/))
     await user.click(await screen.findByRole("option", { name: "QA Customer" }))
@@ -227,7 +227,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     { date, reason, till }: { date: string; reason: string; till: RegExp }
   ) {
     await openReceiptEntry(user)
-    fireEvent.change(screen.getByLabelText("Transaction date"), {
+    fireEvent.change(screen.getByLabelText("Date"), {
       target: { value: date },
     })
     await user.type(
@@ -238,9 +238,9 @@ describe("MoneyWorkspace session generation retirement", () => {
     await user.type(screen.getByLabelText("Bank transfer QAR"), "550")
     await user.click(screen.getByLabelText("Till"))
     await user.click(await screen.findByRole("option", { name: till }))
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
@@ -259,9 +259,9 @@ describe("MoneyWorkspace session generation retirement", () => {
     await user.type(screen.getByLabelText("Card terminal QAR"), "100")
     await user.type(screen.getByLabelText("Terminal reference"), "T-9")
     await user.type(screen.getByLabelText("Bank transfer QAR"), "250")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
@@ -270,15 +270,15 @@ describe("MoneyWorkspace session generation retirement", () => {
   async function expectFreshEntry(user: ReturnType<typeof userEvent.setup>) {
     await openReceiptEntry(user)
     await waitFor(() =>
-      expect(screen.getByLabelText("Transaction date")).toHaveValue(
-        "2026-01-15"
-      )
+      expect(screen.getByLabelText("Date")).toHaveValue("2026-01-15")
     )
     expect(
       screen.queryByLabelText("Reason for earlier date")
     ).not.toBeInTheDocument()
     await waitFor(() =>
-      expect(screen.getByLabelText("Period")).toHaveTextContent("January")
+      expect(screen.getByLabelText("Accounting period")).toHaveTextContent(
+        "January"
+      )
     )
     expect(
       screen.getByLabelText(/^(Customer|Supplier)$/)
@@ -302,10 +302,10 @@ describe("MoneyWorkspace session generation retirement", () => {
     expect(screen.getByLabelText("Bank transfer QAR")).toHaveValue("")
     expect(screen.getByLabelText("Terminal reference")).toHaveValue("")
     expect(screen.getByLabelText("Till")).toHaveTextContent("Open till")
-    expect(screen.getByLabelText("Outstanding document")).toHaveTextContent(
-      "Party-scoped open document"
-    )
-    expect(screen.getByLabelText("Allocation amount")).toHaveValue("")
+    expect(
+      screen.getByLabelText("Unpaid invoice or purchase")
+    ).toHaveTextContent("Invoice or purchase")
+    expect(screen.getByLabelText("Amount to apply")).toHaveValue("")
   }
 
   function expectCacheFreeOf(clients: QueryClient[], fragment: string) {
@@ -336,10 +336,8 @@ describe("MoneyWorkspace session generation retirement", () => {
       reason: "A late record",
       till: /Open · QAR 100\.00/,
     })
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(receiptPosts).toHaveLength(1))
     const keyA = receiptPosts[0].idempotency_key
     expect(keyA).toMatch(/^mo-/)
@@ -362,16 +360,14 @@ describe("MoneyWorkspace session generation retirement", () => {
     await user.type(screen.getByLabelText("Card terminal QAR"), "100")
     await user.type(screen.getByLabelText("Terminal reference"), "T-9")
     await user.type(screen.getByLabelText("Bank transfer QAR"), "250")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(receiptPosts).toHaveLength(2))
     const postsBeforeSettle = receiptPosts.length
     const fetchCallsBeforeSettle = fetchMock.calls
@@ -390,12 +386,10 @@ describe("MoneyWorkspace session generation retirement", () => {
     })
     // B stays locked on its own pending post; A settles nothing into B:
     // no terminal, no error, no toast, no repost, no cache insertion.
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Close" }))
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-    expect(screen.queryByText("Posted CR-A")).not.toBeInTheDocument()
+    expect(screen.queryByText("Saved CR-A")).not.toBeInTheDocument()
     expect(screen.queryByText("write failed")).not.toBeInTheDocument()
     expect(successToast).not.toHaveBeenCalled()
     expect(errorToast).not.toHaveBeenCalled()
@@ -405,7 +399,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     await act(async () => {
       receiptGates[1].resolve(json(postedReceipt("cr-b", "CR-B", "cust1")))
     })
-    expect(await screen.findByText("Posted CR-B")).toBeInTheDocument()
+    expect(await screen.findByText("Saved CR-B")).toBeInTheDocument()
     const keyB = receiptPosts[1].idempotency_key
     expect(keyB).toMatch(/^mo-/)
     expect(keyB).not.toBe(keyA)
@@ -425,7 +419,7 @@ describe("MoneyWorkspace session generation retirement", () => {
       idempotency_key: keyB,
     })
     expect(successToast).toHaveBeenCalledTimes(1)
-    expect(successToast).toHaveBeenCalledWith("Posted CR-B")
+    expect(successToast).toHaveBeenCalledWith("Saved CR-B")
     successToast.mockRestore()
     errorToast.mockRestore()
   })
@@ -443,10 +437,8 @@ describe("MoneyWorkspace session generation retirement", () => {
     const { generationClient } = renderBoundaryMoney()
     const clientA = generationClient()
     await fillMixedToReview(user, { till: /Open · QAR 100\.00/ })
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(receiptPosts).toHaveLength(1))
     expect(observedMoneySubmit).not.toBeNull()
     const retainedASubmit = getObservedMoneySubmit()
@@ -456,7 +448,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     expect(clientB).not.toBe(clientA)
     await expectFreshEntry(user)
     await user.click(screen.getByRole("button", { name: "Back" }))
-    fireEvent.change(screen.getByLabelText("Transaction date"), {
+    fireEvent.change(screen.getByLabelText("Date"), {
       target: { value: "2026-01-12" },
     })
     await user.type(
@@ -469,16 +461,14 @@ describe("MoneyWorkspace session generation retirement", () => {
     await user.click(
       await screen.findByRole("option", { name: /Open · QAR 250\.00/ })
     )
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(receiptPosts).toHaveLength(2))
 
     const fetchCallsBeforeStaleSubmit = fetchMock.calls
@@ -491,11 +481,9 @@ describe("MoneyWorkspace session generation retirement", () => {
     await act(async () => {
       receiptGates[0].reject(new Error("write failed"))
     })
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     expect(screen.queryByText("write failed")).not.toBeInTheDocument()
-    expect(screen.queryByText("Posted CR-A")).not.toBeInTheDocument()
+    expect(screen.queryByText("Saved CR-A")).not.toBeInTheDocument()
     expect(successToast).not.toHaveBeenCalled()
     expect(errorToast).not.toHaveBeenCalled()
     expect(receiptPosts).toHaveLength(2)
@@ -504,7 +492,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     await act(async () => {
       receiptGates[1].resolve(json(postedReceipt("cr-b", "CR-B", "cust1")))
     })
-    expect(await screen.findByText("Posted CR-B")).toBeInTheDocument()
+    expect(await screen.findByText("Saved CR-B")).toBeInTheDocument()
     const keyB2 = receiptPosts[1].idempotency_key
     expect(keyB2).toMatch(/^mo-/)
     expect(keyB2).not.toBe(receiptPosts[0].idempotency_key)
@@ -518,7 +506,7 @@ describe("MoneyWorkspace session generation retirement", () => {
       idempotency_key: keyB2,
     })
     expect(successToast).toHaveBeenCalledTimes(1)
-    expect(successToast).toHaveBeenCalledWith("Posted CR-B")
+    expect(successToast).toHaveBeenCalledWith("Saved CR-B")
     successToast.mockRestore()
     errorToast.mockRestore()
   })
@@ -545,17 +533,19 @@ describe("MoneyWorkspace session generation retirement", () => {
     })
     function expectOriginalReviewFacts() {
       const review = within(
-        screen.getByRole("region", { name: "Check before posting" })
+        screen.getByRole("region", { name: "Check before saving" })
       )
       expect(review.getByText("QA Customer")).toBeVisible()
       expect(review.getByText("550.00 to SI-1")).toBeVisible()
       expect(review.getByText("2026-01-10")).toBeVisible()
       expect(review.getByText("January 2026-01-01")).toBeVisible()
       expect(review.getByText("Exact historical bank record")).toBeVisible()
-      expect(review.getByText("Tender").parentElement).toHaveTextContent(
+      expect(review.getByText("Payment").parentElement).toHaveTextContent(
         "550.00"
       )
-      expect(review.queryByText("No party")).not.toBeInTheDocument()
+      expect(
+        review.queryByText("No customer or supplier")
+      ).not.toBeInTheDocument()
       expect(
         screen.queryByText(
           /reselect the document|Back to the transaction date details/i
@@ -566,11 +556,11 @@ describe("MoneyWorkspace session generation retirement", () => {
       ).toBeVisible()
       expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
     }
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(receiptPosts).toHaveLength(1))
     expectOriginalReviewFacts()
     gates[0].reject(new Error("connection lost"))
-    await screen.findByText("Payment outcome unknown")
+    await screen.findByText("We couldn’t confirm the payment was saved")
     const original = receiptPosts[0]
     missingPrerequisites = true
     const partiesKey = businessQueryKey(["parties"])
@@ -609,10 +599,12 @@ describe("MoneyWorkspace session generation retirement", () => {
       expect(
         screen.getByRole("heading", { name: "Review payment" })
       ).toBeInTheDocument()
-      expect(screen.getByText("Payment outcome unknown")).toBeInTheDocument()
+      expect(
+        screen.getByText("We couldn’t confirm the payment was saved")
+      ).toBeInTheDocument()
       expectOriginalReviewFacts()
       expect(
-        screen.queryByRole("button", { name: /Posting/ })
+        screen.queryByRole("button", { name: /Saving/ })
       ).not.toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Close" })).toBeDisabled()
       await user.click(screen.getByRole("button", { name: "Close" }))
@@ -648,7 +640,7 @@ describe("MoneyWorkspace session generation retirement", () => {
         })
       }
       expect(
-        screen.getByRole("dialog", { name: "Receive customer payment" })
+        screen.getByRole("dialog", { name: "Take customer payment" })
       ).toBeInTheDocument()
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
       expect(
@@ -679,14 +671,14 @@ describe("MoneyWorkspace session generation retirement", () => {
       allocationAmount: "550.00",
     })
     // Both clicks in same event turn: ref lock, not disabled-render timing.
-    const retry = screen.getByRole("button", { name: "Post receipt" })
+    const retry = screen.getByRole("button", { name: "Save payment" })
     act(() => {
       fireEvent.click(retry)
       fireEvent.click(retry)
     })
     await waitFor(() => expect(receiptPosts).toHaveLength(2))
     expect(receiptPosts[1]).toEqual(original)
-    expect(screen.getByRole("button", { name: /Posting/ })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled()
     expectOriginalReviewFacts()
     await resizeViewport(390)
     expectOriginalReviewFacts()
@@ -709,9 +701,9 @@ describe("MoneyWorkspace session generation retirement", () => {
     ).toBe(true)
     expectOriginalReviewFacts()
     gates[1].resolve(json(postedReceipt("cr-exact", "CR-EXACT", "cust1")))
-    await screen.findByText("Posted CR-EXACT")
+    await screen.findByText("Saved CR-EXACT")
     expect(
-      screen.getByRole("link", { name: "View posted document" })
+      screen.getByRole("link", { name: "View saved record" })
     ).toHaveAttribute("href", "/documents/cr-exact")
     expect(
       generationClient().getQueryData(
@@ -719,10 +711,10 @@ describe("MoneyWorkspace session generation retirement", () => {
       )
     ).toBeDefined()
     const sameDialog = screen.getByRole("dialog", {
-      name: "Receive customer payment",
+      name: "Take customer payment",
     })
     await user.click(screen.getByRole("button", { name: "Start another" }))
-    expect(screen.getByLabelText("Transaction date")).toHaveValue("2026-01-15")
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-01-15")
     expect(
       screen.getByLabelText(/^(Customer|Supplier)$/)
     ).not.toHaveTextContent("QA Customer")
@@ -737,15 +729,15 @@ describe("MoneyWorkspace session generation retirement", () => {
     await user.type(screen.getByLabelText("Card terminal QAR"), "100")
     await user.type(screen.getByLabelText("Terminal reference"), "T-9")
     await user.type(screen.getByLabelText("Bank transfer QAR"), "250")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(
-      screen.getByRole("dialog", { name: "Receive customer payment" })
-    ).toBe(sameDialog)
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    expect(screen.getByRole("dialog", { name: "Take customer payment" })).toBe(
+      sameDialog
+    )
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(receiptPosts).toHaveLength(3))
     expect(receiptPosts[2].idempotency_key).not.toBe(original.idempotency_key)
     expect(receiptPosts[2]).toEqual({
@@ -764,7 +756,7 @@ describe("MoneyWorkspace session generation retirement", () => {
       idempotency_key: receiptPosts[2].idempotency_key,
     })
     gates[2].resolve(json(postedReceipt("cr-new", "CR-NEW", "cust1")))
-    await screen.findByText("Posted CR-NEW")
+    await screen.findByText("Saved CR-NEW")
   })
 
   it.each([
@@ -797,20 +789,20 @@ describe("MoneyWorkspace session generation retirement", () => {
       const user = userEvent.setup()
       renderBoundaryMoney()
       await fillMixedToReview(user, { till: /Open · QAR 100\.00/ })
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
       await waitFor(() => expect(receiptPosts).toHaveLength(1))
       gates[0].resolve(response())
-      await screen.findByText("Payment outcome unknown")
+      await screen.findByText("We couldn’t confirm the payment was saved")
       expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
       expect(screen.getByRole("button", { name: "Close" })).toBeDisabled()
       expect(
-        screen.queryByRole("button", { name: /Posting/ })
+        screen.queryByRole("button", { name: /Saving/ })
       ).not.toBeInTheDocument()
       await user.click(screen.getByRole("button", { name: "Back" }))
       await user.click(screen.getByRole("button", { name: "Close" }))
       await user.keyboard("{Escape}")
       expect(
-        screen.getByRole("dialog", { name: "Receive customer payment" })
+        screen.getByRole("dialog", { name: "Take customer payment" })
       ).toBeInTheDocument()
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
       expect(
@@ -832,14 +824,14 @@ describe("MoneyWorkspace session generation retirement", () => {
         allocations: [{ document_id: "sale-1", amount: "550.00" }],
         idempotency_key: expect.stringMatching(/^mo-/),
       })
-      expect(screen.getByRole("button", { name: "Post receipt" })).toBeEnabled()
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
+      expect(screen.getByRole("button", { name: "Save payment" })).toBeEnabled()
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
       await waitFor(() => expect(receiptPosts).toHaveLength(2))
       expect(receiptPosts[1]).toEqual(receiptPosts[0])
       gates[1].resolve(
         json(postedReceipt("cr-recovered", "CR-RECOVERED", "cust1"))
       )
-      await screen.findByText("Posted CR-RECOVERED")
+      await screen.findByText("Saved CR-RECOVERED")
       expect(receiptPosts).toHaveLength(2)
     }
   )
@@ -855,12 +847,12 @@ describe("MoneyWorkspace session generation retirement", () => {
     const { generationClient } = renderBoundaryMoney()
     const clientA = generationClient()
     await fillMixedToReview(user, { till: /Open · QAR 100\.00/ })
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(receiptPosts).toHaveLength(1))
     gates[0].reject(new Error("connection lost"))
-    await screen.findByText("Payment outcome unknown")
+    await screen.findByText("We couldn’t confirm the payment was saved")
     const retired = getObservedMoneySubmit()
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(receiptPosts).toHaveLength(2))
     expect(receiptPosts[1]).toEqual(receiptPosts[0])
     act(() => sessionRuntime.adopt(sessionOwnerB, true))
@@ -869,19 +861,19 @@ describe("MoneyWorkspace session generation retirement", () => {
     expect(() => retired(receiptPosts[0])).toThrow(BusinessScopeChangedError)
     expect(fetchMock.calls).toBe(callsBefore)
     expect(
-      screen.queryByText("Payment outcome unknown")
+      screen.queryByText("We couldn’t confirm the payment was saved")
     ).not.toBeInTheDocument()
     await expectFreshEntry(user)
     await act(async () => {
       gates[1].resolve(json(postedReceipt("cr-retired", "CR-RETIRED", "cust1")))
     })
-    expect(screen.queryByText("Posted CR-RETIRED")).not.toBeInTheDocument()
+    expect(screen.queryByText("Saved CR-RETIRED")).not.toBeInTheDocument()
     expectCacheFreeOf([clientA, clientB], "cr-retired")
     expect(receiptPosts).toHaveLength(2)
     act(() => sessionRuntime.beginCheck())
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(
-      screen.queryByText("Payment outcome unknown")
+      screen.queryByText("We couldn’t confirm the payment was saved")
     ).not.toBeInTheDocument()
   })
 
@@ -899,10 +891,8 @@ describe("MoneyWorkspace session generation retirement", () => {
       reason: "A late record",
       till: /Open · QAR 100\.00/,
     })
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(receiptPosts).toHaveLength(1))
 
     act(() => sessionRuntime.beginCheck())
@@ -912,13 +902,13 @@ describe("MoneyWorkspace session generation retirement", () => {
       screen.getByRole("region", { name: "Money actions" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: /Posting/ })
+      screen.queryByRole("button", { name: /Saving/ })
     ).not.toBeInTheDocument()
 
     await act(async () => {
       receiptGates[0].resolve(json(postedReceipt("cr-a", "CR-A", "cust1")))
     })
-    expect(screen.queryByText("Posted CR-A")).not.toBeInTheDocument()
+    expect(screen.queryByText("Saved CR-A")).not.toBeInTheDocument()
     expect(screen.queryByText("write failed")).not.toBeInTheDocument()
     expect(receiptPosts).toHaveLength(1)
     expectCacheFreeOf([clientA, clientAfterClear], "cr-a")

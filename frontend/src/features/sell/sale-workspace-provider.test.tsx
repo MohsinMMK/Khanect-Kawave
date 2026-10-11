@@ -188,7 +188,7 @@ async function startService(user: ReturnType<typeof userEvent.setup>) {
   )
   await user.click(screen.getByRole("button", { name: "Add service" }))
   await user.click(screen.getByRole("button", { name: "Continue to payment" }))
-  await user.click(screen.getByRole("combobox", { name: "Period" }))
+  await user.click(screen.getByRole("combobox", { name: "Accounting period" }))
   await user.click(await screen.findByRole("option", { name: "September" }))
   await user.click(screen.getByRole("combobox", { name: "Payment method" }))
   await user.click(await screen.findByRole("option", { name: "Bank transfer" }))
@@ -315,11 +315,13 @@ describe("global sale workspace", () => {
     )
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Post sale" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Post sale" }))
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
     expect(
-      await screen.findByRole("button", { name: /Posting/ })
+      await screen.findByRole("button", { name: /Completing/ })
     ).toBeDisabled()
     await user.keyboard("{Escape}")
     expect(
@@ -328,7 +330,7 @@ describe("global sale workspace", () => {
     expect(postedKeys).toHaveLength(1)
     finishPost(json({ id: "sale-1", doc_number: "SI-1", party_id: null }))
     expect(
-      await screen.findByRole("heading", { name: "Sale posted" })
+      await screen.findByRole("heading", { name: "Sale complete" })
     ).toBeInTheDocument()
     expect(client.getQueryState(keys.homeSummary)?.isInvalidated).toBe(true)
     expect(history.location.pathname).toBe("/invoices")
@@ -357,10 +359,12 @@ describe("global sale workspace", () => {
     )
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Post sale" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Post sale" }))
-    await screen.findByRole("heading", { name: "Sale posted" })
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    await screen.findByRole("heading", { name: "Sale complete" })
     await user.click(await screen.findByRole("link", { name: "View receipt" }))
     expect(await screen.findByText("Receipt page")).toBeInTheDocument()
     expect(history.location.pathname).toBe("/documents/sale-1")
@@ -399,7 +403,7 @@ describe("global sale workspace", () => {
     })
     const launch = screen.getByText("Launch sale", { selector: "button" })
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
-    const post = screen.getByRole("button", { name: "Post sale" })
+    const post = screen.getByRole("button", { name: "Complete sale" })
     act(() => {
       fireEvent.click(post)
       fireEvent.click(replacement)
@@ -410,7 +414,7 @@ describe("global sale workspace", () => {
     await act(async () => {
       rejectPost(new TypeError("Lost response"))
     })
-    await screen.findByText("Sale outcome unknown")
+    await screen.findByText("We couldn’t confirm the sale was saved")
     fireEvent.click(replacement)
     fireEvent.click(launch)
     await user.keyboard("{Escape}")
@@ -420,8 +424,8 @@ describe("global sale workspace", () => {
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
     holdPost = null
-    await user.click(screen.getByRole("button", { name: "Retry this sale" }))
-    await screen.findByRole("heading", { name: "Sale posted" })
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    await screen.findByRole("heading", { name: "Sale complete" })
     expect(postedKeys).toHaveLength(2)
     expect(postedKeys[1]).toBe(postedKeys[0])
   })
@@ -440,7 +444,7 @@ describe("global sale workspace", () => {
       ).toBeEnabled()
     )
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
-    await user.click(screen.getByRole("button", { name: "Post sale" }))
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await waitFor(() => expect(postedKeys).toHaveLength(1))
     act(() => {
       sessionRuntime.beginCheck()
@@ -450,10 +454,12 @@ describe("global sale workspace", () => {
       await holdPost
     })
     expect(
-      screen.queryByRole("heading", { name: "Sale posted" })
+      screen.queryByRole("heading", { name: "Sale complete" })
     ).not.toBeInTheDocument()
     expect(client.getQueryData(keys.document("retired-sale"))).toBeUndefined()
-    expect(screen.queryByText("Sale outcome unknown")).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("We couldn’t confirm the sale was saved")
+    ).not.toBeInTheDocument()
     expect(postedKeys).toHaveLength(1)
     act(() => {
       sessionRuntime.adopt(null)

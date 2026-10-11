@@ -290,13 +290,13 @@ describe("sale command", () => {
       tenderTotal: "1026.00",
     })
     expect(items.map((item) => item.label)).toEqual([
-      "Transaction date",
-      "Period",
+      "Date",
+      "Accounting period",
       "Customer",
       "Line 1 · Phone",
       "Line 2 · CASE Case",
       "Subtotal",
-      "Total after discounts",
+      "Total",
       "Payment total",
       "Payment details",
       "Manual discount",
@@ -306,7 +306,7 @@ describe("sale command", () => {
     expect(items.map((item) => item.label)).not.toContain("Recorded time")
     expect(items.map((item) => item.label)).not.toContain("Saved sale")
     expect(items[0].value).toBe("2026-10-01")
-    expect(items[1].value).toBe("Selected accounting period")
+    expect(items[1].value).toBe("Accounting period")
     expect(items[3].value).toBe("356000000000001 · 1 × QAR 1000.00")
     expect(items[4].value).toBe("2 × QAR 15.50 · 24 pc")
     expect(items[5]).toEqual({

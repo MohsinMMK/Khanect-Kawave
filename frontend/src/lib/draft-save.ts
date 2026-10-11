@@ -135,7 +135,7 @@ export class DraftSaveCoordinator<T> {
           result.version < this.version
         )
           throw new Error(
-            "Draft save returned an invalid revision. Reload before issuing."
+            "The draft could not be saved properly. Reload before sending."
           )
         this.version = result.version
         this.saved = attempt.serialized
@@ -173,7 +173,9 @@ export class DraftSaveCoordinator<T> {
   /** After explicit conflict review, retain local edits against the fetched server version. */
   rebase(serverValue: T, version: number) {
     if (this.pending)
-      throw new Error("Wait for the current save before reviewing a conflict.")
+      throw new Error(
+        "Wait for the current save to finish, then check what changed."
+      )
     this.options.assertCurrent?.()
     this.attempt = null
     this.saved = JSON.stringify(serverValue)

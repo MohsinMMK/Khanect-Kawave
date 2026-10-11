@@ -103,10 +103,8 @@ describe("HomePage", () => {
     expect(overview.getByText("18")).toBeInTheDocument()
     expect(overview.getByText("126")).toBeInTheDocument()
     expect(await overview.findByText("3")).toBeInTheDocument()
-    fireEvent.click(overview.getByRole("button", { name: /Actionable alerts/ }))
-    const alerts = within(
-      screen.getByRole("dialog", { name: "Actionable alerts" })
-    )
+    fireEvent.click(overview.getByRole("button", { name: /Things to do/ }))
+    const alerts = within(screen.getByRole("dialog", { name: "Things to do" }))
     expect(alerts.getByText("Low stock")).toBeInTheDocument()
     expect(alerts.getByRole("link", { name: "View stock" })).toHaveAttribute(
       "href",
@@ -153,11 +151,12 @@ describe("HomePage", () => {
       overview.getByRole("button", { name: "Retry figures" })
     ).toBeEnabled()
     expect(overview.queryByText("0")).not.toBeInTheDocument()
-    fireEvent.click(overview.getByRole("button", { name: /Actionable alerts/ }))
+    fireEvent.click(overview.getByRole("button", { name: /Things to do/ }))
     expect(
-      within(
-        screen.getByRole("dialog", { name: "Actionable alerts" })
-      ).getByRole("button", { name: "Retry alerts" })
+      within(screen.getByRole("dialog", { name: "Things to do" })).getByRole(
+        "button",
+        { name: "Try again" }
+      )
     ).toBeEnabled()
   })
 
@@ -202,7 +201,7 @@ describe("HomePage", () => {
         screen.getByRole("region", { name: "Next action" })
       )
       const status = await nextAction.findByRole("button", {
-        name: "Shop status: No open period; Till closed",
+        name: "Shop status: Accounting period not open; Till is closed",
       })
       expect(nextAction.getAllByRole("button")).toHaveLength(2)
       expect(
@@ -217,16 +216,18 @@ describe("HomePage", () => {
       ).not.toBeInTheDocument()
       fireEvent.click(status)
       const readiness = within(
-        await screen.findByRole("dialog", { name: "Shop readiness" })
+        await screen.findByRole("dialog", { name: "Shop status" })
       )
       expect(readiness.getByText("Accounting period")).toBeInTheDocument()
-      expect(readiness.getByText("No open period")).toBeInTheDocument()
+      expect(
+        readiness.getByText("Accounting period not open")
+      ).toBeInTheDocument()
       expect(readiness.getByText("Till")).toBeInTheDocument()
-      expect(readiness.getByText("Till closed")).toBeInTheDocument()
+      expect(readiness.getByText("Till is closed")).toBeInTheDocument()
       fireEvent.click(readiness.getByRole("button", { name: "Shop details" }))
       expect(
         within(screen.getByRole("dialog", { name: "Shop details" })).getByText(
-          "No open period"
+          "Accounting period not open"
         )
       ).toBeInTheDocument()
       fireEvent.click(
@@ -283,7 +284,7 @@ describe("HomePage", () => {
       screen.getByRole("region", { name: "Next action" })
     )
     const status = await nextAction.findByRole("button", {
-      name: "Shop status: Checking period; Till closed",
+      name: "Shop status: Checking period; Till is closed",
     })
     expect(nextAction.getAllByRole("button")).toHaveLength(3)
     expect(
@@ -292,10 +293,12 @@ describe("HomePage", () => {
     expect(nextAction.queryByRole("link")).not.toBeInTheDocument()
     fireEvent.click(status)
     const readiness = within(
-      screen.getByRole("dialog", { name: "Shop readiness" })
+      screen.getByRole("dialog", { name: "Shop status" })
     )
     expect(readiness.getByText("Checking period")).toBeInTheDocument()
-    expect(readiness.queryByText("No open period")).not.toBeInTheDocument()
+    expect(
+      readiness.queryByText("Accounting period not open")
+    ).not.toBeInTheDocument()
   })
 
   it("shows unavailable period status with retry, never false absence", async () => {
@@ -332,7 +335,7 @@ describe("HomePage", () => {
       screen.getByRole("region", { name: "Next action" })
     )
     const status = await nextAction.findByRole("button", {
-      name: "Shop status: Period status unavailable; Till closed",
+      name: "Shop status: Accounting period status unavailable; Till is closed",
     })
     expect(nextAction.getAllByRole("button")).toHaveLength(3)
     expect(screen.queryByText(/Open period: None/)).not.toBeInTheDocument()
@@ -341,8 +344,8 @@ describe("HomePage", () => {
     ).toBeEnabled()
     fireEvent.click(status)
     expect(
-      within(screen.getByRole("dialog", { name: "Shop readiness" })).getByText(
-        "Period status unavailable"
+      within(screen.getByRole("dialog", { name: "Shop status" })).getByText(
+        "Accounting period status unavailable"
       )
     ).toBeInTheDocument()
   })
@@ -352,8 +355,8 @@ describe("HomePage", () => {
       tillStatus: "Checking till",
       action: "Checking till",
     },
-    { state: "closed", tillStatus: "Till closed", action: "Open till" },
-    { state: "open", tillStatus: "Till open", action: "Start sale" },
+    { state: "closed", tillStatus: "Till is closed", action: "Open till" },
+    { state: "open", tillStatus: "Till is open", action: "New sale" },
     {
       state: "error",
       tillStatus: "Till status unavailable",
@@ -414,7 +417,7 @@ describe("HomePage", () => {
         screen.getByRole("region", { name: "Next action" })
       )
       const status = await nextAction.findByRole("button", {
-        name: `Shop status: Period open · September 2026; ${tillStatus}`,
+        name: `Shop status: Accounting period open · September 2026; ${tillStatus}`,
       })
       if (state === "pending" || state === "error") {
         expect(
@@ -435,10 +438,10 @@ describe("HomePage", () => {
       }
       fireEvent.click(status)
       const readiness = within(
-        screen.getByRole("dialog", { name: "Shop readiness" })
+        screen.getByRole("dialog", { name: "Shop status" })
       )
       expect(
-        readiness.getByText("Period open · September 2026")
+        readiness.getByText("Accounting period open · September 2026")
       ).toBeInTheDocument()
       expect(readiness.getByText(tillStatus)).toBeInTheDocument()
     }
@@ -475,7 +478,7 @@ describe("HomePage", () => {
       screen.getByRole("region", { name: "Next action" })
     )
     const status = await nextAction.findByRole("button", {
-      name: "Shop status: No open period; Till closed",
+      name: "Shop status: Accounting period not open; Till is closed",
     })
     expect(screen.getByText("Ask an owner or accountant")).toBeInTheDocument()
     expect(
@@ -497,8 +500,8 @@ describe("HomePage", () => {
     expect(nextAction.getAllByRole("button")).toHaveLength(2)
     fireEvent.click(status)
     expect(
-      within(screen.getByRole("dialog", { name: "Shop readiness" })).getByText(
-        "Till closed"
+      within(screen.getByRole("dialog", { name: "Shop status" })).getByText(
+        "Till is closed"
       )
     ).toBeInTheDocument()
   })

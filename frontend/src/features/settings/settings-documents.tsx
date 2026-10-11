@@ -175,7 +175,7 @@ export function DocumentSettingsSection({
       setRequestError(null)
       setComparing(true)
       setNotice(
-        "Latest saved settings loaded. Your edits are kept; fields that differ show the saved value. Review them, then save again."
+        "Latest saved settings loaded. Your changes are kept; fields that differ show the saved value. Check them, then save again."
       )
     } catch (error) {
       setRequestError(error)
@@ -202,7 +202,7 @@ export function DocumentSettingsSection({
       setDraft(documentSettingsDraft(result))
       setComparing(false)
       setNotice(
-        "Invoices & quotes settings saved. New invoices and quotes use them; issued documents keep what they froze."
+        "Invoices & quotes settings saved. New invoices and quotes use them; documents already issued keep their old details."
       )
       toast.success("Invoices & quotes settings saved")
     } catch (error) {
@@ -268,9 +268,8 @@ export function DocumentSettingsSection({
           className="mt-0.5 size-4 shrink-0"
           aria-hidden="true"
         />
-        Changes apply to invoices posted and quotations issued afterwards.
-        Issued documents keep the payment details, footer, return policy and
-        logo they froze.
+        Changes apply to invoices and quotes made from now on. Documents already
+        issued keep their payment details, footer, return policy and logo.
       </p>
       {!canEdit ? (
         <SettingsPermissionNotice>
@@ -280,10 +279,10 @@ export function DocumentSettingsSection({
       ) : null}
       {canEdit && version === undefined ? (
         <Alert variant="destructive">
-          <AlertTitle>Settings version unavailable</AlertTitle>
+          <AlertTitle>Could not load invoice settings</AlertTitle>
           <AlertDescription>
-            The saved settings did not include their version, so nothing can be
-            saved safely. Reload Settings and try again.
+            The settings did not load completely, so they cannot be saved
+            safely. Reload Settings and try again.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -297,7 +296,7 @@ export function DocumentSettingsSection({
           }
           recovery={
             conflict
-              ? "Someone saved these settings after you opened them. Your edits are kept: load the latest saved settings, compare, then save again."
+              ? "Someone saved these settings after you opened them. Your changes are kept: load the latest settings, compare, then save again."
               : undefined
           }
         />
@@ -372,9 +371,9 @@ export function DocumentSettingsSection({
                     }
                   />
                   <FieldDescription id="documents-quote_validity_days-help">
-                    Valid until is prefilled to the end of that Qatar day when a
-                    quotation is issued. 1 to {QUOTE_VALIDITY_MAX_DAYS}; leave
-                    blank to keep the seven-day default.
+                    “Valid until” is filled in to the end of that Qatar day when
+                    a quote is sent. 1 to {QUOTE_VALIDITY_MAX_DAYS}; leave blank
+                    to keep the seven-day default.
                   </FieldDescription>
                   <SavedValue
                     show={
@@ -389,12 +388,12 @@ export function DocumentSettingsSection({
                 {textField(
                   "invoice_default_notes",
                   "Default invoice notes (shown to customer)",
-                  "Prefills Notes shown to customer on a new invoice."
+                  "Fills in the notes shown to the customer on a new invoice."
                 )}
                 {textField(
                   "quote_default_terms",
                   "Default quote terms",
-                  "Prefills Offered terms when a quotation is issued."
+                  "Fills in the terms when a quote is sent."
                 )}
               </FieldGroup>
             </FieldSet>
@@ -408,7 +407,7 @@ export function DocumentSettingsSection({
               {textField(
                 "payment_details_text",
                 "Payment details printed on invoices",
-                "Bank or payment instructions, one per line. Printed on invoices and quotations and frozen with each one."
+                "Bank or payment details, one per line. Printed on each invoice and quote; old documents keep the text they were issued with."
               )}
             </FieldGroup>
           </DocumentGroup>
@@ -432,7 +431,7 @@ export function DocumentSettingsSection({
               {textField(
                 "return_policy_text",
                 "Return policy",
-                "Printed on invoices, receipts and quotations. Not legal guidance."
+                "Printed on invoices, receipts and quotes. Not legal guidance."
               )}
               <Field orientation="horizontal">
                 <FieldContent>
@@ -440,11 +439,11 @@ export function DocumentSettingsSection({
                     id="documents-receipt-flag-label"
                     htmlFor="documents-receipt_shows_reference_notes"
                   >
-                    Show PO number and notes on simple receipts
+                    Show customer order number and notes on simple receipts
                   </FieldLabel>
                   <FieldDescription id="documents-receipt-flag-help">
-                    The Simple receipt then also prints the customer reference
-                    and notes. Detailed invoices always show them.
+                    The Simple receipt then also prints the customer order
+                    number and notes. Detailed invoices always show them.
                   </FieldDescription>
                 </FieldContent>
                 <Switch
@@ -462,7 +461,7 @@ export function DocumentSettingsSection({
             </FieldGroup>
           </DocumentGroup>
           <DocumentGroup
-            title="Numbering"
+            title="Document numbers"
             changed={
               changedFields.has("invoice_number_prefix") ||
               changedFields.has("quote_number_prefix")
@@ -472,14 +471,14 @@ export function DocumentSettingsSection({
             )}
           >
             <p className="text-sm text-muted-foreground">
-              Applies to new invoices and quotations only. Existing numbers
-              never change, and returns, credit notes and other documents keep
-              their usual numbers.
+              Applies to new invoices and quotes only. Existing numbers never
+              change, and returns, credit notes and other documents keep their
+              usual numbers.
             </p>
             <FieldGroup density="form-compact" layout="responsive-two-column">
               <PrefixField
                 field="invoice_number_prefix"
-                label="Invoice prefix"
+                label="Invoice number start"
                 kind="invoice"
                 draft={draft}
                 savedValue={savedDraft.invoice_number_prefix}
@@ -490,7 +489,7 @@ export function DocumentSettingsSection({
               />
               <PrefixField
                 field="quote_number_prefix"
-                label="Quote prefix"
+                label="Quote number start"
                 kind="quote"
                 draft={draft}
                 savedValue={savedDraft.quote_number_prefix}
@@ -820,9 +819,8 @@ function LogoPanel({
       <FieldSet density="form">
         <FieldLegend>Logo</FieldLegend>
         <FieldDescription>
-          Appears on new invoices and quotations, their PDFs and the customer
-          quote page. Already-issued documents keep the logo they were issued
-          with.
+          Appears on new invoices and quotes, their PDFs and the customer quote
+          page. Already-issued documents keep the logo they were issued with.
         </FieldDescription>
         <div className="flex min-w-0 flex-col gap-4 @lg/settings:flex-row @lg/settings:items-start">
           <LogoPreview
@@ -847,7 +845,7 @@ function LogoPanel({
                     ]
                       .filter(Boolean)
                       .join(" · ")
-                  : "No logo. Documents show the business name only."
+                  : "No logo. Documents show the shop name only."
             }
           />
           {canEdit ? (
@@ -914,8 +912,8 @@ function LogoPanel({
                       <AlertDialogHeader>
                         <AlertDialogTitle>Remove the logo?</AlertDialogTitle>
                         <AlertDialogDescription>
-                          New invoices, quotations, their PDFs and the customer
-                          quote page will show the business name without a logo.
+                          New invoices, quotes, their PDFs and the customer
+                          quote page will show the shop name without a logo.
                           Documents already issued keep their logo.
                         </AlertDialogDescription>
                       </AlertDialogHeader>

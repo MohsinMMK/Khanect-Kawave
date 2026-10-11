@@ -41,7 +41,7 @@ export type QuoteRevisionState =
 const DOCUMENT_STATES: Record<DocumentState, StatusPresentation> = {
   draft: { label: "Draft", variant: "outline" },
   posted: { label: "Posted", variant: "secondary" },
-  reversed: { label: "Reversed", variant: "destructive" },
+  reversed: { label: "Cancelled", variant: "destructive" },
 }
 
 const PAYMENT_STATES: Record<

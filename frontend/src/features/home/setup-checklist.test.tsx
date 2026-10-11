@@ -217,14 +217,14 @@ describe("SetupChecklist", () => {
     const router = renderChecklist()
     expect(
       await screen.findByRole("link", {
-        name: /Create the first sellable item/,
+        name: /Add your first product/,
       })
     ).toHaveTextContent("To do")
     expect(
       screen.getByRole("link", { name: /Open an accounting period/ })
     ).toHaveTextContent("Done")
     const stock = screen.getByRole("link", {
-      name: /Record opening stock or a purchase/,
+      name: /Add your starting stock or record a purchase/,
     })
     expect(stock).toHaveTextContent("Done")
     expect(stock).toHaveTextContent("Review accounting")

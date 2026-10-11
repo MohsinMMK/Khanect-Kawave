@@ -34,6 +34,7 @@ import {
 } from "@/lib/business-configuration"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
 import { readCurrentSession } from "@/lib/session-api"
 import { businessQueryKey } from "@/lib/session-runtime"
@@ -101,7 +102,7 @@ export function OnboardingWizard() {
   if (query.isError || !query.data)
     return (
       <ErrorAlert
-        error={query.error ?? new Error("Business profile unavailable.")}
+        error={query.error ?? new Error("Shop details unavailable.")}
         title="Shop setup unavailable"
         onRetry={() => void query.refetch()}
       />
@@ -112,7 +113,7 @@ export function OnboardingWizard() {
       reload={async () => {
         const result = await query.refetch()
         if (!result.data || result.error)
-          throw result.error ?? new Error("Business profile unavailable.")
+          throw result.error ?? new Error("Shop details unavailable.")
         return result.data
       }}
     />
@@ -347,7 +348,7 @@ function WizardEditor({
             result.business_id !== initial.business_id
           )
             throw new Error(
-              "The saved profile belongs to another business. Recheck access."
+              "These saved details belong to another shop. Check which shop you are signed in to."
             )
           setSaved(result)
           savedRef.current = result
@@ -483,14 +484,14 @@ function WizardEditor({
             blocked
               ? "Saved details changed"
               : uncertain
-                ? "Save not confirmed"
+                ? "We couldn’t confirm it was saved"
                 : "Could not save"
           }
           recovery={
             blocked
-              ? "Your proposed fields are retained. Load the current saved version and review before trying again."
+              ? "Your changes are kept. Reload the latest details, check them, then save again."
               : uncertain
-                ? "The result is uncertain. Retry keeps the original request and fields."
+                ? UNCERTAIN_OUTCOME_MESSAGE
                 : undefined
           }
         />
@@ -533,7 +534,7 @@ function WizardEditor({
                 blockedRef.current = null
                 setError(null)
                 setNotice(
-                  "Latest saved profile loaded. Your proposed fields remain; compare them before saving."
+                  "Latest saved details loaded. Your changes are kept; compare them before saving."
                 )
               })
               .catch((failure: unknown) => setError(failure))
@@ -570,8 +571,8 @@ function WizardEditor({
             },
           },
           {
-            title: "Documents look",
-            description: "Default style and paper.",
+            title: "Invoice style",
+            description: "Choose how invoices and quotes look.",
             valid: documentsValid,
           },
           { title: "Done", description: "Shop setup is saved." },
@@ -663,7 +664,7 @@ function WizardEditor({
           <FieldGroup density="form-compact">
             <Field>
               <FieldLabel htmlFor="onboarding-address">
-                Business address (optional)
+                Shop address (optional)
               </FieldLabel>
               <Textarea
                 id="onboarding-address"
@@ -683,7 +684,7 @@ function WizardEditor({
             </Field>
             <Field>
               <FieldLabel htmlFor="onboarding-phone">
-                Business phone (optional)
+                Shop phone (optional)
               </FieldLabel>
               <Input
                 id="onboarding-phone"
@@ -697,7 +698,7 @@ function WizardEditor({
             </Field>
             <Field data-invalid={Boolean(emailError) || undefined}>
               <FieldLabel htmlFor="onboarding-email">
-                Business email (optional)
+                Shop email (optional)
               </FieldLabel>
               <Input
                 id="onboarding-email"

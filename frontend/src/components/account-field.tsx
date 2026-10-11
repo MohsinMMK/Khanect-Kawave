@@ -59,7 +59,7 @@ export function AccountField({
           ? (accounts.data ?? []).length === 0
             ? "No accounts were returned. Ask the owner or accountant to review the chart of accounts."
             : manualOnly && manualAccounts.length === 0
-              ? "No accounts allow manual posting. Ask the owner or accountant to review the chart of accounts."
+              ? "No accounts can be used for manual entries. Ask the owner or accountant to review the chart of accounts."
               : "No accounts match this field's requirements. Ask the owner or accountant to review the account setup."
           : null}
         {value && (unavailable || selectedAccountMissing) ? (

@@ -53,7 +53,7 @@ export function DeviceInputSection() {
       setSample("")
     } catch {
       setError(
-        "Barcode did not resolve. Confirm saved barcode, scanner suffix, and scanner symbology."
+        "Barcode not found. Check the product's barcode, the scanner's ending key and its barcode type."
       )
     } finally {
       setIsChecking(false)
@@ -68,14 +68,14 @@ export function DeviceInputSection() {
       <SectionHeader
         id="device-input-heading"
         title="Printer and scanner"
-        description="Device-local calibration. Nothing here changes catalog, stock, or shop settings."
+        description="Settings for this device only. Nothing here changes products, stock or shop settings."
       />
 
       <FieldGroup density="comfortable" className="max-w-xl">
         <Field>
-          <FieldLabel>Keyboard-wedge scanner suffix</FieldLabel>
+          <FieldLabel>Scanner ending key</FieldLabel>
           <RadioGroup
-            aria-label="Keyboard-wedge scanner suffix"
+            aria-label="Scanner ending key"
             value={suffix}
             onValueChange={(value) => {
               if (value === "enter" || value === "tab") changeSuffix(value)
@@ -104,9 +104,9 @@ export function DeviceInputSection() {
             ))}
           </RadioGroup>
           <FieldDescription>
-            Match scanner&apos;s configured trailing key. Preference stays in
-            this browser only; default is {DEFAULT_KEYBOARD_WEDGE_CONFIG.suffix}
-            .
+            Choose the key your scanner presses after each scan. This choice
+            stays in this browser only; the default is{" "}
+            {DEFAULT_KEYBOARD_WEDGE_CONFIG.suffix}.
           </FieldDescription>
         </Field>
 
@@ -137,8 +137,8 @@ export function DeviceInputSection() {
             }}
           />
           <FieldDescription>
-            Scan a known saved barcode. Matching suffix verifies scanner input
-            and exact catalog lookup; it does not prove printer readability.
+            Scan a barcode you know is saved. A match shows the scanner and the
+            product lookup work; it does not prove the printer prints clearly.
           </FieldDescription>
         </Field>
 
@@ -173,8 +173,8 @@ export function DeviceInputSection() {
           media/scale, not app dimensions.
         </li>
         <li>
-          Scan test label here and confirm one matching SKU and variant. Retry
-          after each printer or scanner change.
+          Scan the test label here and check that it finds exactly one product
+          code and item. Test again after each printer or scanner change.
         </li>
       </ol>
       <p className="text-xs text-muted-foreground">

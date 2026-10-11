@@ -278,7 +278,7 @@ afterEach(async () => {
 })
 
 function paletteInput(): HTMLElement {
-  return screen.getByPlaceholderText(/Search commands/)
+  return screen.getByPlaceholderText(/Search actions/)
 }
 
 /**
@@ -328,7 +328,7 @@ function pressKey(options: {
 
 async function openPalette() {
   pressKey({ key: "k", code: "KeyK", ctrlKey: true })
-  await screen.findByPlaceholderText(/Search commands/)
+  await screen.findByPlaceholderText(/Search actions/)
 }
 
 describe("opening", () => {
@@ -352,7 +352,7 @@ describe("opening", () => {
     vi.stubGlobal("innerWidth", 768)
     await renderPalette()
     requestPaletteOpen()
-    await screen.findByPlaceholderText(/Search commands/)
+    await screen.findByPlaceholderText(/Search actions/)
     expect(screen.getByText("Alt N")).toBeInTheDocument()
     expect(screen.getByText("to move")).toBeInTheDocument()
     expect(screen.getByText("to open")).toBeInTheDocument()
@@ -363,28 +363,28 @@ describe("opening", () => {
     await renderPalette()
     const trigger = screen.getByTestId("palette-trigger")
     act(() => requestPaletteOpen(trigger))
-    await screen.findByPlaceholderText(/Search commands/)
+    await screen.findByPlaceholderText(/Search actions/)
     await userEvent.setup().keyboard("{Escape}")
     await waitFor(() => expect(trigger).toHaveFocus())
   })
 
   it("opens on Ctrl+K and on Meta+K, and from the trigger bus", async () => {
     await renderPalette()
-    expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+    expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     pressKey({ key: "k", code: "KeyK", ctrlKey: true })
-    await screen.findByPlaceholderText(/Search commands/)
+    await screen.findByPlaceholderText(/Search actions/)
     pressKey({ key: "Escape", code: "Escape" })
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
     pressKey({ key: "k", code: "KeyK", metaKey: true })
-    await screen.findByPlaceholderText(/Search commands/)
+    await screen.findByPlaceholderText(/Search actions/)
   })
 
   it("opens from requestPaletteOpen like the sidebar trigger", async () => {
     await renderPalette()
     requestPaletteOpen()
-    await screen.findByPlaceholderText(/Search commands/)
+    await screen.findByPlaceholderText(/Search actions/)
     expect(screen.getByRole("option", { name: /New sale/ })).toBeInTheDocument()
   })
 
@@ -394,7 +394,7 @@ describe("opening", () => {
     editorInput.focus()
     expect(editorInput).toHaveFocus()
     pressKey({ key: "k", code: "KeyK", ctrlKey: true })
-    const input = await screen.findByPlaceholderText(/Search commands/)
+    const input = await screen.findByPlaceholderText(/Search actions/)
     await waitFor(() => expect(input).toHaveFocus())
     expect(editorInput).not.toHaveFocus()
   })
@@ -406,10 +406,10 @@ describe("opening", () => {
     trigger.focus()
     expect(trigger).toHaveFocus()
     requestPaletteOpen()
-    await screen.findByPlaceholderText(/Search commands/)
+    await screen.findByPlaceholderText(/Search actions/)
     await user.keyboard("{Escape}")
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
     expect(trigger).toHaveFocus()
   })
@@ -428,15 +428,19 @@ describe("role filtering", () => {
     expect(
       screen.queryByRole("option", { name: /Add catalog item/ })
     ).toBeNull()
-    expect(screen.queryByRole("option", { name: /Start stocktake/ })).toBeNull()
-    expect(screen.queryByRole("option", { name: /New adjustment/ })).toBeNull()
+    expect(
+      screen.queryByRole("option", { name: /Start stock count/ })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("option", { name: /New stock correction/ })
+    ).toBeNull()
     expect(screen.queryByRole("option", { name: /Transfers/ })).toBeNull()
     expect(screen.queryByRole("option", { name: /Pay supplier/ })).toBeNull()
     expect(screen.queryByRole("option", { name: /Record expense/ })).toBeNull()
     expect(
       screen.queryByRole("option", { name: /New accounting period/ })
     ).toBeNull()
-    expect(screen.queryByRole("option", { name: /Readiness/ })).toBeNull()
+    expect(screen.queryByRole("option", { name: /Setup checklist/ })).toBeNull()
     expect(screen.queryByRole("option", { name: /Settings · Team/ })).toBeNull()
     expect(screen.queryByRole("option", { name: /Settings · Shop/ })).toBeNull()
     expect(
@@ -451,13 +455,13 @@ describe("role filtering", () => {
     await renderPalette({ role: "owner" })
     await openPalette()
     expect(
-      screen.getByRole("option", { name: /New adjustment/ })
+      screen.getByRole("option", { name: /New stock correction/ })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("option", { name: /New accounting period/ })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("option", { name: /Readiness/ })
+      screen.getByRole("option", { name: /Setup checklist/ })
     ).toBeInTheDocument()
   })
 })
@@ -601,7 +605,7 @@ describe("key sequences", () => {
       pressKey({ key: "n", code: "KeyN", altKey: true })
       pressKey({ key: "b", code: "KeyB", ctrlKey: true })
       pressKey({ key: "s", code: "KeyS", ctrlKey: true })
-      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
       expect(prevented).toEqual([false, false, false])
     } finally {
       window.removeEventListener("keydown", spy)
@@ -684,7 +688,7 @@ describe("search groups", () => {
       expect(router.state.location.pathname).toBe("/devices/device-9")
     )
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
   })
 
@@ -801,7 +805,7 @@ describe("search groups", () => {
       expect(router.state.location.pathname).toBe("/documents/doc-9")
     )
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
   })
 
@@ -819,7 +823,7 @@ describe("search groups", () => {
       expect(router.state.location.pathname).toBe("/quotes/work-9")
     )
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
   })
 
@@ -860,17 +864,17 @@ describe("selection", () => {
     expect(focusedAtCall[0]).toBe(trigger)
     expect(trigger).toHaveFocus()
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
     trigger.focus()
     requestPaletteOpen()
-    await screen.findByPlaceholderText(/Search commands/)
+    await screen.findByPlaceholderText(/Search actions/)
     await user.click(screen.getByRole("option", { name: /New sale/ }))
     await waitFor(() => expect(openSale).toHaveBeenCalledTimes(2))
     expect(focusedAtCall[1]).toBe(trigger)
     expect(trigger).toHaveFocus()
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
   })
 
@@ -891,7 +895,7 @@ describe("selection", () => {
     expect(focusedAtCall[0]).toBe(trigger)
     expect(trigger).toHaveFocus()
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
   })
 
@@ -904,7 +908,7 @@ describe("selection", () => {
       expect(router.state.location.pathname).toBe("/invoices/new")
     )
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
   })
 })
@@ -978,7 +982,7 @@ describe("session epoch", () => {
     })
     await renderMount()
     requestPaletteOpen()
-    await screen.findByPlaceholderText(/Search commands/)
+    await screen.findByPlaceholderText(/Search actions/)
     fireEvent.change(paletteInput(), { target: { value: "INV-9" } })
     await screen.findByRole("option", { name: /INV-9/ })
     // An /auth/me refresh adopting another business/session retires the
@@ -988,10 +992,10 @@ describe("session epoch", () => {
       sessionRuntime.adopt(sessionUser("user-2", "biz-2"))
     })
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search commands/)).toBeNull()
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
     requestPaletteOpen()
-    const input = await screen.findByPlaceholderText(/Search commands/)
+    const input = await screen.findByPlaceholderText(/Search actions/)
     expect(input).toHaveValue("")
     expect(screen.queryByRole("option", { name: /INV-9/ })).toBeNull()
   })
@@ -1022,7 +1026,7 @@ describe("retained posting navigation", () => {
       act(() => requestPaletteOpen())
       await user.click(await screen.findByRole("option", { name: /New sale/ }))
       expect(openSale).not.toHaveBeenCalled()
-      expect(screen.getByPlaceholderText(/Search commands/)).toBeInTheDocument()
+      expect(screen.getByPlaceholderText(/Search actions/)).toBeInTheDocument()
       retained = false
       await user.click(screen.getByRole("option", { name: /New sale/ }))
       await waitFor(() => expect(openSale).toHaveBeenCalledOnce())

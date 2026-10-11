@@ -123,7 +123,7 @@ export function SettlementFields({
     // a cached list is unverified, never confirmed empty or attributable.
     sessionHint = selectedSessionId
       ? "Till list unavailable. The saved selection is kept."
-      : "Till list unavailable. Cash can post without a till."
+      : "Till list unavailable. Cash can be saved without a till."
   } else if (!sessionsLoaded) {
     sessionHint = selectedSessionId
       ? "Loading open tills. The saved selection is kept."
@@ -131,15 +131,15 @@ export function SettlementFields({
   } else if (!selectedSessionId) {
     sessionHint =
       openSessions.length > 1
-        ? "Choose which open till this cash payment belongs to. Cash can post without a till."
+        ? "Choose which open till this cash payment belongs to. Cash can be saved without a till."
         : openSessions.length === 1
-          ? "One open till is available. Cash can post without a till."
-          : "No open till. Cash can still post without one."
+          ? "One open till is available. Cash can be saved without a till."
+          : "No open till. Cash can still be saved without one."
   } else {
     sessionHint = selectedSessionKnown
       ? openSessions.length === 1
-        ? "The only open till is selected. Cash will post against it."
-        : "Cash will post against the chosen till."
+        ? "The only open till is selected. Cash will be recorded in it."
+        : "Cash will be recorded in the chosen till."
       : "Selected till is not in the open list. The saved selection is kept."
   }
 

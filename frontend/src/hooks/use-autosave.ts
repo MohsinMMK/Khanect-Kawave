@@ -196,6 +196,6 @@ export function useAutosave<T>({
 /** Recovery text for a failed autosave, matching what Retry will send. */
 export function autosaveRecovery(retryRepeats: boolean): string {
   return retryRepeats
-    ? "Your edits are kept. Retry sends the same change again, so it cannot be saved twice."
-    : "Your edits are kept. Correct what the message describes; Retry then saves your current edits."
+    ? "Your changes are kept. Try again — it won’t be saved twice."
+    : "Your changes are kept. Fix what the message describes, then try again to save your current changes."
 }

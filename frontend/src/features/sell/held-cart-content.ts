@@ -171,9 +171,9 @@ export async function resumeHeldCart(
           attention:
             common.attention ??
             (!variant
-              ? "This item's variant is unavailable. Remove the line."
+              ? "This item is unavailable. Remove the line."
               : !variant.is_active
-                ? "This item's variant is inactive. Remove the line."
+                ? "This item is no longer active. Remove the line."
                 : null),
         }
       }
@@ -212,7 +212,7 @@ export async function resumeHeldCart(
           accessory.attention =
             error instanceof Error
               ? error.message
-              : "Pack quantity could not be checked. Remove the line and add it again."
+              : "Could not check the quantity. Remove the line and add it again."
         }
       }
       return accessory

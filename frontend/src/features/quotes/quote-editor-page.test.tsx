@@ -1163,8 +1163,8 @@ describe("QuoteEditorPage price entry", () => {
   })
 
   it.each([
-    [403, "forbidden", /Correct what the message describes/],
-    [504, "gateway_timeout", /Retry sends the same change again/],
+    [403, "forbidden", /Fix what the message describes/],
+    [504, "gateway_timeout", /Try again — it won’t be saved twice/],
   ] as const)(
     "explains what Retry sends after a %s autosave failure",
     async (status, code, recovery) => {

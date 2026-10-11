@@ -166,14 +166,12 @@ describe("cashier cash attribution to the shop till", () => {
       expect(
         screen.queryByRole("button", { name: "Open till" })
       ).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Opening float")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Starting cash")).not.toBeInTheDocument()
       expect(screen.queryByLabelText("Counted cash")).not.toBeInTheDocument()
-      expect(
-        screen.queryByLabelText("Till for reconciliation and cash actions")
-      ).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Which till")).not.toBeInTheDocument()
       expect(screen.queryByText("Daily reconciliation")).not.toBeInTheDocument()
       expect(reads.some((path) => path.endsWith("/reconciliation"))).toBe(false)
-      await user.click(screen.getByRole("button", { name: "Start a sale" }))
+      await user.click(screen.getByRole("button", { name: "New sale" }))
       expect(openSale).toHaveBeenCalledOnce()
     }
   )
@@ -213,10 +211,10 @@ describe("cashier cash attribution to the shop till", () => {
       renderCashier(false, "cash-movement")
       expect(
         await screen.findByText(
-          "Cash in and out on this till is handled by the owner or an accountant."
+          "Cash in and cash out on this till is handled by the owner or an accountant."
         )
       ).toBeVisible()
-      expect(screen.queryByLabelText("Cash in or out")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Reason")).not.toBeInTheDocument()
       expect(screen.queryByLabelText("Amount")).not.toBeInTheDocument()
       expect(screen.queryByRole("table")).not.toBeInTheDocument()
       expect(reads.some((path) => path.endsWith("/reconciliation"))).toBe(false)
@@ -228,7 +226,7 @@ describe("cashier cash attribution to the shop till", () => {
       installViewport(width)
       stubCashier([])
       renderCashier()
-      expect(await screen.findByLabelText("Opening float")).toBeVisible()
+      expect(await screen.findByLabelText("Starting cash")).toBeVisible()
       expect(screen.getByRole("button", { name: "Open till" })).toBeEnabled()
     }
   )
@@ -260,7 +258,7 @@ describe("cashier cash attribution to the shop till", () => {
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Try again" }))
-    expect(await screen.findByLabelText("Opening float")).toBeVisible()
+    expect(await screen.findByLabelText("Starting cash")).toBeVisible()
   })
 
   it("preselects the owner's till in cashier Sell and carries its ID in the posted cash command", async () => {
@@ -288,8 +286,8 @@ describe("cashier cash attribution to the shop till", () => {
       ).toBeEnabled()
     )
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
-    await user.click(screen.getByRole("button", { name: "Post sale" }))
-    await screen.findByRole("heading", { name: "Sale posted" })
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    await screen.findByRole("heading", { name: "Sale complete" })
     expect(posts[0]?.settlements).toEqual([
       { method: "cash", amount: "150.00", cash_session_id: ownerTill.id },
     ])

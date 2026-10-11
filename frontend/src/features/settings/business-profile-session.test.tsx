@@ -186,15 +186,15 @@ describe("business name session refresh", () => {
     expect(
       await screen.findByRole("button", { name: /A shop/ })
     ).toBeInTheDocument()
-    await screen.findByLabelText("Business name")
+    await screen.findByLabelText("Shop name")
     const epoch = sessionRuntime.getSnapshot().epoch
     expect(sessionRuntime.getSnapshot().phase).toBe("active")
 
     const draft = screen.getByLabelText("Open draft")
     await user.type(draft, " note")
-    await user.clear(screen.getByLabelText("Business name"))
-    await user.type(screen.getByLabelText("Business name"), "Renamed shop")
-    await user.click(screen.getByRole("button", { name: "Save business name" }))
+    await user.clear(screen.getByLabelText("Shop name"))
+    await user.type(screen.getByLabelText("Shop name"), "Renamed shop")
+    await user.click(screen.getByRole("button", { name: "Save shop name" }))
 
     expect(
       await screen.findByRole("button", { name: /Renamed shop/ })
@@ -242,16 +242,16 @@ describe("business name session refresh", () => {
     expect(
       await screen.findByRole("button", { name: /A shop/ })
     ).toBeInTheDocument()
-    await screen.findByLabelText("Business name")
+    await screen.findByLabelText("Shop name")
     const epoch = sessionRuntime.getSnapshot().epoch
 
     const draft = screen.getByLabelText("Open draft")
     await user.type(draft, " note")
-    await user.clear(screen.getByLabelText("Business name"))
-    await user.type(screen.getByLabelText("Business name"), "Renamed shop")
+    await user.clear(screen.getByLabelText("Shop name"))
+    await user.type(screen.getByLabelText("Shop name"), "Renamed shop")
     holdFailures = true
-    await user.click(screen.getByRole("button", { name: "Save business name" }))
-    await screen.findByText(/Business profile saved/)
+    await user.click(screen.getByRole("button", { name: "Save shop name" }))
+    await screen.findByText(/Shop details saved/)
     await waitFor(() => expect(held.length).toBeGreaterThan(0))
     holdFailures = false
     await act(async () => {
@@ -268,7 +268,7 @@ describe("business name session refresh", () => {
     expect(screen.getByLabelText("Open draft")).toHaveValue("open draft note")
 
     await user.type(
-      screen.getByLabelText("Business phone (optional)"),
+      screen.getByLabelText("Shop phone (optional)"),
       "+974 4400 0000"
     )
     await user.click(

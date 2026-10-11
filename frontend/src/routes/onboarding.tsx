@@ -61,7 +61,7 @@ function OnboardingPage() {
   return (
     <AuthLayout
       title="Make Kawave yours"
-      description="Save your business details and document defaults."
+      description="Save your shop details and document defaults."
       navigation={
         <Button variant="outline" render={<Link to="/" />}>
           Open workspace

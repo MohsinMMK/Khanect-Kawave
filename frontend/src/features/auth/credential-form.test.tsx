@@ -164,9 +164,7 @@ describe("email credential redemption", () => {
       expect(screen.getByLabelText("New password")).toHaveValue("")
     )
     expect(screen.getByLabelText("Full name")).toHaveValue("New Staff")
-    expect(
-      screen.getByText(/A lost response may mean the link was used/)
-    ).toBeInTheDocument()
+    expect(screen.getByText(/The link may already be used/)).toBeInTheDocument()
   })
   it("associates a missing invited name with Full name and accepts after correcting only that field", async () => {
     const fetch = vi.fn(async (path: string) =>
@@ -297,7 +295,7 @@ describe("email credential redemption", () => {
     await user.type(password, "Existing-password-2026!")
     expect(password).toHaveAttribute("aria-invalid", "false")
     expect(password).toHaveAccessibleDescription(
-      "Your invitation controls the business and role."
+      "Your invitation sets the shop and role."
     )
   })
   it("shows an unavailable link and offers no redemption after failed inspection", async () => {
@@ -387,9 +385,7 @@ describe("email credential redemption", () => {
       await screen.findByLabelText("New password"),
       "New-password-long-2026!"
     )
-    await user.click(
-      screen.getByRole("button", { name: "Confirm business setup" })
-    )
+    await user.click(screen.getByRole("button", { name: "Confirm shop setup" }))
     expect(await screen.findByText("Link unavailable")).toBeInTheDocument()
     expect(
       screen.getByRole("link", { name: "Request a new setup email" })
@@ -464,7 +460,7 @@ describe("email credential redemption", () => {
       "New-password-long-2026!"
     )
     await user.dblClick(
-      screen.getByRole("button", { name: "Confirm business setup" })
+      screen.getByRole("button", { name: "Confirm shop setup" })
     )
     expect(
       fetch.mock.calls.filter(([path]) => path.endsWith("approve"))
@@ -472,6 +468,6 @@ describe("email credential redemption", () => {
     await act(async () => {
       resolve(json({ approved: true, ready: true }))
     })
-    await screen.findByRole("heading", { name: "Business account ready" })
+    await screen.findByRole("heading", { name: "Shop account ready" })
   })
 })

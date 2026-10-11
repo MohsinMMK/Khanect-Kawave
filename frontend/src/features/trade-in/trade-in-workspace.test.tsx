@@ -200,7 +200,7 @@ async function chooseCustomerAndPeriod(
       screen.getByRole("heading", { name: "When should this be recorded?" })
     ).toHaveFocus()
   )
-  await user.click(await screen.findByLabelText("Period"))
+  await user.click(await screen.findByLabelText("Accounting period"))
   await user.click(
     await screen.findByRole("option", { name: /September 2026/ })
   )
@@ -354,7 +354,7 @@ describe("TradeInWorkspace", () => {
     expect(
       await screen.findByRole("heading", { name: "Who is trading in?" })
     ).toBeInTheDocument()
-    expect(screen.queryByLabelText("Period")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Accounting period")).not.toBeInTheDocument()
     expect(screen.queryByText("Customer Only")).not.toBeInTheDocument()
     expect(screen.queryByText("Inactive Dual")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()

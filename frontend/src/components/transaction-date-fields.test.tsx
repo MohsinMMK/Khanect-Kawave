@@ -41,16 +41,16 @@ describe("shared transaction date fields", () => {
         onChange={vi.fn()}
       />
     )
-    const date = screen.getByLabelText("Transaction date")
+    const date = screen.getByLabelText("Date")
     expect(date).toHaveAttribute("aria-invalid", "true")
     expect(date).toHaveAccessibleDescription(
-      expect.stringContaining("Recorded time is set when you post")
+      expect.stringContaining("The time it is saved is recorded automatically")
     )
     expect(date).toHaveAccessibleDescription(
       expect.stringContaining("earlier than 2026-06-10")
     )
     expect(date).toHaveAccessibleDescription(
-      expect.stringContaining("Selected period: 2026-06-01 to 2026-10-31")
+      expect.stringContaining("Accounting period: 2026-06-01 to 2026-10-31")
     )
     expect(date).toHaveAttribute("min", "2026-06-10")
     expect(date).toHaveAttribute("max", "2026-10-02")
@@ -66,7 +66,7 @@ describe("shared transaction date fields", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "The business already has later activity."
     )
-    expect(screen.getByLabelText("Transaction date")).toHaveValue("2026-06-15")
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-06-15")
     expect(screen.getByLabelText("Reason for earlier date")).toHaveValue(
       "Retained explanation"
     )
@@ -84,7 +84,7 @@ describe("shared transaction date fields", () => {
         onChange={vi.fn()}
       />
     )
-    expect(screen.getByLabelText("Transaction date")).toHaveValue("2026-06-15")
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-06-15")
     expect(
       screen.getByText("Returns support today's transaction date only.")
     ).toBeInTheDocument()
@@ -101,11 +101,9 @@ describe("shared transaction date fields", () => {
         onChange={vi.fn()}
       />
     )
-    expect(screen.getByLabelText("Transaction date")).toBeDisabled()
-    expect(screen.getByLabelText("Transaction date")).toHaveValue("2026-06-15")
-    expect(
-      screen.getByLabelText("Transaction date")
-    ).toHaveAccessibleDescription(
+    expect(screen.getByLabelText("Date")).toBeDisabled()
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-06-15")
+    expect(screen.getByLabelText("Date")).toHaveAccessibleDescription(
       expect.stringContaining("You do not have permission")
     )
   })
@@ -119,9 +117,9 @@ describe("shared transaction date fields", () => {
         onChange={changed}
       />
     )
-    expect(screen.getByLabelText("Transaction date")).toHaveValue("2026-10-02")
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-10-02")
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Posting today prevents entering earlier transaction dates afterward."
+      "Saving with today’s date means you cannot enter an earlier date afterward."
     )
     expect(changed).not.toHaveBeenCalled()
   })
@@ -136,7 +134,7 @@ describe("shared transaction date fields", () => {
         pending
       />
     )
-    expect(screen.getByLabelText("Transaction date")).toBeDisabled()
+    expect(screen.getByLabelText("Date")).toBeDisabled()
     expect(screen.getByLabelText("Reason for earlier date")).toBeDisabled()
     view.rerender(
       <TransactionDateFields
@@ -146,9 +144,9 @@ describe("shared transaction date fields", () => {
         onChange={changed}
       />
     )
-    expect(screen.getByLabelText("Transaction date")).toBeDisabled()
+    expect(screen.getByLabelText("Date")).toBeDisabled()
     expect(
-      screen.getByText(/Transaction date rules unavailable/)
+      screen.getByText(/The date rules are unavailable/)
     ).toBeInTheDocument()
     expect(changed).not.toHaveBeenCalled()
   })
@@ -158,7 +156,7 @@ it.each(["2026-10-02", ""])(
   "keeps the earlier reason visible and clearable after selecting today/default %j",
   (date) => {
     render(<Form />)
-    fireEvent.change(screen.getByLabelText("Transaction date"), {
+    fireEvent.change(screen.getByLabelText("Date"), {
       target: { value: date },
     })
     const reason = screen.getByLabelText("Reason for earlier date")
@@ -166,14 +164,12 @@ it.each(["2026-10-02", ""])(
     expect(reason).not.toBeRequired()
     expect(reason).toHaveAttribute("aria-invalid", "true")
     expect(reason).toHaveAccessibleDescription(
-      expect.stringContaining("Clear this retained reason")
+      expect.stringContaining("Clear the reason")
     )
     fireEvent.change(reason, { target: { value: "" } })
     expect(
       screen.queryByLabelText("Reason for earlier date")
     ).not.toBeInTheDocument()
-    expect(
-      screen.queryByText(/Clear this retained reason/)
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/Clear the reason/)).not.toBeInTheDocument()
   }
 )

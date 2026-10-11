@@ -218,7 +218,7 @@ describe("SellCart line editing", () => {
     const user = userEvent.setup()
     expect(screen.getByText("2.0000 box → 24.0000 ea")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    expect(screen.getByText(/Pack unit stays box/)).toBeInTheDocument()
+    expect(screen.getByText(/The unit stays box/)).toBeInTheDocument()
     const quantity = screen.getByLabelText("Quantity for CASE Case")
     await user.clear(quantity)
     await user.type(quantity, "3")

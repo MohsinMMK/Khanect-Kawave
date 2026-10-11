@@ -200,7 +200,7 @@ describe("DocumentDetail", () => {
       />
     )
     expect(
-      screen.getByText("Identity not recorded at posting")
+      screen.getByText("IMEI or serial number not recorded")
     ).toBeInTheDocument()
     expect(screen.queryByText("QA Phone 128GB")).not.toBeInTheDocument()
     expect(screen.queryByText("SKU QA-PHONE")).not.toBeInTheDocument()
@@ -271,7 +271,9 @@ describe("DocumentDetail", () => {
 
   it("links current party name to its exact party detail", () => {
     render(<DocumentDetail document={saleDoc()} partyName="RENAMED PARTY" />)
-    expect(screen.getByText("Party", { exact: true })).toBeInTheDocument()
+    expect(
+      screen.getByText("Customer or supplier", { exact: true })
+    ).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "RENAMED PARTY" })).toHaveAttribute(
       "href",
       "/parties/p1"
@@ -288,7 +290,7 @@ describe("DocumentDetail", () => {
     expect(screen.queryByText("On account (original)")).not.toBeInTheDocument()
     expect(screen.getByText("Cash")).toBeInTheDocument()
     expect(
-      screen.getByText(/Recorded at posting; not a current outstanding balance/)
+      screen.getByText(/Recorded when saved; not what is still owed now/)
     ).toBeInTheDocument()
     expect(
       screen.getByText(/No tax applied; not a tax invoice/)
@@ -453,9 +455,9 @@ describe("generic frozen document dates", () => {
         })}
       />
     )
-    expect(container).toHaveTextContent("Transaction date1 June 2026")
+    expect(container).toHaveTextContent("Date1 June 2026")
     expect(container).toHaveTextContent("Transaction date entered by staff.")
-    expect(container).toHaveTextContent("Recorded at (Qatar)")
+    expect(container).toHaveTextContent("Saved at (Qatar time)")
     expect(container).toHaveTextContent("13:00")
     expect(container).not.toHaveTextContent("2030")
     expect(container).not.toHaveTextContent("PRIVATE-DATE-REASON")
@@ -466,7 +468,7 @@ describe("generic frozen document dates", () => {
     expect(
       screen.getByText("Original transaction date unavailable")
     ).toBeInTheDocument()
-    expect(screen.getByText("Recorded at (Qatar)")).toBeInTheDocument()
+    expect(screen.getByText("Saved at (Qatar time)")).toBeInTheDocument()
     expect(screen.getByText("1 Jan 2026, 03:00")).toBeInTheDocument()
   })
 })

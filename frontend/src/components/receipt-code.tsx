@@ -42,7 +42,7 @@ export function ReceiptCode({
         open={open}
         onOpenChange={setOpen}
         title={`Receipt code ${value}`}
-        description="Scan to read this bill number."
+        description="Scan to read this purchase number."
         contentSizing="content"
         printHidden
         returnFocusRef={triggerRef}

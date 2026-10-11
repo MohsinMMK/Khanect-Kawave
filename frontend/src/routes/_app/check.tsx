@@ -12,7 +12,7 @@ export const Route = createFileRoute("/_app/check")({
 function CheckPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <SimpleWorkspaceHeader title="Developer checks" />
+      <SimpleWorkspaceHeader title="Technical checks" />
       <CheckForm />
       <Separator />
       <ApiStatus />

@@ -32,7 +32,7 @@ export function SignupForm() {
   return (
     <Tabs defaultValue="owner">
       <TabsList className="w-full" aria-label="Account path">
-        <TabsTrigger value="owner">Start a business</TabsTrigger>
+        <TabsTrigger value="owner">Start a shop</TabsTrigger>
         <TabsTrigger value="staff">Join a team</TabsTrigger>
       </TabsList>
       <TabsContent value="owner" variant="form">
@@ -49,7 +49,7 @@ export function SignupForm() {
           <Alert>
             <AlertTitle>Registration unavailable</AlertTitle>
             <AlertDescription>
-              Business registration is currently closed or email delivery is
+              Shop registration is currently closed or email delivery is
               unavailable. Existing staff can still sign in.
             </AlertDescription>
           </Alert>
@@ -59,8 +59,8 @@ export function SignupForm() {
         <Alert>
           <AlertTitle>Open your invitation email</AlertTitle>
           <AlertDescription>
-            Use the link from your business admin. Your invitation specifies the
-            business and access; existing accounts confirm their password.
+            Use the link from your shop admin. Your invitation sets the shop and
+            access; existing accounts confirm their password.
           </AlertDescription>
         </Alert>
       </TabsContent>
@@ -85,7 +85,7 @@ function RegistrationForm() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim()))
       next.email = "Enter a valid email address."
     const businessName = draft.business_name.trim()
-    if (!businessName) next.business_name = "Enter your business name."
+    if (!businessName) next.business_name = "Enter your shop name."
     else if (shopNameByteLength(businessName) > 120)
       next.business_name = SHOP_NAME_LIMIT_MESSAGE
     setErrors(next)
@@ -187,7 +187,7 @@ function RegistrationForm() {
             },
             {
               key: "business_name",
-              label: "Business name",
+              label: "Shop name",
               type: "text",
               autoComplete: "organization",
             },
@@ -226,11 +226,11 @@ function RegistrationForm() {
           </Field>
         ))}
         <Button type="submit" size="lg" disabled={pending}>
-          {pending ? "Requesting setup…" : "Request business setup"}
+          {pending ? "Requesting setup…" : "Request shop setup"}
         </Button>
         <FieldDescription>
-          Your email must be verified before business setup. No password is
-          needed yet.
+          Your email must be verified before shop setup. No password is needed
+          yet.
         </FieldDescription>
       </FieldGroup>
     </form>

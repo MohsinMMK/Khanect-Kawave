@@ -121,7 +121,7 @@ function renderForm(
         partyMode="customer"
         allowAllocations
         allocateKind="receivable"
-        submitLabel="Post receipt"
+        submitLabel="Save payment"
         historicalOperation={historical ? "customer_receipt" : undefined}
         onSubmit={onSubmit as never}
         onBusyChange={() => {}}
@@ -132,7 +132,7 @@ function renderForm(
 }
 
 async function reachPaymentStep(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByLabelText("Period"))
+  await user.click(await screen.findByLabelText("Accounting period"))
   await user.click(await screen.findByRole("option", { name: /January/ }))
   await user.click(await screen.findByLabelText("Customer"))
   await user.click(await screen.findByRole("option", { name: "QA Customer" }))
@@ -160,7 +160,7 @@ describe("MoneyForm allocation", () => {
       }, true)
       await waitFor(() =>
         expect(
-          screen.getByRole("combobox", { name: "Period" })
+          screen.getByRole("combobox", { name: "Accounting period" })
         ).toHaveTextContent("January")
       )
       await user.click(screen.getByLabelText("Customer"))
@@ -171,9 +171,9 @@ describe("MoneyForm allocation", () => {
       await user.type(screen.getByLabelText("Bank transfer QAR"), "25")
       await user.click(screen.getByRole("button", { name: "Continue" }))
       const review = screen.getByRole("region", {
-        name: "Check before posting",
+        name: "Check before saving",
       })
-      expect(within(review).getByText("Period")).toBeInTheDocument()
+      expect(within(review).getByText("Accounting period")).toBeInTheDocument()
       expect(within(review).getByText("January 2026-01-01")).toBeInTheDocument()
       openPeriods = [
         { ...january, id: "replacement", name: "Replacement January" },
@@ -182,17 +182,19 @@ describe("MoneyForm allocation", () => {
         await queryClient.refetchQueries({ queryKey: keys.openPeriods })
       })
       expect(within(review).getByText("January 2026-01-01")).toBeInTheDocument()
-      await screen.findByText(/Choose an open period before posting\./)
+      await screen.findByText(
+        /Choose an open accounting period before saving\./
+      )
       expect(
-        screen.queryByRole("button", { name: "Post receipt" })
+        screen.queryByRole("button", { name: "Save payment" })
       ).not.toBeInTheDocument()
       expect(commands).toHaveLength(0)
       await user.click(screen.getByRole("button", { name: "Back" }))
       expect(
-        screen.getByText(/Selected period: January 2026-01-01\./)
+        screen.getByText(/Chosen accounting period: January 2026-01-01\./)
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("combobox", { name: "Period" })
+        screen.getByRole("combobox", { name: "Accounting period" })
       ).toHaveTextContent("Open period")
       openPeriods = [january]
       await act(async () => {
@@ -200,7 +202,7 @@ describe("MoneyForm allocation", () => {
       })
       await waitFor(() =>
         expect(
-          screen.getByRole("combobox", { name: "Period" })
+          screen.getByRole("combobox", { name: "Accounting period" })
         ).toHaveTextContent("January")
       )
       openPeriods = [
@@ -211,10 +213,12 @@ describe("MoneyForm allocation", () => {
         await queryClient.refetchQueries({ queryKey: keys.openPeriods })
       })
       expect(
-        screen.getByRole("combobox", { name: "Period" })
+        screen.getByRole("combobox", { name: "Accounting period" })
       ).toHaveTextContent("January")
       if (changePeriod) {
-        await user.click(screen.getByRole("combobox", { name: "Period" }))
+        await user.click(
+          screen.getByRole("combobox", { name: "Accounting period" })
+        )
         await user.click(
           await screen.findByRole("option", { name: /Replacement January/ })
         )
@@ -222,15 +226,15 @@ describe("MoneyForm allocation", () => {
       await user.click(screen.getByRole("button", { name: "Continue" }))
       await user.click(screen.getByRole("button", { name: "Continue" }))
       expect(
-        screen.getByRole("region", { name: "Check before posting" })
+        screen.getByRole("region", { name: "Check before saving" })
       ).toHaveTextContent(
         changePeriod ? "Replacement January 2026-01-01" : "January 2026-01-01"
       )
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
-      await screen.findByText("Posted CR-1")
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
+      await screen.findByText("Saved CR-1")
       expect(
         screen.getByText(
-          "The posted document sets balances and allocations. The draft is cleared."
+          "Saved. The balance is updated and the form is cleared."
         )
       ).toBeInTheDocument()
       expect(commands).toEqual([
@@ -258,69 +262,65 @@ describe("MoneyForm allocation", () => {
     renderForm(async () => postedDoc("CR-1", "cust1") as never)
     await reachPaymentStep(user)
 
-    const allocation = screen.getByLabelText("Allocation amount")
+    const allocation = screen.getByLabelText("Amount to apply")
     expect(allocation).toHaveAttribute("inputmode", "decimal")
 
     // Amount without a selected document.
     await user.type(allocation, "10")
     expect(
       await screen.findByText(
-        "Choose an outstanding document for the allocation amount."
+        "Choose the invoice or purchase this amount is for."
       )
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     await user.clear(allocation)
 
     await user.type(screen.getByLabelText("Cash QAR"), "550")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     expect(allocation).toHaveValue("550.00")
     expect(
-      screen.queryByText(
-        "Allocation amount must be a number with up to 2 decimals."
-      )
+      screen.queryByText("Enter an amount with up to 2 decimals.")
     ).not.toBeInTheDocument()
 
     await user.clear(allocation)
     await user.type(allocation, "abc")
     expect(
-      await screen.findByText(
-        "Allocation amount must be a number with up to 2 decimals."
-      )
+      await screen.findByText("Enter an amount with up to 2 decimals.")
     ).toBeInTheDocument()
 
     await user.clear(allocation)
     await user.type(allocation, "0")
     expect(
-      await screen.findByText("Allocation amount must be greater than zero.")
+      await screen.findByText("The amount must be more than zero.")
     ).toBeInTheDocument()
 
     await user.clear(allocation)
     await user.type(allocation, "-5")
     expect(
-      await screen.findByText("Allocation amount must be positive.")
+      await screen.findByText("The amount cannot be negative.")
     ).toBeInTheDocument()
 
     await user.clear(allocation)
     await user.type(allocation, "600")
     expect(
-      await screen.findByText(/exceeds payment tender 550\.00/)
+      await screen.findByText(/is more than the payment of 550\.00/)
     ).toBeInTheDocument()
     expect(allocation).toHaveAttribute(
       "aria-describedby",
       "customer-receipt-aamt-error"
     )
     expect(allocation).toHaveAccessibleDescription(
-      /exceeds payment tender 550\.00/
+      /is more than the payment of 550\.00/
     )
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
 
     await user.clear(screen.getByLabelText("Cash QAR"))
     await user.type(screen.getByLabelText("Cash QAR"), "700")
     expect(
-      await screen.findByText(/exceeds open 550\.00 on SI-1/)
+      await screen.findByText(/is more than the 550\.00 still owed on SI-1/)
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
   })
@@ -351,18 +351,18 @@ describe("MoneyForm allocation", () => {
     await reachPaymentStep(user)
 
     await user.type(screen.getByLabelText("Cash QAR"), "550")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
-    const allocation = screen.getByLabelText("Allocation amount")
+    const allocation = screen.getByLabelText("Amount to apply")
     await user.clear(allocation)
     await user.type(allocation, "600")
     expect(
-      await screen.findByText(/exceeds payment tender 550\.00/)
+      await screen.findByText(/is more than the payment of 550\.00/)
     ).toBeInTheDocument()
     expect(allocation).toHaveAccessibleDescription(
-      /exceeds payment tender 550\.00/
+      /is more than the payment of 550\.00/
     )
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
 
@@ -370,18 +370,18 @@ describe("MoneyForm allocation", () => {
     await user.type(allocation, "5")
     await waitFor(() =>
       expect(
-        screen.queryByText(/exceeds payment tender 550\.00/)
+        screen.queryByText(/is more than the payment of 550\.00/)
       ).not.toBeInTheDocument()
     )
     expect(allocation).not.toHaveAttribute("aria-describedby")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await screen.findByText("5 to SI-1")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     expect(recovered).toMatchObject({
       allocations: [{ document_id: "sale-1", amount: "5.00" }],
     })
-    expect(await screen.findByText("Posted CR-1")).toBeInTheDocument()
+    expect(await screen.findByText("Saved CR-1")).toBeInTheDocument()
   })
 
   it("enforces exact large-amount caps and posts the exact cap", async () => {
@@ -413,19 +413,21 @@ describe("MoneyForm allocation", () => {
       screen.getByLabelText("Cash QAR"),
       "99999999999999999999.99"
     )
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
       await screen.findByRole("option", {
-        name: /SI-BIG · open 12345678901234567890\.55/,
+        name: /SI-BIG · still owed 12345678901234567890\.55/,
       })
     )
-    const allocation = screen.getByLabelText("Allocation amount")
+    const allocation = screen.getByLabelText("Amount to apply")
     expect(allocation).toHaveValue("12345678901234567890.55")
 
     await user.clear(allocation)
     await user.type(allocation, "12345678901234567890.56")
     expect(
-      await screen.findByText(/exceeds open 12345678901234567890\.55 on SI-BIG/)
+      await screen.findByText(
+        /is more than the 12345678901234567890\.55 still owed on SI-BIG/
+      )
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
 
@@ -433,14 +435,16 @@ describe("MoneyForm allocation", () => {
     await user.type(allocation, "12345678901234567890.55")
     await waitFor(() =>
       expect(
-        screen.queryByText(/exceeds open 12345678901234567890\.55 on SI-BIG/)
+        screen.queryByText(
+          /is more than the 12345678901234567890\.55 still owed on SI-BIG/
+        )
       ).not.toBeInTheDocument()
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
       await screen.findByText("12345678901234567890.55 to SI-BIG")
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     expect(large).toMatchObject({
       allocations: [
@@ -464,26 +468,26 @@ describe("MoneyForm allocation", () => {
     await reachPaymentStep(user)
 
     await user.type(screen.getByLabelText("Cash QAR"), "100")
-    await user.type(screen.getByLabelText("Allocation amount"), "10")
+    await user.type(screen.getByLabelText("Amount to apply"), "10")
     expect(
       await screen.findByText(
-        "Choose an outstanding document for the allocation amount."
+        "Choose the invoice or purchase this amount is for."
       )
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(onSubmit).not.toHaveBeenCalled()
 
-    await user.clear(screen.getByLabelText("Allocation amount"))
+    await user.clear(screen.getByLabelText("Amount to apply"))
     await waitFor(() =>
       expect(
-        screen.queryByText(
-          "Choose an outstanding document for the allocation amount."
-        )
+        screen.queryByText("Choose the invoice or purchase this amount is for.")
       ).not.toBeInTheDocument()
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("No allocation")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    expect(
+      await screen.findByText("Not applied to an invoice")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     expect(empty).toMatchObject({ allocations: [] })
   })
@@ -514,21 +518,23 @@ describe("MoneyForm allocation", () => {
     await reachPaymentStep(user)
 
     await user.type(screen.getByLabelText("Cash QAR"), "abc")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
-    const allocation = screen.getByLabelText("Allocation amount")
+    const allocation = screen.getByLabelText("Amount to apply")
     await user.clear(allocation)
     await user.type(allocation, "5")
     expect(
-      await screen.findByText("Enter valid payment amounts before allocating.")
+      await screen.findByText(
+        "Enter valid payment amounts before applying them."
+      )
     ).toBeInTheDocument()
     expect(
       screen.queryByText(/exceeds payment tender 0\.00/)
     ).not.toBeInTheDocument()
     expect(allocation).toHaveAccessibleDescription(
-      "Enter valid payment amounts before allocating."
+      "Enter valid payment amounts before applying them."
     )
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
 
@@ -536,11 +542,11 @@ describe("MoneyForm allocation", () => {
     await user.type(screen.getByLabelText("Cash QAR"), "100")
     await waitFor(() =>
       expect(
-        screen.queryByText("Enter valid payment amounts before allocating.")
+        screen.queryByText("Enter valid payment amounts before applying them.")
       ).not.toBeInTheDocument()
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     expect(malformed).toMatchObject({
       allocations: [{ document_id: "sale-1", amount: "5.00" }],
@@ -573,17 +579,19 @@ describe("MoneyForm allocation", () => {
     await reachPaymentStep(user)
 
     await user.type(screen.getByLabelText("Cash QAR"), "9007199254740993")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
       await screen.findByRole("option", {
-        name: /SI-HUGE · open 9999999999999999\.99/,
+        name: /SI-HUGE · still owed 9999999999999999\.99/,
       })
     )
-    const allocation = screen.getByLabelText("Allocation amount")
+    const allocation = screen.getByLabelText("Amount to apply")
     await user.clear(allocation)
     await user.type(allocation, "9007199254740993.01")
     expect(
-      await screen.findByText(/exceeds payment tender 9007199254740993\.00/)
+      await screen.findByText(
+        /is more than the payment of 9007199254740993\.00/
+      )
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
 
@@ -591,11 +599,11 @@ describe("MoneyForm allocation", () => {
     await user.type(allocation, "9007199254740993")
     await waitFor(() =>
       expect(
-        screen.queryByText(/exceeds payment tender 9007199254740993\.00/)
+        screen.queryByText(/is more than the payment of 9007199254740993\.00/)
       ).not.toBeInTheDocument()
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     expect(huge).toMatchObject({
       allocations: [
@@ -633,11 +641,11 @@ describe("MoneyForm allocation", () => {
     await reachPaymentStep(user)
 
     await user.type(screen.getByLabelText("Cash QAR"), "550")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
-    const allocation = screen.getByLabelText("Allocation amount")
+    const allocation = screen.getByLabelText("Amount to apply")
     expect(allocation).toHaveValue("550.00")
 
     rows = []
@@ -649,15 +657,17 @@ describe("MoneyForm allocation", () => {
     // open 0.00, no UUID advertised, no ghost row available to post.
     await waitFor(() =>
       expect(
-        screen.getByLabelText("Outstanding document")
+        screen.getByLabelText("Unpaid invoice or purchase")
       ).not.toHaveTextContent("SI-1")
     )
     expect(allocation).toHaveValue("")
     expect(screen.queryByText(/open 0\.00/)).not.toBeInTheDocument()
     expect(screen.queryByText(/sale-1/)).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("No allocation")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    expect(
+      await screen.findByText("Not applied to an invoice")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     expect(refetched).toMatchObject({ allocations: [] })
 
@@ -666,22 +676,22 @@ describe("MoneyForm allocation", () => {
     await act(async () => {
       await queryClient.invalidateQueries()
     })
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(await screen.findByLabelText("Customer"))
     await user.click(await screen.findByRole("option", { name: "QA Customer" }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(await screen.findByLabelText("Cash QAR"), "550")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
-    const recovery = screen.getByLabelText("Allocation amount")
+    const recovery = screen.getByLabelText("Amount to apply")
     await user.clear(recovery)
     await user.type(recovery, "5")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await screen.findByText("5 to SI-1")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
     expect(refetched).toMatchObject({
       allocations: [{ document_id: "sale-1", amount: "5.00" }],
@@ -707,16 +717,18 @@ describe("MoneyForm allocation", () => {
     await user.type(screen.getByLabelText("Cash QAR"), "10")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(
-      await screen.findByRole("button", { name: "Post receipt" })
+      await screen.findByRole("button", { name: "Save payment" })
     )
-    await screen.findByText("Posted CR-1")
+    await screen.findByText("Saved CR-1")
     expect(rejectRefreshes.length).toBeGreaterThan(1)
 
     await act(async () => {
       rejectRefreshes.shift()?.(new Error("refresh failed"))
     })
     expect(
-      screen.getByText("Payment posted. Some displayed data could not refresh.")
+      screen.getByText(
+        "Payment saved. Reload the page to see the latest details."
+      )
     ).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Start another" }))
@@ -730,7 +742,9 @@ describe("MoneyForm allocation", () => {
     expect(
       screen.queryByText(/Some displayed data could not refresh/)
     ).not.toBeInTheDocument()
-    expect(await screen.findByLabelText("Period")).toBeInTheDocument()
+    expect(
+      await screen.findByLabelText("Accounting period")
+    ).toBeInTheDocument()
     expect(onSubmit).toHaveBeenCalledTimes(1)
     invalidate.mockRestore()
   })
@@ -750,15 +764,17 @@ describe("MoneyForm allocation", () => {
     await reachPaymentStep(user)
 
     await user.type(screen.getByLabelText("Cash QAR"), "100")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-ZERO · open 0\.00/ })
+      await screen.findByRole("option", { name: /SI-ZERO · still owed 0\.00/ })
     )
-    const allocation = screen.getByLabelText("Allocation amount")
+    const allocation = screen.getByLabelText("Amount to apply")
     await user.clear(allocation)
     await user.type(allocation, "5")
     expect(
-      await screen.findByText("Allocation amount exceeds open 0.00 on SI-ZERO.")
+      await screen.findByText(
+        "The amount is more than the 0.00 still owed on SI-ZERO."
+      )
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
   })
@@ -794,7 +810,7 @@ describe("MoneyForm hosted task lifetime", () => {
         partyMode: "customer" as const,
         allowAllocations: true,
         allocateKind: "receivable" as const,
-        submitLabel: "Post receipt",
+        submitLabel: "Save payment",
         onSubmit,
         onBusyChange: () => {},
       }
@@ -821,9 +837,9 @@ describe("MoneyForm hosted task lifetime", () => {
   async function reachReview(user: ReturnType<typeof userEvent.setup>) {
     await reachPaymentStep(user)
     await user.type(screen.getByLabelText("Cash QAR"), "550")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
@@ -859,10 +875,8 @@ describe("MoneyForm hosted task lifetime", () => {
     )
     expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     // Replacement during the unresolved post keeps the pending lock and key.
     await user.click(
       screen.getByRole("button", { name: "Toggle presentation" })
@@ -870,15 +884,13 @@ describe("MoneyForm hosted task lifetime", () => {
     await user.click(
       screen.getByRole("button", { name: "Toggle presentation" })
     )
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     const dispatchKey = payloads[0].idempotency_key
     expect(dispatchKey).toMatch(/^mo-/)
 
     gate.resolve(postedReceipt("CR-1", "cust1"))
-    expect(await screen.findByText("Posted CR-1")).toBeInTheDocument()
+    expect(await screen.findByText("Saved CR-1")).toBeInTheDocument()
     expect(onSubmit).toHaveBeenCalledTimes(1)
     expect(payloads[0].idempotency_key).toBe(dispatchKey)
   })
@@ -904,10 +916,8 @@ describe("MoneyForm hosted task lifetime", () => {
     renderHosted(onSubmit)
     await reachReview(user)
 
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     // Presentation is replaced while the first request is unresolved;
     // rejection lands only afterward on the retained task.
     await user.click(
@@ -916,25 +926,21 @@ describe("MoneyForm hosted task lifetime", () => {
     await user.click(
       screen.getByRole("button", { name: "Toggle presentation" })
     )
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     firstGate.reject(new Error("write failed"))
     expect(await screen.findByText("write failed")).toBeInTheDocument()
     // Same editable task: step, full tender/allocation and values retained.
     expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Post receipt" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Save payment" })).toBeEnabled()
 
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
-    expect(
-      await screen.findByRole("button", { name: /Posting/ })
-    ).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
     // Exactly one explicit retry with the identical full payload and key.
     expect(payloads[1]).toEqual(payloads[0])
     expect(payloads[1].idempotency_key).toMatch(/^mo-/)
     secondGate.resolve(postedReceipt("CR-1", "cust1"))
-    expect(await screen.findByText("Posted CR-1")).toBeInTheDocument()
+    expect(await screen.findByText("Saved CR-1")).toBeInTheDocument()
     expect(onSubmit).toHaveBeenCalledTimes(2)
   })
 
@@ -955,7 +961,9 @@ describe("MoneyForm hosted task lifetime", () => {
     await reachPaymentStep(user)
     await user.type(screen.getByLabelText("Cash QAR"), "100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("No allocation")).toBeInTheDocument()
+    expect(
+      await screen.findByText("Not applied to an invoice")
+    ).toBeInTheDocument()
 
     rerenderHost("customer-deposit")
     expect(
@@ -1053,7 +1061,7 @@ describe("MoneyForm task-local outcome recovery", () => {
           partyMode="customer"
           allowAllocations
           allocateKind="receivable"
-          submitLabel="Post receipt"
+          submitLabel="Save payment"
           historicalOperation={historical ? "customer_receipt" : undefined}
           onBusyChange={() => {}}
           onSubmit={(payload) => businessAction(() => postReceipt(payload))}
@@ -1082,8 +1090,8 @@ describe("MoneyForm task-local outcome recovery", () => {
     historical = false
   ) {
     if (historical) {
-      await screen.findByLabelText("Transaction date")
-      fireEvent.change(screen.getByLabelText("Transaction date"), {
+      await screen.findByLabelText("Date")
+      fireEvent.change(screen.getByLabelText("Date"), {
         target: { value: "2026-01-10" },
       })
       await user.type(
@@ -1100,12 +1108,12 @@ describe("MoneyForm task-local outcome recovery", () => {
     )
     if (!historical)
       await user.type(screen.getByLabelText("Terminal reference"), "T-EXACT")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
-    await user.clear(screen.getByLabelText("Allocation amount"))
-    await user.type(screen.getByLabelText("Allocation amount"), "5.01")
+    await user.clear(screen.getByLabelText("Amount to apply"))
+    await user.type(screen.getByLabelText("Amount to apply"), "5.01")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await screen.findByRole("heading", { name: "Review payment" })
   }
@@ -1185,10 +1193,10 @@ describe("MoneyForm task-local outcome recovery", () => {
       )
       const user = userEvent.setup()
       await reviewExact(user)
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
-      await screen.findByText("Payment outcome unknown")
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
+      await screen.findByText("We couldn’t confirm the payment was saved")
       expect(
-        screen.queryByRole("button", { name: /Posting/ })
+        screen.queryByRole("button", { name: /Saving/ })
       ).not.toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
       await user.click(screen.getByRole("button", { name: "Back" }))
@@ -1216,9 +1224,9 @@ describe("MoneyForm task-local outcome recovery", () => {
       expect(
         screen.getByRole("heading", { name: "Review payment" })
       ).toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Post receipt" })).toBeEnabled()
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
-      await screen.findByText("Posted CR-1")
+      expect(screen.getByRole("button", { name: "Save payment" })).toBeEnabled()
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
+      await screen.findByText("Saved CR-1")
       expect(commands).toHaveLength(2)
       expect(commands[1]).toEqual(commands[0])
     }
@@ -1253,15 +1261,17 @@ describe("MoneyForm task-local outcome recovery", () => {
       )
       const user = userEvent.setup()
       await reviewExact(user, true)
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
-      await screen.findByText("Payment outcome unknown")
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
+      await screen.findByText("We couldn’t confirm the payment was saved")
       removePrerequisites()
       await act(async () => {
         await queryClient.invalidateQueries()
       })
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
       await screen.findByText("Current attempt rejected")
-      expect(screen.getByText("Payment outcome unknown")).toBeInTheDocument()
+      expect(
+        screen.getByText("We couldn’t confirm the payment was saved")
+      ).toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
       expect(
         screen.queryByRole("button", { name: "Start another" })
@@ -1276,8 +1286,8 @@ describe("MoneyForm task-local outcome recovery", () => {
         idempotency_key: expect.stringMatching(/^mo-/),
       })
       expect(commands[1]).toEqual(commands[0])
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
-      await screen.findByText("Posted CR-HIST")
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
+      await screen.findByText("Saved CR-HIST")
       expect(commands[2]).toEqual(commands[0])
     }
   )
@@ -1292,11 +1302,11 @@ describe("MoneyForm task-local outcome recovery", () => {
       )
       const user = userEvent.setup()
       await reviewExact(user)
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
-      await screen.findByText("Payment outcome unknown")
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
+      await screen.findByText("We couldn’t confirm the payment was saved")
       expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
-      await screen.findByText("Posted CR-REPLAY")
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
+      await screen.findByText("Saved CR-REPLAY")
       expect(commands).toHaveLength(2)
       expect(commands[1]).toEqual(commands[0])
     }
@@ -1320,10 +1330,10 @@ describe("MoneyForm task-local outcome recovery", () => {
       )
       const user = userEvent.setup()
       await reviewExact(user)
-      await user.click(screen.getByRole("button", { name: "Post receipt" }))
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
       await screen.findByText("Current attempt rejected")
       expect(
-        screen.queryByText("Payment outcome unknown")
+        screen.queryByText("We couldn’t confirm the payment was saved")
       ).not.toBeInTheDocument()
       await user.click(screen.getByRole("button", { name: "Back" }))
       await user.clear(screen.getByLabelText("Card terminal QAR"))
@@ -1342,7 +1352,7 @@ describe("MoneyForm task-local outcome recovery", () => {
     await reviewExact(user, true)
     await user.click(screen.getByRole("button", { name: "Back" }))
     await user.click(screen.getByRole("button", { name: "Back" }))
-    fireEvent.change(screen.getByLabelText("Transaction date"), {
+    fireEvent.change(screen.getByLabelText("Date"), {
       target: { value: "2026-02-10" },
     })
     await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -1351,7 +1361,7 @@ describe("MoneyForm task-local outcome recovery", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(commands).toEqual([])
     expect(
-      screen.queryByText("Payment outcome unknown")
+      screen.queryByText("We couldn’t confirm the payment was saved")
     ).not.toBeInTheDocument()
     expect(screen.getByLabelText("Bank transfer QAR")).toHaveValue("551")
   })
@@ -1367,16 +1377,18 @@ describe("MoneyForm task-local outcome recovery", () => {
       .mockImplementation(() => {
         throw new Error("cache failed")
       })
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
-    await screen.findByText("Posted CR-CACHE")
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
+    await screen.findByText("Saved CR-CACHE")
     expect(
-      screen.getByText("Payment posted. Some displayed data could not refresh.")
+      screen.getByText(
+        "Payment saved. Reload the page to see the latest details."
+      )
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Post receipt" })
+      screen.queryByRole("button", { name: "Save payment" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByText("Payment outcome unknown")
+      screen.queryByText("We couldn’t confirm the payment was saved")
     ).not.toBeInTheDocument()
     expect(commands).toHaveLength(1)
     cache.mockRestore()

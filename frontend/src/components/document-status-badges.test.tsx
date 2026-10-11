@@ -15,7 +15,7 @@ describe("document status presentation", () => {
   it.each([
     ["draft", "Draft", "outline"],
     ["posted", "Posted", "secondary"],
-    ["reversed", "Reversed", "destructive"],
+    ["reversed", "Cancelled", "destructive"],
   ] as const)("labels %s documents", (state, label, variant) => {
     render(<DocumentStatusBadge state={state} />)
     expect(screen.getByText(label)).toHaveAttribute("data-variant", variant)

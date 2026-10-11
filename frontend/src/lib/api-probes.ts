@@ -1,4 +1,5 @@
 import { ApiRequestError } from "@/lib/http"
+import { GENERIC_FAILURE_MESSAGE } from "@/lib/plain-messages"
 
 export type HealthResponse = {
   status: string
@@ -13,13 +14,13 @@ export type ReadyResponse = {
 async function readJson<T>(response: Response): Promise<T> {
   const text = await response.text()
   if (!text) {
-    throw new ApiRequestError("Empty API response", response.status)
+    throw new ApiRequestError(GENERIC_FAILURE_MESSAGE, response.status)
   }
 
   try {
     return JSON.parse(text) as T
   } catch {
-    throw new ApiRequestError("API response was not JSON", response.status)
+    throw new ApiRequestError(GENERIC_FAILURE_MESSAGE, response.status)
   }
 }
 

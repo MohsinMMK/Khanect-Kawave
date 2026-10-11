@@ -42,32 +42,28 @@ const capabilityRows: Array<{
 }> = [
   {
     key: "device_identity",
-    label: "Device identity",
-    description:
-      "Show IMEI and serial workflows for uniquely identified stock.",
+    label: "Track phones by IMEI",
+    description: "Ask for an IMEI or serial number on each phone.",
   },
   {
     key: "trade_ins",
     label: "Trade-ins",
-    description:
-      "Allow the existing buyback and trade-in workflow for identified devices.",
+    description: "Let customers trade in old phones.",
   },
   {
     key: "warranties",
-    label: "Warranty tracking",
-    description:
-      "Use the existing device warranty snapshots and claim history.",
+    label: "Warranties",
+    description: "Track warranties and claims on sold devices.",
   },
   {
     key: "immediate_services",
-    label: "Immediate services",
-    description: "Offer non-stock service lines in the current sale workflow.",
+    label: "Services",
+    description: "Sell services that use no stock.",
   },
   {
     key: "delivery",
     label: "Delivery",
-    description:
-      "Show manual local delivery tracking for posted physical sales. No carrier or messaging provider is implied.",
+    description: "Track deliveries your staff make.",
   },
 ]
 
@@ -154,7 +150,7 @@ export function CapabilitiesSection({
       )
       await queryClient.invalidateQueries({ queryKey: keys.settings })
       setSaved(true)
-      toast.success("Business capabilities saved")
+      toast.success("Features saved")
     } catch (error) {
       setRequestError(errorMessage(error))
     } finally {
@@ -171,8 +167,8 @@ export function CapabilitiesSection({
     >
       <SectionHeader
         id="capabilities-heading"
-        title="Business capabilities"
-        description="Choose the workflows this shop uses. Saved choices guide the next retail phases."
+        title="Features"
+        description="Turn on the features your shop uses."
       />
       <RecordPanel
         padding="default"
@@ -181,7 +177,7 @@ export function CapabilitiesSection({
       >
         <FieldGroup density="comfortable">
           <FieldSet>
-            <FieldLegend variant="label">Business profile</FieldLegend>
+            <FieldLegend variant="label">Shop type</FieldLegend>
             <RadioGroup
               value={profile}
               disabled={frozen}
@@ -198,8 +194,8 @@ export function CapabilitiesSection({
                   disabled={frozen}
                 />
                 <FieldLabel htmlFor="profile-electronics">
-                  Electronics — preserve device identity, trade-ins, warranties,
-                  and services.
+                  Electronics — phones with IMEI or serial numbers, trade-ins,
+                  warranties and services.
                 </FieldLabel>
               </Field>
               <Field orientation="horizontal">
@@ -209,19 +205,18 @@ export function CapabilitiesSection({
                   disabled={frozen}
                 />
                 <FieldLabel htmlFor="profile-general-retail">
-                  General retail — start with quantity goods and immediate
-                  services.
+                  General retail — items counted by quantity, and services.
                 </FieldLabel>
               </Field>
             </RadioGroup>
             <FieldDescription>
-              Selecting a profile proposes its compatible defaults. You can then
-              refine the enabled workflows before saving. Currently saved:{" "}
+              Choosing a shop type suggests matching features. You can change
+              them below before saving. Currently saved:{" "}
               {profileLabel[settings.business_profile]}.
             </FieldDescription>
           </FieldSet>
           <FieldSet>
-            <FieldLegend variant="label">Enabled workflows</FieldLegend>
+            <FieldLegend variant="label">Features</FieldLegend>
             {capabilityRows.map((capability) => {
               const disabled =
                 frozen ||
@@ -269,13 +264,12 @@ export function CapabilitiesSection({
         {requestError ? (
           <ErrorAlert
             error={new Error(requestError)}
-            title="Business capabilities were not saved"
+            title="Features were not saved"
           />
         ) : null}
         {saved && !dirty ? (
           <p ref={receiptRef} role="status" tabIndex={-1} className="text-sm">
-            Business capabilities saved. The new profile and enabled workflows
-            are now stored for this shop.
+            Features saved. Your shop type and features are updated.
           </p>
         ) : null}
         {canEdit ? (
@@ -290,7 +284,7 @@ export function CapabilitiesSection({
                   <Spinner data-icon="inline-start" /> Saving…
                 </>
               ) : (
-                "Save capabilities"
+                "Save features"
               )}
             </Button>
             {dirty && !pending ? (
@@ -310,13 +304,13 @@ export function CapabilitiesSection({
           className="mt-0.5 size-4 shrink-0"
           aria-hidden="true"
         />
-        Changing this configuration does not alter posted documents, inventory,
-        device records, balances, or accounting policy.
+        Changing these settings does not change saved documents, stock, devices,
+        balances or accounting.
       </p>
       {!canEdit ? (
         <SettingsPermissionNotice>
-          Only the owner can change business capabilities. Your role can still
-          view the saved configuration.
+          Only the owner can change features. You can still see what is turned
+          on.
         </SettingsPermissionNotice>
       ) : null}
     </section>

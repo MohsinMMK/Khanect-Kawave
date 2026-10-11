@@ -650,7 +650,7 @@ describe("DevicesWorkspace", () => {
     renderPage(<DeviceDetailPage />)
     await user.click(await screen.findByRole("button", { name: "More" }))
     await user.click(await screen.findByRole("menuitem", { name: "Write off" }))
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /Open month/ }))
     await user.click(screen.getByRole("button", { name: "Write off" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("Till closed")

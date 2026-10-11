@@ -54,7 +54,7 @@ export type TeamCommand =
 export function businessAccessClient(
   capture: ReturnType<BusinessScopeController["capture"]>
 ) {
-  if (!capture.scope) throw new Error("Select an authorized business first.")
+  if (!capture.scope) throw new Error("Choose a shop you can open first.")
   const headers = { "X-Kawave-Expected-Business": capture.scope.businessId }
   const options = { headers, assertCurrent: capture.assertCurrent }
   return {

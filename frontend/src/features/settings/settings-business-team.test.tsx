@@ -62,7 +62,7 @@ describe("managed business team", () => {
     vi.stubGlobal("fetch", fetch)
     setup(false)
     expect(
-      screen.getByText("Only a business admin can view and manage this team.")
+      screen.getByText("Only a shop admin can view and manage this team.")
     ).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
@@ -108,7 +108,7 @@ describe("managed business team", () => {
       "fixture-password"
     )
     await user.click(screen.getByRole("button", { name: "Confirm change" }))
-    await screen.findByText(/Access changed or this operation conflicts/)
+    await screen.findByText(/Someone else changed the team/)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).toMatchObject({
       expected_membership_version: 7,
@@ -166,7 +166,9 @@ describe("managed business team", () => {
     const user = userEvent.setup()
     setup()
     await screen.findByText("Member")
-    await user.click(screen.getByRole("button", { name: "Invite member" }))
+    await user.click(
+      screen.getByRole("button", { name: "Invite staff member" })
+    )
     await user.type(screen.getByLabelText("Email address"), "new@example.test")
     await user.type(
       screen.getByLabelText("Your current password"),
@@ -174,7 +176,7 @@ describe("managed business team", () => {
     )
     await user.click(screen.getByRole("button", { name: "Send invitation" }))
     await screen.findByText(
-      "Retry uses the same request. Re-enter your password to confirm."
+      "Trying again sends the same change once. Enter your password to confirm."
     )
     expect(screen.getByLabelText("Email address")).toBeDisabled()
     expect(screen.getByLabelText("Your current password")).toHaveValue("")
@@ -182,10 +184,8 @@ describe("managed business team", () => {
       screen.getByLabelText("Your current password"),
       "fixture-password"
     )
-    await user.click(screen.getByRole("button", { name: "Retry change" }))
-    await screen.findByText(
-      "Invitation request saved. Email delivery is separate."
-    )
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    await screen.findByText("Invitation saved. The email is sent separately.")
     expect(bodies).toHaveLength(2)
     expect(bodies[1]).toEqual(bodies[0])
     expect(screen.queryByText(/Email delivered/)).not.toBeInTheDocument()
@@ -226,7 +226,7 @@ describe("managed business team", () => {
       json({ ...team.members[0], status: "suspended", membership_version: 8 })
     )
     await screen.findByText(
-      "Access change saved. Affected sessions are revoked."
+      "Access updated. That person is logged out everywhere."
     )
   })
 })
@@ -351,7 +351,7 @@ describe("managed team command recovery", () => {
   function expectUnknown() {
     expect(
       screen.getByText(
-        "Retry uses the same request. Re-enter your password to confirm."
+        "Trying again sends the same change once. Enter your password to confirm."
       )
     ).toBeVisible()
     expect(screen.getByLabelText("Role")).toBeDisabled()
@@ -372,7 +372,7 @@ describe("managed team command recovery", () => {
       )
     )
     expect(
-      await screen.findByText("Team change was not confirmed")
+      await screen.findByText("We couldn’t confirm the team change")
     ).toBeVisible()
   }
 
@@ -439,7 +439,7 @@ describe("managed team command recovery", () => {
       expect(screen.getByLabelText("Access status")).toBeEnabled()
       expect(screen.getByRole("button", { name: "Close review" })).toBeEnabled()
       expect(
-        screen.queryByText(/Retry uses the same request/)
+        screen.queryByText(/Trying again sends the same change once/)
       ).not.toBeInTheDocument()
       await user.selectOptions(
         screen.getByLabelText("Access status"),
@@ -472,7 +472,7 @@ describe("managed team command recovery", () => {
       )
       expect(
         await screen.findByText(
-          "Access change saved. Affected sessions are revoked."
+          "Access updated. That person is logged out everywhere."
         )
       ).toBeVisible()
     }
@@ -535,7 +535,7 @@ describe("managed team command recovery", () => {
     )
     expect(
       await screen.findByText(
-        "Access change saved. Affected sessions are revoked."
+        "Access updated. That person is logged out everywhere."
       )
     ).toBeVisible()
   })
@@ -562,12 +562,10 @@ describe("managed team command recovery", () => {
     expect(screen.getByLabelText("Access status")).toHaveValue("suspended")
     state.failRead = false
     state.team = { members: [admin], invitations: [invitation] }
-    await user.click(
-      within(proposal).getByRole("button", { name: "Retry reload" })
-    )
+    await user.click(within(proposal).getByRole("button", { name: "Reload" }))
     expect(
       await screen.findByText(
-        /This member is unavailable for the proposed change/
+        /This staff member is unavailable for this change/
       )
     ).toBeVisible()
     expect(
@@ -579,9 +577,7 @@ describe("managed team command recovery", () => {
       ...state.team,
       members: [{ ...team.members[0], membership_version: 9 }, admin],
     }
-    await user.click(
-      within(proposal).getByRole("button", { name: "Retry reload" })
-    )
+    await user.click(within(proposal).getByRole("button", { name: "Reload" }))
     expect(await screen.findByText(/Current access loaded/)).toBeVisible()
     expect(state.writes).toHaveLength(1)
     expect(screen.getByRole("button", { name: "Confirm change" })).toBeEnabled()
@@ -626,7 +622,7 @@ describe("managed team command recovery", () => {
             )
           )
       })
-      await screen.findByText(/Retry uses the same request/)
+      await screen.findByText(/Trying again sends the same change once/)
       expectUnknown()
       fireEvent.change(screen.getByLabelText("Role"), {
         target: { value: "admin" },
@@ -640,7 +636,7 @@ describe("managed team command recovery", () => {
           screen.getByLabelText("Your current password"),
           `fresh-${laterStatus}`
         )
-        await user.click(screen.getByRole("button", { name: "Retry change" }))
+        await user.click(screen.getByRole("button", { name: "Try again" }))
         const writeIndex = state.writes.length - 1
         expect(state.writes[writeIndex]).toEqual({
           ...state.writes[0],
@@ -678,7 +674,7 @@ describe("managed team command recovery", () => {
         screen.getByLabelText("Your current password"),
         "final-fresh-step-up"
       )
-      await user.click(screen.getByRole("button", { name: "Retry change" }))
+      await user.click(screen.getByRole("button", { name: "Try again" }))
       expect(state.writes[3].body).toEqual({
         ...state.writes[0].body,
         current_password: "final-fresh-step-up",
@@ -695,7 +691,7 @@ describe("managed team command recovery", () => {
       )
       expect(
         await screen.findByText(
-          "Access change saved. Affected sessions are revoked."
+          "Access updated. That person is logged out everywhere."
         )
       ).toBeVisible()
     }
@@ -731,7 +727,7 @@ describe("managed team command recovery", () => {
     )
     expect(
       await screen.findByText(
-        "Access change saved. Affected sessions are revoked."
+        "Access updated. That person is logged out everywhere."
       )
     ).toBeVisible()
   })
@@ -747,9 +743,9 @@ describe("managed team command recovery", () => {
         screen.getByRole("button", {
           name:
             kind === "invite"
-              ? "Invite member"
+              ? "Invite staff member"
               : kind === "leave"
-                ? "Leave business"
+                ? "Leave shop"
                 : `${kind === "resend" ? "Resend" : "Revoke"} invitation to ${invitation.email}`,
         })
       )
@@ -772,7 +768,7 @@ describe("managed team command recovery", () => {
         state.gates[0].resolve(json(kind === "leave" ? { left: true } : {}))
       )
       expect(
-        await screen.findByText(/Retry uses the same request/)
+        await screen.findByText(/Trying again sends the same change once/)
       ).toBeVisible()
       expect(
         screen.getByRole("button", { name: "Close review" })
@@ -781,7 +777,7 @@ describe("managed team command recovery", () => {
         screen.getByLabelText("Your current password"),
         "new-step-up"
       )
-      await user.click(screen.getByRole("button", { name: "Retry change" }))
+      await user.click(screen.getByRole("button", { name: "Try again" }))
       expect(state.writes[1]).toEqual({
         ...state.writes[0],
         body: { ...state.writes[0].body, current_password: "new-step-up" },
@@ -801,10 +797,10 @@ describe("managed team command recovery", () => {
       expect(
         await screen.findByText(
           kind === "leave"
-            ? "You left this business. Sign in again to continue."
+            ? "You left this shop. Sign in again to continue."
             : kind === "revoke"
-              ? "Access change saved. Affected sessions are revoked."
-              : "Invitation request saved. Email delivery is separate."
+              ? "Access updated. That person is logged out everywhere."
+              : "Invitation saved. The email is sent separately."
         )
       ).toBeVisible()
       expect(screen.queryByText(/Email delivered/)).not.toBeInTheDocument()

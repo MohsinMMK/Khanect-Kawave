@@ -252,7 +252,7 @@ describe("auth authority transitions", () => {
         )
       )
       expect(screen.getByLabelText("Switch error")).toHaveTextContent(
-        "The selected business could not be confirmed."
+        "We couldn’t confirm the shop you chose."
       )
       expect(sessionRuntime.getSnapshot().user).toEqual(a)
     }

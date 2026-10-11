@@ -8,7 +8,7 @@ export class BusinessScopeChangedError extends Error {
   readonly responseStatus: number | undefined
 
   constructor(responseStatus?: number) {
-    super("The business changed. Reopen this task in the current business.")
+    super("The shop changed. Reopen this task in the current shop.")
     this.name = "BusinessScopeChangedError"
     this.responseStatus = responseStatus
   }

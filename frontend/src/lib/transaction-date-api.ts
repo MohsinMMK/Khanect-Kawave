@@ -33,9 +33,7 @@ export async function fetchTransactionDateReadiness(): Promise<TransactionDateRe
       (operation) => !operations.includes(operation)
     )
   ) {
-    throw new Error(
-      "Transaction date readiness is unavailable. Reload before posting."
-    )
+    throw new Error("The date rules are unavailable. Reload and try again.")
   }
   return value
 }

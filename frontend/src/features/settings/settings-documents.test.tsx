@@ -209,8 +209,8 @@ describe("DocumentSettingsSection", () => {
     expect(
       screen.getByLabelText("Default invoice notes (shown to customer)")
     ).toHaveValue("Thank you for your business.")
-    await user.click(screen.getByRole("button", { name: "Numbering" }))
-    expect(screen.getByLabelText("Quote prefix")).toHaveValue("QUO")
+    await user.click(screen.getByRole("button", { name: "Document numbers" }))
+    expect(screen.getByLabelText("Quote number start")).toHaveValue("QUO")
     expect(screen.getByText("QUO-000042")).toBeInTheDocument()
     expect(screen.getByText("KW-SI-00000042")).toBeInTheDocument()
     const save = screen.getByRole("button", {
@@ -218,8 +218,8 @@ describe("DocumentSettingsSection", () => {
     })
     expect(save).toBeDisabled()
 
-    await user.type(screen.getByLabelText("Invoice prefix"), "inv")
-    expect(screen.getByLabelText("Invoice prefix")).toHaveValue("INV")
+    await user.type(screen.getByLabelText("Invoice number start"), "inv")
+    expect(screen.getByLabelText("Invoice number start")).toHaveValue("INV")
     expect(screen.getByText("INV-00000042")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Payment details" }))
     await user.type(
@@ -229,7 +229,7 @@ describe("DocumentSettingsSection", () => {
     await user.click(screen.getByRole("button", { name: "Receipt" }))
     await user.click(
       screen.getByRole("switch", {
-        name: "Show PO number and notes on simple receipts",
+        name: "Show customer order number and notes on simple receipts",
       })
     )
     expect(screen.getByText("3 unsaved changes.")).toBeInTheDocument()
@@ -262,8 +262,8 @@ describe("DocumentSettingsSection", () => {
     expect(
       screen.getByText("Quote validity must be between 1 and 365 days.")
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Numbering" }))
-    await user.type(screen.getByLabelText("Quote prefix"), "--")
+    await user.click(screen.getByRole("button", { name: "Document numbers" }))
+    await user.type(screen.getByLabelText("Quote number start"), "--")
     expect(
       screen.getByText(/Use letters A–Z, digits and single hyphens/)
     ).toBeInTheDocument()
@@ -333,8 +333,8 @@ describe("DocumentSettingsSection", () => {
     const user = userEvent.setup()
     expect(screen.getByText("View only")).toBeInTheDocument()
     expect(screen.getByLabelText("Quote validity (days)")).toBeDisabled()
-    await user.click(screen.getByRole("button", { name: "Numbering" }))
-    expect(screen.getByLabelText("Invoice prefix")).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Document numbers" }))
+    expect(screen.getByLabelText("Invoice number start")).toBeDisabled()
     expect(
       screen.queryByRole("button", { name: "Save invoice & quote settings" })
     ).not.toBeInTheDocument()
@@ -416,7 +416,7 @@ describe("DocumentSettingsSection", () => {
       body: { expected_version: 7 },
     })
     expect(
-      await screen.findByText(/No logo. Documents show the business name only/)
+      await screen.findByText(/No logo. Documents show the shop name only/)
     ).toBeInTheDocument()
   })
 
@@ -427,7 +427,7 @@ describe("DocumentSettingsSection", () => {
       screen.queryByLabelText("Payment details printed on invoices")
     ).toBeNull()
     expect(screen.queryByLabelText("Footer message")).toBeNull()
-    expect(screen.queryByLabelText("Invoice prefix")).toBeNull()
+    expect(screen.queryByLabelText("Invoice number start")).toBeNull()
 
     await user.click(screen.getByRole("button", { name: "Payment details" }))
     const payment = screen.getByLabelText("Payment details printed on invoices")
@@ -438,11 +438,11 @@ describe("DocumentSettingsSection", () => {
       screen.getByLabelText("Payment details printed on invoices")
     ).toBeVisible()
 
-    await user.click(screen.getByRole("button", { name: "Numbering" }))
-    await user.type(screen.getByLabelText("Quote prefix"), "--")
+    await user.click(screen.getByRole("button", { name: "Document numbers" }))
+    await user.type(screen.getByLabelText("Quote number start"), "--")
     // A validation error keeps its group expanded as well.
-    await user.click(screen.getByRole("button", { name: "Numbering" }))
-    expect(screen.getByLabelText("Quote prefix")).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Document numbers" }))
+    expect(screen.getByLabelText("Quote number start")).toBeVisible()
     expect(
       screen.getByText(/Use letters A–Z, digits and single hyphens/)
     ).toBeInTheDocument()

@@ -5,7 +5,7 @@ export const Route = createFileRoute("/setup")({ component: Entry })
 function Entry() {
   return (
     <AuthLayout
-      title="Confirm your business account"
+      title="Confirm your shop account"
       description="Confirm the email link, then sign in to continue."
     >
       <CredentialForm purpose="setup" />

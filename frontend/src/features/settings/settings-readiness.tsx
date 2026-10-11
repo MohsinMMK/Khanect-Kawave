@@ -28,13 +28,13 @@ export function ReadinessSection({
     >
       <SectionHeader
         id="readiness-heading"
-        title="Readiness"
-        description="A source-backed walkthrough. Completing it does not certify tax, hardware, providers, or production deployment."
+        title="Setup checklist"
+        description="Finishing these steps does not confirm that tax, hardware or online services are ready."
       />
       <QueryGate
         isPending={readiness.isPending}
         error={readiness.error}
-        errorTitle="Readiness facts are unavailable"
+        errorTitle="The setup checklist could not be loaded"
         recovery={errorMessage(readiness.error)}
         onRetry={() => void readiness.refetch()}
         isRetrying={readiness.isFetching}
@@ -51,17 +51,17 @@ function ReadinessBody({ data }: { data: LocalReadiness }) {
       <Alert>
         <AlertTitle dir="auto">
           {data.overall_status === "recorded_facts_require_review"
-            ? "Recorded prerequisites need owner review"
-            : "Recorded prerequisites are incomplete"}
+            ? "Some setup steps need your review"
+            : "Some setup steps are not finished"}
         </AlertTitle>
         <AlertDescription dir="auto">
-          {data.observed_required_steps} of {data.required_steps} required facts
-          observed for the {data.business_profile.replace("_", " ")} profile;{" "}
-          {data.manual_review_steps} manual review step(s) remain. This
-          inventory does not certify a trial run.
+          {data.observed_required_steps} of {data.required_steps} required steps
+          are done for a {data.business_profile.replace("_", " ")} shop;{" "}
+          {data.manual_review_steps} still need your check. Finishing them does
+          not mean the shop is ready to trade.
         </AlertDescription>
       </Alert>
-      <RecordPanel render={<ol />} divided aria-label="Readiness steps">
+      <RecordPanel render={<ol />} divided aria-label="Setup steps">
         {data.steps.map((step, index) => (
           <li key={step.id} className="px-4 py-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -94,7 +94,7 @@ function ReadinessBody({ data }: { data: LocalReadiness }) {
       </RecordPanel>
       <RecordPanel render={<section />} padding="default">
         <h3 className="font-heading font-medium">
-          Outside this readiness check
+          Not covered by this checklist
         </h3>
         <ul className="mt-2 flex list-disc flex-col gap-1 ps-5 text-sm text-muted-foreground">
           {data.deferred_scope.map((item) => (
@@ -140,14 +140,14 @@ function ReadinessActionLink({
 function statusLabel(status: LocalReadiness["steps"][number]["status"]) {
   switch (status) {
     case "observed":
-      return "Observed"
+      return "Done"
     case "missing":
-      return "Missing fact"
+      return "Not done"
     case "review_required":
-      return "Owner review required"
+      return "Needs your review"
     case "optional_observed":
-      return "Optional history observed"
+      return "Optional — done"
     case "optional_not_recorded":
-      return "Optional — not recorded"
+      return "Optional — not done"
   }
 }

@@ -165,8 +165,8 @@ export function CloseTillFlow({
           inlineNavigation: true,
         },
         {
-          title: "Review differences",
-          description: "Compare the count with expected cash.",
+          title: "Check the difference",
+          description: "Compare the count with what should be in the drawer.",
           valid: locked || reviewReady,
           hint: reviewHint,
           inlineNavigation: true,
@@ -264,7 +264,7 @@ export function CloseTillFlow({
           />
         ) : (
           <p className="text-sm text-muted-foreground">
-            {reviewHint ?? "Expected cash is not available yet."}
+            {reviewHint ?? "The expected cash is not available yet."}
           </p>
         )}
         {reconciliation ? (
@@ -277,7 +277,7 @@ export function CloseTillFlow({
               <dl className="grid gap-3 sm:grid-cols-2">
                 {(
                   [
-                    ["Opening cash", reconciliation.opening_cash],
+                    ["Starting cash", reconciliation.opening_cash],
                     ["Cash put in", reconciliation.cash_movements_in],
                     ["Cash taken out", reconciliation.cash_movements_out],
                     ["Cash received", reconciliation.cash_settlements_in],
@@ -327,8 +327,8 @@ export function CloseTillFlow({
                 {(
                   [
                     ["Collected", reconciliation.card_collected],
-                    ["Settled", reconciliation.card_settled],
-                    ["Outstanding", reconciliation.card_outstanding],
+                    ["Paid out", reconciliation.card_settled],
+                    ["Waiting for the bank", reconciliation.card_outstanding],
                   ] as const
                 ).map(([label, amount]) => (
                   <div key={label}>
@@ -377,14 +377,14 @@ export function CloseTillFlow({
           <Alert variant="destructive">
             <AlertTitle>
               {lifecycleLocked
-                ? "Till outcome unknown"
-                : "Till action rejected"}
+                ? "We couldn’t confirm the till action"
+                : "Till action not done"}
             </AlertTitle>
             <AlertDescription>
               {lifecycleError}
               {lifecycleLocked
-                ? " The till, amount and period stay as submitted. Retry sends that same action."
-                : " Go back, review the details, then try again."}
+                ? " Try again — it won’t be saved twice."
+                : " Go back, check the details, then try again."}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -405,7 +405,7 @@ function TillDifference({
   const kind = differenceKind(difference)
   return (
     <section
-      aria-label="Count compared with expected"
+      aria-label="Count compared with what should be in the till"
       className="flex flex-col gap-3"
     >
       <h3 className="text-sm font-medium">Expected, counted and difference</h3>

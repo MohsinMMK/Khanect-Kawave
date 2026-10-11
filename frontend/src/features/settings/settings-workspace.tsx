@@ -116,12 +116,22 @@ const SECTION_OPTIONS: {
   { value: "team", label: "Team", group: "Shop", icon: UserGroupIcon },
   {
     value: "capabilities",
-    label: "Capabilities",
+    label: "Features",
     group: "Shop",
     icon: WorkflowSquare04Icon,
   },
-  { value: "system", label: "System", group: "Shop", icon: Settings01Icon },
-  { value: "readiness", label: "Readiness", group: "Shop", icon: Task01Icon },
+  {
+    value: "system",
+    label: "About & checks",
+    group: "Shop",
+    icon: Settings01Icon,
+  },
+  {
+    value: "readiness",
+    label: "Setup checklist",
+    group: "Shop",
+    icon: Task01Icon,
+  },
 ]
 
 const DEVICE_SECTIONS: ReadonlySet<SettingsSection> = new Set([
@@ -244,7 +254,7 @@ export function SettingsWorkspace({
   useBlocker({
     shouldBlockFn: () => {
       if (!open || !teamTask.current.locked) return false
-      toast.error("Finish the retained Team change before leaving Settings.")
+      toast.error("Save or cancel your team change before leaving Settings.")
       return true
     },
     enableBeforeUnload: () => open && teamTask.current.locked,
@@ -369,11 +379,7 @@ export function SettingsWorkspace({
       capabilities: user.capabilities,
       warrantiesEnabled,
     })
-  }).map((section) =>
-    section.value === "shop" && managedBusiness && isOwnerUser
-      ? { ...section, label: "Business" }
-      : section
-  )
+  })
   const youSections = visibleSections.filter(
     (section) => section.group === "You"
   )

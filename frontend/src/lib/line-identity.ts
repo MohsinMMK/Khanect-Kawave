@@ -19,7 +19,7 @@ export function lineIdentityLines(line: DocumentLineView): string[] {
   const identity = line.identity
   if (!identity.recorded_at_posting) {
     if (CATALOG_KINDS.has(line.line_kind)) {
-      return ["Identity not recorded at posting"]
+      return ["IMEI or serial number not recorded"]
     }
     return []
   }

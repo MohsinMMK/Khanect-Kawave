@@ -566,7 +566,7 @@ describe("InvoiceDetail", () => {
         workspace: { ...fulfillmentWorkspace, sale_status: "reversed" },
       },
     })
-    expect(await screen.findByText("Reversed")).toBeInTheDocument()
+    expect(await screen.findByText("Cancelled")).toBeInTheDocument()
     const menu = await openActions(user)
     expect(
       within(menu).getByRole("menuitem", { name: /Start return/ })

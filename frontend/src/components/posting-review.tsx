@@ -9,7 +9,7 @@ export function PostingReview({
 }) {
   return (
     <section
-      aria-label="Check before posting"
+      aria-label="Check before saving"
       className="flex flex-col gap-3 rounded-lg border border-border p-3"
     >
       <p className="font-medium">Check before posting</p>

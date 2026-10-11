@@ -44,7 +44,7 @@ export function TransactionDateFields({
   return (
     <FieldGroup density="form-compact">
       <Field data-invalid={Boolean(state.dateError) || undefined}>
-        <FieldLabel htmlFor={dateId}>Transaction date</FieldLabel>
+        <FieldLabel htmlFor={dateId}>Date</FieldLabel>
         <Input
           id={dateId}
           type="date"
@@ -60,10 +60,10 @@ export function TransactionDateFields({
         />
         <FieldDescription id={`${dateId}-help`}>
           {value.date
-            ? "Effective business date in Qatar. Recorded time is set when you post."
-            : "Defaults to today in Qatar when you post. Recorded time is separate."}
+            ? "Date in Qatar time. The time it is saved is recorded automatically."
+            : "Defaults to today in Qatar time. The time it is saved is recorded automatically."}
           {rules?.period
-            ? ` Selected period: ${rules.period.startsOn} to ${rules.period.endsOn}.`
+            ? ` Accounting period: ${rules.period.startsOn} to ${rules.period.endsOn}.`
             : ""}
           {rules && !rules.canBackdate
             ? " Earlier date entry is unavailable for this action."
@@ -110,7 +110,8 @@ export function TransactionDateFields({
       ) : null}
       {rules?.canBackdate && !state.historical && state.valid ? (
         <p role="status" className="text-sm text-muted-foreground">
-          Posting today prevents entering earlier transaction dates afterward.
+          Saving with today’s date means you cannot enter an earlier date
+          afterward.
         </p>
       ) : null}
       {serverError ? (

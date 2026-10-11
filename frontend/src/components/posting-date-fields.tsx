@@ -12,15 +12,14 @@ export function PostingDateFields({
   idPrefix: string
   pending?: boolean
 }) {
-  if (date.isPending)
-    return <LoadingBlock label="Loading transaction date rules" />
+  if (date.isPending) return <LoadingBlock label="Loading date rules" />
   return (
     <>
       {date.error ? (
         <ErrorAlert
           error={date.error}
           onRetry={() => void date.refresh()}
-          recovery="Date rules unavailable; edits are retained."
+          recovery="The date rules are unavailable. Your changes are kept."
         />
       ) : null}
       <TransactionDateFields
@@ -55,14 +54,15 @@ export function PostingDateNotice({
   if (error)
     return (
       <p role="alert" className="text-sm text-destructive">
-        {error} Back to the transaction date details to review; your edits are
-        retained.
+        {error} Go back to the date details to check them; your changes are
+        kept.
       </p>
     )
   if (date.rules?.canBackdate && !date.state.historical)
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        Posting today prevents entering earlier transaction dates afterward.
+        Saving with today’s date means you cannot enter an earlier date
+        afterward.
       </p>
     )
   return null

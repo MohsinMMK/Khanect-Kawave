@@ -642,7 +642,7 @@ describe("CatalogWorkspace", () => {
     ).toBeInTheDocument()
     expect(await screen.findByText("IP15-128-BLK")).toBeInTheDocument()
     expect(screen.getByText("Color: Midnight")).toBeInTheDocument()
-    expect(screen.getByText("Serialized")).toBeInTheDocument()
+    expect(screen.getByText("Device")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Expand Samsung brand" })
     ).toHaveAttribute("aria-expanded", "false")
@@ -652,7 +652,7 @@ describe("CatalogWorkspace", () => {
     await user.click(
       screen.getByRole("button", { name: "Expand Clear phone case" })
     )
-    expect(screen.getAllByText(/Quantity.*ea/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Accessory.*ea/).length).toBeGreaterThan(0)
 
     await user.click(
       screen.getByRole("button", { name: "Collapse Apple brand" })

@@ -188,7 +188,7 @@ export function SalePaymentFields({
                 onChange={(event) => onReceivedChange(event.target.value)}
                 inputMode="decimal"
                 autoComplete="off"
-                placeholder="Exact amount"
+                placeholder="Amount received"
               />
               <div className="flex flex-wrap gap-2" aria-label="Quick cash">
                 {[10, 50, 100, 200, 500].map((note) => (
@@ -244,10 +244,10 @@ export function SalePaymentFields({
                 ? "Choose an open till for this cash payment."
                 : requireTillSelection
                   ? openSessions.length
-                    ? "Select an open till for this resumed cash payment."
+                    ? "Choose an open till for this cash payment."
                     : "No open till. Replace the cash payment to continue."
                   : openSessions.length
-                    ? "Cash belongs to the selected till. Only a single open till is selected automatically."
+                    ? "Cash goes into the selected till. If only one till is open, it is picked for you."
                     : "No open till. Cash can still be recorded."}
             </FieldDescription>
           </Field>

@@ -581,7 +581,7 @@ describe("PurchasesWorkspace", () => {
       await user.type(screen.getByLabelText("On account QAR"), "10")
       await user.click(screen.getByRole("button", { name: "Continue" }))
       expect(
-        screen.getByRole("region", { name: "Check before posting" })
+        screen.getByRole("region", { name: "Check before saving" })
       ).toHaveTextContent("January")
       queryClient.setQueryData(keys.periods, [
         {
@@ -1075,7 +1075,9 @@ describe("PurchasesWorkspace", () => {
     await user.keyboard("{Escape}")
     await waitFor(() => expect(help).toHaveFocus())
     expect(screen.getAllByText("Remaining 2.0000 ea").length).toBeGreaterThan(0)
-    await user.click(await screen.findByRole("combobox", { name: "Period" }))
+    await user.click(
+      await screen.findByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /January/ }))
     const qty = await screen.findByLabelText(/remaining 2.0000/i)
     await user.type(qty, "3")
@@ -1224,7 +1226,9 @@ describe("PurchasesWorkspace", () => {
     expect(await screen.findByLabelText("Original purchase")).toHaveTextContent(
       "PO-1"
     )
-    await user.click(await screen.findByRole("combobox", { name: "Period" }))
+    await user.click(
+      await screen.findByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /January/ }))
     const deviceBox = await screen.findByRole("checkbox", {
       name: /QA-PHONE Phone 128GB · 111111111111111/,
@@ -1501,14 +1505,14 @@ describe("PurchasesWorkspace", () => {
     )
     // A future date fails date validity, so Source blocks here instead of
     // deferring the failure to the Payment step.
-    fireEvent.change(screen.getByLabelText("Transaction date"), {
+    fireEvent.change(screen.getByLabelText("Date"), {
       target: { value: "2026-03-01" },
     })
     expect(
-      await screen.findByText("The transaction date cannot be in the future.")
+      await screen.findByText("The date cannot be in the future.")
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText("Transaction date"), {
+    fireEvent.change(screen.getByLabelText("Date"), {
       target: { value: "" },
     })
     await waitFor(() =>
@@ -1779,14 +1783,16 @@ describe("PurchasesWorkspace", () => {
       await user.click(
         await screen.findByRole("button", { name: "Start supplier return" })
       )
-      await user.click(await screen.findByRole("combobox", { name: "Period" }))
+      await user.click(
+        await screen.findByRole("combobox", { name: "Accounting period" })
+      )
       await user.click(await screen.findByRole("option", { name: /January/ }))
       await user.type(await screen.findByLabelText(/remaining 24.0000/i), "12")
       await user.click(screen.getByRole("button", { name: "Continue" }))
       await user.type(screen.getByLabelText("Cash QAR"), "100")
       await user.click(screen.getByRole("button", { name: "Continue" }))
       expect(
-        screen.getByRole("region", { name: "Check before posting" })
+        screen.getByRole("region", { name: "Check before saving" })
       ).toHaveTextContent("January")
       await user.click(
         screen.getByRole("button", { name: "Post purchase return" })
@@ -1814,7 +1820,7 @@ describe("PurchasesWorkspace", () => {
         await screen.findByText(/Return rejected/)
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
         expect(
-          screen.getByRole("region", { name: "Check before posting" })
+          screen.getByRole("region", { name: "Check before saving" })
         ).toHaveTextContent("January")
         await user.click(
           screen.getByRole("button", { name: "Retry purchase return" })
@@ -1969,7 +1975,7 @@ describe("PurchasesWorkspace", () => {
     expect(print).toHaveBeenCalledOnce()
     const printableReceipt = document.querySelector(".purchase-print-receipt")
     expect(printableReceipt).toHaveTextContent("Line total")
-    expect(printableReceipt).toHaveTextContent("Recorded tender")
+    expect(printableReceipt).toHaveTextContent("Payment received")
     expect(printableReceipt).toHaveTextContent("Original on-account amount")
     expect(printableReceipt).toHaveTextContent("351234567890123")
     expect(printableReceipt).toHaveTextContent("351234567890124")

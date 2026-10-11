@@ -196,10 +196,10 @@ describe("Money prerequisite recovery", () => {
     const user = userEvent.setup()
     const { queryClient } = renderMoney()
     await user.click(
-      await screen.findByRole("button", { name: /Receive customer payment/ })
+      await screen.findByRole("button", { name: /Take customer payment/ })
     )
     expect(
-      await screen.findByRole("heading", { name: "Receive customer payment" })
+      await screen.findByRole("heading", { name: "Take customer payment" })
     ).toBeInTheDocument()
 
     // Failed prerequisite request plus its active query identity; the date
@@ -218,13 +218,15 @@ describe("Money prerequisite recovery", () => {
       expect(queryClient.getQueryState(openPeriodsKey)?.status).toBe("success")
     })
 
-    fireEvent.change(screen.getByLabelText("Transaction date"), {
+    fireEvent.change(screen.getByLabelText("Date"), {
       target: { value: "2026-01-15" },
     })
     // January selected first; failed parties sole remaining entry prerequisite.
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
-    expect(screen.getByLabelText("Period")).toHaveTextContent("January")
+    expect(screen.getByLabelText("Accounting period")).toHaveTextContent(
+      "January"
+    )
 
     // Failure is not an empty-result verdict. Targeted recovery is explicit.
     await waitFor(() => {
@@ -314,8 +316,10 @@ describe("Money prerequisite recovery", () => {
     expect(audited.slice(retryStart)).toEqual([
       { method: "GET", path: "/api/parties", query: "" },
     ])
-    expect(screen.getByLabelText("Transaction date")).toHaveValue("2026-01-15")
-    expect(screen.getByLabelText("Period")).toHaveTextContent("January")
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-01-15")
+    expect(screen.getByLabelText("Accounting period")).toHaveTextContent(
+      "January"
+    )
     await user.click(screen.getByLabelText(/^(Customer|Supplier)$/))
     const recoveredPartyOption = await waitFor(() => {
       const trigger = screen.getByLabelText(/^(Customer|Supplier)$/)
@@ -426,12 +430,12 @@ describe("Money prerequisite recovery", () => {
     const user = userEvent.setup()
     const { queryClient } = renderMoney()
     await user.click(
-      await screen.findByRole("button", { name: /Receive customer payment/ })
+      await screen.findByRole("button", { name: /Take customer payment/ })
     )
     expect(
-      await screen.findByRole("heading", { name: "Receive customer payment" })
+      await screen.findByRole("heading", { name: "Take customer payment" })
     ).toBeInTheDocument()
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
 
     // Select the known active customer through the real chooser.
@@ -465,28 +469,30 @@ describe("Money prerequisite recovery", () => {
     // Legitimate entry to the payment/allocation step.
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("heading", { name: "Payment and allocation" })
+      await screen.findByRole("heading", {
+        name: "Payment and which invoices it covers",
+      })
     ).toBeInTheDocument()
 
     // Failed fetch is not deletion. Empty chooser inspected through Base UI.
     await expectEmptyOpenChooser(
       user,
-      /^Outstanding document$/,
-      "Party-scoped open document"
+      /^Unpaid invoice or purchase$/,
+      "Invoice or purchase"
     )
     expect(
       screen.getByText(
-        "Enter a positive payment, card reference if needed, and an allocation within the outstanding amount."
+        "Enter a payment above zero, a card reference if needed, and an amount that covers no more than what is owed."
       )
     ).toBeInTheDocument()
     expect(
-      screen.getByText("Outstanding documents could not be loaded")
+      screen.getByText("Unpaid invoices and purchases could not be loaded")
     ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
     expect(
-      screen.getByRole("button", { name: "Retry outstanding documents" })
-    ).toBeEnabled()
-    expect(
-      screen.queryByText("No outstanding documents. Allocation is optional.")
+      screen.queryByText(
+        "Nothing is owed here. Applying the payment is optional."
+      )
     ).not.toBeInTheDocument()
 
     // ALLOCATION OPTIONAL: valid tender with no allocation can Continue,
@@ -503,9 +509,7 @@ describe("Money prerequisite recovery", () => {
       queryClient.getQueryState(openDocsKey)?.dataUpdateCount ?? 0
     const retryStart = audited.length
     documentsRecovered = true
-    await user.click(
-      screen.getByRole("button", { name: "Retry outstanding documents" })
-    )
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => {
       const state = queryClient.getQueryState(openDocsKey)
       expect(state?.status).toBe("success")
@@ -520,9 +524,9 @@ describe("Money prerequisite recovery", () => {
       },
     ])
     expect(screen.getByLabelText("Cash QAR")).toHaveValue("550")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     const recoveredDocumentOption = await waitFor(() => {
-      const trigger = screen.getByLabelText("Outstanding document")
+      const trigger = screen.getByLabelText("Unpaid invoice or purchase")
       expect(trigger).toHaveAttribute("aria-expanded", "true")
       const controls = trigger.getAttribute("aria-controls") ?? ""
       expect(controls).not.toBe("")
@@ -531,20 +535,20 @@ describe("Money prerequisite recovery", () => {
       expect(listbox).toBeVisible()
       expect(listbox?.getAttribute("role")).toBe("listbox")
       const option = within(listbox as HTMLElement).getByRole("option", {
-        name: /SI-1 · open 550\.00/,
+        name: /SI-1 · still owed 550\.00/,
       })
       expect(option).toBeVisible()
       return option
     })
     await user.click(recoveredDocumentOption)
-    expect(screen.getByLabelText("Outstanding document")).toHaveTextContent(
-      "SI-1 · open 550.00"
-    )
-    expect(screen.getByLabelText("Allocation amount")).toHaveValue("550.00")
+    expect(
+      screen.getByLabelText("Unpaid invoice or purchase")
+    ).toHaveTextContent("SI-1 · still owed 550.00")
+    expect(screen.getByLabelText("Amount to apply")).toHaveValue("550.00")
 
     // Selected party and current task identity retained; zero mutations.
     expect(
-      screen.getByRole("heading", { name: "Receive customer payment" })
+      screen.getByRole("heading", { name: "Take customer payment" })
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Back" }))
     expect(
@@ -625,9 +629,9 @@ describe("Money prerequisite recovery", () => {
       const user = userEvent.setup()
       const { queryClient } = renderMoney()
       await user.click(
-        screen.getByRole("button", { name: /Receive customer payment/ })
+        screen.getByRole("button", { name: /Take customer payment/ })
       )
-      await user.click(await screen.findByLabelText("Period"))
+      await user.click(await screen.findByLabelText("Accounting period"))
       await user.click(await screen.findByRole("option", { name: /January/ }))
       if (kind === "outstanding documents") {
         await user.click(screen.getByLabelText(/^(Customer|Supplier)$/))
@@ -638,11 +642,11 @@ describe("Money prerequisite recovery", () => {
         await user.type(screen.getByLabelText("Card terminal QAR"), "10.01")
         await user.type(screen.getByLabelText("Terminal reference"), "T-KEEP")
         expect(
-          screen.getByText("Loading outstanding documents…")
+          screen.getByText("Loading unpaid invoices and purchases…")
         ).toBeInTheDocument()
         expect(
           screen.queryByText(
-            "No outstanding documents. Allocation is optional."
+            "Nothing is owed here. Applying the payment is optional."
           )
         ).not.toBeInTheDocument()
       } else {
@@ -671,13 +675,15 @@ describe("Money prerequisite recovery", () => {
         screen.getByText(
           kind === "parties"
             ? "No active customers available."
-            : "No outstanding documents. Allocation is optional."
+            : "Nothing is owed here. Applying the payment is optional."
         )
       ).toBeInTheDocument()
       await expectEmptyOpenChooser(
         user,
-        kind === "parties" ? /^(Customer|Supplier)$/ : /^Outstanding document$/,
-        kind === "parties" ? "Choose customer" : "Party-scoped open document"
+        kind === "parties"
+          ? /^(Customer|Supplier)$/
+          : /^Unpaid invoice or purchase$/,
+        kind === "parties" ? "Choose customer" : "Invoice or purchase"
       )
       if (kind === "outstanding documents") {
         expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("10.01")
@@ -686,7 +692,9 @@ describe("Money prerequisite recovery", () => {
         )
         expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
       } else {
-        expect(screen.getByLabelText("Period")).toHaveTextContent("January")
+        expect(screen.getByLabelText("Accounting period")).toHaveTextContent(
+          "January"
+        )
         expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
       }
       expectCleanLedger(audited, violations)
@@ -709,21 +717,21 @@ describe("Money prerequisite recovery", () => {
     const user = userEvent.setup()
     const { queryClient } = renderMoney()
     await user.click(
-      screen.getByRole("button", { name: /Receive customer payment/ })
+      screen.getByRole("button", { name: /Take customer payment/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByLabelText(/^(Customer|Supplier)$/))
     await user.click(await screen.findByRole("option", { name: "QA Customer" }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Card terminal QAR"), "550.01")
     await user.type(screen.getByLabelText("Terminal reference"), "T-KEEP")
-    await user.click(screen.getByLabelText("Outstanding document"))
+    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550\.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
-    await user.clear(screen.getByLabelText("Allocation amount"))
-    await user.type(screen.getByLabelText("Allocation amount"), "5.01")
+    await user.clear(screen.getByLabelText("Amount to apply"))
+    await user.type(screen.getByLabelText("Amount to apply"), "5.01")
     const partyKey = businessQueryKey(["parties"])
     const docsKey = businessQueryKey([
       "parties",
@@ -744,20 +752,22 @@ describe("Money prerequisite recovery", () => {
       expect(queryClient.getQueryState(docsKey)?.status).toBe("error")
       expect(queryClient.getQueryState(docsKey)?.fetchStatus).toBe("idle")
       expect(
-        screen.getByRole("heading", { name: "Payment and allocation" })
+        screen.getByRole("heading", {
+          name: "Payment and which invoices it covers",
+        })
       ).toBeVisible()
       expect(
-        screen.getByText("Outstanding documents could not be loaded")
+        screen.getByText("Unpaid invoices and purchases could not be loaded")
       ).toBeVisible()
       expect(
         screen.queryByText(
           "Outstanding document is no longer available. Choose another document."
         )
       ).not.toBeInTheDocument()
-      expect(screen.getByLabelText("Outstanding document")).toHaveTextContent(
-        "SI-1 · open 550.00"
-      )
-      expect(screen.getByLabelText("Allocation amount")).toHaveValue("5.01")
+      expect(
+        screen.getByLabelText("Unpaid invoice or purchase")
+      ).toHaveTextContent("SI-1 · still owed 550.00")
+      expect(screen.getByLabelText("Amount to apply")).toHaveValue("5.01")
       expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("550.01")
       expect(screen.getByLabelText("Terminal reference")).toHaveValue("T-KEEP")
     })
@@ -765,9 +775,7 @@ describe("Money prerequisite recovery", () => {
       queryClient.getQueryState(docsKey)?.dataUpdateCount ?? 0
     const retryStart = audited.length
     fail = false
-    await user.click(
-      screen.getByRole("button", { name: "Retry outstanding documents" })
-    )
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => {
       const state = queryClient.getQueryState(docsKey)
       expect(state?.fetchStatus).toBe("idle")
@@ -780,12 +788,14 @@ describe("Money prerequisite recovery", () => {
         query: "?entry_kind=receivable",
       },
     ])
-    expect(screen.getByLabelText("Allocation amount")).toHaveValue("5.01")
+    expect(screen.getByLabelText("Amount to apply")).toHaveValue("5.01")
     await user.click(screen.getByRole("button", { name: "Back" }))
     expect(screen.getByLabelText(/^(Customer|Supplier)$/)).toHaveTextContent(
       "QA Customer"
     )
-    expect(screen.getByLabelText("Period")).toHaveTextContent("January")
+    expect(screen.getByLabelText("Accounting period")).toHaveTextContent(
+      "January"
+    )
     const partyUpdates =
       queryClient.getQueryState(partyKey)?.dataUpdateCount ?? 0
     const partyRetryStart = audited.length
@@ -799,7 +809,7 @@ describe("Money prerequisite recovery", () => {
       { method: "GET", path: "/api/parties", query: "" },
     ])
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(screen.getByLabelText("Allocation amount")).toHaveValue("5.01")
+    expect(screen.getByLabelText("Amount to apply")).toHaveValue("5.01")
     expect(screen.getByLabelText("Terminal reference")).toHaveValue("T-KEEP")
     expectCleanLedger(audited, violations)
   })

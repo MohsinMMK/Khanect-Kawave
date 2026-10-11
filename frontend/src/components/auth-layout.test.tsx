@@ -59,6 +59,6 @@ describe("AuthLayout", () => {
     expect(
       screen.queryByRole("heading", { name: /Your business/ })
     ).not.toBeInTheDocument()
-    expect(screen.getByText(/Your business\./)).toBeInTheDocument()
+    expect(screen.getByText(/Your shop\./)).toBeInTheDocument()
   })
 })

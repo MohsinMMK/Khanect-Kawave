@@ -82,20 +82,19 @@ export function useTransactionDate(
         (!promotions.isSuccess || !Array.isArray(promotions.data)))
     )
       eligibilityError =
-        "Historical item eligibility is unavailable. Refresh before posting."
+        "Past-dated entries cannot be checked for these items right now. Reload and try again."
     else if (
       lots.some(
         (query) => query.data?.lot_tracking || query.data?.expiry_tracking
       )
     )
       eligibilityError =
-        "Lot or expiry tracking supports today’s transaction date only."
+        "Items with batch or expiry tracking can only use today’s date."
     else if (workflow === "sale" && promotions.data?.length)
-      eligibilityError =
-        "Configured promotions require today’s transaction date in this historical slice."
+      eligibilityError = "Items with a promotion can only use today’s date."
   }
   if (observed && !observed.historical_posting_enabled)
-    eligibilityError = "Historical posting is not enabled for this shop."
+    eligibilityError = "Past-dated entries are not turned on for this shop."
   if (
     observed &&
     workflow &&
@@ -104,8 +103,7 @@ export function useTransactionDate(
     workflow !== "opening" &&
     !observed.historical_money_operations.includes(workflow)
   )
-    eligibilityError =
-      "This money operation does not support historical posting."
+    eligibilityError = "This kind of payment cannot use an earlier date."
   const period = periods.data?.find((item) => item.id === periodId)
   const rules: TransactionDateRules | null =
     observed && !readiness.isError && !periods.isError
@@ -137,9 +135,7 @@ export function useTransactionDate(
     if (retry) return attempted!.input
     if (workflow && !state.valid)
       throw new Error(
-        state.dateError ||
-          state.reasonError ||
-          "Review transaction date before posting."
+        state.dateError || state.reasonError || "Check the date before saving."
       )
     const input = transactionDateInput(draft)
     setAttempted({ fingerprint, input })
@@ -166,7 +162,7 @@ export function useTransactionDate(
     canPost: !workflow || retry || state.valid,
     error: readiness.error || periods.error,
     isPending: Boolean(workflow) && (readiness.isPending || periods.isPending),
-    reviewDate: draft.date || "Today in Qatar when posted",
+    reviewDate: draft.date || "Today (Qatar time)",
     dirty: Boolean(draft.date || draft.reason),
   }
 }

@@ -100,7 +100,7 @@ export function WarrantySection({
       setTerms(result.warranty_terms_text)
       await queryClient.invalidateQueries({ queryKey: keys.settings })
       setSaved(true)
-      toast.success("Warranty policy saved")
+      toast.success("Warranty terms saved")
     } catch (error) {
       setRequestError(errorMessage(error))
     } finally {
@@ -115,8 +115,8 @@ export function WarrantySection({
     >
       <SectionHeader
         id="warranty-heading"
-        title="Warranty policy"
-        description="This section holds the shop default terms for new warranty snapshots. Existing warranty snapshots retain the terms saved when they were created."
+        title="Warranty terms"
+        description="Default warranty terms for new sales. Warranties already sold keep their original terms."
       />
       <RecordPanel
         padding="default"
@@ -148,7 +148,7 @@ export function WarrantySection({
             <FieldError>{durationError}</FieldError>
           </Field>
           <Field>
-            <FieldLabel htmlFor="warranty-terms">Warranty terms</FieldLabel>
+            <FieldLabel htmlFor="warranty-terms">Default terms</FieldLabel>
             <Textarea
               id="warranty-terms"
               value={terms}
@@ -171,13 +171,12 @@ export function WarrantySection({
         {requestError ? (
           <ErrorAlert
             error={new Error(requestError)}
-            title="Warranty policy was not saved"
+            title="Warranty terms were not saved"
           />
         ) : null}
         {saved && !dirty ? (
           <p ref={receiptRef} role="status" tabIndex={-1} className="text-sm">
-            Warranty policy saved. New warranty snapshots will use this default
-            policy.
+            Warranty terms saved. New sales will use these default terms.
           </p>
         ) : null}
         {canEdit ? (
@@ -194,7 +193,7 @@ export function WarrantySection({
                   <Spinner data-icon="inline-start" /> Saving…
                 </>
               ) : (
-                "Save policy"
+                "Save terms"
               )}
             </Button>
             {dirty && !pending ? (
@@ -209,20 +208,20 @@ export function WarrantySection({
         ) : null}
       </RecordPanel>
       <p dir="ltr" className="text-sm text-muted-foreground">
-        Per-device warranty policies live under{" "}
+        Warranty terms for individual products live under{" "}
         <Link
           to="/warranties"
           search={{ tab: "policies" }}
           className="font-medium text-primary underline-offset-4 hover:underline focus-visible:underline"
         >
-          Manage warranty policies
+          Manage warranty terms
         </Link>
-        . This page keeps the shop default terms used for new snapshots.
+        . This page keeps the default terms used for new sales.
       </p>
       {!canEdit ? (
         <SettingsPermissionNotice>
           Only the owner can change these shop defaults. You can manage warranty
-          policies.
+          terms.
         </SettingsPermissionNotice>
       ) : null}
     </section>

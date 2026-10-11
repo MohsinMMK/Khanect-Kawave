@@ -146,7 +146,7 @@ describe("DeviceSalePreview", () => {
       </QueryClientProvider>
     )
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Multiple devices match"
+      "More than one device has this serial"
     )
     expect(
       screen.queryByRole("region", { name: "Device preview" })

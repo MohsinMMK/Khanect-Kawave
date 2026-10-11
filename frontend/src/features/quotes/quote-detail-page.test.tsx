@@ -490,7 +490,9 @@ describe("Quote record page", () => {
       )
     ).toBeInTheDocument()
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(within(sheet).getByRole("combobox", { name: "Period" }))
+    await user.click(
+      within(sheet).getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /September/ }))
     expect(within(sheet).getByText(/dated today in Qatar/)).toBeInTheDocument()
     expect(
@@ -539,7 +541,9 @@ describe("Quote record page", () => {
       "QAR 0.01"
     )
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(within(sheet).getByRole("combobox", { name: "Period" }))
+    await user.click(
+      within(sheet).getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /September/ }))
     await user.type(within(sheet).getByLabelText("On account QAR"), "0.01")
     expect(
@@ -584,7 +588,9 @@ describe("Quote record page", () => {
     await user.clear(quantity)
     await user.type(quantity, "1.0000")
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(within(sheet).getByRole("combobox", { name: "Period" }))
+    await user.click(
+      within(sheet).getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /September/ }))
     await user.type(within(sheet).getByLabelText("On account QAR"), "10.00")
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
@@ -628,7 +634,7 @@ describe("Quote record page", () => {
     await user.click(within(sheet).getByRole("button", { name: "Back" }))
     expect(within(sheet).getByLabelText("On account QAR")).toHaveValue("10.00")
     expect(
-      within(sheet).getByRole("combobox", { name: "Period" })
+      within(sheet).getByRole("combobox", { name: "Accounting period" })
     ).toHaveTextContent("September")
     await user.click(within(sheet).getByRole("button", { name: "Back" }))
     expect(within(sheet).getByLabelText(/USB-C Cable · up to/)).toHaveValue(
@@ -679,7 +685,9 @@ describe("Quote record page", () => {
     )
     expect(screen.queryByText("Order accepted")).not.toBeInTheDocument()
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(within(sheet).getByRole("combobox", { name: "Period" }))
+    await user.click(
+      within(sheet).getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /September/ }))
     await user.type(within(sheet).getByLabelText("On account QAR"), "20.00")
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
@@ -1188,7 +1196,9 @@ it.each([
     }
     expect(quantity).toHaveValue(shown)
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(within(sheet).getByRole("combobox", { name: "Period" }))
+    await user.click(
+      within(sheet).getByRole("combobox", { name: "Accounting period" })
+    )
     await user.click(await screen.findByRole("option", { name: /September/ }))
     await user.type(within(sheet).getByLabelText("On account QAR"), total)
     await user.click(within(sheet).getByRole("button", { name: "Continue" }))

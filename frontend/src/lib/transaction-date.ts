@@ -35,7 +35,7 @@ export function transactionDateState(
   const unavailable = {
     effectiveDate: null,
     historical: false,
-    dateError: "Transaction date rules unavailable. Reload before posting.",
+    dateError: "The date rules are unavailable. Reload and try again.",
     reasonError: null,
     valid: false,
   } as const
@@ -53,9 +53,9 @@ export function transactionDateState(
     isTransactionDate(effectiveDate) && effectiveDate < rules.businessToday
   let dateError: string | null = null
   let reasonError: string | null = null
-  if (!isTransactionDate(effectiveDate))
-    dateError = "Enter a valid transaction date."
-  else if (!rules.period) dateError = "Choose an open period before posting."
+  if (!isTransactionDate(effectiveDate)) dateError = "Enter a valid date."
+  else if (!rules.period)
+    dateError = "Choose an open accounting period before saving."
   else if (
     !isTransactionDate(rules.period.startsOn) ||
     !isTransactionDate(rules.period.endsOn) ||
@@ -63,27 +63,26 @@ export function transactionDateState(
   )
     return unavailable
   else if (!rules.period.isOpen)
-    dateError = "The selected period is closed. Choose an open period."
+    dateError = "The accounting period is closed. Choose an open one."
   else if (effectiveDate > rules.businessToday)
-    dateError = "The transaction date cannot be in the future."
+    dateError = "The date cannot be in the future."
   else if (
     effectiveDate < rules.period.startsOn ||
     effectiveDate > rules.period.endsOn
   )
-    dateError = "The transaction date must be within the selected period."
+    dateError = "The date must be within the accounting period."
   else if (
     rules.earliestAllowedDate !== null &&
     effectiveDate < rules.earliestAllowedDate
   )
-    dateError = `The transaction date cannot be earlier than ${rules.earliestAllowedDate}.`
+    dateError = `The date cannot be earlier than ${rules.earliestAllowedDate}.`
   else if (historical && rules.historicalUnsupportedReason)
     dateError = rules.historicalUnsupportedReason
   else if (historical && !rules.canBackdate)
-    dateError =
-      "You do not have permission to post an earlier transaction date."
+    dateError = "You do not have permission to use an earlier date."
   if (!historical && draft.reason !== "")
     reasonError =
-      "Reasons are only valid for earlier transaction dates. Clear this retained reason or choose an eligible earlier date."
+      "A reason is only needed for an earlier date. Clear the reason or choose an earlier date."
   else if (historical && !dateError) {
     if (!draft.reason.trim()) reasonError = "Explain why this date is earlier."
     else if (Array.from(draft.reason).length > rules.reasonCharacterLimit)

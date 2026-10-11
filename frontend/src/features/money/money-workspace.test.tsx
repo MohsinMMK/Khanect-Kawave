@@ -64,7 +64,11 @@ describe("MoneyWorkspace", () => {
     renderMoney()
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument()
     expect(screen.queryByRole("tabpanel")).not.toBeInTheDocument()
-    for (const name of ["Receive money", "Send money", "Till and clearing"]) {
+    for (const name of [
+      "Receive money",
+      "Send money",
+      "Till and card payouts",
+    ]) {
       expect(screen.getByRole("heading", { name })).toBeVisible()
     }
     await user.type(
@@ -76,7 +80,7 @@ describe("MoneyWorkspace", () => {
       screen.getByRole("button", { name: /^Receive supplier advance refund/ })
     ).toBeVisible()
     expect(
-      screen.queryByRole("button", { name: /^Cash shift/ })
+      screen.queryByRole("button", { name: /^Till/ })
     ).not.toBeInTheDocument()
   })
 
@@ -102,7 +106,7 @@ describe("MoneyWorkspace", () => {
 
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: /Receive customer payment/ })
+      screen.getByRole("button", { name: /Take customer payment/ })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: /Pay supplier/ })
@@ -218,9 +222,9 @@ describe("MoneyWorkspace", () => {
     renderMoney()
 
     await user.click(
-      await screen.findByRole("button", { name: /Receive customer payment/ })
+      await screen.findByRole("button", { name: /Take customer payment/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(await screen.findByLabelText(/^(Customer|Supplier)$/))
     await user.click(await screen.findByRole("option", { name: "QA Customer" }))
@@ -228,12 +232,12 @@ describe("MoneyWorkspace", () => {
     await user.type(screen.getByLabelText("Cash QAR"), "100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
 
-    await user.click(screen.getByRole("button", { name: "Post receipt" }))
+    await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(receiptPosts).toHaveLength(1))
     expect(screen.getByRole("button", { name: "Close" })).toBeDisabled()
     await user.keyboard("{Escape}")
     expect(
-      screen.getByRole("heading", { name: "Receive customer payment" })
+      screen.getByRole("heading", { name: "Take customer payment" })
     ).toBeInTheDocument()
 
     resolveReceipt?.(
@@ -259,12 +263,12 @@ describe("MoneyWorkspace", () => {
       })
     )
 
-    expect(await screen.findByText("Posted CR-PENDING")).toBeInTheDocument()
+    expect(await screen.findByText("Saved CR-PENDING")).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Close" })).toBeEnabled()
     )
     expect(
-      screen.queryByRole("button", { name: "Post receipt" })
+      screen.queryByRole("button", { name: "Save payment" })
     ).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Start another" })
@@ -272,7 +276,7 @@ describe("MoneyWorkspace", () => {
 
     await user.click(screen.getByRole("button", { name: "Close" }))
     expect(
-      screen.getByRole("button", { name: /Receive customer payment/ })
+      screen.getByRole("button", { name: /Take customer payment/ })
     ).toHaveFocus()
   })
 
@@ -306,7 +310,7 @@ describe("MoneyWorkspace", () => {
 
     renderMoney("cash-movement")
     expect(
-      await screen.findByRole("heading", { name: "Cash movement" })
+      await screen.findByRole("heading", { name: "Cash in or out" })
     ).toBeInTheDocument()
     expect(screen.queryAllByRole("tab")).toHaveLength(0)
     expect(
@@ -367,25 +371,21 @@ describe("MoneyWorkspace", () => {
     expect(
       await screen.findByRole("heading", { name: "Daily reconciliation" })
     ).toBeInTheDocument()
-    expect(screen.getByText("Expected cash").parentElement).toHaveTextContent(
-      "140.00"
-    )
-    expect(screen.getByText("Manual cash in").parentElement).toHaveTextContent(
-      "20.00"
-    )
-    expect(screen.getByText("Manual cash out").parentElement).toHaveTextContent(
-      "5.00"
-    )
     expect(
-      screen.getByText("Settlement cash in").parentElement
+      screen.getByText("Should be in the till").parentElement
+    ).toHaveTextContent("140.00")
+    expect(screen.getByText("Cash in").parentElement).toHaveTextContent("20.00")
+    expect(screen.getByText("Cash out").parentElement).toHaveTextContent("5.00")
+    expect(
+      screen.getByText("Cash in from sales and payments").parentElement
     ).toHaveTextContent("50.00")
     expect(
-      screen.getByText("Settlement cash out").parentElement
+      screen.getByText("Cash out for refunds and payments").parentElement
     ).toHaveTextContent("25.00")
     expect(screen.getAllByText("Pending")).toHaveLength(2)
-    expect(screen.getByText("Outstanding").parentElement).toHaveTextContent(
-      "15.00"
-    )
+    expect(
+      screen.getByText("Waiting for the bank").parentElement
+    ).toHaveTextContent("15.00")
     expect(screen.getByText(/separate from this till/)).toBeInTheDocument()
     expect(
       screen.getByText(/does not close the accounting period/)
@@ -489,7 +489,7 @@ describe("MoneyWorkspace", () => {
       })
     )
     expect(
-      screen.getByText(/Posted expenses stay unchanged/)
+      screen.getByText(/Saved expenses stay unchanged/)
     ).toBeInTheDocument()
   })
 
@@ -557,7 +557,7 @@ describe("MoneyWorkspace", () => {
       await screen.findByRole("button", { name: /Record expense/ })
     )
     expect(await screen.findByLabelText("Expense account")).toBeInTheDocument()
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.type(screen.getByLabelText("Amount"), "100")
     await user.click(screen.getByLabelText("Expense account"))
@@ -567,17 +567,17 @@ describe("MoneyWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Cash QAR"), "100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    const post = screen.getByRole("button", { name: "Post expense" })
+    const post = screen.getByRole("button", { name: "Save expense" })
     await user.click(post)
     await waitFor(() => expect(keys).toHaveLength(1))
     await user.click(post)
     await waitFor(() => expect(keys).toHaveLength(2))
-    expect(await screen.findByText("Expense posted")).toBeInTheDocument()
+    expect(await screen.findByText("Expense saved")).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Post expense" })
+      screen.queryByRole("button", { name: "Save expense" })
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Start another" }))
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.type(screen.getByLabelText("Amount"), "100")
     await user.click(screen.getByLabelText("Expense account"))
@@ -587,7 +587,7 @@ describe("MoneyWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Cash QAR"), "100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(screen.getByRole("button", { name: "Post expense" }))
+    await user.click(screen.getByRole("button", { name: "Save expense" }))
     await waitFor(() => expect(keys).toHaveLength(3))
     expect(keys[0]).toBe(keys[1])
     expect(keys[2]).not.toBe(keys[0])
@@ -668,7 +668,7 @@ describe("MoneyWorkspace", () => {
       await screen.findByRole("button", { name: /Record expense/ })
     )
     expect(await screen.findByLabelText("Expense account")).toBeInTheDocument()
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.type(screen.getByLabelText("Amount"), "100")
     await user.click(screen.getByLabelText("Expense account"))
@@ -678,8 +678,8 @@ describe("MoneyWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Cash QAR"), "100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(screen.getByRole("button", { name: "Post expense" }))
-    const retry = await screen.findByRole("button", { name: "Retry expense" })
+    await user.click(screen.getByRole("button", { name: "Save expense" }))
+    const retry = await screen.findByRole("button", { name: "Try again" })
     expect(hasRetainedPosting()).toBe(true)
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Close" })).toBeDisabled()
@@ -689,7 +689,7 @@ describe("MoneyWorkspace", () => {
     expect(hasRetainedPosting()).toBe(true)
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
     await user.click(retry)
-    expect(await screen.findByText("Expense posted")).toBeInTheDocument()
+    expect(await screen.findByText("Expense saved")).toBeInTheDocument()
     expect(bodies).toHaveLength(3)
     expect(bodies[1]).toBe(bodies[0])
     expect(bodies[2]).toBe(bodies[0])
@@ -755,13 +755,13 @@ describe("MoneyWorkspace", () => {
     await user.click(
       await screen.findByRole("option", { name: /6110 Utilities/ })
     )
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.type(screen.getByLabelText("Amount"), "100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Cash QAR"), "100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(screen.getByRole("button", { name: "Post expense" }))
+    await user.click(screen.getByRole("button", { name: "Save expense" }))
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0].account_id).toBe("acc-util")
   })
@@ -859,27 +859,29 @@ describe("MoneyWorkspace", () => {
     const { queryClient } = renderMoney()
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     await user.click(
-      await screen.findByRole("button", { name: /Receive customer payment/ })
+      await screen.findByRole("button", { name: /Take customer payment/ })
     )
     const party = await screen.findByLabelText(/^(Customer|Supplier)$/)
     await user.click(party)
     await user.click(await screen.findByRole("option", { name: "QA Customer" }))
     expect(party).toHaveTextContent("QA Customer")
     expect(party).not.toHaveTextContent("cust1")
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    const outstanding = await screen.findByLabelText("Outstanding document")
+    const outstanding = await screen.findByLabelText(
+      "Unpaid invoice or purchase"
+    )
     await user.click(outstanding)
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550.00/ })
     )
-    expect(outstanding).toHaveTextContent("SI-1 · open 550.00")
+    expect(outstanding).toHaveTextContent("SI-1 · still owed 550.00")
     expect(outstanding).not.toHaveTextContent("sale-1")
-    expect(screen.getByLabelText("Allocation amount")).toHaveValue("550.00")
+    expect(screen.getByLabelText("Amount to apply")).toHaveValue("550.00")
     await user.type(screen.getByLabelText("Cash QAR"), "550")
-    await user.clear(screen.getByLabelText("Allocation amount"))
-    await user.type(screen.getByLabelText("Allocation amount"), "600")
+    await user.clear(screen.getByLabelText("Amount to apply"))
+    await user.type(screen.getByLabelText("Amount to apply"), "600")
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(posted).toHaveLength(0)
@@ -889,22 +891,22 @@ describe("MoneyWorkspace", () => {
       await screen.findByRole("option", { name: "Other Customer" })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(screen.getByLabelText("Outstanding document")).not.toHaveTextContent(
-      "SI-1"
-    )
-    expect(screen.getByLabelText("Allocation amount")).toHaveValue("")
+    expect(
+      screen.getByLabelText("Unpaid invoice or purchase")
+    ).not.toHaveTextContent("SI-1")
+    expect(screen.getByLabelText("Amount to apply")).toHaveValue("")
     await user.click(screen.getByRole("button", { name: "Back" }))
     await user.click(screen.getByLabelText(/^(Customer|Supplier)$/))
     await user.click(await screen.findByRole("option", { name: "QA Customer" }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(await screen.findByLabelText("Outstanding document"))
+    await user.click(await screen.findByLabelText("Unpaid invoice or purchase"))
     await user.click(
-      await screen.findByRole("option", { name: /SI-1 · open 550.00/ })
+      await screen.findByRole("option", { name: /SI-1 · still owed 550.00/ })
     )
     await user.clear(screen.getByLabelText("Cash QAR"))
     await user.type(screen.getByLabelText("Cash QAR"), "550")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    const post = screen.getByRole("button", { name: "Post receipt" })
+    const post = screen.getByRole("button", { name: "Save payment" })
     await user.click(post)
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0]).toMatchObject({
@@ -915,7 +917,7 @@ describe("MoneyWorkspace", () => {
     await waitFor(() => expect(posted).toHaveLength(2))
     expect(posted[1].idempotency_key).toBe(posted[0].idempotency_key)
     expect(
-      await screen.findByRole("link", { name: "View posted document" })
+      await screen.findByRole("link", { name: "View saved record" })
     ).toHaveAttribute("href", "/documents/cr-1")
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: businessQueryKey(["documents"]),
@@ -960,14 +962,14 @@ describe("MoneyWorkspace hosted receipt lifetime", () => {
     const user = userEvent.setup()
     renderMoney()
     await user.click(
-      await screen.findByRole("button", { name: /Receive customer payment/ })
+      await screen.findByRole("button", { name: /Take customer payment/ })
     )
     expect(
-      await screen.findByRole("heading", { name: "Receive customer payment" })
+      await screen.findByRole("heading", { name: "Take customer payment" })
     ).toBeInTheDocument()
     await user.click(screen.getByLabelText(/^(Customer|Supplier)$/))
     await user.click(await screen.findByRole("option", { name: "QA Customer" }))
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(await screen.findByLabelText("Cash QAR"), "100")
@@ -981,7 +983,7 @@ describe("MoneyWorkspace hosted receipt lifetime", () => {
     )
 
     await user.click(
-      await screen.findByRole("button", { name: /Receive customer payment/ })
+      await screen.findByRole("button", { name: /Take customer payment/ })
     )
     expect(
       await screen.findByRole("heading", { name: "Choose customer" })
@@ -1050,14 +1052,14 @@ describe("retained card settlement", () => {
     )
     const user = userEvent.setup()
     renderMoney("card-settlement")
-    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
-    await user.type(screen.getByLabelText("Clearing amount"), "100")
-    await user.type(screen.getByLabelText("Bank amount"), "100")
+    await user.type(screen.getByLabelText("Card total"), "100")
+    await user.type(screen.getByLabelText("Amount in bank"), "100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(screen.getByRole("button", { name: "Post settlement" }))
+    await user.click(screen.getByRole("button", { name: "Save card payout" }))
     const retry = await screen.findByRole("button", {
-      name: "Retry settlement",
+      name: "Try again",
     })
     expect(hasRetainedPosting()).toBe(true)
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
@@ -1066,9 +1068,7 @@ describe("retained card settlement", () => {
     await waitFor(() => expect(retry).toBeEnabled())
     expect(hasRetainedPosting()).toBe(true)
     await user.click(retry)
-    expect(
-      await screen.findByText("Card settlement posted")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Card payout saved")).toBeInTheDocument()
     expect(bodies).toHaveLength(3)
     expect(bodies[1]).toBe(bodies[0])
     expect(bodies[2]).toBe(bodies[0])
