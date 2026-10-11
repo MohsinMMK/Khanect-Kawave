@@ -117,6 +117,9 @@ pub struct AppState {
     pub cookie_secure: bool,
     pub session_ttl: Duration,
     pub lifecycle: auth::lifecycle::LifecycleConfig,
+    /// Opt-in (`KHANECT_TRUST_LOOPBACK_PROXY`): when the TCP peer is loopback,
+    /// the client IP is the right-most `X-Forwarded-For` entry.
+    pub trust_loopback_proxy: bool,
 }
 
 impl std::fmt::Debug for AppState {
@@ -136,6 +139,7 @@ impl std::fmt::Debug for AppState {
             .field("cookie_secure", &self.cookie_secure)
             .field("session_ttl", &self.session_ttl)
             .field("lifecycle", &self.lifecycle)
+            .field("trust_loopback_proxy", &self.trust_loopback_proxy)
             .finish()
     }
 }
@@ -151,6 +155,7 @@ impl AppState {
             cookie_secure: false,
             session_ttl: Duration::from_secs(12 * 60 * 60),
             lifecycle: auth::lifecycle::LifecycleConfig::disabled(),
+            trust_loopback_proxy: false,
         }
     }
 
@@ -171,6 +176,7 @@ impl AppState {
             cookie_secure: false,
             session_ttl: Duration::from_secs(12 * 60 * 60),
             lifecycle: auth::lifecycle::LifecycleConfig::disabled(),
+            trust_loopback_proxy: false,
         }
     }
 
@@ -200,6 +206,11 @@ impl AppState {
                 std::env::var("SESSION_TTL_SECS").ok().as_deref(),
             ),
             lifecycle: auth::lifecycle::LifecycleConfig::from_env(),
+            trust_loopback_proxy: config::parse_trust_loopback_proxy(
+                std::env::var("KHANECT_TRUST_LOOPBACK_PROXY")
+                    .ok()
+                    .as_deref(),
+            ),
         }
     }
 }

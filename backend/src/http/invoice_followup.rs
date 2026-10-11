@@ -263,10 +263,12 @@ fn public_resolution_error(error: AppError) -> AppError {
 
 pub async fn public_invoice(
     State(state): State<AppState>,
+    crate::auth::extract::ClientIp(ip): crate::auth::extract::ClientIp,
     Path((business, id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let token = bearer(&headers)?;
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let lease = resolve_registered_business(&state, &business)
         .await
         .map_err(public_resolution_error)?;
@@ -284,10 +286,12 @@ pub async fn public_invoice(
 /// a sandbox CSP.
 pub async fn public_invoice_logo_asset(
     State(state): State<AppState>,
+    crate::auth::extract::ClientIp(ip): crate::auth::extract::ClientIp,
     Path((business, id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let token = bearer(&headers)?;
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let lease = resolve_registered_business(&state, &business)
         .await
         .map_err(public_resolution_error)?;
@@ -335,6 +339,7 @@ fn pdf_error(error: DeliveryError) -> AppError {
 /// shared bounded renderer creates it once (S5 first-committed-bytes rule).
 pub async fn public_invoice_pdf(
     State(state): State<AppState>,
+    crate::auth::extract::ClientIp(ip): crate::auth::extract::ClientIp,
     Extension(dependencies): Extension<DocumentDeliveryDependencies>,
     Path((business, id)): Path<(String, String)>,
     headers: HeaderMap,
@@ -345,6 +350,7 @@ pub async fn public_invoice_pdf(
         service::{frozen_logo, render_pdf},
     };
     let token = bearer(&headers)?;
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let lease = resolve_registered_business(&state, &business)
         .await
         .map_err(public_resolution_error)?;

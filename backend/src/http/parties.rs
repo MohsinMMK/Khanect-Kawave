@@ -14,7 +14,7 @@ use crate::error::AppError;
 
 // Descriptive legal/address/contact profile fields stay visible to staff.
 // Books-only credit controls retain the existing cashier redaction and write guard.
-fn redact_credit_for_role(mut party: Party, role: Role) -> Party {
+pub(crate) fn redact_credit_for_role(mut party: Party, role: Role) -> Party {
     if role == Role::Cashier {
         party.customer_credit_limit = None;
         party.customer_group_credit_limit = None;

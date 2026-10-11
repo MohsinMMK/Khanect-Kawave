@@ -198,7 +198,7 @@ pub struct ServiceWrite {
 
 fn require_name(name: &str, field: &str) -> Result<(), AppError> {
     let name = name.trim();
-    if name.is_empty() || name.len() > 200 {
+    if name.is_empty() || name.chars().count() > 200 {
         return Err(AppError::validation(format!(
             "{field} must be 1 to 200 characters"
         )));

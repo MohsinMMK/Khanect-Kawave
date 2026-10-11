@@ -3037,3 +3037,218 @@ async fn sale_reversal_restores_exact_depletion_stock_value() {
     )
     .await;
 }
+
+fn login_from(
+    peer: Option<std::net::SocketAddr>,
+    forwarded_for: Option<&str>,
+    username: &str,
+    password: &str,
+) -> axum::http::Request<axum::body::Body> {
+    let mut request = json_request(
+        Method::POST,
+        "/api/auth/login",
+        serde_json::json!({"username": username, "password": password}),
+        None,
+        true,
+    );
+    if let Some(value) = forwarded_for {
+        request
+            .headers_mut()
+            .insert("x-forwarded-for", value.parse().expect("header value"));
+    }
+    if let Some(peer) = peer {
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(peer));
+    }
+    request
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn login_burst_cannot_exceed_attempt_cap() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "burst_owner", "correct-horse-battery")
+        .await
+        .expect("bootstrap");
+
+    // Twenty simultaneous wrong guesses: the atomic reservation lets exactly
+    // seven reach the password check, the rest are refused unchecked.
+    let mut attempts = tokio::task::JoinSet::new();
+    for _ in 0..20 {
+        let router = router.clone();
+        attempts.spawn(async move {
+            send(
+                router,
+                login_from(None, None, "burst_owner", "wrong-password-xx"),
+            )
+            .await
+            .status()
+        });
+    }
+    let mut unauthorized = 0;
+    let mut limited = 0;
+    while let Some(status) = attempts.join_next().await {
+        match status.expect("login task") {
+            StatusCode::UNAUTHORIZED => unauthorized += 1,
+            StatusCode::TOO_MANY_REQUESTS => limited += 1,
+            other => panic!("unexpected status {other}"),
+        }
+    }
+    assert_eq!((unauthorized, limited), (7, 13));
+
+    // The correct password is also refused while the key is blocked.
+    let blocked = send(
+        router.clone(),
+        login_from(None, None, "burst_owner", "correct-horse-battery"),
+    )
+    .await;
+    assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // An expired block starts a fresh count; success clears it.
+    sqlx::query("UPDATE login_throttle SET blocked_until = now() - interval '1 second'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let ok = send(
+        router.clone(),
+        login_from(None, None, "burst_owner", "correct-horse-battery"),
+    )
+    .await;
+    assert_eq!(ok.status(), StatusCode::OK);
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM login_throttle")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0, "successful login clears the throttle row");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn login_throttle_uses_forwarded_client_only_when_trusted() {
+    use std::net::SocketAddr;
+
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    bootstrap_owner(&pool, "proxy_owner", "correct-horse-battery")
+        .await
+        .expect("bootstrap");
+    let proxy_peer: SocketAddr = "127.0.0.1:40000".parse().unwrap();
+
+    for trusted in [false, true] {
+        let mut state = crate::AppState::for_tests(crate::DatabaseState::Configured(pool.clone()));
+        state.trust_loopback_proxy = trusted;
+        let router = crate::app(state);
+        sqlx::query("DELETE FROM login_throttle")
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Visitor A exhausts the cap through the loopback proxy.
+        for _ in 0..8 {
+            send(
+                router.clone(),
+                login_from(
+                    Some(proxy_peer),
+                    Some("203.0.113.10"),
+                    "proxy_owner",
+                    "wrong-password-xx",
+                ),
+            )
+            .await;
+        }
+        let a_blocked = send(
+            router.clone(),
+            login_from(
+                Some(proxy_peer),
+                Some("203.0.113.10"),
+                "proxy_owner",
+                "correct-horse-battery",
+            ),
+        )
+        .await;
+        assert_eq!(a_blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+        // Visitor B (another forwarded address, same username) is only
+        // separate when the proxy is trusted. A spoofed leading entry never
+        // changes the key because the right-most entry wins.
+        let b = send(
+            router.clone(),
+            login_from(
+                Some(proxy_peer),
+                Some("203.0.113.10, 198.51.100.77"),
+                "proxy_owner",
+                "correct-horse-battery",
+            ),
+        )
+        .await;
+        if trusted {
+            assert_eq!(b.status(), StatusCode::OK, "trusted: per-visitor key");
+        } else {
+            assert_eq!(
+                b.status(),
+                StatusCode::TOO_MANY_REQUESTS,
+                "untrusted: one shared key"
+            );
+        }
+        // A non-loopback peer can never choose its address.
+        sqlx::query("DELETE FROM login_throttle")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let outsider: SocketAddr = "192.0.2.50:5000".parse().unwrap();
+        for forwarded in ["1.1.1.1", "2.2.2.2", "3.3.3.3", "4.4.4.4"] {
+            for _ in 0..2 {
+                send(
+                    router.clone(),
+                    login_from(
+                        Some(outsider),
+                        Some(forwarded),
+                        "proxy_owner",
+                        "wrong-pw-xx",
+                    ),
+                )
+                .await;
+            }
+        }
+        let outsider_blocked = send(
+            router.clone(),
+            login_from(
+                Some(outsider),
+                Some("5.5.5.5"),
+                "proxy_owner",
+                "correct-horse-battery",
+            ),
+        )
+        .await;
+        assert_eq!(outsider_blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn public_route_throttle_caps_per_ip_and_resets() {
+    use crate::auth::rate_limit::{PUBLIC_ROUTE_MAX_REQUESTS, check_public_route_rate};
+
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    let ip: std::net::IpAddr = "203.0.113.20".parse().unwrap();
+    let other: std::net::IpAddr = "203.0.113.21".parse().unwrap();
+
+    for _ in 0..PUBLIC_ROUTE_MAX_REQUESTS - 1 {
+        check_public_route_rate(&pool, Some(ip)).await.unwrap();
+    }
+    let refused = check_public_route_rate(&pool, Some(ip)).await.unwrap_err();
+    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+    // Another address has its own bucket.
+    check_public_route_rate(&pool, Some(other)).await.unwrap();
+    // The block lifts when its time passes.
+    sqlx::query("UPDATE login_throttle SET blocked_until = now() - interval '1 second'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    check_public_route_rate(&pool, Some(ip)).await.unwrap();
+}

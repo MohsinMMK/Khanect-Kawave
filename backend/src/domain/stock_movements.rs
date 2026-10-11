@@ -3,6 +3,7 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 use sqlx::{PgPool, Row};
 
+use crate::domain::csv::csv_text;
 use crate::error::AppError;
 use crate::money::{money_string, quantity_string};
 
@@ -239,22 +240,6 @@ pub fn stock_movements_csv(page: &StockMovementPage) -> String {
 
 fn csv_number(value: &str) -> String {
     value.to_string()
-}
-
-fn csv_text(value: &str) -> String {
-    let formula_like = value
-        .trim_start_matches(char::is_whitespace)
-        .starts_with(['=', '+', '-', '@']);
-    let safe = if formula_like {
-        format!("'{value}")
-    } else {
-        value.to_string()
-    };
-    if safe.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", safe.replace('"', "\"\""))
-    } else {
-        safe
-    }
 }
 
 #[cfg(test)]

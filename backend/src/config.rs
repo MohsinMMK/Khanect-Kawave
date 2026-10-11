@@ -104,6 +104,12 @@ pub fn parse_registration_enabled(value: Option<&str>) -> bool {
     matches!(value.map(str::trim), Some("1" | "true" | "TRUE" | "yes"))
 }
 
+/// Opt-in trusted loopback reverse proxy (Caddy on the same host). Default
+/// off: without it the client IP is always the TCP peer.
+pub fn parse_trust_loopback_proxy(value: Option<&str>) -> bool {
+    matches!(value.map(str::trim), Some("1" | "true" | "TRUE" | "yes"))
+}
+
 pub fn parse_session_ttl(value: Option<&str>) -> Duration {
     value
         .and_then(|raw| raw.parse::<u64>().ok())

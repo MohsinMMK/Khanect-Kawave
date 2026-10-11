@@ -465,8 +465,12 @@ async fn resolve_public_tx(
                 last_viewed_at = clock_timestamp() WHERE id = $1"
         }
         PublicAccess::Download => {
+            // At most one counted download per link per window, so repeated
+            // fetches cannot inflate the owner's counter.
             "UPDATE invoice_share_links SET download_count = download_count + 1,
-                last_downloaded_at = clock_timestamp() WHERE id = $1"
+                last_downloaded_at = clock_timestamp() WHERE id = $1
+                AND (last_downloaded_at IS NULL
+                     OR last_downloaded_at <= clock_timestamp() - interval '60 seconds')"
         }
     };
     sqlx::query(update)

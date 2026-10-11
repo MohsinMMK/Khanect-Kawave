@@ -189,7 +189,36 @@ async fn run() {
     server.expect("server error");
 }
 
+/// Resolves on Ctrl-C (SIGINT) or, on Unix, SIGTERM (what systemd sends on
+/// restart and stop), then tells the document worker to drain. If a handler
+/// cannot be installed the process keeps running instead of shutting down.
 async fn shutdown_signal(document_shutdown: watch::Sender<bool>) {
-    let _ = tokio::signal::ctrl_c().await;
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            tracing::error!("failed to install Ctrl-C handler");
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut stream) => {
+                stream.recv().await;
+            }
+            Err(_) => {
+                tracing::error!("failed to install SIGTERM handler");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
     let _ = document_shutdown.send(true);
 }

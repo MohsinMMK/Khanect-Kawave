@@ -20,10 +20,13 @@ function historicalIdentifiers(document: DocumentListRow) {
   })
 }
 
+// Same rule as the backend exports (`domain/csv.rs`): a leading tab or CR, or
+// `= + - @` after leading whitespace, gets a leading apostrophe.
 function spreadsheetSafe(value: string, preserveDigits = false) {
   const trimmed = value.trimStart()
   if (
-    /^[=+\-@\t\r]/.test(trimmed) ||
+    /^[\t\r]/.test(value) ||
+    /^[=+\-@]/.test(trimmed) ||
     (preserveDigits && /^\d{11,}$/.test(trimmed))
   ) {
     return `'${value}`

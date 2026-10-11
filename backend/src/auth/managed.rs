@@ -15,7 +15,7 @@ use crate::auth::credentials::{
     PasswordNotice, acquire_credential_lock_tx, change_managed_credential_tx, is_email_identifier,
     normalize_email, validate_email_shape, verify_managed_or_dummy_async,
 };
-use crate::auth::rate_limit::{check_login_allowed, clear_login_failures, record_login_failure};
+use crate::auth::rate_limit::{clear_login_failures, reserve_login_attempt};
 use crate::auth::session::{NewSession, csrf_cookie, hash_token, random_token, session_cookie};
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -133,34 +133,30 @@ pub async fn managed_login(
     business_id: Option<&str>,
     ttl: std::time::Duration,
 ) -> Result<(NewSession, ManagedLoginTarget, String), AppError> {
-    check_login_allowed(control, throttle_key).await?;
-    // Failure recording propagates: the eighth failure in the window
-    // surfaces `rate_limited` (429) and persistence failures surface
-    // instead of being masked as generic misses.
-    let fail = async |control: &PgPool, throttle_key: &str| -> AppError {
-        if let Err(error) = record_login_failure(control, throttle_key).await {
-            return error;
-        }
-        AppError::unauthenticated()
-    };
+    // Atomic reserve-before-verify: the attempt is counted before any
+    // password work, so a parallel burst cannot all pass a stale count and
+    // the eighth attempt in the window surfaces `rate_limited` (429).
+    // Persistence failures surface instead of being masked as misses. A
+    // failed attempt needs no further bookkeeping; success clears the key.
+    reserve_login_attempt(control, throttle_key).await?;
     if !is_email_identifier(identifier) {
         verify_managed_or_dummy_async(password.to_string(), None).await;
-        return Err(fail(control, throttle_key).await);
+        return Err(AppError::unauthenticated());
     }
     let email = normalize_email(identifier);
     if validate_email_shape(&email).is_err() {
         verify_managed_or_dummy_async(password.to_string(), None).await;
-        return Err(fail(control, throttle_key).await);
+        return Err(AppError::unauthenticated());
     }
     let target = find_managed_login_target(control, &email, business_id).await?;
     let Some(target) = target else {
         verify_managed_or_dummy_async(password.to_string(), None).await;
-        return Err(fail(control, throttle_key).await);
+        return Err(AppError::unauthenticated());
     };
     if !verify_managed_or_dummy_async(password.to_string(), Some(target.password_hash.clone()))
         .await
     {
-        return Err(fail(control, throttle_key).await);
+        return Err(AppError::unauthenticated());
     }
     // Projection recheck on the lease-pinned tenant pool (read-only): the
     // local actor must exist, be active, and carry the mapped domain role.
@@ -184,7 +180,7 @@ pub async fn managed_login(
         Some((role, true)) if role == target.canonical_role.domain_alias() => {}
         _ => {
             verify_managed_or_dummy_async(password.to_string(), None).await;
-            return Err(fail(control, throttle_key).await);
+            return Err(AppError::unauthenticated());
         }
     }
     let issued = issue_managed_session(control, &target, &target.password_hash, ttl)

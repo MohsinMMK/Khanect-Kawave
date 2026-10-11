@@ -217,10 +217,12 @@ pub async fn revoke(
 
 pub async fn customer_view(
     State(state): State<AppState>,
+    crate::auth::extract::ClientIp(ip): crate::auth::extract::ClientIp,
     Path((business, id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<CustomerQuoteView>, AppError> {
     let token = bearer(&headers)?;
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let lease = resolve_registered_business(&state, &business)
         .await
         .map_err(public_resolution_error)?;
@@ -233,11 +235,13 @@ pub async fn customer_view(
 
 pub async fn customer_approve(
     State(state): State<AppState>,
+    crate::auth::extract::ClientIp(ip): crate::auth::extract::ClientIp,
     Path((business, id)): Path<(String, String)>,
     headers: HeaderMap,
     Json(request): Json<CustomerQuoteApprove>,
 ) -> Result<Json<QuoteApprovalReceipt>, AppError> {
     let token = bearer(&headers)?;
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let lease = resolve_registered_business(&state, &business)
         .await
         .map_err(public_resolution_error)?;
@@ -258,10 +262,12 @@ pub async fn customer_approve(
 /// `quote_link_unavailable`). The router adds private no-store headers.
 pub async fn customer_logo(
     State(state): State<AppState>,
+    crate::auth::extract::ClientIp(ip): crate::auth::extract::ClientIp,
     Path((business, id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let token = bearer(&headers)?;
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let lease = resolve_registered_business(&state, &business)
         .await
         .map_err(public_resolution_error)?;
@@ -277,11 +283,13 @@ pub async fn customer_logo(
 /// cookie/CSRF, uniform `quote_link_unavailable` and private response headers.
 pub async fn customer_decline(
     State(state): State<AppState>,
+    crate::auth::extract::ClientIp(ip): crate::auth::extract::ClientIp,
     Path((business, id)): Path<(String, String)>,
     headers: HeaderMap,
     Json(request): Json<CustomerQuoteDecline>,
 ) -> Result<Json<QuoteDeclineReceipt>, AppError> {
     let token = bearer(&headers)?;
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let lease = resolve_registered_business(&state, &business)
         .await
         .map_err(public_resolution_error)?;

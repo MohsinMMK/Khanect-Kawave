@@ -6,6 +6,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use sqlx::{PgConnection, PgPool, Row};
 
+use crate::domain::csv::csv_text;
 use crate::error::AppError;
 use crate::money::{money_string, quantity_string, round_money};
 
@@ -1312,19 +1313,6 @@ pub async fn operational_alerts(
         });
     }
     Ok(alerts)
-}
-
-fn csv_text(value: &str) -> String {
-    let neutralized = if value.starts_with(['=', '+', '-', '@', '\t']) {
-        format!("'{value}")
-    } else {
-        value.to_string()
-    };
-    if neutralized.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", neutralized.replace('"', "\"\""))
-    } else {
-        neutralized
-    }
 }
 
 pub fn operational_report_csv(report: &OperationalReport) -> String {

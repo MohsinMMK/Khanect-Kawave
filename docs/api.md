@@ -53,7 +53,7 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | `transaction_date_before_activity` | 409 | Date precedes existing financial/stock activity |
 | `invoice_draft_changed`, `invoice_draft_closed`, `pos_held_cart_changed`, `pos_held_cart_closed`, `quote_revision_conflict` | 409 | Working-state CAS/lifecycle |
 | `reminder_not_eligible`, `reminder_too_soon`, `share_link_not_eligible` | 409 | Invoice follow-up refusal |
-| `rate_limited` | 429 | Login throttle |
+| `rate_limited` | 429 | Login or public-route throttle |
 | `internal` | 500 | Unexpected failure |
 | `database_unavailable` | 503 | Database not ready, or lifecycle mail not configured |
 | `pool_saturated` | 503 | Connection pool busy; retry |
@@ -66,7 +66,8 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 - CSRF cookie `khanect_csrf`: not HttpOnly, SameSite=Lax. Authenticated non-GET requests send header `X-CSRF-Token` equal to the cookie.
 - Every non-GET request on staff and pre-auth routes needs an `Origin` (or `Referer` origin) listed in `ALLOWED_ORIGINS`. Public bearer routes (quote/invoice links) are mounted outside this check.
 - Passwords are Argon2id hashes; no default owner password. Legacy staff passwords are 12–200 characters; managed passwords (and every self-service password change) are 15–256 characters without control characters.
-- Login throttle: 8 failures per 15 minutes per IP + case-insensitive username in `login_throttle`. The 8th failure returns `429 rate_limited`. A failure that cannot be recorded fails closed (`500 internal`).
+- Login throttle: 8 attempts per 15 minutes per client IP + case-insensitive username in `login_throttle`, on the legacy and the managed path. Each attempt is counted atomically before the password is checked, so a parallel burst cannot exceed the cap. The 8th attempt in the window returns `429 rate_limited` without checking the password and blocks the key until 15 minutes after that attempt; a successful login clears the count. An attempt that cannot be recorded fails closed (`500 internal`). The client IP is the TCP peer; with `KHANECT_TRUST_LOOPBACK_PROXY` on and a loopback peer it is the right-most `X-Forwarded-For` entry (see [development](development.md#environment-variables)). Password checks run on the bounded KDF pool, so a login flood cannot stall other requests.
+- Public route throttle: the public quote/invoice routes (`/api/public/businesses/…`), `POST /api/auth/setup/approve` and `POST /api/auth/password/reset` allow 120 requests per minute per client IP, then return `429 rate_limited` ("too many requests, try again in a minute"). A repeated invoice PDF download counts once per link per 60 seconds.
 - Body limit 256 KiB (brand JSON 730,000 bytes, variant image JSON 1,400,000 bytes, settings logo JSON 360,000 bytes; public quote commands 16 KiB, public invoice requests 4 KiB).
 
 ### Idempotency and versions

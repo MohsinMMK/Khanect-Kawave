@@ -57,8 +57,9 @@ Merged outside the staff Origin/CSRF layer; body limit 16 KiB; every response (i
 | GET | `/api/public/businesses/{business}/quotes/{id}/logo` | -> issuer logo frozen in the revision |
 
 - `CustomerQuoteView`: `render_document`, `render_document_sha256`, `quote_id`, `revision_id`, `revision_number`, `version`, `snapshot_hash`, `state`, `expires_at`, `recipient_email`, `snapshot`, `consent_version`, `consent_text`, `non_reserving`, and `declined_at` only when declined.
-- `CustomerQuoteApprove`: `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `recipient_email`, `signer_name` (1-200, no control chars), `consent: true`, `consent_version: "quote-approval-v1"`.
+- `CustomerQuoteApprove`: `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `recipient_email`, `signer_name` (1-200 characters, no control chars), `consent: true`, `consent_version: "quote-approval-v1"`.
 - `CustomerQuoteDecline`: `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `recipient_email`, optional `reason` (trimmed, blank = none, at most 1000 chars, newlines allowed, other control chars rejected).
+- Every free-text limit in this spec (signer name, reasons, terms, customer reference) counts Unicode characters, never bytes, so Arabic text gets the same room as English. The user-agent limit (500) is the only byte count.
 
 ### Approve and decline sequence
 
@@ -89,7 +90,7 @@ Staff session, Origin and CSRF; responses carry the same private headers.
 | GET | `/api/sales-work/{id}/quote-revisions/{revision}/artifacts/{artifact}/download` | `sales_document_read` + `document_export` |
 
 - `QuoteRevisionView` = revision fields plus `decline: {declined_at, reason, recipient_email}` when declined. Sales-work summaries expose `quote_state`.
-- `StaffQuoteApprove` and `QuoteRevisionMutation` (revise, revoke): `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `reason` (trimmed, 1-1000 bytes, no control chars). Staff evidence uses consent version `staff-frozen-quote-approval-v1`.
+- `StaffQuoteApprove` and `QuoteRevisionMutation` (revise, revoke): `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `reason` (trimmed, 1-1000 characters, no control chars). Staff evidence uses consent version `staff-frozen-quote-approval-v1`.
 - A sent quote cannot use legacy keep/refresh acceptance; staff accept the frozen revision or revise and reissue.
 - Revise accepts a pending or declined current revision: revokes its grants, supersedes a pending revision, returns the work to draft with a new version.
 - Staff mutations recheck active staff authority under the work lock before replay.

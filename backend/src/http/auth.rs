@@ -29,16 +29,15 @@ use axum_extra::extract::CookieJar;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
-use crate::auth::credentials::{is_email_identifier, normalize_email, validate_managed_password};
+use crate::auth::credentials::{
+    is_email_identifier, normalize_email, validate_managed_password, verify_managed_or_dummy_async,
+};
 use crate::auth::extract::{AuthUser, ClientIp, Role};
 use crate::auth::managed::{
     list_authorized_businesses, list_own_sessions, managed_login, managed_session_cookies,
     managed_throttle_key, revoke_own_session,
 };
-use crate::auth::password::verify_password_or_dummy;
-use crate::auth::rate_limit::{
-    check_login_allowed, clear_login_failures, record_login_failure, throttle_key,
-};
+use crate::auth::rate_limit::{clear_login_failures, reserve_login_attempt, throttle_key};
 use crate::auth::session::{
     clear_session_cookies, create_session, csrf_cookie, revoke_session, session_cookie,
 };
@@ -114,17 +113,20 @@ async fn legacy_login_response(
     let pool = require_pool(&state.database)?;
     let username = body.username.trim();
     let key = throttle_key(ip, username);
-    check_login_allowed(pool, &key).await?;
+    // Reserve the attempt atomically before any password work: a parallel
+    // burst cannot all pass a stale count.
+    reserve_login_attempt(pool, &key).await?;
 
     let found = find_user_by_username(pool, username).await?;
     let (user, hash) = match &found {
         Some((user, hash)) if user.is_active => (Some(user), Some(hash.as_str())),
         _ => (None, None),
     };
-    let ok = verify_password_or_dummy(&body.password, hash);
+    // Argon2 runs on the blocking pool behind the shared KDF permit so a
+    // login flood cannot stall the async runtime. Saturation reads as a miss.
+    let ok = verify_managed_or_dummy_async(body.password.clone(), hash.map(str::to_owned)).await;
     if !ok {
         tracing::info!("login failed");
-        record_login_failure(pool, &key).await?;
         return Err(AppError::unauthenticated());
     }
     let user = user.ok_or_else(AppError::unauthenticated)?;
@@ -761,8 +763,10 @@ pub struct SetupApproveRequest {
 
 pub async fn setup_approve(
     State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
     Json(body): Json<SetupApproveRequest>,
 ) -> Result<Response, AppError> {
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let control = require_pool(&state.control)?.clone();
     let base: sqlx::postgres::PgConnectOptions = state
         .database_url
@@ -804,8 +808,10 @@ pub struct ResetConfirmRequest {
 
 pub async fn reset_confirm(
     State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
     Json(body): Json<ResetConfirmRequest>,
 ) -> Result<Response, AppError> {
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let control = require_pool(&state.control)?;
     // Security notice only when delivery is actually configured; disabled
     // mail resets the password without a notice (explicitly reported).

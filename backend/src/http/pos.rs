@@ -16,6 +16,7 @@ use crate::domain::period::{OpenPeriod, list_open_periods};
 use crate::domain::settings::{ShopSettings, get_settings};
 use crate::domain::warranty::{WarrantyPolicy, list_policies};
 use crate::error::AppError;
+use crate::http::parties::redact_credit_for_role;
 
 #[derive(Debug, Serialize)]
 pub struct PosBootstrap {
@@ -50,6 +51,11 @@ pub async fn bootstrap(
         list_policies(pool),
         list_products(pool),
     )?;
+    // Same cashier redaction as `/api/parties`: credit limits are books-only.
+    let parties = parties
+        .into_iter()
+        .map(|party| redact_credit_for_role(party, user.role))
+        .collect();
     Ok(Json(PosBootstrap {
         settings,
         open_periods,

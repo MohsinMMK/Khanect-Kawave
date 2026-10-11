@@ -319,9 +319,9 @@ pub struct QuoteDeclineView {
 
 pub fn validate_signer_name(name: &str) -> Result<(), AppError> {
     let name = name.trim();
-    if name.is_empty() || name.len() > 200 || name.chars().any(char::is_control) {
+    if name.is_empty() || name.chars().count() > 200 || name.chars().any(char::is_control) {
         return Err(AppError::validation(
-            "signer name is required and must be at most 200 bytes",
+            "signer name is required and must be at most 200 characters",
         ));
     }
     Ok(())
@@ -453,11 +453,14 @@ impl QuotePublicSnapshot {
                 .is_some_and(|days| !(0..=3650).contains(&days))
             || self.quote_number.is_empty()
             || self.business.display_name.trim().is_empty()
-            || self.terms.as_ref().is_some_and(|value| value.len() > 4000)
+            || self
+                .terms
+                .as_ref()
+                .is_some_and(|value| value.chars().count() > 4000)
             || self
                 .customer_reference
                 .as_ref()
-                .is_some_and(|value| value.len() > 200)
+                .is_some_and(|value| value.chars().count() > 200)
         {
             return Err(AppError::validation("invalid quotation snapshot"));
         }
@@ -936,13 +939,13 @@ async fn capture_quote_presentation_tx(
             })
         });
     if terms.as_ref().is_some_and(|value| {
-        value.len() > 4000
+        value.chars().count() > 4000
             || value
                 .chars()
                 .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
     }) {
         return Err(AppError::validation(
-            "quotation terms must be at most 4000 bytes",
+            "quotation terms must be at most 4000 characters",
         ));
     }
     let customer_reference = request
@@ -953,10 +956,10 @@ async fn capture_quote_presentation_tx(
         .map(str::to_string);
     if customer_reference
         .as_ref()
-        .is_some_and(|value| value.len() > 200 || value.chars().any(char::is_control))
+        .is_some_and(|value| value.chars().count() > 200 || value.chars().any(char::is_control))
     {
         return Err(AppError::validation(
-            "customer reference must be at most 200 bytes",
+            "customer reference must be at most 200 characters",
         ));
     }
     // Payment details, footer, return policy and logo reference as configured
@@ -1697,9 +1700,9 @@ pub async fn revise_quote(
     request: QuoteRevisionMutation,
 ) -> Result<QuoteRevisionMutationResult, AppError> {
     let reason = request.reason.trim();
-    if reason.is_empty() || reason.len() > 1000 || reason.chars().any(char::is_control) {
+    if reason.is_empty() || reason.chars().count() > 1000 || reason.chars().any(char::is_control) {
         return Err(AppError::validation(
-            "revision reason is required and must be at most 1000 bytes",
+            "revision reason is required and must be at most 1000 characters",
         ));
     }
     let request_hash = hash_payload(
@@ -1814,9 +1817,9 @@ pub async fn approve_staff_quote(
     request: StaffQuoteApprove,
 ) -> Result<QuoteApprovalReceipt, AppError> {
     let reason = request.reason.trim();
-    if reason.is_empty() || reason.len() > 1000 || reason.chars().any(char::is_control) {
+    if reason.is_empty() || reason.chars().count() > 1000 || reason.chars().any(char::is_control) {
         return Err(AppError::validation(
-            "approval reason is required and must be at most 1000 bytes",
+            "approval reason is required and must be at most 1000 characters",
         ));
     }
     let request_hash = hash_payload(
@@ -1923,9 +1926,9 @@ pub async fn revoke_quote_grant(
     request: QuoteRevisionMutation,
 ) -> Result<QuoteRevisionMutationResult, AppError> {
     let reason = request.reason.trim();
-    if reason.is_empty() || reason.len() > 1000 || reason.chars().any(char::is_control) {
+    if reason.is_empty() || reason.chars().count() > 1000 || reason.chars().any(char::is_control) {
         return Err(AppError::validation(
-            "revocation reason is required and must be at most 1000 bytes",
+            "revocation reason is required and must be at most 1000 characters",
         ));
     }
     let request_hash = hash_payload(
