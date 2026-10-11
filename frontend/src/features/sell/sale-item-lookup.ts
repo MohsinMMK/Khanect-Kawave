@@ -570,7 +570,7 @@ export const CART_CHANGED_DURING_ADD_MESSAGE =
   "The cart changed while this item was being added, so it was not added. Check the cart and add it again."
 
 /** What a repeated accessory does in the cart. */
-export type AccessoryRepeat =
+type AccessoryRepeat =
   | { kind: "new" }
   | { kind: "refused"; message: string }
   | { kind: "merge"; line: AccessoryCartLine; quantity: string }
