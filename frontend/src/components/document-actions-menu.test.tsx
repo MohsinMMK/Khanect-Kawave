@@ -51,6 +51,22 @@ describe("DocumentActionsMenu", () => {
     )
   })
 
+  it("keeps destructive actions in the destructive colour", async () => {
+    const user = userEvent.setup()
+    render(<DocumentActionsMenu groups={groups()} />)
+    await user.click(screen.getByRole("button", { name: "Actions" }))
+    const reverse = await screen.findByRole("menuitem", { name: "Reverse" })
+    expect(reverse).toHaveAttribute("data-variant", "destructive")
+    expect(reverse.className).toContain(
+      "data-[variant=destructive]:text-destructive"
+    )
+    // The menu surface must not repaint destructive items in the accent colour.
+    const menu = screen.getByRole("menu")
+    expect(menu.className).not.toMatch(
+      /data-\[variant=destructive\]:(\*\*:)?text-accent-foreground/
+    )
+  })
+
   it("shows unavailable actions with a visible, described reason", async () => {
     const user = userEvent.setup()
     const onDuplicate = vi.fn()
