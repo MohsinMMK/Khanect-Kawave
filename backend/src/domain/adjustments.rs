@@ -21,14 +21,16 @@ pub fn normalize_reason(code: &str, note: Option<&str>) -> Result<(String, Strin
         code.as_str(),
         "count_correction" | "damage" | "loss" | "found_stock" | "other"
     ) {
-        return Err(AppError::validation("unknown reason code"));
+        return Err(AppError::validation("Choose a valid reason."));
     }
     let note = note.unwrap_or_default().trim().to_string();
     if note.chars().count() > 500 {
-        return Err(AppError::validation("note must be 500 characters or fewer"));
+        return Err(AppError::validation(
+            "Note must be 500 characters or fewer.",
+        ));
     }
     if code == "other" && note.is_empty() {
-        return Err(AppError::validation("reason 'other' requires a note"));
+        return Err(AppError::validation("Add a note when the reason is Other."));
     }
     Ok((code, note))
 }
@@ -40,11 +42,11 @@ pub fn validate_location_selectable(
 ) -> Result<(), AppError> {
     if location_id == TRANSIT_LOCATION_ID {
         return Err(AppError::validation(
-            "in-transit location cannot be selected directly",
+            "Stock on its way between locations cannot be chosen here.",
         ));
     }
     if !is_active {
-        return Err(AppError::validation("location is inactive"));
+        return Err(AppError::validation("Location is inactive."));
     }
     Ok(())
 }
@@ -58,7 +60,7 @@ pub async fn load_selectable_location(
             .bind(location_id)
             .fetch_optional(&mut **tx)
             .await?
-            .ok_or_else(|| AppError::validation("location not found or inactive"))?;
+            .ok_or_else(|| AppError::validation("Choose an active location."))?;
     let code: String = row.try_get("code")?;
     let id: String = row.try_get("id")?;
     validate_location_selectable(&code, true, &id)?;
@@ -85,13 +87,15 @@ pub async fn resolve_quantity_delta(
     surplus_unit_cost: Option<Decimal>,
 ) -> Result<ResolvedDelta, AppError> {
     if qty_delta == Decimal::ZERO {
-        return Err(AppError::validation("quantity change cannot be zero"));
+        return Err(AppError::validation("Enter a quantity other than zero."));
     }
     let (qty, value, avg) = super::stock::accessory_on_hand(tx, variant_id, location_id).await?;
     if qty_delta < Decimal::ZERO {
         let shortage = -qty_delta;
         if shortage > qty {
-            return Err(AppError::conflict("insufficient stock for this adjustment"));
+            return Err(AppError::conflict(
+                "Not enough stock for this stock correction.",
+            ));
         }
         // R1=A: negative adjustments respect other orders' holds (ATP).
         // Callers hold the location lock first, then the variant lock, so
@@ -106,14 +110,14 @@ pub async fn resolve_quantity_delta(
         .await
         .map_err(|_| {
             AppError::conflict(
-                "insufficient available stock for this adjustment (reserved by sales orders)",
+                "Not enough free stock for this stock correction. Some stock is reserved for customer orders.",
             )
         })?;
         // Explicit lot consumption checks the actual selected sellable
         // quantities against holds; FEFO-based ATP would incorrectly count
         // unselected expired lots as cover for removal of reserved stock.
         let issued = accessory_issue_value(shortage, qty, value, avg)
-            .map_err(|_| AppError::conflict("insufficient stock for this adjustment"))?;
+            .map_err(|_| AppError::conflict("Not enough stock for this stock correction."))?;
         let unit = if shortage.is_zero() {
             Decimal::ZERO
         } else {
@@ -131,7 +135,7 @@ pub async fn resolve_quantity_delta(
             (false, Some(cost)) => (round_money(cost), round_money(qty_delta * cost)),
             (false, None) => {
                 return Err(AppError::validation(
-                    "empty pool: documented unit cost is required for a surplus",
+                    "There is no stock to take a cost from. Enter the cost of each extra unit.",
                 ));
             }
         };
@@ -380,7 +384,7 @@ pub async fn post_standalone_adjustment(
     require_idempotency_key(&request.idempotency_key)?;
     let (reason_code, note) = normalize_reason(&request.reason_code, request.note.as_deref())?;
     if request.lines.is_empty() || request.lines.len() > 200 {
-        return Err(AppError::validation("lines must contain 1 to 200 rows"));
+        return Err(AppError::validation("Add between 1 and 200 lines."));
     }
     let hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
     let mut tx = pool.begin().await?;
@@ -401,7 +405,7 @@ pub async fn post_standalone_adjustment(
     };
     if location_id == TRANSIT_LOCATION_ID {
         return Err(AppError::validation(
-            "in-transit location cannot be selected directly",
+            "Stock on its way between locations cannot be chosen here.",
         ));
     }
     struct Normalized {
@@ -417,20 +421,23 @@ pub async fn post_standalone_adjustment(
     let mut normalized = Vec::with_capacity(request.lines.len());
     for line in &request.lines {
         let qty = parse_quantity(&line.quantity_change)
-            .map_err(|_| AppError::validation("quantity_change must have at most 4 decimals"))?;
+            .map_err(|_| AppError::validation("The quantity can have at most 4 decimal places."))?;
         if qty == Decimal::ZERO {
-            return Err(AppError::validation("quantity_change cannot be zero"));
+            return Err(AppError::validation("Enter a quantity other than zero."));
         }
         let surplus_cost = match line.unit_cost.as_deref() {
-            Some(raw) => {
-                Some(parse_money(raw).map_err(|_| AppError::validation("invalid unit_cost"))?)
-            }
+            Some(raw) => Some(
+                parse_money(raw)
+                    .map_err(|_| AppError::validation("Enter a valid cost per unit."))?,
+            ),
             None => None,
         };
         if let Some(cost) = surplus_cost
             && cost < Decimal::ZERO
         {
-            return Err(AppError::validation("unit_cost cannot be negative"));
+            return Err(AppError::validation(
+                "The cost per unit cannot be below zero.",
+            ));
         }
         let mut shortage_lots = Vec::new();
         for allocation in line.shortage_lots.clone().unwrap_or_default() {
@@ -441,13 +448,13 @@ pub async fn post_standalone_adjustment(
                 .filter(|value| !value.is_empty())
                 .map(str::to_string);
             let alloc_qty = parse_quantity(&allocation.quantity).map_err(|_| {
-                AppError::validation("shortage lot quantity must have at most 4 decimals")
+                AppError::validation("The batch quantity can have at most 4 decimal places.")
             })?;
             shortage_lots.push((lot_id, alloc_qty));
         }
         if !shortage_lots.is_empty() && (qty > Decimal::ZERO || line.device_id.is_some()) {
             return Err(AppError::validation(
-                "shortage lots require a quantity shortage, not a surplus or device",
+                "Batches can only be used when the stock of an accessory is short.",
             ));
         }
         normalized.push(Normalized {
@@ -474,7 +481,9 @@ pub async fn post_standalone_adjustment(
             line.device_id.as_deref().unwrap_or("")
         );
         if !seen.insert(key) {
-            return Err(AppError::validation("duplicate adjustment line"));
+            return Err(AppError::validation(
+                "The same item or device is listed twice. Combine the lines.",
+            ));
         }
     }
     let mut qty_deltas = Vec::new();
@@ -484,7 +493,7 @@ pub async fn post_standalone_adjustment(
             .bind(&line.variant_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::validation("variant not found"))?;
+            .ok_or_else(|| AppError::validation("Item not found."))?;
         let tracking: String = row.try_get("tracking_mode")?;
         match (tracking.as_str(), line.device_id.as_deref()) {
             ("quantity", None) => {
@@ -502,18 +511,18 @@ pub async fn post_standalone_adjustment(
             }
             ("quantity", Some(_)) => {
                 return Err(AppError::validation(
-                    "quantity variants adjust without a device id",
+                    "Accessories are corrected by quantity, not by device.",
                 ));
             }
             ("serialized", Some(device_id)) => {
                 if line.qty != Decimal::ONE && line.qty != -Decimal::ONE {
                     return Err(AppError::validation(
-                        "serialized devices adjust by exactly 1 or -1",
+                        "A device is corrected by exactly one.",
                     ));
                 }
                 if line.qty == Decimal::ONE {
                     return Err(AppError::validation(
-                        "unknown serialized surplus must enter through identifier-validated intake",
+                        "A device that is not in the system must be received with its IMEI or serial number.",
                     ));
                 }
                 sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
@@ -527,20 +536,20 @@ pub async fn post_standalone_adjustment(
                 .bind(device_id)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or_else(|| AppError::validation("device not found"))?;
+                .ok_or_else(|| AppError::validation("Device not found."))?;
                 let device_variant: String = device.try_get("variant_id")?;
                 if device_variant != line.variant_id {
                     return Err(AppError::validation(
-                        "device does not belong to this variant",
+                        "This device is not part of the selected item.",
                     ));
                 }
                 let status: String = device.try_get("status")?;
                 if status != "available" && status != "return_hold" {
-                    return Err(AppError::conflict("device is not in stock"));
+                    return Err(AppError::conflict("Device is not in stock."));
                 }
                 let at_location: Option<String> = device.try_get("location_id")?;
                 if at_location.as_deref() != Some(location_id.as_str()) {
-                    return Err(AppError::conflict("device is not at this location"));
+                    return Err(AppError::conflict("Device is not at this location."));
                 }
                 // R1=A: negative adjustments respect other orders' holds.
                 super::reservations::check_device_atp(&mut tx, device_id, None).await?;
@@ -549,14 +558,20 @@ pub async fn post_standalone_adjustment(
             }
             ("serialized", None) => {
                 return Err(AppError::validation(
-                    "serialized variants adjust per device id",
+                    "Choose the specific device to correct.",
                 ));
             }
-            _ => return Err(AppError::validation("unknown variant tracking mode")),
+            _ => {
+                return Err(AppError::validation(
+                    "This item's tracking setting is not recognised. Check the product.",
+                ));
+            }
         }
     }
     if qty_deltas.is_empty() && device_shortages.is_empty() {
-        return Err(AppError::validation("adjustment has no stock effect"));
+        return Err(AppError::validation(
+            "This stock correction would not change any stock.",
+        ));
     }
     // L1/L2: surplus on lot-tracked variants requires real lot facts;
     // shortages reduce explicitly identified lots FEFO.
@@ -580,7 +595,7 @@ pub async fn post_standalone_adjustment(
             )
             .await?;
             let supplier = supplier
-                .ok_or_else(|| AppError::validation("supplier is required for lot intake"))?;
+                .ok_or_else(|| AppError::validation("Choose a supplier for the new batch."))?;
             let lot_id = super::lots::ensure_lot(
                 &mut tx,
                 actor_id,
@@ -626,7 +641,11 @@ pub async fn post_standalone_adjustment(
     .bind(actor_id)
     .execute(&mut *tx)
     .await
-    .map_err(|_| AppError::conflict("adjustment idempotency key already used"))?;
+    .map_err(|_| {
+        AppError::conflict(
+            "This stock correction was already saved with different details. Start a new one.",
+        )
+    })?;
     let mut shortage_allocations: std::collections::BTreeMap<
         String,
         Vec<(Option<String>, Decimal)>,
@@ -644,7 +663,7 @@ pub async fn post_standalone_adjustment(
                 Some(allocations) => {
                     if !enforcing {
                         return Err(AppError::validation(
-                            "shortage lots are only accepted for lot-tracked variants",
+                            "Batches can only be used for items that track batches.",
                         ));
                     }
                     super::lots::consume_shortage_lots(
@@ -663,7 +682,7 @@ pub async fn post_standalone_adjustment(
                 None => {
                     if enforcing {
                         return Err(AppError::validation(
-                            "shortage on a lot-tracked variant requires explicit lot allocations",
+                            "Choose which batches the missing stock comes from.",
                         ));
                     }
                     super::lots::consume_identified(
@@ -759,7 +778,7 @@ async fn load_adjustment_view(
     .bind(document_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("adjustment not found"))?;
+    .ok_or_else(|| AppError::not_found("Stock correction not found."))?;
     let adjustment_id: String = header.try_get("id")?;
     let rows = sqlx::query(
         "SELECT variant_id, device_id, quantity_change, unit_cost, value_amount

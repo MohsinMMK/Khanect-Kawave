@@ -466,12 +466,13 @@ async fn resolve_pending_intent_tx(
 
 fn validate_signup_fields(name: &str, email: &str, business: &str) -> Result<(), AppError> {
     if name.trim().is_empty() || name.trim().chars().count() > 200 {
-        return Err(AppError::validation("name is required"));
+        return Err(AppError::validation("Enter your name."));
     }
-    validate_email_address(email).map_err(|_| AppError::validation("email is invalid"))?;
+    validate_email_address(email)
+        .map_err(|_| AppError::validation("Enter a valid email address."))?;
     let business_name = business.trim();
     if business_name.is_empty() {
-        return Err(AppError::validation("business name is required"));
+        return Err(AppError::validation("Enter the shop name."));
     }
     // Same 120-byte shop-name rule the books use, so signup cannot accept a
     // name the shop cannot store (Arabic names reach the limit sooner).
@@ -585,7 +586,7 @@ pub async fn resend_setup(
 ) -> Result<AcceptedResponse, AppError> {
     let email = normalize_email(email_raw);
     if !is_email_identifier(&email) || validate_email_address(&email).is_err() {
-        return Err(AppError::validation("email is invalid"));
+        return Err(AppError::validation("Enter a valid email address."));
     }
     let ctx = match mail {
         LifecycleMail::Disabled => return Ok(AcceptedResponse { accepted: true }),
@@ -1103,10 +1104,10 @@ pub async fn request_reset(
 ) -> Result<AcceptedResponse, AppError> {
     let email = normalize_email(email_raw);
     if !is_email_identifier(&email) {
-        return Err(AppError::validation("email is invalid"));
+        return Err(AppError::validation("Enter a valid email address."));
     }
     if crate::email::validate_email_address(&email).is_err() {
-        return Err(AppError::validation("email is invalid"));
+        return Err(AppError::validation("Enter a valid email address."));
     }
     let ctx = match mail {
         LifecycleMail::Disabled => return Ok(AcceptedResponse { accepted: true }),
@@ -1474,7 +1475,7 @@ mod tests {
         assert!(validate_signup_fields("Alex Owner", "alex@example.test", "Al Noor").is_ok());
         assert!(validate_signup_fields("Alex Owner", "alex@example.test", "  Al Noor  ").is_ok());
         let empty = validate_signup_fields("Alex Owner", "alex@example.test", "   ").unwrap_err();
-        assert_eq!(empty.message, "business name is required");
+        assert_eq!(empty.message, "Enter the shop name.");
         assert!(validate_signup_fields("Alex Owner", "alex@example.test", &"م".repeat(60)).is_ok());
         let arabic =
             validate_signup_fields("Alex Owner", "alex@example.test", &"م".repeat(61)).unwrap_err();

@@ -173,7 +173,7 @@ pub async fn create_policy(
     write: PolicyWrite,
 ) -> Result<WarrantyPolicy, AppError> {
     if write.name.trim().is_empty() {
-        return Err(AppError::validation("name is required"));
+        return Err(AppError::validation("Enter your name."));
     }
     let id = new_id();
     sqlx::query(
@@ -207,7 +207,7 @@ pub async fn create_claim(
     .fetch_one(&mut *tx)
     .await?;
     if !exists {
-        return Err(AppError::validation("active warranty not found"));
+        return Err(AppError::validation("Active warranty not found."));
     }
     let document_id = new_id();
     let doc_number =
@@ -268,7 +268,7 @@ pub async fn patch_claim(
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("claim not found"))?;
+            .ok_or_else(|| AppError::not_found("Warranty claim not found."))?;
     let current_status: String = row.try_get("status")?;
     let current_notes: String = row.try_get("notes")?;
     let version: i32 = row.try_get("version")?;
@@ -277,23 +277,21 @@ pub async fn patch_claim(
         .is_some_and(|expected_version| version != expected_version)
     {
         return Err(AppError::conflict(
-            "warranty claim changed; refresh and retry",
+            "This warranty claim changed. Reload and try again.",
         ));
     }
     let status = patch.status.unwrap_or_else(|| current_status.clone());
     if !matches!(status.as_str(), "open" | "noted" | "closed") {
-        return Err(AppError::validation(
-            "status must be open, noted, or closed",
-        ));
+        return Err(AppError::validation("Choose open, noted or closed."));
     }
     if current_status == "closed" && status != "closed" {
         return Err(AppError::conflict(
-            "closed warranty claims cannot be reopened",
+            "Closed warranty claims cannot be reopened.",
         ));
     }
     let notes = patch.notes.unwrap_or(current_notes);
     if notes.len() > 4000 {
-        return Err(AppError::validation("notes is too long"));
+        return Err(AppError::validation("The notes are too long."));
     }
     let next_version = version + 1;
     sqlx::query(
@@ -397,14 +395,16 @@ pub async fn list_claim_page(
     limit: i64,
 ) -> Result<ClaimPage, AppError> {
     if !(1..=100).contains(&limit) {
-        return Err(AppError::validation("limit must be between 1 and 100"));
+        return Err(AppError::validation(
+            "Choose between 1 and 100 rows per page.",
+        ));
     }
     if status.is_some_and(|value| !matches!(value, "open" | "noted" | "closed")) {
-        return Err(AppError::validation("unknown claim status"));
+        return Err(AppError::validation("This status is not recognised."));
     }
     let search = search.map(str::trim).filter(|value| !value.is_empty());
     if search.is_some_and(|value| value.len() > 200) {
-        return Err(AppError::validation("claim search is too long"));
+        return Err(AppError::validation("The search is too long."));
     }
     let parsed_cursor = cursor.map(parse_claim_cursor).transpose()?;
     let cursor_time = parsed_cursor.as_ref().map(|value| value.0);
@@ -505,9 +505,13 @@ fn parse_claim_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppError> 
     let (timestamp, id) = value
         .rsplit_once('~')
         .filter(|(_, id)| !id.is_empty() && id.len() <= 128)
-        .ok_or_else(|| AppError::validation("invalid claim cursor"))?;
+        .ok_or_else(|| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?;
     let timestamp = DateTime::parse_from_rfc3339(timestamp)
-        .map_err(|_| AppError::validation("invalid claim cursor"))?
+        .map_err(|_| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?
         .with_timezone(&Utc);
     Ok((timestamp, id.to_string()))
 }
@@ -540,14 +544,16 @@ pub async fn list_warranty_snapshot_page(
     limit: i64,
 ) -> Result<WarrantySnapshotPage, AppError> {
     if !(1..=100).contains(&limit) {
-        return Err(AppError::validation("limit must be between 1 and 100"));
+        return Err(AppError::validation(
+            "Choose between 1 and 100 rows per page.",
+        ));
     }
     if status.is_some_and(|value| !matches!(value, "none" | "active" | "expired" | "voided")) {
-        return Err(AppError::validation("unknown warranty status"));
+        return Err(AppError::validation("This status is not recognised."));
     }
     let search = search.map(str::trim).filter(|value| !value.is_empty());
     if search.is_some_and(|value| value.len() > 200) {
-        return Err(AppError::validation("warranty search is too long"));
+        return Err(AppError::validation("The search is too long."));
     }
     let parsed_cursor = cursor.map(parse_warranty_cursor).transpose()?;
     let cursor_time = parsed_cursor.as_ref().map(|value| value.0);
@@ -627,9 +633,13 @@ fn parse_warranty_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppErro
     let (timestamp, id) = value
         .rsplit_once('~')
         .filter(|(_, id)| !id.is_empty() && id.len() <= 128)
-        .ok_or_else(|| AppError::validation("invalid warranty cursor"))?;
+        .ok_or_else(|| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?;
     let timestamp = DateTime::parse_from_rfc3339(timestamp)
-        .map_err(|_| AppError::validation("invalid warranty cursor"))?
+        .map_err(|_| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?
         .with_timezone(&Utc);
     Ok((timestamp, id.to_string()))
 }
@@ -643,7 +653,7 @@ async fn load_claim(pool: &PgPool, id: &str) -> Result<WarrantyClaim, AppError> 
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("claim not found"))?;
+    .ok_or_else(|| AppError::not_found("Warranty claim not found."))?;
     let events = sqlx::query(
         "SELECT from_status,to_status,notes_snapshot,actor_user_id,created_at
          FROM warranty_claim_events WHERE claim_id=$1 ORDER BY created_at,id",

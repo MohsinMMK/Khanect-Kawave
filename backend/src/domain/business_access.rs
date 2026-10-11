@@ -211,7 +211,7 @@ pub(crate) async fn replay(
 ) -> Result<Option<serde_json::Value>, AppError> {
     if key.trim().is_empty() || key.trim().len() > 80 {
         return Err(AppError::validation(
-            "idempotency_key must be 1 to 80 characters",
+            "Something went wrong with this request. Reload the page and try again.",
         ));
     }
     let row:Option<(String,serde_json::Value)>=sqlx::query_as("SELECT request_hash,response FROM kawave_control.membership_commands WHERE business_id=$1 AND identity_id=$2 AND operation=$3 AND request_key=$4")
@@ -252,7 +252,7 @@ async fn member(
     identity: &str,
 ) -> Result<MemberRecord, AppError> {
     sqlx::query_as("SELECT m.identity_id,i.email_normalized AS email,i.display_name,m.canonical_role AS role,m.status,m.membership_version FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id WHERE m.business_id=$1 AND m.identity_id=$2")
-        .bind(business).bind(identity).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("member not found"))
+        .bind(business).bind(identity).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("Staff member not found."))
 }
 async fn invitation(
     tx: &mut Transaction<'_, Postgres>,
@@ -260,7 +260,7 @@ async fn invitation(
     id: &str,
 ) -> Result<InvitationRecord, AppError> {
     sqlx::query_as("SELECT invitation_id,email_normalized AS email,canonical_role AS role,status,version,expires_at FROM kawave_control.invitations WHERE business_id=$1 AND invitation_id=$2 FOR UPDATE")
-        .bind(business).bind(id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("invitation not found"))
+        .bind(business).bind(id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("Invitation not found."))
 }
 
 pub async fn list_team(actor: &ManagedActor) -> Result<TeamView, AppError> {
@@ -283,19 +283,19 @@ pub async fn patch_member(
     request: MemberPatch,
     leave: bool,
 ) -> Result<serde_json::Value, AppError> {
-    uuid::Uuid::parse_str(target).map_err(|_| AppError::not_found("member not found"))?;
+    uuid::Uuid::parse_str(target).map_err(|_| AppError::not_found("Staff member not found."))?;
     if request.role.is_none() && request.status.is_none() {
-        return Err(AppError::validation("role or status required"));
+        return Err(AppError::validation("Choose a role or a status to change."));
     }
     if let Some(role) = &request.role {
-        CanonicalRole::parse(role).map_err(|_| AppError::validation("invalid role"))?;
+        CanonicalRole::parse(role).map_err(|_| AppError::validation("Choose a valid role."))?;
     }
     if request
         .status
         .as_deref()
         .is_some_and(|s| !matches!(s, "active" | "suspended" | "revoked"))
     {
-        return Err(AppError::validation("invalid status"));
+        return Err(AppError::validation("Choose a valid status."));
     }
     if leave
         && (target != actor.meta.identity_id
@@ -406,8 +406,9 @@ pub async fn create_invitation(
 ) -> Result<serde_json::Value, AppError> {
     let email = normalize_email(&request.email);
     crate::email::validate_email_address(&email)
-        .map_err(|_| AppError::validation("invalid email"))?;
-    CanonicalRole::parse(&request.role).map_err(|_| AppError::validation("invalid role"))?;
+        .map_err(|_| AppError::validation("Enter a valid email address."))?;
+    CanonicalRole::parse(&request.role)
+        .map_err(|_| AppError::validation("Choose a valid role."))?;
     let proof = step_up(
         &actor.pool,
         &actor.meta.identity_id,
@@ -447,7 +448,9 @@ pub async fn create_invitation(
     sqlx::query("INSERT INTO kawave_control.identities(identity_id,email_normalized,password_hash) VALUES($1,$2,'!') ON CONFLICT(email_normalized) DO NOTHING").bind(&recipient).bind(&email).execute(&mut *tx).await?;
     let existing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM kawave_control.memberships WHERE business_id=$1 AND identity_id=$2 AND status='active')").bind(&actor.meta.business_id).bind(&recipient).fetch_one(&mut *tx).await?;
     if existing {
-        return Err(AppError::conflict("recipient is already an active member"));
+        return Err(AppError::conflict(
+            "This person is already an active staff member.",
+        ));
     }
     // A later invitation invalidates every earlier pending invitation for this recipient/business.
     sqlx::query("UPDATE kawave_control.invitations SET status='revoked',version=version+1,updated_at=clock_timestamp() WHERE business_id=$1 AND recipient_identity_id=$2 AND status='pending'").bind(&actor.meta.business_id).bind(&recipient).execute(&mut *tx).await?;
@@ -488,7 +491,7 @@ pub async fn mutate_invitation(
     // Recipient comes from a business-scoped probe, never an arbitrary schema.
     let probe:Option<(String,String)>=sqlx::query_as("SELECT recipient_identity_id,email_normalized FROM kawave_control.invitations WHERE business_id=$1 AND invitation_id=$2")
         .bind(&actor.meta.business_id).bind(id).fetch_optional(&actor.pool).await?;
-    let (recipient, email) = probe.ok_or_else(|| AppError::not_found("invitation not found"))?;
+    let (recipient, email) = probe.ok_or_else(|| AppError::not_found("Invitation not found."))?;
     let mut tx = actor.pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
         .bind(format!("lifecycle-email:{email}"))
@@ -514,7 +517,9 @@ pub async fn mutate_invitation(
         return Err(AppError::version_conflict(old.version));
     }
     if old.status != "pending" {
-        return Err(AppError::conflict("invitation is no longer pending"));
+        return Err(AppError::conflict(
+            "This invitation has already been accepted or cancelled.",
+        ));
     }
     let raw = crate::email::new_capability_token();
     sqlx::query("UPDATE kawave_control.invitations SET status=$3,token_hash=$4,version=version+1,issued_by_identity_id=$5,issued_by_membership_version=$6,recipient_credential_version=(SELECT credential_version FROM kawave_control.identities WHERE identity_id=$7),expires_at=CASE WHEN $8 THEN clock_timestamp()+interval '48 hours' ELSE expires_at END,updated_at=clock_timestamp() WHERE business_id=$1 AND invitation_id=$2")
@@ -609,7 +614,7 @@ pub async fn accept_invitation(
                 request
                     .new_password
                     .clone()
-                    .ok_or_else(|| AppError::validation("new_password required"))?,
+                    .ok_or_else(|| AppError::validation("Enter a new password."))?,
             )
             .await?,
         )
@@ -661,7 +666,9 @@ pub async fn accept_invitation(
     }
     let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM kawave_control.memberships WHERE business_id=$1 AND identity_id=$2 AND status='active')").bind(&business).bind(&recipient).fetch_one(&mut *tx).await?;
     if exists {
-        return Err(AppError::conflict("recipient is already an active member"));
+        return Err(AppError::conflict(
+            "This person is already an active staff member.",
+        ));
     }
     let consumed=sqlx::query("UPDATE kawave_control.invitations SET status='accepted',accepted_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE invitation_id=$1 AND token_hash=$2 AND status='pending' AND version=$3 AND expires_at>clock_timestamp()")
         .bind(&id).bind(&token_hash).bind(invitation_version).execute(&mut *tx).await?.rows_affected();
@@ -671,7 +678,7 @@ pub async fn accept_invitation(
     if let Some(new_hash) = new_hash {
         let display = request.display_name.as_deref().unwrap_or("").trim();
         if display.chars().count() > 200 || display.chars().any(char::is_control) {
-            return Err(AppError::validation("invalid display_name"));
+            return Err(AppError::validation("Enter a valid name."));
         }
         sqlx::query("UPDATE kawave_control.identities SET password_hash=$2,email_verified_at=clock_timestamp(),password_set_at=clock_timestamp(),credential_version=credential_version+1,display_name=$3 WHERE identity_id=$1")
             .bind(&recipient).bind(new_hash).bind(display).execute(&mut *tx).await?;

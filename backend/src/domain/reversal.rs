@@ -59,14 +59,14 @@ pub async fn reverse_document(
     .bind(document_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("document not found"))?;
+    .ok_or_else(|| AppError::not_found("Document not found."))?;
     let doc_type: String = header.try_get("doc_type")?;
     let status: String = header.try_get("status")?;
     if status != "posted" {
-        return Err(AppError::conflict("only posted documents can be reversed"));
+        return Err(AppError::conflict("Only saved documents can be cancelled."));
     }
     if doc_type == "reversal" {
-        return Err(AppError::validation("cannot reverse a reversal"));
+        return Err(AppError::validation("A cancellation cannot be cancelled."));
     }
     // Apply documents move a deposit or advance onto a bill. Reversing one would
     // reverse the ledger but leave the allocation, so the books and the customer or
@@ -81,7 +81,7 @@ pub async fn reverse_document(
         Some("deposit_apply" | "advance_apply")
     ) {
         return Err(AppError::conflict(
-            "this payment was made from a deposit or advance and cannot be reversed on its own",
+            "This payment was made from a deposit or advance, so it cannot be cancelled on its own.",
         ));
     }
     // Opening/accountant journals may have no header party but still carry
@@ -121,7 +121,7 @@ pub async fn reverse_document(
         .await?;
         if has_card_allocation {
             return Err(AppError::conflict(
-                "cannot reverse a document after its card receipt was settled; use the return/refund workflow",
+                "This cannot be cancelled because its card payments were already paid out. Use a return or refund instead.",
             ));
         }
     }
@@ -135,7 +135,7 @@ pub async fn reverse_document(
     .await?;
     if is_order_receipt {
         return Err(AppError::conflict(
-            "this purchase is linked to a purchase-order receipt; linked receipt undo is not supported yet, so use a supplier return without changing received quantities",
+            "This purchase came from a purchase order receipt and cannot be cancelled yet. Use a return to supplier instead.",
         ));
     }
     let is_sales_work_fulfillment: bool = sqlx::query_scalar(
@@ -148,7 +148,7 @@ pub async fn reverse_document(
     .await?;
     if is_sales_work_fulfillment {
         return Err(AppError::conflict(
-            "this sale is linked to a sales-order fulfillment; linked fulfillment undo is not supported yet, so use a sale return without reopening ordered quantities",
+            "This sale came from an order delivery and cannot be cancelled yet. Use a return instead.",
         ));
     }
     let has_active_operational_fulfillment: bool = sqlx::query_scalar(
@@ -162,7 +162,7 @@ pub async fn reverse_document(
     .await?;
     if has_active_operational_fulfillment {
         return Err(AppError::conflict(
-            "this sale has active pickup, delivery, or service fulfillment; cancel pending operational records or use a sale return",
+            "This sale has a pending pickup, delivery or service. Cancel that first, or use a return.",
         ));
     }
     let existing: bool = sqlx::query_scalar(
@@ -172,7 +172,7 @@ pub async fn reverse_document(
     .fetch_one(&mut *tx)
     .await?;
     if existing {
-        return Err(AppError::conflict("document already has a linked reversal"));
+        return Err(AppError::conflict("This document is already cancelled."));
     }
     // Allocation acquires this same document lock before balances. Keep the
     // dependency and residual checks under both locks until compensation commits.
@@ -186,13 +186,13 @@ pub async fn reverse_document(
     for entry in &original_entries {
         if entry.try_get::<Decimal, _>("amount")? != entry.try_get::<Decimal, _>("open_amount")? {
             return Err(AppError::conflict(
-                "subledger is partially settled; cannot reverse",
+                "This document is partly paid, so it cannot be cancelled.",
             ));
         }
     }
     if has_allocations(&mut tx, document_id).await? {
         return Err(AppError::conflict(
-            "document has allocations; reverse settlements first or use return/credit-note",
+            "This document has payments or credits applied to it. Undo those first, or use a return or credit note.",
         ));
     }
     let dependents: bool = sqlx::query_scalar(
@@ -208,7 +208,7 @@ pub async fn reverse_document(
     .await?;
     if dependents {
         return Err(AppError::conflict(
-            "document has dependent returns or settlements",
+            "This document has returns or payments linked to it. Undo those first.",
         ));
     }
     let related_sessions = sqlx::query(
@@ -229,7 +229,7 @@ pub async fn reverse_document(
         let status: String = session.try_get("status")?;
         if status == "closed" {
             return Err(AppError::conflict(
-                "cannot reverse a cash-settled document after the till is closed",
+                "This cannot be cancelled because it was paid in cash and the till is already closed.",
             ));
         }
     }
@@ -249,7 +249,7 @@ pub async fn reverse_document(
             .await?;
             if sold {
                 return Err(AppError::conflict(
-                    "cannot reverse purchase after devices left available status",
+                    "This purchase cannot be cancelled because some of its devices are no longer in stock.",
                 ));
             }
             // R1=A: reversing an intake removes the stock backing holds.
@@ -291,7 +291,7 @@ pub async fn reverse_document(
             .await?;
             if moved {
                 return Err(AppError::conflict(
-                    "cannot reverse intake after dependent device stock movement",
+                    "This cannot be cancelled because its devices were already moved or sold.",
                 ));
             }
             for device_id in &intake_devices {
@@ -338,14 +338,14 @@ pub async fn reverse_document(
                 .await?;
                 if later_out {
                     return Err(AppError::conflict(
-                        "cannot reverse after quantity stock was consumed",
+                        "This cannot be cancelled because its accessory stock was already used.",
                     ));
                 }
                 let (on_hand, _, _) =
                     super::stock::accessory_on_hand(&mut tx, &variant_id, &location_id).await?;
                 if inbound > on_hand {
                     return Err(AppError::conflict(
-                        "cannot reverse after quantity stock was consumed",
+                        "This cannot be cancelled because its accessory stock was already used.",
                     ));
                 }
                 // Remaining stock must still cover active holds after the
@@ -359,7 +359,9 @@ pub async fn reverse_document(
                 )
                 .await
                 .map_err(|_| {
-                    AppError::conflict("cannot reverse purchase with reserved quantity outstanding")
+                    AppError::conflict(
+                        "This purchase cannot be cancelled while some of its stock is reserved.",
+                    )
                 })?;
                 // The lot mirror below removes exactly the intake's
                 // identified lots, so remaining sellable must still cover
@@ -393,7 +395,7 @@ pub async fn reverse_document(
                     .await?;
                     if sellable - identified < reserved {
                         return Err(AppError::conflict(
-                            "cannot reverse purchase with reserved sellable lots outstanding",
+                            "This purchase cannot be cancelled while some of its stock is reserved.",
                         ));
                     }
                 }
@@ -413,14 +415,12 @@ pub async fn reverse_document(
             .await?;
             if moved {
                 return Err(AppError::conflict(
-                    "cannot reverse sale after devices left sold status; use a sale return",
+                    "This sale cannot be cancelled because some devices were already returned or changed. Use a return instead.",
                 ));
             }
         }
         "card_settlement" => {
-            return Err(AppError::conflict(
-                "cannot reverse a card settlement until source unwind exists",
-            ));
+            return Err(AppError::conflict("A card payout cannot be undone yet."));
         }
         "accountant_journal"
         | "cash_expense"
@@ -433,7 +433,7 @@ pub async fn reverse_document(
         | "supplier_advance_refund" => {}
         _ => {
             return Err(AppError::validation(
-                "this document type must use return, refund, or settlement workflows rather than reversal",
+                "This kind of document cannot be cancelled. Use a return, refund or payment instead.",
             ));
         }
     }
@@ -442,7 +442,7 @@ pub async fn reverse_document(
         .bind(document_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::validation("document has no journal to reverse"))?;
+        .ok_or_else(|| AppError::validation("This document has nothing to cancel."))?;
     let lines = sqlx::query(
         "SELECT account_id, party_id, debit_amount, credit_amount, memo
          FROM journal_lines WHERE journal_id = $1 ORDER BY line_no",
@@ -636,7 +636,7 @@ pub async fn reverse_document(
                 .unwrap_or(Decimal::ZERO);
             if identified + pending > on_hand {
                 return Err(AppError::conflict(
-                    "cannot reverse after legacy stock was attributed to lots; use a return workflow",
+                    "This cannot be cancelled because older stock was assigned to batches. Use a return instead.",
                 ));
             }
         }
@@ -653,7 +653,7 @@ pub async fn reverse_document(
                 super::lots::lot_balance_at(&mut tx, &variant_id, &location_id, &lot_id).await?;
             if balance < qty {
                 return Err(AppError::conflict(
-                    "cannot reverse after lot identity was consumed; use a return workflow",
+                    "This cannot be cancelled because its batch stock was already used. Use a return instead.",
                 ));
             }
             super::lots::record_lot_event(
@@ -698,7 +698,7 @@ pub async fn reverse_document(
         let open: Decimal = entry.try_get("open_amount")?;
         if open != amount {
             return Err(AppError::conflict(
-                "subledger is partially settled; cannot reverse",
+                "This document is partly paid, so it cannot be cancelled.",
             ));
         }
         let party_id: String = entry.try_get("party_id")?;

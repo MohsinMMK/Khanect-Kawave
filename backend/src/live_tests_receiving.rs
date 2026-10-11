@@ -288,7 +288,7 @@ async fn purchase_order_partial_receiving_is_atomic_idempotent_and_concurrency_s
     )
     .await
     .unwrap_err();
-    assert_eq!(inactive.message, "party is inactive");
+    assert_eq!(inactive.message, "This customer or supplier is archived.");
     assert_eq!(posting_side_effects(&pool).await, stable_effects);
     sqlx::query("UPDATE parties SET is_active = TRUE WHERE id = 'receipt-supplier'")
         .execute(&pool)
@@ -372,7 +372,7 @@ async fn purchase_order_partial_receiving_is_atomic_idempotent_and_concurrency_s
     assert!(
         cancel
             .message
-            .contains("cannot be cancelled after receiving")
+            .contains("cannot be cancelled after goods were received")
     );
     let reverse = reverse_document(
         &pool,
@@ -389,7 +389,7 @@ async fn purchase_order_partial_receiving_is_atomic_idempotent_and_concurrency_s
     assert!(
         reverse
             .message
-            .contains("linked receipt undo is not supported")
+            .contains("came from a purchase order receipt")
     );
 
     let supplier_return_request = PurchaseReturnRequest {
@@ -544,7 +544,11 @@ async fn purchase_order_partial_receiving_is_atomic_idempotent_and_concurrency_s
     .await
     .expect_err("legacy semantic drift must reject receipt posting");
     assert_eq!(legacy_drift.code, "conflict");
-    assert!(legacy_drift.message.contains("no longer match"));
+    assert!(
+        legacy_drift
+            .message
+            .contains("changed since the order was confirmed")
+    );
     assert_eq!(posting_side_effects(&pool).await, drift_effects);
     sqlx::raw_sql(
         "ALTER TABLE variants DISABLE TRIGGER variants_base_unit_assignment_guard;

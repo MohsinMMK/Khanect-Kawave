@@ -81,12 +81,12 @@ pub async fn post_trade_in(
     let (is_customer, is_supplier, _) = load_party_flags(&mut tx, &request.party_id).await?;
     if !is_customer || !is_supplier {
         return Err(AppError::validation(
-            "trade-in party must be both customer and supplier",
+            "The trade-in customer must also be set up as a supplier.",
         ));
     }
     let offset = money_positive(&request.offset_amount, "offset_amount")?;
     if offset <= Decimal::ZERO {
-        return Err(AppError::validation("offset_amount must be positive"));
+        return Err(AppError::validation("Enter a trade-in value above zero."));
     }
 
     request.purchase.party_id = request.party_id.clone();
@@ -127,7 +127,7 @@ pub async fn post_trade_in(
     let sale_net = line_total(&sale);
     if offset > purchase_total || offset > sale_net {
         return Err(AppError::validation(
-            "offset cannot exceed purchase value or sale total",
+            "The trade-in value cannot be more than the purchase or the sale total.",
         ));
     }
 
@@ -135,17 +135,21 @@ pub async fn post_trade_in(
         entry_for_document(&mut tx, &purchase.id, "payable", &request.party_id)
             .await
             .map_err(|_| {
-                AppError::validation("trade-in purchase must have on-account payable for offset")
+                AppError::validation(
+                    "The trade-in purchase must be left unpaid so its value can be offset.",
+                )
             })?;
     let (ar_entry, ar_open) =
         entry_for_document(&mut tx, &sale.id, "receivable", &request.party_id)
             .await
             .map_err(|_| {
-                AppError::validation("trade-in sale must have on-account receivable for offset")
+                AppError::validation(
+                    "The sale must be left unpaid so the trade-in value can be offset.",
+                )
             })?;
     if offset > ap_open.abs() || offset > ar_open.abs() {
         return Err(AppError::conflict(
-            "offset exceeds open payable or receivable; remaining cash/card must be settled on each document",
+            "The trade-in value is more than is still owed. Pay the rest on each document.",
         ));
     }
 

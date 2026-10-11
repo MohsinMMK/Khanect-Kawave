@@ -1958,7 +1958,7 @@ async fn fresh_locations_exclude_reserved_transit_from_current_capability() {
     assert_eq!(denied.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
         json_body(denied).await["error"]["message"],
-        "transit cannot be the current location"
+        "The in-transit location cannot be the main location."
     );
     let after: (String, i64) = sqlx::query_as(
         "SELECT current_location_id, (SELECT COUNT(*) FROM audit_events) FROM shop_settings WHERE id = 1"

@@ -79,7 +79,8 @@ pub fn normalize_document_text(
             .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
     {
         return Err(AppError::validation(format!(
-            "{field} must be at most {max} characters without control characters"
+            "The {field} must be at most {max} characters.",
+            field = crate::error::field_label(field)
         )));
     }
     Ok(Some(value.to_owned()))
@@ -108,7 +109,8 @@ pub fn normalize_number_prefix(
         && !value.contains("--");
     if !valid {
         return Err(AppError::validation(format!(
-            "{field} must be 1 to 12 letters or digits with single inner hyphens"
+            "The {field} must be 1 to 12 letters or digits, with single hyphens between them.",
+            field = crate::error::field_label(field)
         )));
     }
     Ok(Some(value))
@@ -207,7 +209,7 @@ pub async fn patch_document_settings(
     };
     if quote_validity_days.is_some_and(|days| !(1..=365).contains(&days)) {
         return Err(AppError::validation(
-            "quote_validity_days must be between 1 and 365",
+            "Quotes can stay valid for 1 to 365 days.",
         ));
     }
     let text = |field: &str,
@@ -271,7 +273,7 @@ pub async fn patch_document_settings(
         || !matches!(paper.as_str(), "a4" | "a5" | "thermal")
     {
         return Err(AppError::validation(
-            "invalid document template or paper default",
+            "Choose a valid document layout and paper size.",
         ));
     }
     sqlx::query(
@@ -444,24 +446,26 @@ pub fn logo_dimensions(mime: &str, bytes: &[u8]) -> Option<(i32, i32)> {
 pub fn decode_logo(encoded: &str, declared_mime: &str) -> Result<DecodedLogo, AppError> {
     if !matches!(declared_mime, "image/png" | "image/jpeg" | "image/webp") {
         return Err(AppError::validation(
-            "logo must be a PNG, JPEG or WebP image (SVG is not accepted)",
+            "The logo must be a PNG, JPEG or WebP image. SVG is not accepted.",
         ));
     }
     if encoded.len() > LOGO_MAX_BYTES.div_ceil(3) * 4 {
-        return Err(AppError::validation("logo exceeds 256 KiB"));
+        return Err(AppError::validation("The logo must be 256 KB or smaller."));
     }
     let bytes = STANDARD
         .decode(encoded.trim())
-        .map_err(|_| AppError::validation("invalid base64 logo"))?;
+        .map_err(|_| AppError::validation("The logo could not be read. Choose the file again."))?;
     if bytes.is_empty() || bytes.len() > LOGO_MAX_BYTES {
         return Err(AppError::validation(
-            "logo must be non-empty and at most 256 KiB",
+            "Choose a logo that is not empty and is 256 KB or smaller.",
         ));
     }
     let mime = sniff_logo_mime(&bytes)
-        .ok_or_else(|| AppError::validation("logo bytes are not a PNG, JPEG or WebP image"))?;
+        .ok_or_else(|| AppError::validation("The logo must be a PNG, JPEG or WebP image."))?;
     if mime != declared_mime {
-        return Err(AppError::validation("logo bytes do not match logo_mime"));
+        return Err(AppError::validation(
+            "The logo file does not match its type. Choose a different file.",
+        ));
     }
     let dimensions = logo_dimensions(mime, &bytes);
     Ok(DecodedLogo {
@@ -547,7 +551,7 @@ pub async fn remove_logo(
     lock_actor(&mut tx, actor_id).await?;
     let current = lock_version(&mut tx, request.expected_version).await?;
     let Some(prior) = current.logo.as_ref() else {
-        return Err(AppError::not_found("no business logo is set"));
+        return Err(AppError::not_found("No shop logo has been added."));
     };
     sqlx::query(
         "UPDATE shop_settings SET current_logo_asset_id=NULL,
@@ -606,7 +610,7 @@ pub async fn current_logo(pool: &PgPool) -> Result<LogoBytes, AppError> {
     )
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("no business logo is set"))?;
+    .ok_or_else(|| AppError::not_found("No shop logo has been added."))?;
     map_logo(row)
 }
 
@@ -624,7 +628,7 @@ pub async fn logo_asset(
     .bind(expected_sha256)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("logo not found"))?;
+    .ok_or_else(|| AppError::not_found("Logo not found."))?;
     map_logo(row)
 }
 

@@ -617,7 +617,7 @@ describe("isStalePromotionPreview", () => {
     expect(
       isStalePromotionPreview(
         new ApiRequestError(
-          "promotion preview changed; refresh promotion review and retry",
+          "The discounts changed. Review them and try again.",
           409,
           "conflict"
         )

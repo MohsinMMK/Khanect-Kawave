@@ -28,7 +28,7 @@ pub fn link_unavailable() -> AppError {
     AppError::new(
         axum::http::StatusCode::NOT_FOUND,
         "invoice_link_unavailable",
-        "invoice link is unavailable",
+        "This invoice link is not available.",
     )
 }
 
@@ -209,7 +209,7 @@ pub(crate) async fn lock_shareable_sale_tx(
     .fetch_optional(&mut **tx)
     .await?;
     let Some((doc_type, status, reversed)) = row else {
-        return Err(AppError::not_found("document not found"));
+        return Err(AppError::not_found("Document not found."));
     };
     if doc_type != "sale" {
         return Err(not_eligible("only sale invoices can be shared"));
@@ -233,7 +233,9 @@ pub async fn create_share_link(
     let key = request.idempotency_key.trim().to_owned();
     let days = request.expires_in_days.unwrap_or(DEFAULT_LINK_DAYS);
     if !(1..=MAX_LINK_DAYS).contains(&days) {
-        return Err(AppError::validation("expires_in_days must be 1 to 90"));
+        return Err(AppError::validation(
+            "A link can stay valid for 1 to 90 days.",
+        ));
     }
     // Fail before writing when the trusted public origin is not configured.
     crate::email::canonical_origin(configured_app_url).map_err(|_| AppError::unavailable())?;
@@ -369,7 +371,7 @@ pub async fn revoke_share_link(
     }
     let link = load_link_tx(&mut tx, document_id, link_id)
         .await?
-        .ok_or_else(|| AppError::not_found("share link not found"))?;
+        .ok_or_else(|| AppError::not_found("Link not found."))?;
     tx.commit().await?;
     Ok(link)
 }
@@ -523,7 +525,7 @@ pub(crate) async fn live_payment_tx(
     .bind(document_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("document not found"))?;
+    .ok_or_else(|| AppError::not_found("Document not found."))?;
     let doc_type: String = row.try_get("doc_type")?;
     let outstanding: Decimal = row.try_get("ar_open")?;
     let due_on: Option<NaiveDate> = row.try_get("ar_due_on")?;
@@ -604,7 +606,7 @@ pub async fn public_invoice_logo(
     let logo = document
         .issuer_presentation
         .and_then(|presentation| presentation.logo)
-        .ok_or_else(|| AppError::not_found("invoice has no logo"))?;
+        .ok_or_else(|| AppError::not_found("This invoice has no logo."))?;
     let bytes = crate::domain::document_settings::logo_asset(
         scope.pool,
         &logo.asset_id,

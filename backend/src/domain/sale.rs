@@ -118,7 +118,8 @@ pub fn sale_presentation(request: &SaleRequest) -> Result<Option<SalePresentatio
                 .any(|c| c.is_control() && !(multiline && matches!(c, '\n' | '\r' | '\t')))
         {
             return Err(AppError::validation(format!(
-                "{field} must be at most {max_chars} characters without control characters"
+                "The {field} must be at most {max_chars} characters.",
+                field = crate::error::field_label(field)
             )));
         }
         Ok(Some(value.to_string()))
@@ -162,11 +163,13 @@ pub fn payment_terms_override(
     match (request.payment_terms_days, request.due_on.as_deref()) {
         (None, None) => Ok(None),
         (Some(_), Some(_)) => Err(AppError::validation(
-            "send payment_terms_days or due_on, not both",
+            "Give payment terms or a due date, not both.",
         )),
         (Some(days), None) => {
             if !(0..=MAX_PAYMENT_TERMS_DAYS).contains(&days) {
-                return Err(AppError::validation("payment_terms_days must be 0 to 3650"));
+                return Err(AppError::validation(
+                    "Payment terms must be 0 to 3650 days.",
+                ));
             }
             Ok(Some(PaymentTermsOverride {
                 kind: "payment_terms_days",
@@ -178,16 +181,16 @@ pub fn payment_terms_override(
             let due_on = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
                 .ok()
                 .filter(|date| text.len() == 10 && date.format("%Y-%m-%d").to_string() == text)
-                .ok_or_else(|| AppError::validation("due_on must be a YYYY-MM-DD date"))?;
+                .ok_or_else(|| AppError::validation("Enter the due date as year-month-day."))?;
             let days = (due_on - business_date).num_days();
             if days < 0 {
                 return Err(AppError::validation(
-                    "due_on cannot be before the invoice date",
+                    "The due date cannot be before the invoice date.",
                 ));
             }
             if days > i64::from(MAX_PAYMENT_TERMS_DAYS) {
                 return Err(AppError::validation(
-                    "due_on must be within 3650 days of the invoice date",
+                    "The due date must be within 3650 days of the invoice date.",
                 ));
             }
             Ok(Some(PaymentTermsOverride {
@@ -216,16 +219,16 @@ pub fn line_discount(
         (None, None) => return Ok(None),
         (Some(_), Some(_)) => {
             return Err(AppError::validation(
-                "send a line discount_amount or discount_percent, not both",
+                "Give a line discount as an amount or a percentage, not both.",
             ));
         }
         (Some(amount), None) => {
             let amount = parse_money(amount).map_err(|_| {
-                AppError::validation("line discount_amount must be money with at most 2 decimals")
+                AppError::validation("A line discount can have at most 2 decimal places.")
             })?;
             if amount <= Decimal::ZERO {
                 return Err(AppError::validation(
-                    "line discount_amount must be greater than zero; omit it for no discount",
+                    "A line discount must be above zero. Leave it empty for no discount.",
                 ));
             }
             LineDiscount {
@@ -235,18 +238,20 @@ pub fn line_discount(
         }
         (None, Some(percent)) => {
             let percent = parse_money(percent).map_err(|_| {
-                AppError::validation("line discount_percent must have at most 2 decimals")
+                AppError::validation(
+                    "A line discount percentage can have at most 2 decimal places.",
+                )
             })?;
             if percent <= Decimal::ZERO || percent > Decimal::ONE_HUNDRED {
                 return Err(AppError::validation(
-                    "line discount_percent must be greater than 0 and at most 100",
+                    "A line discount percentage must be above 0 and at most 100.",
                 ));
             }
             let amount = crate::money::checked_percent_amount(gross, percent)
-                .ok_or_else(|| AppError::validation("line amount is too large"))?;
+                .ok_or_else(|| AppError::validation("A line amount is too large."))?;
             if amount <= Decimal::ZERO {
                 return Err(AppError::validation(
-                    "line discount_percent rounds to zero on this line",
+                    "That discount is too small to change this line.",
                 ));
             }
             LineDiscount {
@@ -257,7 +262,7 @@ pub fn line_discount(
     };
     if discount.amount > gross {
         return Err(AppError::validation(
-            "line discount cannot exceed the line amount",
+            "Line discount cannot exceed the line amount.",
         ));
     }
     Ok(Some(discount))
@@ -550,7 +555,7 @@ pub async fn post_sale_tx_with_reservation_owner(
         && (request.customer_reference.is_some() || request.customer_notes.is_some())
     {
         return Err(AppError::validation(
-            "customer_reference and customer_notes are only for direct sales",
+            "A customer reference and notes can only be added to a direct sale.",
         ));
     }
     let presentation = sale_presentation(&request)?;
@@ -560,7 +565,7 @@ pub async fn post_sale_tx_with_reservation_owner(
         && (request.payment_terms_days.is_some() || request.due_on.is_some())
     {
         return Err(AppError::validation(
-            "payment_terms_days and due_on are only for direct invoices",
+            "Payment terms and due dates can only be set on an invoice.",
         ));
     }
     if request.lines.iter().any(|line| {
@@ -568,7 +573,7 @@ pub async fn post_sale_tx_with_reservation_owner(
             && (reservation_owner.is_some() || line.line_amount_override.is_some())
     }) {
         return Err(AppError::validation(
-            "line discounts are only for direct invoice lines",
+            "Line discounts can only be used on invoice lines.",
         ));
     }
     // The sales-work caller already holds its work row. Resolve the accepted
@@ -605,7 +610,7 @@ pub async fn post_sale_tx_with_reservation_owner(
             return Err(AppError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "transaction_date_unsupported",
-                "historical configured promotions and accepted-order fulfillment are unsupported",
+                "Promotions and accepted orders cannot be used on a back-dated sale.",
             ));
         }
         if request.lines.iter().any(|line| line.kind == "device") {
@@ -615,14 +620,14 @@ pub async fn post_sale_tx_with_reservation_owner(
                 return Err(AppError::new(
                     axum::http::StatusCode::BAD_REQUEST,
                     "transaction_date_unsupported",
-                    "historical warranty coverage is unsupported, including shop defaults",
+                    "Warranty cannot be added to a back-dated sale.",
                 ));
             }
         }
     }
 
     if request.lines.is_empty() {
-        return Err(AppError::validation("sale requires lines"));
+        return Err(AppError::validation("Add at least one item to the sale."));
     }
     super::ledger::document_snapshot::ensure_document_line_count(request.lines.len())?;
     reject_duplicate_values(
@@ -677,7 +682,7 @@ pub async fn post_sale_tx_with_reservation_owner(
     }
     if terms_override.is_some() && !is_customer {
         return Err(AppError::validation(
-            "payment terms override requires a customer party",
+            "Choose a customer to change the payment terms.",
         ));
     }
 
@@ -696,7 +701,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                 let device_id = line
                     .device_id
                     .as_deref()
-                    .ok_or_else(|| AppError::validation("device_id required"))?;
+                    .ok_or_else(|| AppError::validation("Choose a device."))?;
                 sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
                     .bind(format!("device:{device_id}"))
                     .execute(&mut **tx)
@@ -708,10 +713,10 @@ pub async fn post_sale_tx_with_reservation_owner(
                 .bind(device_id)
                 .fetch_optional(&mut **tx)
                 .await?
-                .ok_or_else(|| AppError::not_found("device not found"))?;
+                .ok_or_else(|| AppError::not_found("Device not found."))?;
                 let status: String = row.try_get("status")?;
                 if status != "available" {
-                    return Err(AppError::conflict("device is not available for sale"));
+                    return Err(AppError::conflict("Device is not available for sale."));
                 }
                 // R1=A: direct sales respect other orders' device holds;
                 // fulfillment excludes only its own order (consumed below).
@@ -721,7 +726,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                 let cost: Decimal = row.try_get("current_cost")?;
                 let device_location_id: String = row.try_get("location_id")?;
                 if device_location_id != location_id {
-                    return Err(AppError::conflict("device is not at the current shop"));
+                    return Err(AppError::conflict("This device is not at this location."));
                 }
                 let pricing = pricing_snapshot(
                     tx,
@@ -746,12 +751,12 @@ pub async fn post_sale_tx_with_reservation_owner(
                 let variant_id = line
                     .variant_id
                     .as_deref()
-                    .ok_or_else(|| AppError::validation("variant_id required"))?;
+                    .ok_or_else(|| AppError::validation("Choose an item."))?;
                 let (tracking, _, _) = lock_variant(tx, variant_id).await?;
                 super::transaction_date::reject_historical_lot(tx, variant_id).await?;
                 if tracking != "quantity" {
                     return Err(AppError::validation(
-                        "accessory line needs quantity tracking",
+                        "This item is not an accessory counted by quantity.",
                     ));
                 }
                 let resolved = resolve_quantity_intake(
@@ -786,7 +791,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                         accessory_on_hand(tx, variant_id, &location_id).await?
                     };
                 if qty > on_hand {
-                    return Err(AppError::conflict("insufficient accessory quantity"));
+                    return Err(AppError::conflict("Not enough stock of this accessory."));
                 }
                 // R1=A: quantity takes respect other orders' holds (ATP).
                 // Fulfillment excludes its own order; its holds are
@@ -841,7 +846,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                         .await?;
                         if qty + already > sellable - reserved {
                             return Err(AppError::conflict(
-                                "insufficient sellable lot quantity (quarantined or expired stock is not sellable)",
+                                "Not enough sellable stock in batches. Expired stock and stock on hold cannot be sold.",
                             ));
                         }
                     }
@@ -849,7 +854,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                 let amount = allocated_line_amount(line.line_amount_override.as_deref())?
                     .unwrap_or(resolved.line_amount);
                 let cogs = accessory_issue_value(qty, on_hand, on_hand_value, avg)
-                    .map_err(|_| AppError::conflict("insufficient accessory quantity"))?;
+                    .map_err(|_| AppError::conflict("Not enough stock of this accessory."))?;
                 let new_qty = on_hand - qty;
                 let new_value = on_hand_value - cogs;
                 let new_avg = if new_qty > Decimal::ZERO {
@@ -880,7 +885,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                 let service_id = line
                     .service_id
                     .as_deref()
-                    .ok_or_else(|| AppError::validation("service_id required"))?;
+                    .ok_or_else(|| AppError::validation("Choose a service."))?;
                 require_service(tx, service_id).await?;
                 let qty = if line.quantity.is_some() {
                     accessory_qty(line.quantity.as_deref().unwrap_or("1"))?
@@ -899,7 +904,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                 let amount = match allocated_line_amount(line.line_amount_override.as_deref())? {
                     Some(amount) => amount,
                     None => crate::money::checked_line_amount(qty, unit_price)
-                        .ok_or_else(|| AppError::validation("line amount is too large"))?,
+                        .ok_or_else(|| AppError::validation("A line amount is too large."))?,
                 };
                 gross += amount;
                 prepared.push(PreparedSaleLine::Service {
@@ -912,7 +917,7 @@ pub async fn post_sale_tx_with_reservation_owner(
             }
             _ => {
                 return Err(AppError::validation(
-                    "line kind must be device, accessory, or service",
+                    "Each line must be a device, an accessory or a service.",
                 ));
             }
         }
@@ -943,14 +948,14 @@ pub async fn post_sale_tx_with_reservation_owner(
             Some(supplied) => {
                 if supplied != expected {
                     return Err(AppError::conflict(
-                        "promotion preview changed; refresh promotion review and retry",
+                        "The discounts changed. Review them and try again.",
                     ));
                 }
             }
             None => {
                 if automatic_discount > Decimal::ZERO {
                     return Err(AppError::conflict(
-                        "promotion preview is required; refresh promotion review and retry",
+                        "Review the discounts again and try again.",
                     ));
                 }
             }
@@ -963,7 +968,9 @@ pub async fn post_sale_tx_with_reservation_owner(
                 return Err(AppError::forbidden());
             }
             let reason = replacement_reason.as_deref().ok_or_else(|| {
-                AppError::validation("manual_discount_reason is required to replace promotions")
+                AppError::validation(
+                    "Give a reason for replacing the promotion with a manual discount.",
+                )
             })?;
             apply_manual_discount(
                 &discount_lines,
@@ -975,7 +982,7 @@ pub async fn post_sale_tx_with_reservation_owner(
         } else {
             if replacement_reason.is_some() {
                 return Err(AppError::validation(
-                    "manual_discount_reason requires a manual discount",
+                    "A discount reason needs a manual discount.",
                 ));
             }
             automatic_discount
@@ -983,7 +990,7 @@ pub async fn post_sale_tx_with_reservation_owner(
     } else {
         if replacement_reason.is_some() {
             return Err(AppError::validation(
-                "manual_discount_reason is only for promotion replacement",
+                "A discount reason is only needed when replacing a promotion.",
             ));
         }
         if has_line_discounts {
@@ -999,7 +1006,7 @@ pub async fn post_sale_tx_with_reservation_owner(
         }
     };
     if discount > gross {
-        return Err(AppError::validation("discount cannot exceed sale total"));
+        return Err(AppError::validation("Discount cannot exceed sale total."));
     }
     if date_context.is_historical {
         for pricing in &mut line_pricing {
@@ -1011,14 +1018,14 @@ pub async fn post_sale_tx_with_reservation_owner(
     let net = gross - discount;
     if settlements_total(&settlements) != net {
         return Err(AppError::validation(
-            "settlements must equal sale total after discount",
+            "The payments must add up to the sale total.",
         ));
     }
     let (pay_lines, on_account) =
         settlement_gl_lines_from_chart(&chart, &settlements, party_id.as_deref(), true, "ar")?;
     if on_account > Decimal::ZERO && (party_id.is_none() || !is_customer) {
         return Err(AppError::validation(
-            "on-account sale requires a customer party",
+            "Choose a customer to put this sale on account.",
         ));
     }
     // Policy and party were locked before stock preparation; decide_credit now
@@ -1037,7 +1044,7 @@ pub async fn post_sale_tx_with_reservation_owner(
     } else {
         if request.credit_override_reason.is_some() {
             return Err(AppError::validation(
-                "credit override requires an on-account amount",
+                "A credit limit reason is only needed when part of the sale is on account.",
             ));
         }
         None
@@ -1512,7 +1519,7 @@ fn accepted_quote_issue_identity(
             .is_some_and(|days| !(0..=3650).contains(&days))
     {
         return Err(AppError::conflict(
-            "accepted quotation does not match fulfillment",
+            "The accepted quote does not match this pickup or delivery.",
         ));
     }
     Ok(IssueIdentityOverride {
@@ -1600,7 +1607,7 @@ fn manual_discount_reason(value: Option<&str>) -> Result<Option<String>, AppErro
     let value = value.trim();
     if value.is_empty() || value.chars().count() > 500 {
         return Err(AppError::validation(
-            "manual_discount_reason must be 1 to 500 characters",
+            "The discount reason must be 1 to 500 characters.",
         ));
     }
     Ok(Some(value.to_owned()))
@@ -1610,11 +1617,9 @@ fn allocated_line_amount(value: Option<&str>) -> Result<Option<Decimal>, AppErro
     value
         .map(|value| {
             let amount = parse_money(value)
-                .map_err(|_| AppError::validation("line_amount_override must be money"))?;
+                .map_err(|_| AppError::validation("Enter a valid line price."))?;
             if amount < Decimal::ZERO {
-                return Err(AppError::validation(
-                    "line_amount_override cannot be negative",
-                ));
+                return Err(AppError::validation("A line price cannot be below zero."));
             }
             Ok(round_money(amount))
         })
@@ -1692,10 +1697,10 @@ async fn snapshot_warranty(
         .bind(policy_id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| AppError::validation("warranty policy not found"))?;
+        .ok_or_else(|| AppError::validation("Warranty not found."))?;
         let active: bool = policy.try_get("is_active")?;
         if !active {
-            return Err(AppError::validation("warranty policy is inactive"));
+            return Err(AppError::validation("This warranty is not active."));
         }
         coverage = policy.try_get("coverage_text")?;
         duration = policy.try_get("duration_days")?;

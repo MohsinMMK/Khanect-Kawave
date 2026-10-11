@@ -107,9 +107,9 @@ pub async fn invoice_activity(
     .bind(document_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("invoice not found"))?;
+    .ok_or_else(|| AppError::not_found("Invoice not found."))?;
     if invoice.try_get::<String, _>("doc_type")? != "sale" {
-        return Err(AppError::not_found("invoice not found"));
+        return Err(AppError::not_found("Invoice not found."));
     }
     let mut events = Vec::new();
 
@@ -409,9 +409,9 @@ pub async fn quote_activity(
     .bind(work_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("quote not found"))?;
+    .ok_or_else(|| AppError::not_found("Quote not found."))?;
     if work.try_get::<String, _>("kind")? == "held_cart" {
-        return Err(AppError::not_found("quote not found"));
+        return Err(AppError::not_found("Quote not found."));
     }
     let mut events = Vec::new();
     let mut saw_create = false;

@@ -49,7 +49,7 @@ pub async fn get_account(pool: &PgPool, id: &str) -> Result<Account, AppError> {
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("account not found"))?;
+    .ok_or_else(|| AppError::not_found("Account not found."))?;
     map_account(row)
 }
 
@@ -59,17 +59,21 @@ pub async fn create_account(pool: &PgPool, write: AccountWrite) -> Result<Accoun
         nature,
         "asset" | "liability" | "equity" | "revenue" | "expense"
     ) {
-        return Err(AppError::validation("invalid account nature"));
+        return Err(AppError::validation("Choose a valid account type."));
     }
     if write.code.trim().is_empty() || write.code.len() > 16 {
-        return Err(AppError::validation("code must be 1 to 16 characters"));
+        return Err(AppError::validation(
+            "The account code must be 1 to 16 characters long.",
+        ));
     }
     if write.name.trim().is_empty() || write.name.len() > 120 {
-        return Err(AppError::validation("name must be 1 to 120 characters"));
+        return Err(AppError::validation(
+            "The name must be 1 to 120 characters long.",
+        ));
     }
     if write.report_group.trim().is_empty() || write.account_purpose.trim().is_empty() {
         return Err(AppError::validation(
-            "report_group and account_purpose are required",
+            "Choose a report group and a purpose for the account.",
         ));
     }
     let id = new_id();

@@ -380,7 +380,10 @@ async fn snapshot_pages_search_before_load_and_keep_cost_free_context() {
     )
     .await;
     assert_eq!(envelope["error"]["code"], "validation_failed");
-    assert_eq!(envelope["error"]["message"], "unknown warranty status");
+    assert_eq!(
+        envelope["error"]["message"],
+        "This status is not recognised."
+    );
 
     let create_cashier = send(
         router.clone(),

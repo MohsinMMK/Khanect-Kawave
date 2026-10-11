@@ -92,7 +92,7 @@ pub async fn lock_allocation_documents(
                 .bind(&id)
                 .fetch_optional(&mut **tx)
                 .await?
-                .ok_or_else(|| AppError::not_found("allocation document not found"))?;
+                .ok_or_else(|| AppError::not_found("Document not found."))?;
         let reversed: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM documents WHERE originating_document_id=$1
              AND doc_type='reversal' AND status='posted')",
@@ -102,7 +102,7 @@ pub async fn lock_allocation_documents(
         .await?;
         if status != "posted" || reversed {
             return Err(AppError::conflict(
-                "cannot allocate an unposted or reversed document",
+                "A draft or cancelled document cannot be used.",
             ));
         }
     }
@@ -120,7 +120,7 @@ pub async fn lock_subledger_party(
         .bind(party_id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| AppError::not_found("subledger party not found"))?;
+        .ok_or_else(|| AppError::not_found("Customer or supplier not found."))?;
     Ok(())
 }
 
@@ -180,7 +180,7 @@ impl AcceptedQuoteTerms {
     pub fn new(payment_terms_days: Option<i32>) -> Result<Self, AppError> {
         if payment_terms_days.is_some_and(|days| !(0..=3650).contains(&days)) {
             return Err(AppError::validation(
-                "accepted payment terms must be 0 to 3650 days",
+                "Payment terms must be 0 to 3650 days.",
             ));
         }
         Ok(Self { payment_terms_days })
@@ -200,7 +200,7 @@ pub async fn insert_entry_with_accepted_terms(
 ) -> Result<String, AppError> {
     if entry_kind != "receivable" || amount <= Decimal::ZERO {
         return Err(AppError::validation(
-            "accepted quote terms require an original positive receivable",
+            "These payment terms need an invoice with an amount to be paid.",
         ));
     }
     insert_entry_snapshot(
@@ -231,7 +231,7 @@ pub async fn insert_entry_with_invoice_override(
 ) -> Result<String, AppError> {
     if amount <= Decimal::ZERO || !(0..=3650).contains(&payment_terms_days) {
         return Err(AppError::validation(
-            "invoice terms override requires a positive receivable and 0 to 3650 days",
+            "Payment terms need an invoice with an amount to be paid, and 0 to 3650 days.",
         ));
     }
     insert_entry_snapshot(
@@ -287,7 +287,7 @@ async fn insert_entry_snapshot(
     .execute(&mut **tx)
     .await?;
     if inserted.rows_affected() != 1 {
-        return Err(AppError::not_found("subledger document not found"));
+        return Err(AppError::not_found("Document not found."));
     }
     Ok(id)
 }
@@ -303,7 +303,7 @@ pub async fn lock_entry(
     .bind(entry_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("subledger entry not found"))?;
+    .ok_or_else(|| AppError::not_found("Entry not found."))?;
     Ok((
         row.try_get("id")?,
         row.try_get("party_id")?,
@@ -331,13 +331,13 @@ pub async fn entry_for_document(
     .await?;
     if rows.len() > 1 {
         return Err(AppError::conflict(
-            "ambiguous subledger entry for document and party",
+            "This document has more than one amount owed. Contact support.",
         ));
     }
     let row = rows
         .into_iter()
         .next()
-        .ok_or_else(|| AppError::not_found("subledger entry not found for document"))?;
+        .ok_or_else(|| AppError::not_found("Nothing owed was found for this document."))?;
     Ok((row.try_get("id")?, row.try_get("open_amount")?))
 }
 
@@ -353,10 +353,14 @@ pub async fn allocate(
 ) -> Result<(), AppError> {
     super::transaction_date::require(tx).await?;
     if amount <= Decimal::ZERO {
-        return Err(AppError::validation("allocation amount must be positive"));
+        return Err(AppError::validation(
+            "Enter an amount above zero for each document.",
+        ));
     }
     if source_id == target_id {
-        return Err(AppError::validation("cannot allocate an entry to itself"));
+        return Err(AppError::validation(
+            "A document cannot be applied to itself.",
+        ));
     }
     let document_ids: Vec<String> = sqlx::query_scalar(
         "SELECT document_id FROM subledger_entries WHERE id = ANY($1) ORDER BY document_id",
@@ -365,7 +369,7 @@ pub async fn allocate(
     .fetch_all(&mut **tx)
     .await?;
     if document_ids.len() != 2 {
-        return Err(AppError::not_found("subledger entry not found"));
+        return Err(AppError::not_found("Entry not found."));
     }
     super::transaction_date::validate_sources(tx, &document_ids).await?;
     lock_allocation_documents(tx, &document_ids).await?;
@@ -379,26 +383,32 @@ pub async fn allocate(
     let (target_id, target_party, target_kind, _target_amount, target_open) =
         lock_entry(tx, target_id).await?;
     if source_id == target_id {
-        return Err(AppError::validation("cannot allocate an entry to itself"));
+        return Err(AppError::validation(
+            "A document cannot be applied to itself.",
+        ));
     }
     if source_party != target_party {
-        return Err(AppError::validation("allocation parties must match"));
+        return Err(AppError::validation(
+            "Both must be for the same customer or supplier.",
+        ));
     }
     if source_kind != expected_source_kind || target_kind != expected_target_kind {
-        return Err(AppError::validation("allocation kinds are not compatible"));
+        return Err(AppError::validation(
+            "These two cannot be applied to each other.",
+        ));
     }
     let source_available = source_open.abs();
     let target_available = target_open.abs();
     if amount > source_available || amount > target_available {
-        return Err(AppError::conflict("allocation exceeds open amount"));
+        return Err(AppError::conflict("That is more than is still owed."));
     }
     if source_open == Decimal::ZERO || target_open == Decimal::ZERO {
-        return Err(AppError::conflict("entry has no open amount"));
+        return Err(AppError::conflict("Nothing is still owed on this."));
     }
     let same_sign = (source_open > Decimal::ZERO) == (target_open > Decimal::ZERO);
     if same_sign && source_kind == target_kind {
         return Err(AppError::validation(
-            "allocation must apply a reducing entry to an open bill",
+            "A payment or credit can only be applied to an invoice or purchase that is still owed.",
         ));
     }
     let new_source = if source_open < Decimal::ZERO {
@@ -428,7 +438,9 @@ pub async fn allocate(
     .execute(&mut **tx)
     .await?;
     if source_update.rows_affected() != 1 || target_update.rows_affected() != 1 {
-        return Err(AppError::conflict("allocation balance changed"));
+        return Err(AppError::conflict(
+            "The amount still owed changed. Reload and try again.",
+        ));
     }
     sqlx::query(
         "INSERT INTO allocations (

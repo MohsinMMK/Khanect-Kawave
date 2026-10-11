@@ -175,7 +175,7 @@ fn quote_grants_expire_at_exact_deadline_and_revoke_without_disclosure() {
         check(&grant, grant.expires_at - Duration::hours(2))
             .unwrap_err()
             .message,
-        "quotation link is unavailable"
+        "This quote link is not available."
     );
 }
 

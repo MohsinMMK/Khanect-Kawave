@@ -57,10 +57,16 @@ fn policy_json(policy: &PolicySnapshot) -> serde_json::Value {
 
 fn parse_nonnegative(value: &str, field: &str) -> Result<Decimal, AppError> {
     let quantity = parse_quantity(value).map_err(|_| {
-        AppError::validation(format!("{field} must be a number with at most 4 decimals"))
+        AppError::validation(format!(
+            "The {field} must be a number with at most 4 decimal places.",
+            field = crate::error::field_label(field)
+        ))
     })?;
     if quantity < Decimal::ZERO {
-        return Err(AppError::validation(format!("{field} must be nonnegative")));
+        return Err(AppError::validation(format!(
+            "The {field} cannot be below zero.",
+            field = crate::error::field_label(field)
+        )));
     }
     Ok(quantity)
 }
@@ -128,7 +134,7 @@ pub async fn upsert_policy(
     let target_quantity = parse_nonnegative(&write.target_quantity, "target_quantity")?;
     if target_quantity < reorder_point {
         return Err(AppError::validation(
-            "target_quantity must be greater than or equal to reorder_point",
+            "The restock level must be at least the reorder level.",
         ));
     }
     let preferred_supplier_id = write
@@ -154,7 +160,7 @@ pub async fn upsert_policy(
     .unwrap_or(false);
     if !variant_exists {
         return Err(AppError::validation(
-            "reorder policies require an active quantity variant, product, and base unit",
+            "Reorder rules need an active accessory with a product and a unit.",
         ));
     }
     if let Some(supplier_id) = preferred_supplier_id.as_deref() {
@@ -168,9 +174,7 @@ pub async fn upsert_policy(
         .await?
         .unwrap_or(false);
         if !valid_supplier {
-            return Err(AppError::validation(
-                "preferred_supplier_id must identify an active supplier",
-            ));
+            return Err(AppError::validation("Choose an active supplier."));
         }
     }
     let before = load_policy(&mut tx, variant_id).await?;
@@ -233,10 +237,10 @@ pub async fn delete_policy(
         .bind(variant_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("variant not found"))?;
+        .ok_or_else(|| AppError::not_found("Item not found."))?;
     let before = load_policy(&mut tx, variant_id)
         .await?
-        .ok_or_else(|| AppError::not_found("reorder policy not found"))?;
+        .ok_or_else(|| AppError::not_found("Reorder rule not found."))?;
     sqlx::query("DELETE FROM variant_reorder_policies WHERE variant_id = $1")
         .bind(variant_id)
         .execute(&mut *tx)

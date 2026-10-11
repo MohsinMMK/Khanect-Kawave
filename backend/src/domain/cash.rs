@@ -107,7 +107,7 @@ pub async fn get_session(pool: &PgPool, id: &str) -> Result<CashSessionView, App
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("cash session not found"))?;
+    .ok_or_else(|| AppError::not_found("Till not found."))?;
     map_session(row)
 }
 
@@ -125,7 +125,7 @@ pub async fn get_session_for_user(
     .bind(user_id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("cash session not found"))?;
+    .ok_or_else(|| AppError::not_found("Till not found."))?;
     map_session(row)
 }
 
@@ -135,9 +135,9 @@ pub async fn open_session(
     request: OpenSessionRequest,
 ) -> Result<CashSessionView, AppError> {
     let opening = parse_money(&request.opening_cash)
-        .map_err(|_| AppError::validation("invalid opening_cash"))?;
+        .map_err(|_| AppError::validation("Enter a valid opening cash amount."))?;
     if opening < Decimal::ZERO {
-        return Err(AppError::validation("opening_cash cannot be negative"));
+        return Err(AppError::validation("Opening cash cannot be below zero."));
     }
     let id = new_id();
     let mut tx = pool.begin().await?;
@@ -180,14 +180,14 @@ pub async fn move_cash(
             .bind(session_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("cash session not found"))?;
+            .ok_or_else(|| AppError::not_found("Till not found."))?;
     if status != "open" {
-        return Err(AppError::conflict("cash session is closed"));
+        return Err(AppError::conflict("This till is closed."));
     }
     let amount =
-        parse_money(&request.amount).map_err(|_| AppError::validation("invalid amount"))?;
+        parse_money(&request.amount).map_err(|_| AppError::validation("Enter a valid amount."))?;
     if amount <= Decimal::ZERO {
-        return Err(AppError::validation("amount must be positive"));
+        return Err(AppError::validation("Enter an amount above zero."));
     }
     let cash = account_by_purpose(&mut tx, "cash").await?;
     let bank = account_by_purpose(&mut tx, "bank").await?;
@@ -206,7 +206,7 @@ pub async fn move_cash(
             ],
             "out",
         ),
-        _ => return Err(AppError::validation("kind must be in or out")),
+        _ => return Err(AppError::validation("Choose cash in or cash out.")),
     };
     let posted = post_ledger(
         &mut tx,
@@ -284,16 +284,16 @@ pub async fn close_session(
             .bind(session_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("cash session not found"))?;
+            .ok_or_else(|| AppError::not_found("Till not found."))?;
     let status: String = row.try_get("status")?;
     if status != "open" {
-        return Err(AppError::conflict("cash session is already closed"));
+        return Err(AppError::conflict("This till is already closed."));
     }
     let opening: Decimal = row.try_get("opening_cash")?;
     let counted = parse_money(&request.counted_cash)
-        .map_err(|_| AppError::validation("invalid counted_cash"))?;
+        .map_err(|_| AppError::validation("Enter a valid counted cash amount."))?;
     if counted < Decimal::ZERO {
-        return Err(AppError::validation("counted_cash cannot be negative"));
+        return Err(AppError::validation("Counted cash cannot be below zero."));
     }
     let moved: Decimal = sqlx::query_scalar(
         "SELECT COALESCE(SUM(CASE WHEN movement_kind = 'in' THEN amount ELSE -amount END), 0)

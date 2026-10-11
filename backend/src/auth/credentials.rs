@@ -78,11 +78,13 @@ pub fn validate_managed_password(password: &str) -> Result<(), AppError> {
     let count = password.chars().count();
     if !(MANAGED_PASSWORD_MIN_CHARS..=MANAGED_PASSWORD_MAX_CHARS).contains(&count) {
         return Err(AppError::validation(
-            "password must be between 15 and 256 characters",
+            "The password must be 15 to 256 characters long.",
         ));
     }
     if password.chars().any(|ch| ch.is_control()) {
-        return Err(AppError::validation("password contains invalid characters"));
+        return Err(AppError::validation(
+            "The password contains characters that are not allowed.",
+        ));
     }
     Ok(())
 }

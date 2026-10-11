@@ -413,7 +413,11 @@ pub async fn receive_purchase_order(
         .bind(&document_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::conflict("idempotent receipt result is unavailable"))?;
+        .ok_or_else(|| {
+            AppError::conflict(
+                "We couldn't confirm this receipt was saved. Check the order before trying again.",
+            )
+        })?;
         tx.commit().await?;
         return Ok(PurchaseOrderReceiptResult {
             receipt_id,
@@ -430,22 +434,22 @@ pub async fn receive_purchase_order(
     .bind(order_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("purchase order not found"))?;
+    .ok_or_else(|| AppError::not_found("Purchase order not found."))?;
     let status: String = order.try_get("status")?;
     let version: i32 = order.try_get("version")?;
     if version != request.expected_version {
         return Err(AppError::conflict(
-            "purchase order changed; refresh and retry",
+            "This purchase order changed. Reload it and try again.",
         ));
     }
     if status != "confirmed" {
         return Err(AppError::conflict(
-            "only confirmed purchase orders can be received",
+            "Only a confirmed purchase order can be received.",
         ));
     }
     if request.lines.is_empty() {
         return Err(AppError::validation(
-            "receipt needs at least one positive line quantity",
+            "Enter a quantity to receive on at least one line.",
         ));
     }
 
@@ -455,7 +459,7 @@ pub async fn receive_purchase_order(
             .insert(line.order_line_id.as_str(), line)
             .is_some()
         {
-            return Err(AppError::validation("duplicate order_line_id"));
+            return Err(AppError::validation("The same line is listed twice."));
         }
     }
 
@@ -490,7 +494,7 @@ pub async fn receive_purchase_order(
         .any(|line_id| !known_line_ids.contains(*line_id))
     {
         return Err(AppError::validation(
-            "receipt line does not belong to purchase order",
+            "That line is not on this purchase order.",
         ));
     }
 
@@ -501,17 +505,17 @@ pub async fn receive_purchase_order(
             continue;
         };
         let quantity = Decimal::from_str(input.quantity.trim())
-            .map_err(|_| AppError::validation("receipt quantity must be a positive decimal"))?;
+            .map_err(|_| AppError::validation("Enter a quantity above zero."))?;
         if quantity <= Decimal::ZERO || quantity.scale() > 4 {
             return Err(AppError::validation(
-                "receipt quantity must be positive with at most 4 decimal places",
+                "Enter a quantity above zero with at most 4 decimal places.",
             ));
         }
         let ordered: Decimal = row.try_get("quantity")?;
         let received: Decimal = row.try_get("received_quantity")?;
         if received + quantity > ordered {
             return Err(AppError::conflict(
-                "receipt quantity exceeds the order line remaining quantity",
+                "That is more than is still to be received on this line.",
             ));
         }
         let tracking_mode: String = row.try_get("tracking_mode_snapshot")?;
@@ -519,20 +523,20 @@ pub async fn receive_purchase_order(
         if tracking_mode == "serialized" {
             if quantity.fract() != Decimal::ZERO {
                 return Err(AppError::validation(
-                    "serialized receipt quantity must be a whole number",
+                    "Devices must be received in whole numbers.",
                 ));
             }
             let expected_devices = quantity
                 .to_usize()
-                .ok_or_else(|| AppError::validation("serialized receipt quantity is too large"))?;
+                .ok_or_else(|| AppError::validation("That quantity of devices is too large."))?;
             if devices.len() != expected_devices {
                 return Err(AppError::validation(
-                    "serialized receipt quantity must match the number of identifier entries",
+                    "Enter one IMEI or serial number for each device received.",
                 ));
             }
         } else if !devices.is_empty() {
             return Err(AppError::validation(
-                "quantity-tracked receipt lines cannot include device identifiers",
+                "Accessories are received by quantity. Remove the IMEI or serial numbers.",
             ));
         }
         let pack = match row.try_get::<Option<String>, _>("pack_version_id_snapshot")? {
@@ -573,7 +577,7 @@ pub async fn receive_purchase_order(
             && ordered_line_amount - received_line_amount - receipt_line_amount <= Decimal::ZERO
         {
             return Err(AppError::validation(
-                "partial receipt would exhaust all remaining line value; receive the remaining stock together",
+                "Receiving part of this line would use up its whole remaining value. Receive the remaining stock together.",
             ));
         }
         receipt_lines.push(ReceiptLineTruth {
@@ -777,7 +781,7 @@ async fn validate_receipt_catalog_semantics(
     .await?;
     if rows.len() != receipt_lines.len() {
         return Err(AppError::conflict(
-            "catalog receiving settings no longer match the confirmed purchase order",
+            "The item's receiving settings changed since the order was confirmed.",
         ));
     }
     for (line, row) in receipt_lines.iter().zip(rows) {
@@ -806,7 +810,7 @@ async fn validate_receipt_catalog_semantics(
             || !stable_unit_matches
         {
             return Err(AppError::conflict(
-                "catalog receiving settings no longer match the confirmed order; restore its tracking, identifier, and unit settings before receiving",
+                "The item's tracking, IMEI or serial number and unit settings changed since the order was confirmed. Restore them before receiving.",
             ));
         }
         if let Some(pack) = &line.pack {
@@ -820,7 +824,7 @@ async fn validate_receipt_catalog_semantics(
             .await?
             .ok_or_else(|| {
                 AppError::conflict(
-                    "confirmed pack version is unavailable; receipt cannot reinterpret its unit",
+                    "The pack on this order is no longer available, so it cannot be received.",
                 )
             })?;
             let ratio_matches = current_pack.try_get::<String, _>("variant_id")? == line.variant_id
@@ -838,7 +842,7 @@ async fn validate_receipt_catalog_semantics(
                     == pack.stock_denominator;
             if !ratio_matches {
                 return Err(AppError::conflict(
-                    "confirmed pack settings no longer match immutable order snapshots",
+                    "The pack settings changed since the order was confirmed.",
                 ));
             }
         }
@@ -946,16 +950,16 @@ pub async fn cancel_purchase_order(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("purchase order not found"))?;
+        .ok_or_else(|| AppError::not_found("Purchase order not found."))?;
     let status: String = row.try_get("status")?;
     let version: i32 = row.try_get("version")?;
     if version != request.expected_version {
         return Err(AppError::conflict(
-            "purchase order changed; refresh and retry",
+            "This purchase order changed. Reload it and try again.",
         ));
     }
     if status == "cancelled" {
-        return Err(AppError::conflict("purchase order is already cancelled"));
+        return Err(AppError::conflict("Purchase order is already cancelled."));
     }
     let has_receipts: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM purchase_order_receipts WHERE purchase_order_id = $1)",
@@ -965,7 +969,7 @@ pub async fn cancel_purchase_order(
     .await?;
     if has_receipts {
         return Err(AppError::conflict(
-            "purchase order cannot be cancelled after receiving; posted receipts remain authoritative",
+            "A purchase order cannot be cancelled after goods were received.",
         ));
     }
     sqlx::query(
@@ -993,7 +997,7 @@ pub async fn cancel_purchase_order(
 fn validate_memo(value: Option<&str>) -> Result<&str, AppError> {
     let value = value.unwrap_or("").trim();
     if value.len() > 2000 {
-        return Err(AppError::validation("memo is too long"));
+        return Err(AppError::validation("The note is too long."));
     }
     Ok(value)
 }
@@ -1001,7 +1005,7 @@ fn validate_memo(value: Option<&str>) -> Result<&str, AppError> {
 fn validate_supplier_reference(value: Option<&str>) -> Result<&str, AppError> {
     let value = value.unwrap_or("").trim();
     if value.len() > 200 {
-        return Err(AppError::validation("supplier_reference is too long"));
+        return Err(AppError::validation("The supplier reference is too long."));
     }
     Ok(value)
 }
@@ -1017,11 +1021,15 @@ async fn validate_supplier(
     .bind(supplier_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::validation("active supplier not found"))?;
+    .ok_or_else(|| {
+        AppError::validation("That supplier is not active. Choose an active supplier.")
+    })?;
     let is_supplier: bool = row.try_get("is_supplier")?;
     let is_active: bool = row.try_get("is_active")?;
     if !is_supplier || !is_active {
-        return Err(AppError::validation("active supplier not found"));
+        return Err(AppError::validation(
+            "That supplier is not active. Choose an active supplier.",
+        ));
     }
     Ok(())
 }
@@ -1033,12 +1041,12 @@ async fn validate_lines(
 ) -> Result<Vec<ValidLine>, AppError> {
     if writes.is_empty() {
         return Err(AppError::validation(
-            "purchase order needs at least one line",
+            "Purchase order needs at least one line.",
         ));
     }
     if writes.len() > 200 {
         return Err(AppError::validation(
-            "purchase order supports at most 200 lines",
+            "A purchase order can have at most 200 lines.",
         ));
     }
     let mut variant_ids = HashSet::new();
@@ -1046,11 +1054,13 @@ async fn validate_lines(
     let mut resolved_line_ids = Vec::with_capacity(writes.len());
     for write in writes {
         if !variant_ids.insert(write.variant_id.as_str()) {
-            return Err(AppError::validation("duplicate variant_id"));
+            return Err(AppError::validation(
+                "The same item is listed twice. Combine the lines.",
+            ));
         }
         let id = write.id.clone().unwrap_or_else(new_id);
         if !line_ids.insert(id.clone()) {
-            return Err(AppError::validation("duplicate line id"));
+            return Err(AppError::validation("The same line is listed twice."));
         }
         resolved_line_ids.push(id.clone());
         if let Some(order_id) = order_id
@@ -1066,7 +1076,7 @@ async fn validate_lines(
             .await?;
             if !belongs {
                 return Err(AppError::validation(
-                    "line id does not belong to purchase order",
+                    "That line is not on this purchase order.",
                 ));
             }
         }
@@ -1087,7 +1097,7 @@ async fn validate_lines(
     .fetch_all(&mut **tx)
     .await?;
     if variant_rows.len() != sorted_variant_ids.len() {
-        return Err(AppError::validation("active variant not found"));
+        return Err(AppError::validation("Choose an active item."));
     }
     let mut product_ids = variant_rows
         .iter()
@@ -1103,7 +1113,7 @@ async fn validate_lines(
     .fetch_all(&mut **tx)
     .await?;
     if product_rows.len() != product_ids.len() {
-        return Err(AppError::validation("active variant not found"));
+        return Err(AppError::validation("Choose an active item."));
     }
     let mut base_unit_ids = variant_rows
         .iter()
@@ -1122,7 +1132,7 @@ async fn validate_lines(
     .fetch_all(&mut **tx)
     .await?;
     if base_unit_rows.len() != base_unit_ids.len() {
-        return Err(AppError::validation("active base unit not found"));
+        return Err(AppError::validation("Choose an active unit."));
     }
 
     let products = product_rows
@@ -1158,50 +1168,50 @@ async fn validate_lines(
     for (write, id) in writes.iter().zip(resolved_line_ids) {
         let row = variants
             .get(&write.variant_id)
-            .ok_or_else(|| AppError::validation("active variant not found"))?;
+            .ok_or_else(|| AppError::validation("Choose an active item."))?;
         let variant_active: bool = row.try_get("is_active")?;
         let product_id: String = row.try_get("product_id")?;
         let (product_name, product_active) = products
             .get(&product_id)
-            .ok_or_else(|| AppError::validation("active variant not found"))?;
+            .ok_or_else(|| AppError::validation("Choose an active item."))?;
         if !variant_active || !product_active {
-            return Err(AppError::validation("active variant not found"));
+            return Err(AppError::validation("Choose an active item."));
         }
         let base_unit_id: Option<String> = row.try_get("base_unit_id")?;
         let base_unit_symbol = if let Some(base_unit_id) = base_unit_id.as_ref() {
             let (symbol, active) = base_units
                 .get(base_unit_id)
-                .ok_or_else(|| AppError::validation("active base unit not found"))?;
+                .ok_or_else(|| AppError::validation("Choose an active unit."))?;
             if !active {
-                return Err(AppError::validation("active base unit not found"));
+                return Err(AppError::validation("Choose an active unit."));
             }
             Some(symbol.clone())
         } else {
             None
         };
         let entered_quantity = Decimal::from_str(write.quantity.trim())
-            .map_err(|_| AppError::validation("quantity must be a positive decimal"))?;
+            .map_err(|_| AppError::validation("Enter a quantity above zero."))?;
         if entered_quantity <= Decimal::ZERO || entered_quantity.scale() > 4 {
             return Err(AppError::validation(
-                "quantity must be positive with at most 4 decimal places",
+                "Enter a quantity above zero with at most 4 decimal places.",
             ));
         }
         let tracking_mode: String = row.try_get("tracking_mode")?;
         if tracking_mode == "serialized" && entered_quantity.fract() != Decimal::ZERO {
             return Err(AppError::validation(
-                "serialized ordered quantity must be a whole number",
+                "Devices must be ordered in whole numbers.",
             ));
         }
         let entered_unit_cost = Decimal::from_str(write.unit_cost.trim())
-            .map_err(|_| AppError::validation("unit_cost must be positive money"))?;
+            .map_err(|_| AppError::validation("Enter a cost above zero."))?;
         if entered_unit_cost <= Decimal::ZERO || entered_unit_cost.scale() > 2 {
             return Err(AppError::validation(
-                "unit_cost must be positive with at most 2 decimal places",
+                "Enter a cost above zero with at most 2 decimal places.",
             ));
         }
         if tracking_mode == "serialized" && write.pack_version_id.is_some() {
             return Err(AppError::validation(
-                "serialized variants are indivisible and cannot use pack conversions",
+                "Devices are handled one at a time and cannot use packs.",
             ));
         }
         let resolved = resolve_quantity_intake(
@@ -1331,16 +1341,18 @@ async fn lock_draft(
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("purchase order not found"))?;
+    .ok_or_else(|| AppError::not_found("Purchase order not found."))?;
     let status: String = row.try_get("status")?;
     let version: i32 = row.try_get("version")?;
     if version != expected_version {
         return Err(AppError::conflict(
-            "purchase order changed; refresh and retry",
+            "This purchase order changed. Reload it and try again.",
         ));
     }
     if status != "draft" {
-        return Err(AppError::conflict("only draft purchase orders can change"));
+        return Err(AppError::conflict(
+            "Only a draft purchase order can be changed.",
+        ));
     }
     Ok(row.try_get("supplier_id")?)
 }
@@ -1381,7 +1393,7 @@ async fn load_purchase_order(pool: &PgPool, id: &str) -> Result<PurchaseOrderVie
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("purchase order not found"))?;
+    .ok_or_else(|| AppError::not_found("Purchase order not found."))?;
     let line_rows = sqlx::query(
         "SELECT id, line_no, variant_id, product_name_snapshot, variant_name_snapshot,
                 sku_snapshot, tracking_mode_snapshot, required_identifier_kind_snapshot,

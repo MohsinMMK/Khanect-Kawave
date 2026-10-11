@@ -883,7 +883,7 @@ describe("sequential sale", () => {
                   error: {
                     code: "conflict",
                     message:
-                      "promotion preview changed; refresh promotion review and retry",
+                      "The discounts changed. Review them and try again.",
                   },
                 },
                 409
@@ -2868,8 +2868,7 @@ describe("cart line editing", () => {
             {
               error: {
                 code: "conflict",
-                message:
-                  "promotion preview changed; refresh promotion review and retry",
+                message: "The discounts changed. Review them and try again.",
               },
             },
             409
@@ -3907,8 +3906,7 @@ describe("cart line editing corrections", () => {
             {
               error: {
                 code: "conflict",
-                message:
-                  "promotion preview changed; refresh promotion review and retry",
+                message: "The discounts changed. Review them and try again.",
               },
             },
             409

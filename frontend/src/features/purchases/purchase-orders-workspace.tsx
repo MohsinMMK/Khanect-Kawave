@@ -136,7 +136,7 @@ function receiptStatus(status: PurchaseOrder["receipt_status"]) {
 function saveFailure(error: unknown) {
   if (
     error instanceof ApiRequestError &&
-    error.message === "active supplier not found"
+    error.message === "That supplier is not active. Choose an active supplier."
   ) {
     return {
       title: "Supplier is no longer active",

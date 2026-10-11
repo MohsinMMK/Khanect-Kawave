@@ -62,12 +62,12 @@ fn decode_cursor(cursor: Option<&str>) -> Result<Option<KeyCursor>, AppError> {
     let Some(value) = cursor else {
         return Ok(None);
     };
-    let decoded = String::from_utf8(
-        URL_SAFE_NO_PAD
-            .decode(value)
-            .map_err(|_| AppError::validation("invalid report cursor"))?,
-    )
-    .map_err(|_| AppError::validation("invalid report cursor"))?;
+    let decoded = String::from_utf8(URL_SAFE_NO_PAD.decode(value).map_err(|_| {
+        AppError::validation("The report could not be loaded further. Refresh the report.")
+    })?)
+    .map_err(|_| {
+        AppError::validation("The report could not be loaded further. Refresh the report.")
+    })?;
     let mut parts = decoded.splitn(4, '\t');
     match (parts.next(), parts.next(), parts.next(), parts.next()) {
         (Some("v1"), Some(at_text), Some(id), extra) if !id.is_empty() => {
@@ -76,7 +76,11 @@ fn decode_cursor(cursor: Option<&str>) -> Result<Option<KeyCursor>, AppError> {
             } else {
                 Some(
                     DateTime::parse_from_rfc3339(at_text)
-                        .map_err(|_| AppError::validation("invalid report cursor"))?
+                        .map_err(|_| {
+                            AppError::validation(
+                                "The report could not be loaded further. Refresh the report.",
+                            )
+                        })?
                         .with_timezone(&Utc),
                 )
             };
@@ -87,7 +91,9 @@ fn decode_cursor(cursor: Option<&str>) -> Result<Option<KeyCursor>, AppError> {
                 extra,
             }))
         }
-        _ => Err(AppError::validation("invalid report cursor")),
+        _ => Err(AppError::validation(
+            "The report could not be loaded further. Refresh the report.",
+        )),
     }
 }
 
@@ -193,10 +199,14 @@ pub async fn operational_report(
     if let (Some(from), Some(to)) = (filter.from_date, filter.to_date)
         && from > to
     {
-        return Err(AppError::validation("from_date must not exceed to_date"));
+        return Err(AppError::validation(
+            "The start date must be on or before the end date.",
+        ));
     }
     if !(1..=5001).contains(&filter.limit) {
-        return Err(AppError::validation("limit must be between 1 and 5001"));
+        return Err(AppError::validation(
+            "Choose between 1 and 5001 rows per page.",
+        ));
     }
     let cursor = decode_cursor(filter.cursor.as_deref())?;
     let mut conn = pool.acquire().await?;
@@ -252,13 +262,16 @@ fn dues_key(cursor: Option<&KeyCursor>) -> Result<DuesKey<'_>, AppError> {
     let (due_on, null_due) = match cursor.extra.as_deref() {
         Some("-") => (None, true),
         Some(value) => (
-            Some(
-                NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                    .map_err(|_| AppError::validation("invalid report cursor"))?,
-            ),
+            Some(NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| {
+                AppError::validation("The report could not be loaded further. Refresh the report.")
+            })?),
             false,
         ),
-        None => return Err(AppError::validation("invalid report cursor")),
+        None => {
+            return Err(AppError::validation(
+                "The report could not be loaded further. Refresh the report.",
+            ));
+        }
     };
     Ok(DuesKey {
         at: cursor.at,
@@ -286,7 +299,7 @@ async fn dispatch_report(
         "audit" if include_books => audit_report(conn, filter, cursor).await,
         "audit" => Err(AppError::forbidden()),
         "stock_age" => stock_age_report(conn, filter, include_books, cursor).await,
-        _ => Err(AppError::validation("unknown operational report")),
+        _ => Err(AppError::validation("This report does not exist.")),
     }
 }
 
@@ -305,7 +318,7 @@ async fn financial_anchor(
         WHERE (($3::bool AND d.id=$1) OR (NOT $3 AND dl.id=$1)) AND d.posted_at IS NOT DISTINCT FROM $2::timestamptz
         LIMIT 1")
         .bind(id).bind(at).bind(document_key).fetch_optional(&mut *conn).await?
-        .ok_or_else(||AppError::validation("invalid financial report cursor; refresh the report"))
+        .ok_or_else(||AppError::validation("The report could not be loaded further. Refresh the report."))
 }
 
 async fn sales_report(
@@ -859,7 +872,7 @@ async fn dues_report(
     let kind = filter.entry_kind.as_deref().unwrap_or("receivable");
     if !matches!(kind, "receivable" | "payable") {
         return Err(AppError::validation(
-            "entry_kind must be receivable or payable",
+            "Choose money owed to you or money you owe.",
         ));
     }
     if kind == "payable" && !include_books {
@@ -1084,7 +1097,7 @@ async fn stock_age_report(
             AND ($5::date IS NULL OR inbound.transaction_date <= $5)")
             .bind(&key.id).bind(key.at).bind(filter.location_id.as_deref())
             .bind(filter.from_date).bind(filter.to_date).fetch_optional(&mut *conn).await?
-            .ok_or_else(||AppError::validation("invalid stock age cursor; refresh the report"))?
+            .ok_or_else(||AppError::validation("The report could not be loaded further. Refresh the report."))?
     } else {
         (None, 0)
     };

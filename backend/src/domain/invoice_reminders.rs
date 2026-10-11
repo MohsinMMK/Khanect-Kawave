@@ -73,7 +73,7 @@ pub fn normalize_message(message: Option<&str>) -> Result<Option<String>, AppErr
         || message.chars().any(|c| c.is_control() && c != '\n')
     {
         return Err(AppError::validation(
-            "message must be at most 1000 characters without control characters",
+            "The message must be at most 1000 characters.",
         ));
     }
     Ok(Some(message.to_owned()))
@@ -143,12 +143,14 @@ fn parse_selection(template: &str, paper: &str) -> ArtifactSelection {
 fn delivery_error(error: crate::document_delivery::contract::DeliveryError) -> AppError {
     use crate::document_delivery::contract::DeliveryError;
     match error {
-        DeliveryError::Validation(message) => AppError::validation(message),
+        DeliveryError::Validation(reason) => {
+            AppError::validation(crate::error::delivery_validation_message(reason))
+        }
         DeliveryError::IdempotencyMismatch => AppError::idempotency_mismatch(),
         DeliveryError::Forbidden => AppError::forbidden(),
-        DeliveryError::NotFound => AppError::not_found("document not found"),
+        DeliveryError::NotFound => AppError::not_found("Document not found."),
         DeliveryError::VersionConflict | DeliveryError::StaleLease => {
-            AppError::conflict("invoice changed; reload and retry")
+            AppError::conflict("This invoice changed. Reload and try again.")
         }
         DeliveryError::Database(error) => AppError::from(error),
         _ => AppError::unavailable(),
@@ -212,7 +214,7 @@ pub async fn send_reminder(
         display_name: None,
     }
     .validate()
-    .map_err(|_| AppError::validation("recipient email must be a valid address"))?;
+    .map_err(|_| AppError::validation("Enter a valid email address for the recipient."))?;
     let message = normalize_message(request.message.as_deref())?;
     let request_hash = hash_payload(&serde_json::json!({
         "operation": "invoice_payment_reminder.create",
@@ -280,7 +282,7 @@ pub async fn send_reminder(
         return Err(AppError::new(
             axum::http::StatusCode::CONFLICT,
             "reminder_too_soon",
-            "a reminder was already sent to this recipient within the last hour",
+            "A reminder was already sent to this address in the last hour.",
         ));
     }
     let canonical = load_render_document(&mut tx, document_id).await?;

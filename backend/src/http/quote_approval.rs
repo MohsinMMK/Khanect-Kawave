@@ -126,7 +126,9 @@ fn business_id(user: &AuthUser) -> &str {
 }
 fn revision_path(revision: &str, requested: &str) -> Result<(), AppError> {
     if revision != requested {
-        return Err(AppError::validation("revision path and command must match"));
+        return Err(AppError::validation(
+            "This request does not match the quote. Reload and try again.",
+        ));
     }
     Ok(())
 }
@@ -368,7 +370,7 @@ fn require_quote_artifact_identity(
             revision,
         )
     {
-        return Err(AppError::not_found("quotation artifact not found"));
+        return Err(AppError::not_found("Quote PDF not found."));
     }
     Ok(())
 }
@@ -444,7 +446,7 @@ pub async fn create_quote_artifact(
             .await?;
     if request.expected_snapshot_version != revision.revision_number {
         return Err(AppError::conflict(
-            "quotation revision changed; reload and retry",
+            "This quote changed. Reload and try again.",
         ));
     }
     let renderer = dependencies.renderer.ok_or_else(AppError::unavailable)?;
@@ -558,7 +560,7 @@ pub async fn quote_delivery_status(
         &record.snapshot_checksum,
         &revision,
     ) {
-        return Err(AppError::not_found("quotation delivery not found"));
+        return Err(AppError::not_found("Sending record not found."));
     }
     Ok(Json(record).into_response())
 }
@@ -633,7 +635,9 @@ pub async fn send(
         || frozen.snapshot_hash != request.snapshot_hash
         || frozen.version != request.expected_version
     {
-        return Err(AppError::conflict("quotation changed; reload and retry"));
+        return Err(AppError::conflict(
+            "This quote changed. Reload and try again.",
+        ));
     }
     let grant = prepare_quote_grant_tx(
         &mut tx,
@@ -730,12 +734,14 @@ pub async fn send(
 fn delivery_error(error: crate::document_delivery::contract::DeliveryError) -> AppError {
     use crate::document_delivery::contract::DeliveryError;
     match error {
-        DeliveryError::Validation(message) => AppError::validation(message),
+        DeliveryError::Validation(reason) => {
+            AppError::validation(crate::error::delivery_validation_message(reason))
+        }
         DeliveryError::IdempotencyMismatch => AppError::idempotency_mismatch(),
         DeliveryError::Forbidden => AppError::forbidden(),
-        DeliveryError::NotFound => AppError::not_found("quotation delivery not found"),
+        DeliveryError::NotFound => AppError::not_found("Sending record not found."),
         DeliveryError::VersionConflict | DeliveryError::StaleLease => {
-            AppError::conflict("quotation delivery changed; reload and retry")
+            AppError::conflict("This quote's sending status changed. Reload and try again.")
         }
         _ => AppError::unavailable(),
     }

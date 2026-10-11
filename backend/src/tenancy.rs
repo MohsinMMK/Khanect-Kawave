@@ -206,7 +206,7 @@ pub async fn resolve_registered_business(
             "SELECT EXISTS(SELECT 1 FROM kawave_control.legacy_business WHERE business_id=$1 AND schema_name='public')")
             .bind(LEGACY_BUSINESS_ID).fetch_one(control).await?;
         if !registered {
-            return Err(AppError::not_found("resource not found"));
+            return Err(AppError::not_found("Not found."));
         }
         return Ok(RegisteredBusinessLease {
             business_id: business_id.into(),
@@ -214,10 +214,9 @@ pub async fn resolve_registered_business(
             managed: None,
         });
     }
-    let id = uuid::Uuid::parse_str(business_id)
-        .map_err(|_| AppError::not_found("resource not found"))?;
+    let id = uuid::Uuid::parse_str(business_id).map_err(|_| AppError::not_found("Not found."))?;
     if id.to_string() != business_id {
-        return Err(AppError::not_found("resource not found"));
+        return Err(AppError::not_found("Not found."));
     }
     let base: PgConnectOptions = state
         .database_url
@@ -230,7 +229,7 @@ pub async fn resolve_registered_business(
         .await
         .map_err(|error| {
             if error.is_auth_failure() {
-                AppError::not_found("resource not found")
+                AppError::not_found("Not found.")
             } else {
                 error
             }
@@ -878,7 +877,9 @@ pub async fn complete_provision(
     .await?;
     if fenced.is_none() {
         tx.rollback().await?;
-        return Err(AppError::conflict("provision lease lost"));
+        return Err(AppError::conflict(
+            "Setting up this shop was interrupted. Try again.",
+        ));
     }
     sqlx::query(
         "UPDATE kawave_control.businesses
@@ -1119,7 +1120,7 @@ fn provisioning_shop_name(display_name: &str) -> Option<&str> {
 pub fn actor_id_for_identity(identity_id: &str) -> Result<String, AppError> {
     let parsed: uuid::Uuid = identity_id
         .parse()
-        .map_err(|_| AppError::validation("invalid identity id"))?;
+        .map_err(|_| AppError::validation("Something went wrong. Reload and try again."))?;
     Ok(parsed.to_string())
 }
 

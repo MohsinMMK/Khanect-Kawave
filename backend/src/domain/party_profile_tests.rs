@@ -49,7 +49,7 @@ fn profile_limits_count_unicode_characters_and_reject_controls() {
         invalid[field] = json!("م".repeat(limit + 1));
         let error = validate(&serde_json::from_value(invalid).unwrap()).unwrap_err();
         assert_eq!(error.code, "validation_failed");
-        assert!(error.message.contains(field));
+        assert!(error.message.contains(&field.replace('_', " ")));
     }
     for field in ["legal_name", "contact_name", "address"] {
         let mut invalid = profile_body();

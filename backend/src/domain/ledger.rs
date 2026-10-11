@@ -459,7 +459,7 @@ pub fn hash_payload(value: &serde_json::Value) -> String {
 pub fn require_idempotency_key(key: &str) -> Result<(), AppError> {
     if key.trim().is_empty() || key.len() > 80 {
         return Err(AppError::validation(
-            "idempotency_key must be 1 to 80 characters",
+            "Something went wrong with this request. Reload the page and try again.",
         ));
     }
     Ok(())
@@ -626,7 +626,9 @@ pub fn merge_balanced_lines(lines: Vec<BalancedLine>) -> Result<Vec<BalancedLine
         out.push(line);
     }
     if out.len() < 2 {
-        return Err(AppError::validation("journal requires at least two lines"));
+        return Err(AppError::validation(
+            "A journal entry needs at least two lines.",
+        ));
     }
     let debit_total: Decimal = out.iter().map(|line| line.debit).sum();
     let credit_total: Decimal = out.iter().map(|line| line.credit).sum();
@@ -958,7 +960,7 @@ pub async fn load_document(
     .bind(document_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("document not found"))?;
+    .ok_or_else(|| AppError::not_found("Document not found."))?;
 
     let lines = sqlx::query(
         "SELECT line_no, line_kind, variant_id, device_id, service_id, quantity,
@@ -1051,7 +1053,11 @@ pub async fn load_document(
                         .try_get::<Option<serde_json::Value>, _>("pricing_snapshot")?
                         .map(serde_json::from_value)
                         .transpose()
-                        .map_err(|_| AppError::validation("stored pricing snapshot is invalid"))?,
+                        .map_err(|_| {
+                            AppError::validation(
+                                "The saved prices on this sale cannot be read. Contact support.",
+                            )
+                        })?,
                 })
             })
             .collect::<Result<Vec<_>, AppError>>()?,
@@ -1186,7 +1192,11 @@ pub async fn list_origin_returns(
     let return_type = match origin.doc_type.as_str() {
         "sale" => "sale_return",
         "supplier_purchase" | "customer_purchase" => "purchase_return",
-        _ => return Err(AppError::validation("document is not a returnable origin")),
+        _ => {
+            return Err(AppError::validation(
+                "A return cannot be made against this document.",
+            ));
+        }
     };
     let return_ids: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM documents
@@ -1259,9 +1269,7 @@ impl RegisterPaymentFilter {
             "open" => Ok(Self::Open),
             "overdue" => Ok(Self::Overdue),
             "paid" => Ok(Self::Paid),
-            _ => Err(AppError::validation(
-                "payment_state must be open, overdue or paid",
-            )),
+            _ => Err(AppError::validation("Choose open, overdue or paid.")),
         }
     }
     pub fn as_str(self) -> &'static str {
@@ -1316,7 +1324,7 @@ pub async fn list_document_register_page_filtered(
     } = *filter;
     if payment_state.is_some() && scope != "sale" {
         return Err(AppError::validation(
-            "payment_state applies only to the sale scope",
+            "Payment status can only be used for sales.",
         ));
     }
     if !matches!(
@@ -1328,7 +1336,7 @@ pub async fn list_document_register_page_filtered(
             | "customer_purchase"
             | "purchase_return"
     ) {
-        return Err(AppError::validation("invalid document scope"));
+        return Err(AppError::validation("Choose a valid kind of document."));
     }
     if cashier_only
         && matches!(
@@ -1339,14 +1347,18 @@ pub async fn list_document_register_page_filtered(
         return Err(AppError::forbidden());
     }
     if !(1..=100).contains(&limit) || offset < 0 {
-        return Err(AppError::validation("invalid document page size or offset"));
+        return Err(AppError::validation(
+            "The list could not be loaded further. Reload and try again.",
+        ));
     }
     let search = search.map(str::trim).filter(|value| !value.is_empty());
     if search.is_some_and(|value| value.chars().count() > 120) {
-        return Err(AppError::validation("search is too long"));
+        return Err(AppError::validation("Search is too long."));
     }
     if date_from.zip(date_to).is_some_and(|(from, to)| from > to) {
-        return Err(AppError::validation("date_from must not exceed date_to"));
+        return Err(AppError::validation(
+            "The start date must be on or before the end date.",
+        ));
     }
     let (mut rows, business_date) = list_documents_page(
         pool,
@@ -1399,7 +1411,9 @@ pub async fn sales_summary(
     date_to: Option<chrono::NaiveDate>,
 ) -> Result<SalesSummary, AppError> {
     if date_from.zip(date_to).is_some_and(|(from, to)| from > to) {
-        return Err(AppError::validation("date_from must not exceed date_to"));
+        return Err(AppError::validation(
+            "The start date must be on or before the end date.",
+        ));
     }
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -1777,15 +1791,27 @@ async fn load_journal_lines(
 
 pub fn parse_money_field(value: &str, field: &str) -> Result<Decimal, AppError> {
     parse_money(value).map_err(|error| match error {
-        crate::money::MoneyError::TooLarge => AppError::validation(format!("{field} is too large")),
-        _ => AppError::validation(format!("invalid {field}")),
+        crate::money::MoneyError::TooLarge => AppError::validation(format!(
+            "The {field} is too large.",
+            field = crate::error::field_label(field)
+        )),
+        _ => AppError::validation(format!(
+            "Enter a valid {field}.",
+            field = crate::error::field_label(field)
+        )),
     })
 }
 
 pub fn parse_qty_field(value: &str, field: &str) -> Result<Decimal, AppError> {
     parse_quantity(value).map_err(|error| match error {
-        crate::money::MoneyError::TooLarge => AppError::validation(format!("{field} is too large")),
-        _ => AppError::validation(format!("invalid {field}")),
+        crate::money::MoneyError::TooLarge => AppError::validation(format!(
+            "The {field} is too large.",
+            field = crate::error::field_label(field)
+        )),
+        _ => AppError::validation(format!(
+            "Enter a valid {field}.",
+            field = crate::error::field_label(field)
+        )),
     })
 }
 

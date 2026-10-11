@@ -2534,7 +2534,7 @@ async fn assert_reversed_return_denied(
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{result}");
-        assert!(result.to_string().contains("posted linked reversal"));
+        assert!(result.to_string().contains("already cancelled"));
     }
     let path = if purchase {
         "/api/purchases/returns"
@@ -2543,7 +2543,7 @@ async fn assert_reversed_return_denied(
     };
     let (status, result) = post(router, path, body, owner).await;
     assert_eq!(status, StatusCode::CONFLICT, "{result}");
-    assert!(result.to_string().contains("posted linked reversal"));
+    assert!(result.to_string().contains("already cancelled"));
     let after: (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM documents), (SELECT COUNT(*) FROM stock_cost_events), (SELECT COUNT(*) FROM journals)",
     ).fetch_one(pool).await.unwrap();

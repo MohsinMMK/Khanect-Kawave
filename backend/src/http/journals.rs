@@ -37,7 +37,7 @@ pub async fn get(
     .bind(&id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("journal not found"))?;
+    .ok_or_else(|| AppError::not_found("Journal not found."))?;
     let lines = sqlx::query(
         "SELECT line_no, account_id, debit_amount, credit_amount, party_id, memo
          FROM journal_lines WHERE journal_id = $1 ORDER BY line_no",

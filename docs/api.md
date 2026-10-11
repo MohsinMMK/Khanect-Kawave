@@ -27,7 +27,7 @@ Mutating business posts are transactional: journal, stock, subledger and documen
 
 ### Errors
 
-Every failed business/auth response uses one envelope (no stack traces, SQL or secrets). `details` is optional (for example `{current_version}` on a version conflict, or available-credit facts on a credit-limit breach).
+Every failed business/auth response uses one envelope (no stack traces, SQL or secrets). `details` is optional (for example `{current_version}` on a version conflict, or available-credit facts on a credit-limit breach). `message` is shown to staff as written, so it is a short plain sentence that says what happened and what to do, without field names, enum values or internal terms.
 
 ```json
 { "error": { "code": "validation_failed", "message": "safe message", "details": {} } }
@@ -451,7 +451,7 @@ Kinds: `held_cart`, `quotation`, `sales_order`. Staff unless noted.
 | POST | `/api/sales-work/{id}/fulfillments` | `{idempotency_key, expected_version, period_id, memo?, credit_override_reason?, lines: [{work_line_id, quantity}], settlements}` → 201 |
 | GET | `/api/sales-work/{id}/activity` | Quote/order timeline (below) |
 
-Stale versions are `409 conflict` ("saved sale changed; refresh and retry").
+Stale versions are `409 conflict` ("This saved sale changed. Reload it and try again.").
 
 Pack lines: draft `quantity`/`unit_price` are transaction-unit facts; accepted `quantity`, `fulfilled_quantity` and `remaining_quantity` are stock quantities. Acceptance freezes pack/version/ratio, transaction quantity, line amount, pricing and identity. Fulfillment takes stock-unit quantities; a packed line may fulfill any exact remainder (unrepresentable inverse quantities mark `partial_pack_fulfillment`). New accepted lines return `fulfillment_value_mode: "allocated_entitlement"` (allocation from remaining immutable amount; the final fulfillment exhausts residual cents); older rows return `"legacy_per_movement"` (rounded quantity × captured price). Clients must use this mode for settlement previews. Fulfillment never reruns prices or discounts; linked sale reversal is unavailable and returns do not reopen order quantity.
 
@@ -780,7 +780,7 @@ CSV uses RFC 4180 quoting and prefixes formula-like text (`=`, `+`, `-`, `@`, ta
 
 ### Account lifecycle (pre-auth)
 
-No session and no CSRF, but `Origin` must be allowed. Responses are generic on account existence; cooldowns stay silent. Misconfigured lifecycle mail returns `503 database_unavailable` ("lifecycle delivery is not configured"). Rules: [platform spec](specs/platform.md).
+No session and no CSRF, but `Origin` must be allowed. Responses are generic on account existence; cooldowns stay silent. Misconfigured lifecycle mail returns `503 database_unavailable` ("Email sending is not set up yet."). Rules: [platform spec](specs/platform.md).
 
 | Method | Route | Request → response |
 | --- | --- | --- |

@@ -204,7 +204,7 @@ fn validate_kind(kind: &str) -> Result<&str, AppError> {
     match kind.trim() {
         "held_cart" | "quotation" | "sales_order" => Ok(kind.trim()),
         _ => Err(AppError::validation(
-            "kind must be held_cart, quotation, or sales_order",
+            "Choose a held sale, a quote or a sales order.",
         )),
     }
 }
@@ -212,7 +212,7 @@ fn validate_kind(kind: &str) -> Result<&str, AppError> {
 fn validate_memo(value: Option<&str>) -> Result<&str, AppError> {
     let value = value.unwrap_or("").trim();
     if value.chars().count() > 500 {
-        return Err(AppError::validation("memo is too long"));
+        return Err(AppError::validation("The note is too long."));
     }
     Ok(value)
 }
@@ -224,24 +224,24 @@ fn parse_quantity(value: Option<&str>, kind: &str) -> Result<Decimal, AppError> 
         value.unwrap_or("")
     };
     let quantity = Decimal::from_str(value.trim())
-        .map_err(|_| AppError::validation("quantity must be a positive decimal"))?;
+        .map_err(|_| AppError::validation("Enter a quantity above zero."))?;
     if quantity <= Decimal::ZERO || quantity.scale() > 4 {
         return Err(AppError::validation(
-            "quantity must be positive with at most 4 decimal places",
+            "Enter a quantity above zero with at most 4 decimal places.",
         ));
     }
     if kind == "device" && quantity != Decimal::ONE {
-        return Err(AppError::validation("device quantity must be 1"));
+        return Err(AppError::validation("A device is reserved one at a time."));
     }
     Ok(quantity)
 }
 
 fn parse_price(value: &str) -> Result<Decimal, AppError> {
     let price = Decimal::from_str(value.trim())
-        .map_err(|_| AppError::validation("unit_price must be positive money"))?;
+        .map_err(|_| AppError::validation("Enter a price above zero."))?;
     if price <= Decimal::ZERO || price.scale() > 2 {
         return Err(AppError::validation(
-            "unit_price must be positive with at most 2 decimal places",
+            "Enter a price above zero with at most 2 decimal places.",
         ));
     }
     Ok(price)
@@ -261,9 +261,7 @@ async fn validate_party(
     .fetch_one(&mut **tx)
     .await?;
     if !valid {
-        return Err(AppError::validation(
-            "customer must be active and have the customer role",
-        ));
+        return Err(AppError::validation("Choose an active customer."));
     }
     Ok(())
 }
@@ -275,7 +273,9 @@ async fn prepare_lines(
     can_override_price: bool,
 ) -> Result<Vec<PreparedLine>, AppError> {
     if lines.is_empty() {
-        return Err(AppError::validation("saved sale requires lines"));
+        return Err(AppError::validation(
+            "Add at least one line to the saved sale.",
+        ));
     }
     let mut unique = HashSet::new();
     let mut prepared = Vec::with_capacity(lines.len());
@@ -303,9 +303,9 @@ async fn prepare_lines(
                 let device_id = input
                     .device_id
                     .as_deref()
-                    .ok_or_else(|| AppError::validation("device_id required"))?;
+                    .ok_or_else(|| AppError::validation("Choose a device."))?;
                 if !unique.insert(format!("device:{device_id}")) {
-                    return Err(AppError::validation("duplicate device line"));
+                    return Err(AppError::validation("The same device is listed twice."));
                 }
                 let row = sqlx::query(
                     "SELECT d.id, d.variant_id, d.status, p.name AS product_name, v.name AS item_name,
@@ -328,7 +328,7 @@ async fn prepare_lines(
                      LEFT JOIN product_trims t ON t.id=v.trim_id
                      WHERE d.id=$1 AND v.is_active AND p.is_active FOR SHARE OF d,v,p",
                 ).bind(device_id).fetch_optional(&mut **tx).await?
-                    .ok_or_else(|| AppError::validation("device and its catalog item must be active"))?;
+                    .ok_or_else(|| AppError::validation("The device and its item must both be active."))?;
                 (
                     Some(device_id.to_string()),
                     Some(row.try_get("variant_id")?),
@@ -349,9 +349,9 @@ async fn prepare_lines(
                 let variant_id = input
                     .variant_id
                     .as_deref()
-                    .ok_or_else(|| AppError::validation("variant_id required"))?;
+                    .ok_or_else(|| AppError::validation("Choose an item."))?;
                 if !unique.insert(format!("variant:{variant_id}")) {
-                    return Err(AppError::validation("duplicate accessory line"));
+                    return Err(AppError::validation("The same accessory is listed twice."));
                 }
                 let row = sqlx::query(
                     "SELECT p.name AS product_name, v.name AS item_name, v.sku, v.tracking_mode,
@@ -369,7 +369,7 @@ async fn prepare_lines(
                      WHERE v.id=$1 AND v.is_active AND p.is_active AND v.tracking_mode='quantity'
                            AND v.base_unit_id IS NOT NULL AND u.is_active FOR SHARE OF v,p,u",
                 ).bind(variant_id).fetch_optional(&mut **tx).await?
-                    .ok_or_else(|| AppError::validation("accessory and its unit must be active quantity catalog data"))?;
+                    .ok_or_else(|| AppError::validation("The accessory and its unit must both be active."))?;
                 (
                     None,
                     Some(variant_id.to_string()),
@@ -390,9 +390,9 @@ async fn prepare_lines(
                 let service_id = input
                     .service_id
                     .as_deref()
-                    .ok_or_else(|| AppError::validation("service_id required"))?;
+                    .ok_or_else(|| AppError::validation("Choose a service."))?;
                 if !unique.insert(format!("service:{service_id}")) {
-                    return Err(AppError::validation("duplicate service line"));
+                    return Err(AppError::validation("The same service is listed twice."));
                 }
                 let row = sqlx::query(
                     "SELECT name, jsonb_build_object('recorded_at_posting', true,
@@ -401,7 +401,7 @@ async fn prepare_lines(
                         'serial', NULL::text, 'serial_manufacturer_scope', NULL::text, 'service_name', name) AS identity_snapshot
                      FROM services WHERE id=$1 AND is_active FOR SHARE",
                 ).bind(service_id).fetch_optional(&mut **tx).await?
-                    .ok_or_else(|| AppError::validation("service must be active"))?;
+                    .ok_or_else(|| AppError::validation("Choose an active service."))?;
                 (
                     None,
                     None,
@@ -420,7 +420,7 @@ async fn prepare_lines(
             }
             _ => {
                 return Err(AppError::validation(
-                    "line kind must be device, accessory, or service",
+                    "Each line must be a device, an accessory or a service.",
                 ));
             }
         };
@@ -823,10 +823,14 @@ pub async fn list_sales_work_page(
     limit: i64,
 ) -> Result<SalesWorkPage, AppError> {
     if !(1..=200).contains(&limit) {
-        return Err(AppError::validation("limit must be between 1 and 200"));
+        return Err(AppError::validation(
+            "Choose between 1 and 200 rows per page.",
+        ));
     }
     if kind.is_some_and(|value| !matches!(value, "held_cart" | "quotation" | "sales_order")) {
-        return Err(AppError::validation("unknown sales work kind"));
+        return Err(AppError::validation(
+            "This kind of sale or order is not recognised.",
+        ));
     }
     if stage.is_some_and(|value| {
         !matches!(
@@ -834,11 +838,11 @@ pub async fn list_sales_work_page(
             "draft" | "issued" | "accepted" | "partially_fulfilled" | "closed"
         )
     }) {
-        return Err(AppError::validation("unknown sales work stage"));
+        return Err(AppError::validation("This stage is not recognised."));
     }
     let search = search.map(str::trim).filter(|value| !value.is_empty());
     if search.is_some_and(|value| value.len() > 200) {
-        return Err(AppError::validation("sales work search is too long"));
+        return Err(AppError::validation("The search is too long."));
     }
     let parsed_cursor = cursor.map(parse_sales_work_cursor).transpose()?;
     let cursor_time = parsed_cursor.as_ref().map(|value| value.0);
@@ -909,9 +913,13 @@ fn parse_sales_work_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppEr
     let (timestamp, id) = value
         .rsplit_once('~')
         .filter(|(_, id)| !id.is_empty() && id.len() <= 128)
-        .ok_or_else(|| AppError::validation("invalid sales work cursor"))?;
+        .ok_or_else(|| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?;
     let timestamp = DateTime::parse_from_rfc3339(timestamp)
-        .map_err(|_| AppError::validation("invalid sales work cursor"))?
+        .map_err(|_| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?
         .with_timezone(&Utc);
     Ok((timestamp, id.to_string()))
 }
@@ -1011,14 +1019,16 @@ pub async fn update_sales_work(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("saved sale not found"))?;
+        .ok_or_else(|| AppError::not_found("Saved sale not found."))?;
     let status: String = row.try_get("status")?;
     let version: i32 = row.try_get("version")?;
     if version != request.expected_version {
-        return Err(AppError::conflict("saved sale changed; refresh and retry"));
+        return Err(AppError::conflict(
+            "This saved sale changed. Reload it and try again.",
+        ));
     }
     if status != "draft" {
-        return Err(AppError::conflict("only draft saved sales can be edited"));
+        return Err(AppError::conflict("Only a draft saved sale can be edited."));
     }
     validate_party(&mut tx, request.party_id.as_deref()).await?;
     let lines = prepare_lines(
@@ -1056,15 +1066,17 @@ pub async fn issue_quotation(
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("saved sale not found"))?;
+            .ok_or_else(|| AppError::not_found("Saved sale not found."))?;
     let version: i32 = row.try_get("version")?;
     if version != request.expected_version {
-        return Err(AppError::conflict("saved sale changed; refresh and retry"));
+        return Err(AppError::conflict(
+            "This saved sale changed. Reload it and try again.",
+        ));
     }
     if row.try_get::<String, _>("kind")? != "quotation"
         || row.try_get::<String, _>("status")? != "draft"
     {
-        return Err(AppError::conflict("only a draft quotation can be issued"));
+        return Err(AppError::conflict("Only a draft quote can be sent."));
     }
     sqlx::query("UPDATE sales_work_items SET status='issued',issued_by_user_id=$2,issued_at=now(),version=version+1,updated_at=now() WHERE id=$1").bind(id).bind(actor_id).execute(&mut *tx).await?;
     audit(
@@ -1096,7 +1108,9 @@ pub(crate) async fn freeze_quote_lines_tx(
     AppError,
 > {
     if !matches!(price_action, "keep" | "refresh") {
-        return Err(AppError::validation("price_action must be refresh or keep"));
+        return Err(AppError::validation(
+            "Choose to update the prices or keep them.",
+        ));
     }
     let party_id: Option<String> =
         sqlx::query_scalar("SELECT party_id FROM sales_work_items WHERE id=$1")
@@ -1128,7 +1142,7 @@ pub(crate) async fn freeze_quote_lines_tx(
     ) != revalidation_token
     {
         return Err(AppError::conflict(
-            "prices or availability changed; review the quotation again",
+            "Prices or stock changed. Review the quote again.",
         ));
     }
     let totals = commercial_preview(&prepared)?;
@@ -1236,14 +1250,14 @@ pub(crate) async fn accept_frozen_quote_tx(
         prepare_acceptance_truth(tx, party_id.as_deref(), &writes, &location_id).await?;
     if availability.iter().any(|available| !*available) {
         return Err(AppError::conflict(
-            "one or more items are unavailable; approval does not reserve stock",
+            "Some items are no longer available. Approving does not reserve stock.",
         ));
     }
     let changed = sqlx::query("UPDATE sales_work_items SET kind='sales_order',status='accepted',accepted_by_user_id=$2,accepted_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE id=$1 AND version=$3 AND kind='quotation' AND status='issued' AND quote_revision_id=$4 AND EXISTS(SELECT 1 FROM quote_revisions qr WHERE qr.id=$4 AND qr.state='pending' AND qr.expires_at>clock_timestamp())")
         .bind(id).bind(actor_id).bind(expected_version).bind(revision_id).execute(&mut **tx).await?.rows_affected();
     if changed != 1 {
         return Err(AppError::conflict(
-            "quotation changed or expired; approval was not recorded",
+            "This quote changed or expired, so the approval was not saved.",
         ));
     }
     Ok(expected_version + 1)
@@ -1256,7 +1270,9 @@ pub async fn accept_sales_work(
     request: SalesWorkAccept,
 ) -> Result<SalesWorkView, AppError> {
     if request.price_action != "refresh" && request.price_action != "keep" {
-        return Err(AppError::validation("price_action must be refresh or keep"));
+        return Err(AppError::validation(
+            "Choose to update the prices or keep them.",
+        ));
     }
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
@@ -1265,18 +1281,20 @@ pub async fn accept_sales_work(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("saved sale not found"))?;
+    .ok_or_else(|| AppError::not_found("Saved sale not found."))?;
     if row
         .try_get::<Option<String>, _>("quote_revision_id")?
         .is_some()
     {
         return Err(AppError::conflict(
-            "a sent quotation must be accepted as displayed or revised and reissued",
+            "A quote that was sent can only be accepted as shown. To change it, edit it and send it again.",
         ));
     }
     let version: i32 = row.try_get("version")?;
     if version != request.expected_version {
-        return Err(AppError::conflict("saved sale changed; refresh and retry"));
+        return Err(AppError::conflict(
+            "This saved sale changed. Reload it and try again.",
+        ));
     }
     let kind: String = row.try_get("kind")?;
     let status: String = row.try_get("status")?;
@@ -1284,7 +1302,7 @@ pub async fn accept_sales_work(
         || (kind == "sales_order" && status == "draft"))
     {
         return Err(AppError::conflict(
-            "only an issued quotation or draft sales order can be accepted",
+            "Only a sent quote or a draft sales order can be accepted.",
         ));
     }
     let party_id: Option<String> = row.try_get("party_id")?;
@@ -1315,12 +1333,12 @@ pub async fn accept_sales_work(
     };
     if current_token != request.revalidation_token {
         return Err(AppError::conflict(
-            "prices or availability changed; review the saved sale again",
+            "Prices or stock changed. Review the saved sale again.",
         ));
     }
     if availability.iter().any(|available| !available) {
         return Err(AppError::conflict(
-            "one or more items are unavailable; keep the saved work and refresh before accepting",
+            "Some items are no longer available. Keep your saved work and reload before accepting.",
         ));
     }
     if status == "issued" {
@@ -1361,10 +1379,12 @@ pub async fn cancel_sales_work(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("saved sale not found"))?;
+        .ok_or_else(|| AppError::not_found("Saved sale not found."))?;
     let version: i32 = row.try_get("version")?;
     if version != request.expected_version {
-        return Err(AppError::conflict("saved sale changed; refresh and retry"));
+        return Err(AppError::conflict(
+            "This saved sale changed. Reload it and try again.",
+        ));
     }
     let status: String = row.try_get("status")?;
     if matches!(
@@ -1372,7 +1392,7 @@ pub async fn cancel_sales_work(
         "partially_fulfilled" | "fulfilled" | "cancelled"
     ) {
         return Err(AppError::conflict(
-            "fulfilled or cancelled sales work cannot be cancelled",
+            "A fulfilled or cancelled sale or order cannot be cancelled.",
         ));
     }
     sqlx::query("UPDATE sales_work_items SET status='cancelled',cancelled_by_user_id=$2,cancelled_at=now(),version=version+1,updated_at=now() WHERE id=$1").bind(id).bind(actor_id).execute(&mut *tx).await?;
@@ -1423,7 +1443,11 @@ pub async fn fulfill_sales_work_authorized(
         .bind(&document_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::conflict("idempotent fulfillment result is unavailable"))?;
+        .ok_or_else(|| {
+            AppError::conflict(
+                "We couldn't confirm this was saved. Check the order before trying again.",
+            )
+        })?;
         tx.commit().await?;
         return Ok(SalesWorkFulfillmentResult {
             fulfillment_id,
@@ -1432,19 +1456,21 @@ pub async fn fulfill_sales_work_authorized(
         });
     }
     super::transaction_date::admit_today(&mut tx, actor_id).await?;
-    let work=sqlx::query("SELECT status,version,party_id,memo,warranty_policy_id FROM sales_work_items WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("sales order not found"))?;
+    let work=sqlx::query("SELECT status,version,party_id,memo,warranty_policy_id FROM sales_work_items WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("Sales order not found."))?;
     let status: String = work.try_get("status")?;
     let version: i32 = work.try_get("version")?;
     if !matches!(status.as_str(), "accepted" | "partially_fulfilled") {
         return Err(AppError::conflict(
-            "only an accepted sales order can be fulfilled",
+            "Only an accepted sales order can be delivered.",
         ));
     }
     if version != request.expected_version {
-        return Err(AppError::conflict("sales order changed; refresh and retry"));
+        return Err(AppError::conflict(
+            "This sales order changed. Reload it and try again.",
+        ));
     }
     if request.lines.is_empty() {
-        return Err(AppError::validation("fulfillment requires lines"));
+        return Err(AppError::validation("Choose at least one line."));
     }
     let requested: HashMap<&str, &SalesWorkFulfillmentLine> = request
         .lines
@@ -1452,7 +1478,7 @@ pub async fn fulfill_sales_work_authorized(
         .map(|l| (l.work_line_id.as_str(), l))
         .collect();
     if requested.len() != request.lines.len() {
-        return Err(AppError::validation("duplicate work_line_id"));
+        return Err(AppError::validation("The same order line is listed twice."));
     }
     let rows=sqlx::query("SELECT swl.*,COALESCE(SUM(swfl.quantity),0) AS fulfilled_quantity,COALESCE(SUM(swfl.line_amount),0) AS fulfilled_amount,COALESCE(SUM(swfl.net_entitlement),0) AS fulfilled_net_entitlement FROM sales_work_lines swl LEFT JOIN sales_work_fulfillment_lines swfl ON swfl.work_line_id=swl.id WHERE swl.work_item_id=$1 GROUP BY swl.id ORDER BY swl.line_no").bind(id).fetch_all(&mut *tx).await?;
     let known: HashSet<String> = rows
@@ -1460,9 +1486,7 @@ pub async fn fulfill_sales_work_authorized(
         .map(|r| r.try_get::<String, _>("id"))
         .collect::<Result<_, _>>()?;
     if requested.keys().any(|line_id| !known.contains(*line_id)) {
-        return Err(AppError::validation(
-            "fulfillment line does not belong to sales order",
-        ));
+        return Err(AppError::validation("That line is not on this order."));
     }
     let mut selected = Vec::new();
     for row in &rows {
@@ -1478,7 +1502,7 @@ pub async fn fulfill_sales_work_authorized(
         let fulfilled: Decimal = row.try_get("fulfilled_quantity")?;
         if fulfilled + quantity > ordered {
             return Err(AppError::conflict(
-                "fulfillment quantity exceeds sales order remainder",
+                "That is more than is left to deliver on this order.",
             ));
         }
         selected.push((row, quantity));
@@ -1523,21 +1547,31 @@ pub async fn fulfill_sales_work_authorized(
                 identity
                     .get("stock_numerator")
                     .and_then(Value::as_str)
-                    .ok_or_else(|| AppError::conflict("accepted pack snapshot is incomplete"))?,
+                    .ok_or_else(|| {
+                        AppError::conflict(
+                            "The pack details on this order are incomplete. Contact support.",
+                        )
+                    })?,
             )
-            .map_err(|_| AppError::conflict("accepted pack snapshot is invalid"))?;
+            .map_err(|_| {
+                AppError::conflict("The pack details on this order are not valid. Contact support.")
+            })?;
             let denominator = Decimal::from_str(
                 identity
                     .get("stock_denominator")
                     .and_then(Value::as_str)
-                    .ok_or_else(|| AppError::conflict("accepted pack snapshot is incomplete"))?,
+                    .ok_or_else(|| {
+                        AppError::conflict(
+                            "The pack details on this order are incomplete. Contact support.",
+                        )
+                    })?,
             )
-            .map_err(|_| AppError::conflict("accepted pack snapshot is invalid"))?;
+            .map_err(|_| {
+                AppError::conflict("The pack details on this order are not valid. Contact support.")
+            })?;
             let transaction_quantity = *quantity * denominator / numerator;
             if transaction_quantity <= Decimal::ZERO {
-                return Err(AppError::validation(
-                    "fulfillment quantity must be positive",
-                ));
+                return Err(AppError::validation("Enter a quantity above zero."));
             }
             if transaction_quantity.scale() > 4 {
                 // Request quantities are authoritative stock quantities. A repeating
@@ -1773,12 +1807,12 @@ fn fulfillment_identity(mut accepted: Value, posted: Value) -> Value {
 }
 
 async fn load_sales_work(pool: &PgPool, id: &str) -> Result<SalesWorkView, AppError> {
-    let header=sqlx::query("SELECT swi.*,p.display_name AS party_name FROM sales_work_items swi LEFT JOIN parties p ON p.id=swi.party_id WHERE swi.id=$1").bind(id).fetch_optional(pool).await?.ok_or_else(||AppError::not_found("saved sale not found"))?;
+    let header=sqlx::query("SELECT swi.*,p.display_name AS party_name FROM sales_work_items swi LEFT JOIN parties p ON p.id=swi.party_id WHERE swi.id=$1").bind(id).fetch_optional(pool).await?.ok_or_else(||AppError::not_found("Saved sale not found."))?;
     let location_id: String =
         sqlx::query_scalar("SELECT current_location_id FROM shop_settings WHERE id = 1")
             .fetch_optional(pool)
             .await?
-            .ok_or_else(|| AppError::conflict("current stock location is unavailable"))?;
+            .ok_or_else(|| AppError::conflict("The main stock location is not available."))?;
     let party_id: Option<String> = header.try_get("party_id")?;
     let rows=sqlx::query("SELECT swl.*,COALESCE(SUM(swfl.quantity),0) AS fulfilled_quantity,COALESCE(SUM(swfl.line_amount),0) AS fulfilled_amount,COALESCE(SUM(swfl.net_entitlement),0) AS fulfilled_net_entitlement FROM sales_work_lines swl LEFT JOIN sales_work_fulfillment_lines swfl ON swfl.work_line_id=swl.id WHERE swl.work_item_id=$1 GROUP BY swl.id ORDER BY swl.line_no").bind(id).fetch_all(pool).await?;
     let mut lines = Vec::with_capacity(rows.len());

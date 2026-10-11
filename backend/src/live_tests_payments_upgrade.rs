@@ -981,7 +981,7 @@ async fn paid_credit_creates_liability_and_separate_refund_evidence() {
     )
     .await
     .unwrap_err();
-    assert!(unsupported.message.contains("this document type must use"));
+    assert!(unsupported.message.contains("cannot be cancelled"));
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM recorded_settlements")
             .fetch_one(&f.pool)
@@ -1259,7 +1259,7 @@ async fn return_vs_receipt_and_ambiguous_original_roll_back() {
     .await
     .unwrap_err();
     assert_eq!(error.code, "conflict");
-    assert!(error.message.contains("ambiguous"));
+    assert!(error.message.contains("more than one amount owed"));
     let after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM documents")
         .fetch_one(&f.pool)
         .await

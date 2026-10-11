@@ -40,7 +40,7 @@ pub async fn create_owner(
         .fetch_one(&mut *tx)
         .await?;
     if existing > 0 {
-        return Err(AppError::conflict("owner already bootstrapped"));
+        return Err(AppError::conflict("An owner account already exists."));
     }
     let user = insert_user_tx(&mut tx, username, password, Role::Owner).await?;
     tx.commit().await?;
@@ -54,10 +54,11 @@ pub async fn create_user(
 ) -> Result<UserRecord, AppError> {
     validate_username(&request.username)?;
     validate_new_password(&request.password)?;
-    let role = Role::parse(&request.role).map_err(|_| AppError::validation("invalid role"))?;
+    let role =
+        Role::parse(&request.role).map_err(|_| AppError::validation("Choose a valid role."))?;
     if role == Role::Owner {
         return Err(AppError::validation(
-            "additional owner accounts are not created here",
+            "More owner accounts cannot be created here.",
         ));
     }
     let mut tx = pool.begin().await?;
@@ -111,7 +112,7 @@ pub async fn get_user(pool: &PgPool, id: &str) -> Result<UserRecord, AppError> {
         .bind(id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::not_found("user not found"))?;
+        .ok_or_else(|| AppError::not_found("Staff member not found."))?;
     map_user(row)
 }
 
@@ -127,7 +128,9 @@ pub async fn patch_user(
             .as_ref()
             .is_none_or(|value| value.is_empty())
     {
-        return Err(AppError::validation("is_active or password is required"));
+        return Err(AppError::validation(
+            "Choose a status or enter a new password.",
+        ));
     }
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
@@ -139,15 +142,19 @@ pub async fn patch_user(
             .bind(user_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("user not found"))?;
+            .ok_or_else(|| AppError::not_found("Staff member not found."))?;
     let target = map_user(target_row)?;
     if let Some(is_active) = request.is_active {
         if !is_active {
             if target.role == Role::Owner {
-                return Err(AppError::validation("owner account cannot be disabled"));
+                return Err(AppError::validation(
+                    "The owner account cannot be turned off.",
+                ));
             }
             if target.id == actor_id {
-                return Err(AppError::validation("cannot disable the signed-in user"));
+                return Err(AppError::validation(
+                    "You cannot turn off your own account.",
+                ));
             }
         }
         sqlx::query("UPDATE users SET is_active = $2, updated_at = now() WHERE id = $1")

@@ -92,21 +92,23 @@ pub async fn upsert_settings(
             .bind(variant_id)
             .fetch_optional(&mut **tx)
             .await?
-            .ok_or_else(|| AppError::validation("variant not found"))?;
+            .ok_or_else(|| AppError::validation("Item not found."))?;
     let mode: String = tracking.try_get("tracking_mode")?;
     if mode != "quantity" {
         return Err(AppError::validation(
-            "lot tracking is only available for quantity variants",
+            "Batches are only available for accessories.",
         ));
     }
     if write.expiry_tracking && !write.lot_tracking {
         return Err(AppError::validation(
-            "expiry tracking requires lot tracking",
+            "Batches must be tracked to track expiry dates.",
         ));
     }
     let window = write.alert_window_days.unwrap_or(30);
     if !(0..=365).contains(&window) {
-        return Err(AppError::validation("alert_window_days must be 0 to 365"));
+        return Err(AppError::validation(
+            "The expiry alert window must be 0 to 365 days.",
+        ));
     }
     if !write.lot_tracking {
         let open: Decimal = sqlx::query_scalar(
@@ -118,7 +120,7 @@ pub async fn upsert_settings(
         .await?;
         if open != Decimal::ZERO {
             return Err(AppError::conflict(
-                "lot tracking cannot be disabled while lot balances exist",
+                "Batch tracking cannot be turned off while batches still hold stock.",
             ));
         }
         // Quarantined returns would become sellable once enforcement lifts
@@ -135,7 +137,7 @@ pub async fn upsert_settings(
         .await?;
         if quarantined != Decimal::ZERO {
             return Err(AppError::conflict(
-                "lot tracking cannot be disabled while quarantined stock exists; attribute it to a real lot first",
+                "Batch tracking cannot be turned off while stock is on hold. Assign that stock to a real batch first.",
             ));
         }
     }
@@ -197,7 +199,7 @@ pub fn normalize_lot_code(value: Option<&str>) -> Result<Option<String>, AppErro
             let code = raw.trim();
             if code.is_empty() || code.chars().count() > 120 {
                 return Err(AppError::validation(
-                    "supplier_lot_code must be 1 to 120 characters",
+                    "The batch number must be 1 to 120 characters.",
                 ));
             }
             Ok(Some(code.to_owned()))
@@ -219,7 +221,7 @@ pub async fn require_intake_lot(
         return Ok((String::new(), None, None));
     }
     let code = normalize_lot_code(input.supplier_lot_code.as_deref())?
-        .ok_or_else(|| AppError::validation("supplier lot identifier is required"))?;
+        .ok_or_else(|| AppError::validation("Enter the batch number."))?;
     let supplier = input
         .supplier_id
         .as_deref()
@@ -227,11 +229,9 @@ pub async fn require_intake_lot(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-        .ok_or_else(|| AppError::validation("supplier is required for lot intake"))?;
+        .ok_or_else(|| AppError::validation("Choose a supplier for the new batch."))?;
     if settings.expiry_tracking && input.expiry_date.is_none() {
-        return Err(AppError::validation(
-            "expiry date is required for expiry-tracked variants",
-        ));
+        return Err(AppError::validation("Enter an expiry date for this item."));
     }
     if let Some(expiry) = input.expiry_date {
         // Reject intake that is already expired on Qatar calendar date.
@@ -242,7 +242,9 @@ pub async fn require_intake_lot(
         .fetch_one(&mut **tx)
         .await?;
         if expired {
-            return Err(AppError::validation("lot expiry date is in the past"));
+            return Err(AppError::validation(
+                "The batch expiry date has already passed.",
+            ));
         }
     }
     Ok((code, input.expiry_date, Some(supplier)))
@@ -285,7 +287,7 @@ pub async fn ensure_lot(
     .await?;
     if clash {
         return Err(AppError::conflict(
-            "supplier lot code already exists with a different expiry",
+            "This batch number already exists with a different expiry date.",
         ));
     }
     let id = new_id();
@@ -450,33 +452,31 @@ pub async fn consume_shortage_lots(
     actor_id: &str,
 ) -> Result<Vec<(Option<String>, Decimal)>, AppError> {
     if expected_total <= Decimal::ZERO {
-        return Err(AppError::validation("shortage quantity must be positive"));
+        return Err(AppError::validation("Enter a missing quantity above zero."));
     }
     if !lot_enforcing(tx, variant_id).await? {
         if allocations.is_empty() {
             return Ok(Vec::new());
         }
         return Err(AppError::validation(
-            "shortage lots are only accepted for lot-tracked variants",
+            "Batches can only be used for items that track batches.",
         ));
     }
     if allocations.is_empty() {
         return Err(AppError::validation(
-            "shortage on a lot-tracked variant requires explicit lot allocations",
+            "Choose which batches the missing stock comes from.",
         ));
     }
     let mut total = Decimal::ZERO;
     for (_, quantity) in allocations {
         if *quantity <= Decimal::ZERO {
-            return Err(AppError::validation(
-                "shortage lot quantity must be positive",
-            ));
+            return Err(AppError::validation("Enter a batch quantity above zero."));
         }
         total += *quantity;
     }
     if total != expected_total {
         return Err(AppError::validation(
-            "shortage lot allocations must sum to the shortage quantity",
+            "The batch quantities must add up to the missing quantity.",
         ));
     }
     // Two phases: validate every balance first, then record. The caller
@@ -505,13 +505,13 @@ pub async fn consume_shortage_lots(
         .await?;
         if !exists {
             return Err(AppError::validation(
-                "shortage lot does not belong to this variant",
+                "This batch belongs to a different item.",
             ));
         }
         let balance = lot_balance_at(tx, variant_id, location_id, id).await?;
         if *need > balance {
             return Err(AppError::conflict(
-                "shortage lot quantity exceeds its location balance",
+                "That is more than the batch holds at this location.",
             ));
         }
     }
@@ -530,7 +530,7 @@ pub async fn consume_shortage_lots(
             - quarantine_balance_at(tx, variant_id, location_id).await?;
         if legacy_need > legacy_pre {
             return Err(AppError::conflict(
-                "shortage legacy quantity exceeds unattributed stock",
+                "That is more than the older stock without a batch.",
             ));
         }
     }
@@ -575,7 +575,7 @@ pub async fn consume_shortage_lots(
     }
     if sellable_quantity(tx, variant_id, location_id).await? < reserved.min(sellable_before) {
         return Err(AppError::conflict(
-            "selected shortage lots would consume stock reserved by sales orders",
+            "The chosen batches include stock reserved for customer orders.",
         ));
     }
     Ok(taken)
@@ -604,7 +604,7 @@ pub async fn consume_identified(
         return Ok(Vec::new());
     }
     if quantity <= Decimal::ZERO {
-        return Err(AppError::validation("quantity must be positive"));
+        return Err(AppError::validation("Enter a quantity above zero."));
     }
     let mut remaining = quantity;
     let mut taken = Vec::new();
@@ -634,7 +634,7 @@ pub async fn consume_identified(
     if remaining > Decimal::ZERO {
         if strict {
             return Err(AppError::conflict(
-                "insufficient identified lot quantity (unattributed legacy stock cannot cover it)",
+                "Not enough stock is assigned to batches. Older stock without a batch cannot cover this.",
             ));
         }
         // Post-opt-out remainder must be genuinely unquarantined residual:
@@ -657,7 +657,7 @@ pub async fn consume_identified(
             on_hand - identified_total - quarantine_balance_at(tx, variant_id, location_id).await?;
         if residual < Decimal::ZERO {
             return Err(AppError::conflict(
-                "shortage would consume quarantined stock; attribute it to a real lot first",
+                "This would use stock that is on hold. Assign it to a real batch first.",
             ));
         }
         // Post-opt-out remainder is legacy: persist its issue allocation so
@@ -758,7 +758,7 @@ pub async fn consume_fefo(
         return Ok(Vec::new());
     }
     if quantity <= Decimal::ZERO {
-        return Err(AppError::validation("quantity must be positive"));
+        return Err(AppError::validation("Enter a quantity above zero."));
     }
     let mut remaining = quantity;
     let mut taken = Vec::new();
@@ -788,7 +788,7 @@ pub async fn consume_fefo(
     if remaining > Decimal::ZERO {
         if strict {
             return Err(AppError::conflict(
-                "insufficient sellable lot quantity (quarantined or expired stock is not sellable)",
+                "Not enough sellable stock in batches. Expired stock and stock on hold cannot be sold.",
             ));
         }
         // Untracked remainder is legacy: persist its issue allocation so
@@ -811,7 +811,7 @@ pub async fn consume_fefo(
             on_hand - identified_total - quarantine_balance_at(tx, variant_id, location_id).await?;
         if residual < Decimal::ZERO {
             return Err(AppError::conflict(
-                "insufficient sellable lot quantity (quarantined or expired stock is not sellable)",
+                "Not enough sellable stock in batches. Expired stock and stock on hold cannot be sold.",
             ));
         }
         if let Some(document_id) = document_id {
@@ -978,7 +978,7 @@ pub async fn move_transfer_lots(
         return Ok(Vec::new());
     }
     if quantity <= Decimal::ZERO {
-        return Err(AppError::validation("quantity must be positive"));
+        return Err(AppError::validation("Enter a quantity above zero."));
     }
     let rows = sqlx::query(
         "SELECT e.lot_id AS lot_id, SUM(e.quantity) AS qty,
@@ -1029,7 +1029,7 @@ pub async fn move_transfer_lots(
     legacy_budget = legacy_budget.max(Decimal::ZERO);
     if quantity > scoped_total + legacy_budget {
         return Err(AppError::conflict(
-            "transfer lot identity is insufficient for this leg",
+            "This transfer does not say which batches were moved.",
         ));
     }
     if scoped_total <= Decimal::ZERO {
@@ -1323,29 +1323,31 @@ pub async fn attribute_legacy(
     // Receive or return the transfer first, then attribute at its location.
     if location_id == super::adjustments::TRANSIT_LOCATION_ID {
         return Err(AppError::validation(
-            "stock in transit cannot be attributed to lots; receive or return the transfer first",
+            "Stock on its way between locations cannot be assigned to batches. Receive or return the transfer first.",
         ));
     }
     // Attribution stays available after opt-out so quarantined stock can
     // still be identified; it only needs lot history, not current tracking.
     if !lot_enforcing(tx, variant_id).await? {
-        return Err(AppError::validation("variant has no lot tracking history"));
+        return Err(AppError::validation("This item has never tracked batches."));
     }
     if quantity <= Decimal::ZERO {
-        return Err(AppError::validation("quantity must be positive"));
+        return Err(AppError::validation("Enter a quantity above zero."));
     }
     let reason = reason.trim();
     if reason.is_empty() || reason.chars().count() > 500 {
-        return Err(AppError::validation("reason must be 1 to 500 characters"));
+        return Err(AppError::validation("Reason must be 1 to 500 characters."));
     }
     let lot_variant: String =
         sqlx::query_scalar("SELECT variant_id FROM inventory_lots WHERE id = $1")
             .bind(to_lot_id)
             .fetch_optional(&mut **tx)
             .await?
-            .ok_or_else(|| AppError::validation("lot not found"))?;
+            .ok_or_else(|| AppError::validation("Batch not found."))?;
     if lot_variant != variant_id {
-        return Err(AppError::validation("lot belongs to a different variant"));
+        return Err(AppError::validation(
+            "This batch belongs to a different item.",
+        ));
     }
     // Legacy pool = financial on-hand minus identified lot balances.
     let stock: Decimal = sqlx::query_scalar(
@@ -1366,7 +1368,7 @@ pub async fn attribute_legacy(
     .await?;
     if stock - identified < quantity {
         return Err(AppError::conflict(
-            "insufficient legacy-unattributed stock to attribute",
+            "Not enough older stock without a batch to assign.",
         ));
     }
     record_lot_event(

@@ -93,7 +93,7 @@ All require an authenticated staff session, `AuthUser::tenant_pool`, Origin and 
 
 1. `lock_allocation_documents`: all involved existing documents `FOR UPDATE` in sorted ID order; rejects unposted or reversed documents.
 2. `lock_subledger_party`: shared party guard (`FOR SHARE`) before period and tender locks, so a late foreign-key lock cannot invert sale's party-before-period order.
-3. Balance entries locked in sorted entry order; open-amount updates check affected-row counts (`conflict` "allocation balance changed").
+3. Balance entries locked in sorted entry order; open-amount updates check affected-row counts (`conflict` "The amount still owed changed. Reload and try again.").
 
 - Linked returns and allowances lock the original sale before its balance rows.
 - Refund candidates are read without locks, then candidates and explicit targets are prelocked together; only those are consumed (FIFO preserved).

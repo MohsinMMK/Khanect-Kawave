@@ -161,14 +161,14 @@ impl DraftActor<'_> {
 }
 
 pub fn draft_not_found() -> AppError {
-    AppError::not_found("invoice draft not found")
+    AppError::not_found("Invoice draft not found.")
 }
 
 pub fn draft_changed() -> AppError {
     AppError::new(
         axum::http::StatusCode::CONFLICT,
         "invoice_draft_changed",
-        "invoice draft changed; reload it and retry",
+        "This draft changed. Reload it and try again.",
     )
 }
 
@@ -176,7 +176,7 @@ pub fn draft_closed() -> AppError {
     AppError::new(
         axum::http::StatusCode::CONFLICT,
         "invoice_draft_closed",
-        "invoice draft was already posted or discarded",
+        "This draft was already used or discarded.",
     )
 }
 
@@ -194,7 +194,8 @@ fn bounded_text(
         .any(|c| c.is_control() && !(multiline && matches!(c, '\n' | '\r' | '\t')));
     if value.chars().count() > max_chars || control {
         return Err(AppError::validation(format!(
-            "{field} must be at most {max_chars} characters without control characters"
+            "The {field} must be at most {max_chars} characters.",
+            field = crate::error::field_label(field)
         )));
     }
     Ok(())
@@ -207,7 +208,8 @@ fn optional_id(value: Option<&str>, field: &str, max_chars: usize) -> Result<(),
             || value.chars().any(char::is_control))
     {
         return Err(AppError::validation(format!(
-            "{field} must be a non-empty identifier of at most {max_chars} bytes"
+            "The {field} is not valid. Reload and try again.",
+            field = crate::error::field_label(field)
         )));
     }
     Ok(())
@@ -221,7 +223,8 @@ fn optional_money(value: Option<&str>, field: &str) -> Result<Option<Decimal>, A
                 .filter(|amount| *amount >= Decimal::ZERO)
                 .ok_or_else(|| {
                     AppError::validation(format!(
-                        "{field} must be a non-negative money string with at most 2 decimals"
+                        "The {field} must be an amount of 0 or more with at most 2 decimal places.",
+                        field = crate::error::field_label(field)
                     ))
                 })
         })
@@ -236,7 +239,7 @@ fn optional_quantity(value: Option<&str>) -> Result<Option<Decimal>, AppError> {
                 .filter(|quantity| *quantity >= Decimal::ZERO)
                 .ok_or_else(|| {
                     AppError::validation(
-                        "quantity must be a non-negative decimal string with at most 4 decimals",
+                        "Enter a quantity of 0 or more with at most 4 decimal places.",
                     )
                 })
         })
@@ -247,20 +250,24 @@ fn optional_quantity(value: Option<&str>) -> Result<Option<Decimal>, AppError> {
 fn validate_terms(content: &InvoiceDraftContent) -> Result<(), AppError> {
     if content.payment_terms_days.is_some() && content.due_on.is_some() {
         return Err(AppError::validation(
-            "send payment_terms_days or due_on, not both",
+            "Give payment terms or a due date, not both.",
         ));
     }
     if content
         .payment_terms_days
         .is_some_and(|days| !(0..=super::sale::MAX_PAYMENT_TERMS_DAYS).contains(&days))
     {
-        return Err(AppError::validation("payment_terms_days must be 0 to 3650"));
+        return Err(AppError::validation(
+            "Payment terms must be 0 to 3650 days.",
+        ));
     }
     if let Some(text) = content.due_on.as_deref() {
         let valid = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
             .is_ok_and(|date| text.len() == 10 && date.format("%Y-%m-%d").to_string() == text);
         if !valid {
-            return Err(AppError::validation("due_on must be a YYYY-MM-DD date"));
+            return Err(AppError::validation(
+                "Enter the due date as year-month-day.",
+            ));
         }
     }
     Ok(())
@@ -270,14 +277,14 @@ fn validate_terms(content: &InvoiceDraftContent) -> Result<(), AppError> {
 fn validate_line_discount(line: &InvoiceDraftLine) -> Result<(), AppError> {
     if line.discount_amount.is_some() && line.discount_percent.is_some() {
         return Err(AppError::validation(
-            "send a line discount_amount or discount_percent, not both",
+            "Give a line discount as an amount or a percentage, not both.",
         ));
     }
     optional_money(line.discount_amount.as_deref(), "discount_amount")?;
     if optional_money(line.discount_percent.as_deref(), "discount_percent")?
         .is_some_and(|percent| percent > Decimal::ONE_HUNDRED)
     {
-        return Err(AppError::validation("discount_percent must be at most 100"));
+        return Err(AppError::validation("A discount cannot be more than 100%."));
     }
     Ok(())
 }
@@ -296,7 +303,7 @@ fn bounded_amount(amount: Option<Decimal>) -> Result<Decimal, AppError> {
             AppError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "invoice_draft_amount_too_large",
-                "a draft line amount or total is too large",
+                "An amount on this draft is too large.",
             )
         })
 }
@@ -339,7 +346,7 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
     validate_terms(content)?;
     if content.lines.len() > MAX_DRAFT_LINES {
         return Err(AppError::validation(format!(
-            "an invoice draft holds at most {MAX_DRAFT_LINES} lines"
+            "An invoice draft can have at most {MAX_DRAFT_LINES} lines."
         )));
     }
     let mut gross = Some(Decimal::ZERO);
@@ -364,7 +371,7 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
             "device" => {
                 if line.service_id.is_some() || line.pack_version_id.is_some() {
                     return Err(AppError::validation(
-                        "device draft lines take device_id and variant_id only",
+                        "This device line is not set up correctly. Remove it and add it again.",
                     ));
                 }
                 (line.device_id.is_some(), Some(Decimal::ONE))
@@ -372,7 +379,7 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
             "accessory" => {
                 if line.device_id.is_some() || line.service_id.is_some() {
                     return Err(AppError::validation(
-                        "accessory draft lines take variant_id and pack_version_id only",
+                        "This accessory line is not set up correctly. Remove it and add it again.",
                     ));
                 }
                 (line.variant_id.is_some(), quantity)
@@ -383,14 +390,14 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
                     || line.pack_version_id.is_some()
                 {
                     return Err(AppError::validation(
-                        "service draft lines take service_id only",
+                        "This service line is not set up correctly. Remove it and add it again.",
                     ));
                 }
                 (line.service_id.is_some(), quantity.or(Some(Decimal::ONE)))
             }
             _ => {
                 return Err(AppError::validation(
-                    "line kind must be device, accessory, or service",
+                    "Each line must be a device, an accessory or a service.",
                 ));
             }
         };
@@ -409,7 +416,7 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
         .map_err(|_| AppError::internal())?
         .len();
     if content_bytes > MAX_DRAFT_CONTENT_BYTES {
-        return Err(AppError::validation("invoice draft content is too large"));
+        return Err(AppError::validation("This draft is too large to save."));
     }
     Ok(DraftDerivedFacts {
         line_count: i32::try_from(content.lines.len()).map_err(|_| AppError::internal())?,
@@ -428,7 +435,7 @@ fn map_write_error(error: sqlx::Error) -> AppError {
     if let sqlx::Error::Database(db) = &error
         && db.constraint() == Some("invoice_drafts_party_fk")
     {
-        return AppError::validation("party_id does not exist");
+        return AppError::validation("Customer or supplier not found.");
     }
     error.into()
 }
@@ -702,9 +709,13 @@ fn parse_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppError> {
     let (time, id) = value
         .rsplit_once('~')
         .filter(|(_, id)| !id.is_empty() && id.len() <= MAX_ID_CHARS)
-        .ok_or_else(|| AppError::validation("invalid invoice draft cursor"))?;
+        .ok_or_else(|| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?;
     let time = DateTime::parse_from_rfc3339(time)
-        .map_err(|_| AppError::validation("invalid invoice draft cursor"))?
+        .map_err(|_| {
+            AppError::validation("The list could not be loaded further. Reload and try again.")
+        })?
         .with_timezone(&Utc);
     Ok((time, id.to_string()))
 }
@@ -720,11 +731,13 @@ pub async fn list_invoice_draft_page(
     limit: i64,
 ) -> Result<InvoiceDraftPage, AppError> {
     if !(1..=100).contains(&limit) {
-        return Err(AppError::validation("limit must be between 1 and 100"));
+        return Err(AppError::validation(
+            "Choose between 1 and 100 rows per page.",
+        ));
     }
     let search = search.map(str::trim).filter(|value| !value.is_empty());
     if search.is_some_and(|value| value.chars().count() > MAX_SEARCH_CHARS) {
-        return Err(AppError::validation("search is too long"));
+        return Err(AppError::validation("Search is too long."));
     }
     let cursor = cursor.map(parse_cursor).transpose()?;
     let creator = if mine || !actor.sees_all {
@@ -809,7 +822,7 @@ fn draft_link_invalid() -> AppError {
     AppError::new(
         axum::http::StatusCode::BAD_REQUEST,
         "invoice_draft_link_invalid",
-        "draft_id and draft_version must be supplied together as a non-empty id and positive integer",
+        "This draft could not be identified. Reload and try again.",
     )
 }
 
@@ -821,9 +834,9 @@ pub struct DraftLinkedSale {
 
 impl DraftLinkedSale {
     pub fn from_value(mut value: serde_json::Value) -> Result<Self, AppError> {
-        let fields = value
-            .as_object_mut()
-            .ok_or_else(|| AppError::validation("request must be an object"))?;
+        let fields = value.as_object_mut().ok_or_else(|| {
+            AppError::validation("This request could not be read. Reload and try again.")
+        })?;
         let draft = match (fields.remove("draft_id"), fields.remove("draft_version")) {
             (None, None) => None,
             (Some(serde_json::Value::String(draft_id)), Some(version)) => {
@@ -866,7 +879,9 @@ where
                 request, state,
             )
             .await
-            .map_err(|_| AppError::validation("invalid JSON transaction request"))?;
+            .map_err(|_| {
+                AppError::validation("This request could not be read. Reload and try again.")
+            })?;
         Self::from_value(value)
     }
 }

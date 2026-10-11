@@ -26,7 +26,7 @@ impl StockPrecisionClass {
             "whole" => Ok(Self::Whole),
             "measured" => Ok(Self::Measured),
             _ => Err(AppError::validation(
-                "stock_precision_class must be whole or measured",
+                "Choose whether the item is counted in whole units or measured.",
             )),
         }
     }
@@ -148,29 +148,29 @@ pub fn convert_pack_quantity_to_stock(
     precision: StockPrecisionClass,
 ) -> Result<Decimal, AppError> {
     if quantity <= Decimal::ZERO {
-        return Err(AppError::validation("quantity must be positive"));
+        return Err(AppError::validation("Enter a quantity above zero."));
     }
     if quantity.scale() > 4 {
         return Err(AppError::validation(
-            "quantity must have at most 4 decimal places",
+            "The quantity can have at most 4 decimal places.",
         ));
     }
     if stock_numerator <= 0 || stock_denominator <= 0 {
-        return Err(AppError::validation("conversion ratio must be positive"));
+        return Err(AppError::validation("The pack size must be above zero."));
     }
 
     let decimal_divisor = 10_i128
         .checked_pow(quantity.scale())
-        .ok_or_else(|| AppError::validation("quantity is too large"))?;
+        .ok_or_else(|| AppError::validation("Quantity is too large."))?;
     let ratio_numerator = i128::from(stock_numerator);
     let ratio_denominator = i128::from(stock_denominator);
     let numerator = quantity
         .mantissa()
         .checked_mul(ratio_numerator)
-        .ok_or_else(|| AppError::validation("converted quantity is too large"))?;
+        .ok_or_else(|| AppError::validation("That quantity is too large."))?;
     let denominator = decimal_divisor
         .checked_mul(ratio_denominator)
-        .ok_or_else(|| AppError::validation("conversion ratio is too large"))?;
+        .ok_or_else(|| AppError::validation("The pack size is too large."))?;
     let target_scale = match precision {
         StockPrecisionClass::Whole => 0,
         StockPrecisionClass::Measured => 4,
@@ -178,18 +178,18 @@ pub fn convert_pack_quantity_to_stock(
     let scale_multiplier = 10_i128.pow(target_scale);
     let scaled_numerator = numerator
         .checked_mul(scale_multiplier)
-        .ok_or_else(|| AppError::validation("converted quantity is too large"))?;
+        .ok_or_else(|| AppError::validation("That quantity is too large."))?;
     if scaled_numerator % denominator != 0 {
         return Err(AppError::validation(
-            "quantity cannot be represented exactly in the stock unit",
+            "This quantity cannot be converted exactly into the item's unit.",
         ));
     }
     let scaled = scaled_numerator / denominator;
     let converted = Decimal::try_from_i128_with_scale(scaled, target_scale)
-        .map_err(|_| AppError::validation("converted quantity is too large"))?;
+        .map_err(|_| AppError::validation("That quantity is too large."))?;
     if precision == StockPrecisionClass::Whole && converted.fract() != Decimal::ZERO {
         return Err(AppError::validation(
-            "whole-stock quantities must convert to an integer",
+            "This pack does not make a whole number of units. Change the quantity.",
         ));
     }
     Ok(converted.normalize())
@@ -206,7 +206,7 @@ fn validate_quantity_for_precision(
         && quantity.fract() != Decimal::ZERO
     {
         return Err(AppError::validation(
-            "whole-stock quantities must be an integer",
+            "This item is counted in whole units. Enter a whole number.",
         ));
     }
     Ok(())
@@ -221,7 +221,7 @@ pub async fn validate_stock_quantity(
         .bind(variant_id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| AppError::not_found("variant not found"))?;
+        .ok_or_else(|| AppError::not_found("Item not found."))?;
     let precision: Option<String> = row.try_get("stock_precision_class")?;
     validate_quantity_for_precision(quantity, precision.as_deref())
 }
@@ -303,7 +303,7 @@ pub async fn get_unit_profile(
     .bind(variant_id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("variant not found"))?;
+    .ok_or_else(|| AppError::not_found("Item not found."))?;
     let pack_rows = sqlx::query(
         "SELECT id, pack_key, version, variant_id, name, symbol,
                 stock_numerator, stock_denominator, is_active, superseded_by_id
@@ -368,11 +368,11 @@ pub async fn configure_variant_unit(
     .bind(variant_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("variant not found"))?;
+    .ok_or_else(|| AppError::not_found("Item not found."))?;
     let tracking_mode: String = row.try_get("tracking_mode")?;
     if tracking_mode != "quantity" {
         return Err(AppError::validation(
-            "serialized variants are indivisible and cannot use pack conversions",
+            "Devices are handled one at a time and cannot use packs.",
         ));
     }
     let current_version: i32 = row.try_get("unit_configuration_version")?;
@@ -385,9 +385,7 @@ pub async fn configure_variant_unit(
             .fetch_optional(&mut *tx)
             .await?;
     if active != Some(true) {
-        return Err(AppError::validation(
-            "base_unit_id must reference an active unit",
-        ));
+        return Err(AppError::validation("Choose an active unit."));
     }
     let updated = sqlx::query(
         "UPDATE variants
@@ -404,7 +402,7 @@ pub async fn configure_variant_unit(
     .await?;
     if updated.rows_affected() != 1 {
         return Err(AppError::conflict(
-            "unit configuration changed; refresh and try again",
+            "The unit settings changed. Reload and try again.",
         ));
     }
     write_audit(
@@ -549,7 +547,7 @@ pub async fn revise_pack(
             .bind(pack_version_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| AppError::not_found("pack version not found"))?;
+            .ok_or_else(|| AppError::not_found("Pack not found."))?;
     lock_configured_variant(&mut tx, &variant_id, request.expected_variant_version).await?;
     let current = sqlx::query(
         "SELECT pack_key, version, variant_id, name, symbol,
@@ -559,11 +557,11 @@ pub async fn revise_pack(
     .bind(pack_version_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| AppError::not_found("pack version not found"))?;
+    .ok_or_else(|| AppError::not_found("Pack not found."))?;
     let is_active: bool = current.try_get("is_active")?;
     if !is_active {
         return Err(AppError::conflict(
-            "only the active pack version can be revised",
+            "Only the current version of a pack can be changed.",
         ));
     }
     let variant_id: String = current.try_get("variant_id")?;
@@ -660,18 +658,18 @@ pub async fn validate_conversion(
     .bind(request.pack_version_id.trim())
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("pack version not found"))?;
+    .ok_or_else(|| AppError::not_found("Pack not found."))?;
     if !row.try_get::<bool, _>("is_active")? {
-        return Err(AppError::validation("pack version is inactive"));
+        return Err(AppError::validation("This pack is no longer in use."));
     }
     let precision_value: Option<String> = row.try_get("stock_precision_class")?;
     let precision = StockPrecisionClass::parse(
         precision_value
             .as_deref()
-            .ok_or_else(|| AppError::validation("variant unit profile is not configured"))?,
+            .ok_or_else(|| AppError::validation("This item has no unit set up yet."))?,
     )?;
     let quantity = parse_quantity(&request.quantity)
-        .map_err(|_| AppError::validation("quantity must be a decimal with at most 4 places"))?;
+        .map_err(|_| AppError::validation("The quantity can have at most 4 decimal places."))?;
     let stock_numerator: i64 = row.try_get("stock_numerator")?;
     let stock_denominator: i64 = row.try_get("stock_denominator")?;
     let converted =
@@ -693,19 +691,21 @@ fn validate_pack_write(
 ) -> Result<(i64, i64), AppError> {
     require_idempotency_key(idempotency_key)?;
     if name.trim().is_empty() || name.trim().chars().count() > MAX_PACK_NAME_CHARS {
-        return Err(AppError::validation("pack name must be 1 to 80 characters"));
+        return Err(AppError::validation(
+            "The pack name must be 1 to 80 characters.",
+        ));
     }
     if symbol.trim().is_empty() || symbol.trim().chars().count() > MAX_PACK_SYMBOL_CHARS {
         return Err(AppError::validation(
-            "pack symbol must be 1 to 20 characters",
+            "The pack symbol must be 1 to 20 characters.",
         ));
     }
     let numerator = i64::from_str(numerator.trim())
-        .map_err(|_| AppError::validation("stock_numerator must be a positive integer"))?;
+        .map_err(|_| AppError::validation("The pack size must be a whole number above zero."))?;
     let denominator = i64::from_str(denominator.trim())
-        .map_err(|_| AppError::validation("stock_denominator must be a positive integer"))?;
+        .map_err(|_| AppError::validation("The pack size must be a whole number above zero."))?;
     if numerator <= 0 || denominator <= 0 {
-        return Err(AppError::validation("conversion ratio must be positive"));
+        return Err(AppError::validation("The pack size must be above zero."));
     }
     Ok((numerator, denominator))
 }
@@ -722,10 +722,10 @@ async fn lock_configured_variant(
     .bind(variant_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("variant not found"))?;
+    .ok_or_else(|| AppError::not_found("Item not found."))?;
     if row.try_get::<String, _>("tracking_mode")? != "quantity" {
         return Err(AppError::validation(
-            "serialized variants are indivisible and cannot use pack conversions",
+            "Devices are handled one at a time and cannot use packs.",
         ));
     }
     if row.try_get::<Option<String>, _>("base_unit_id")?.is_none()
@@ -734,7 +734,7 @@ async fn lock_configured_variant(
             .is_none()
     {
         return Err(AppError::validation(
-            "configure the variant stock unit and precision before adding packs",
+            "Set the item's unit and how it is counted before adding packs.",
         ));
     }
     require_expected_version(row.try_get("unit_configuration_version")?, expected_version)
@@ -743,7 +743,7 @@ async fn lock_configured_variant(
 fn require_expected_version(current: i32, expected: i32) -> Result<(), AppError> {
     if current != expected {
         return Err(AppError::conflict(
-            "unit configuration changed; refresh and try again",
+            "The unit settings changed. Reload and try again.",
         ));
     }
     Ok(())
@@ -765,7 +765,7 @@ async fn bump_variant_version(
     .await?;
     if result.rows_affected() != 1 {
         return Err(AppError::conflict(
-            "unit configuration changed; refresh and try again",
+            "The unit settings changed. Reload and try again.",
         ));
     }
     Ok(())
@@ -871,7 +871,7 @@ async fn get_pack(pool: &PgPool, id: &str) -> Result<CatalogPackVersion, AppErro
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("pack version not found"))?;
+    .ok_or_else(|| AppError::not_found("Pack not found."))?;
     map_pack(row)
 }
 
@@ -904,14 +904,16 @@ pub async fn resolve_quantity_intake(
     pack_version_id: Option<&str>,
 ) -> Result<QuantityIntakeResolution, AppError> {
     let entered_quantity = parse_quantity(quantity)
-        .map_err(|_| AppError::validation("quantity must be a decimal with at most 4 places"))?;
+        .map_err(|_| AppError::validation("The quantity can have at most 4 decimal places."))?;
     if entered_quantity <= Decimal::ZERO {
-        return Err(AppError::validation("quantity must be positive"));
+        return Err(AppError::validation("Enter a quantity above zero."));
     }
     let entered_cost = parse_money(unit_cost)
-        .map_err(|_| AppError::validation("unit_cost must be a decimal with at most 2 places"))?;
+        .map_err(|_| AppError::validation("The cost can have at most 2 decimal places."))?;
     if entered_cost < Decimal::ZERO {
-        return Err(AppError::validation("unit_cost cannot be negative"));
+        return Err(AppError::validation(
+            "The cost per unit cannot be below zero.",
+        ));
     }
     let entered_cost = round_money(entered_cost);
     let pack_id = pack_version_id
@@ -932,7 +934,7 @@ pub async fn resolve_quantity_intake(
         .bind(variant_id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| AppError::not_found("variant not found"))?;
+        .ok_or_else(|| AppError::not_found("Item not found."))?;
     let row = sqlx::query(
         "SELECT p.id, p.pack_key, p.version, p.variant_id, p.name, p.symbol,
                 p.stock_numerator, p.stock_denominator, v.stock_precision_class
@@ -944,18 +946,18 @@ pub async fn resolve_quantity_intake(
     .bind(pack_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::not_found("pack version not found"))?;
+    .ok_or_else(|| AppError::not_found("Pack not found."))?;
     let pack_variant_id: String = row.try_get("variant_id")?;
     if pack_variant_id != variant_id {
         return Err(AppError::validation(
-            "pack version does not belong to this variant",
+            "This pack does not belong to this item.",
         ));
     }
     let precision_value: Option<String> = row.try_get("stock_precision_class")?;
     let precision = StockPrecisionClass::parse(
         precision_value
             .as_deref()
-            .ok_or_else(|| AppError::validation("variant unit profile is not configured"))?,
+            .ok_or_else(|| AppError::validation("This item has no unit set up yet."))?,
     )?;
     let stock_numerator: i64 = row.try_get("stock_numerator")?;
     let stock_denominator: i64 = row.try_get("stock_denominator")?;
@@ -967,9 +969,7 @@ pub async fn resolve_quantity_intake(
     )?;
     let line_amount = round_money(entered_quantity * entered_cost);
     if stock_quantity <= Decimal::ZERO {
-        return Err(AppError::validation(
-            "converted stock quantity must be positive",
-        ));
+        return Err(AppError::validation("The quantity must be above zero."));
     }
     let document_unit_cost = round_money(line_amount / stock_quantity);
     Ok(QuantityIntakeResolution {
@@ -1036,11 +1036,11 @@ pub fn allocated_remaining_value(
     remaining_amount: Decimal,
 ) -> Result<Decimal, AppError> {
     if return_qty <= Decimal::ZERO || remaining_qty <= Decimal::ZERO {
-        return Err(AppError::validation("quantity must be positive"));
+        return Err(AppError::validation("Enter a quantity above zero."));
     }
     if return_qty > remaining_qty {
         return Err(AppError::conflict(
-            "return exceeds original accessory quantity",
+            "You cannot return more than was on the original document.",
         ));
     }
     if return_qty == remaining_qty {

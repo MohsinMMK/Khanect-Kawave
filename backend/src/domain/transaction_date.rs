@@ -61,26 +61,31 @@ pub struct DatedRequest<T> {
 
 impl<T: serde::de::DeserializeOwned> DatedRequest<T> {
     pub fn from_value(mut value: serde_json::Value) -> Result<Self, AppError> {
-        let fields = value
-            .as_object_mut()
-            .ok_or_else(|| AppError::validation("request must be an object"))?;
+        let fields = value.as_object_mut().ok_or_else(|| {
+            AppError::validation("This request could not be read. Reload and try again.")
+        })?;
         let mut dates = serde_json::Map::new();
         for key in ["transaction_date", "backdate_reason"] {
             if let Some(value) = fields.remove(key) {
                 dates.insert(key.to_owned(), value);
             }
         }
-        let date = serde_json::from_value(serde_json::Value::Object(dates))
-            .map_err(|_| AppError::new(axum::http::StatusCode::BAD_REQUEST,"transaction_date_invalid","transaction_date must be YYYY-MM-DD and backdate_reason must be text; omit unused keys"))?;
+        let date = serde_json::from_value(serde_json::Value::Object(dates)).map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "transaction_date_invalid",
+                "Enter the date as year-month-day and the reason as text.",
+            )
+        })?;
         if contains_date_fields(&value) {
             return Err(AppError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "transaction_date_invalid",
-                "transaction dates belong only at the command root",
+                "Something went wrong with the date. Reload and try again.",
             ));
         }
-        let command = serde_json::from_value(value).map_err(|error| {
-            AppError::validation(format!("invalid transaction request: {error}"))
+        let command = serde_json::from_value(value).map_err(|_| {
+            AppError::validation("This request could not be read. Reload and try again.")
         })?;
         Ok(Self { command, date })
     }
@@ -113,7 +118,9 @@ where
                 request, state,
             )
             .await
-            .map_err(|_| AppError::validation("invalid JSON transaction request"))?;
+            .map_err(|_| {
+                AppError::validation("This request could not be read. Reload and try again.")
+            })?;
         Self::from_value(value)
     }
 }
@@ -167,7 +174,7 @@ pub fn validate_date(
         return Err(AppError::new(
             axum::http::StatusCode::BAD_REQUEST,
             "transaction_date_future",
-            "transaction_date cannot be in the future (Asia/Qatar)",
+            "The date cannot be in the future (Qatar time).",
         ));
     }
     if date < today {
@@ -178,7 +185,7 @@ pub fn validate_date(
             return Err(AppError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "transaction_date_unsupported",
-                "historical transaction_date is unsupported for this operation",
+                "This cannot be back-dated.",
             ));
         }
         let reason = input.backdate_reason.as_deref().unwrap_or("");
@@ -186,21 +193,21 @@ pub fn validate_date(
             return Err(AppError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "transaction_date_reason_invalid",
-                "backdate_reason requires non-whitespace text and at most 500 Unicode scalar values",
+                "Give a reason of up to 500 characters for a back-dated entry.",
             ));
         }
     } else if input.backdate_reason.is_some() {
         return Err(AppError::new(
             axum::http::StatusCode::BAD_REQUEST,
             "transaction_date_reason_invalid",
-            "backdate_reason is only valid for a past transaction_date",
+            "A reason is only needed for a date in the past.",
         ));
     }
     if last.is_some_and(|last| date < last) {
         return Err(AppError::new(
             axum::http::StatusCode::CONFLICT,
             "transaction_date_before_activity",
-            "transaction_date precedes existing financial or stock activity; historical recosting is unsupported",
+            "This date is before existing sales, purchases or stock changes, so it cannot be back-dated.",
         ));
     }
     Ok(date)
@@ -227,9 +234,7 @@ pub async fn current(tx: &mut Transaction<'_, Postgres>) -> Result<Option<DateCo
 
 pub async fn require(tx: &mut Transaction<'_, Postgres>) -> Result<DateContext, AppError> {
     current(tx).await?.ok_or_else(|| {
-        AppError::conflict(
-            "economic posting requires an admitted transaction date before financial reads",
-        )
+        AppError::conflict("Something went wrong with the date. Reload and try again.")
     })
 }
 
@@ -259,7 +264,7 @@ pub async fn admit(
                 .is_some_and(|r| Some(r) != context.backdate_reason.as_ref())
         {
             return Err(AppError::conflict(
-                "nested posting transaction date context mismatch",
+                "Something went wrong with the date. Reload and try again.",
             ));
         }
         return Ok(context);
@@ -338,7 +343,7 @@ pub fn historical_tenders(
         return Err(AppError::new(
             axum::http::StatusCode::BAD_REQUEST,
             "transaction_date_unsupported",
-            "historical transactions support bank_transfer only (sales/purchases may also use on_account); cash/card/session history is unsupported",
+            "A back-dated entry can only be paid by bank transfer, or left on account for sales and purchases. Cash and card are not available.",
         ));
     }
     Ok(())
@@ -359,7 +364,7 @@ pub async fn reject_historical_lot(
         return Err(AppError::new(
             axum::http::StatusCode::BAD_REQUEST,
             "transaction_date_unsupported",
-            "historical lot/expiry inventory is unsupported; configuration and retained lot history must be absent",
+            "Back-dated entries cannot be made for items that track batches.",
         ));
     }
     Ok(())
@@ -377,7 +382,7 @@ pub async fn validate_sources(
         .bind(documents).fetch_all(&mut **tx).await?;
     let unique: std::collections::BTreeSet<_> = documents.iter().collect();
     if dates.len() != unique.len() {
-        return Err(AppError::not_found("source document not found"));
+        return Err(AppError::not_found("Original document not found."));
     }
     if dates
         .into_iter()
@@ -387,7 +392,7 @@ pub async fn validate_sources(
         return Err(AppError::new(
             axum::http::StatusCode::BAD_REQUEST,
             "transaction_date_before_source",
-            "transaction_date cannot precede a consumed source or target document",
+            "The date cannot be before the document it is based on.",
         ));
     }
     Ok(())

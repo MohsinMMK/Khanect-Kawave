@@ -38,7 +38,7 @@ impl AppError {
         let mut error = Self::new(
             StatusCode::CONFLICT,
             "version_conflict",
-            "resource changed; reload and retry",
+            "This changed since you opened it. Reload and try again.",
         );
         error.details = Some(serde_json::json!({"current_version": current_version}));
         error
@@ -47,26 +47,30 @@ impl AppError {
         Self::new(
             StatusCode::CONFLICT,
             "last_active_admin",
-            "business must retain at least one active admin",
+            "The shop must keep at least one active admin.",
         )
     }
     pub fn unauthenticated() -> Self {
         Self::new(
             StatusCode::UNAUTHORIZED,
             "unauthenticated",
-            "authentication required",
+            "Sign in to continue.",
         )
     }
 
     pub fn forbidden() -> Self {
-        Self::new(StatusCode::FORBIDDEN, "forbidden", "not permitted")
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You do not have permission to do this.",
+        )
     }
 
     pub fn csrf() -> Self {
         Self::new(
             StatusCode::FORBIDDEN,
             "csrf_rejected",
-            "origin or csrf check failed",
+            "Your session could not be checked. Refresh the page and try again.",
         )
     }
 
@@ -86,7 +90,7 @@ impl AppError {
         Self::new(
             StatusCode::CONFLICT,
             "idempotency_mismatch",
-            "idempotency key reused with a different payload",
+            "This was already sent with different details. Start it again.",
         )
     }
 
@@ -94,7 +98,7 @@ impl AppError {
         Self::new(
             StatusCode::CONFLICT,
             "period_closed",
-            "period is closed or missing",
+            "There is no open accounting period for this date. Ask the owner or accountant to open one.",
         )
     }
 
@@ -102,7 +106,7 @@ impl AppError {
         Self::new(
             StatusCode::BAD_REQUEST,
             "unbalanced_journal",
-            "journal debits must equal credits",
+            "Debits and credits must be equal.",
         )
     }
 
@@ -110,7 +114,7 @@ impl AppError {
         Self::new(
             StatusCode::TOO_MANY_REQUESTS,
             "rate_limited",
-            "too many login attempts",
+            "Too many sign-in attempts. Wait a few minutes and try again.",
         )
     }
 
@@ -118,7 +122,7 @@ impl AppError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "pool_saturated",
-            "server is busy; retry shortly",
+            "The system is busy. Try again in a moment.",
         )
     }
 
@@ -128,7 +132,7 @@ impl AppError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "try_again",
-            "another change was in progress; nothing was saved, please try again",
+            "Another change was saving at the same time. Nothing was saved. Try again.",
         )
     }
 
@@ -143,7 +147,7 @@ impl AppError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "database_unavailable",
-            "database is not ready",
+            "The system is not ready yet. Try again shortly.",
         )
     }
 
@@ -154,7 +158,7 @@ impl AppError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "database_unavailable",
-            "lifecycle delivery is not configured",
+            "Email sending is not set up yet.",
         )
     }
 
@@ -162,7 +166,7 @@ impl AppError {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
-            "request failed",
+            "Something went wrong. Try again.",
         )
     }
 }
@@ -190,45 +194,45 @@ impl From<sqlx::Error> for AppError {
                 if db.constraint() == Some("variants_base_unit_history_lock")
                     || db.constraint() == Some("catalog_base_units_referenced_active") =>
             {
-                Self::conflict("catalog unit is locked by existing quantity history")
+                Self::conflict("This unit cannot change because stock already uses it.")
             }
             sqlx::Error::Database(db)
                 if db.constraint() == Some("variants_purchase_order_receiving_semantics_lock") =>
             {
                 Self::conflict(
-                    "catalog receiving settings are locked by an outstanding confirmed purchase order",
+                    "This item's unit and tracking cannot change while a confirmed purchase order uses it.",
                 )
             }
             sqlx::Error::Database(db)
                 if db.constraint() == Some("variants_sales_order_fulfillment_semantics_lock") =>
             {
                 Self::conflict(
-                    "catalog fulfillment settings are locked by an outstanding accepted sales order",
+                    "This item's unit and tracking cannot change while an accepted sales order uses it.",
                 )
             }
             sqlx::Error::Database(db)
                 if db.constraint() == Some("variants_reorder_policy_semantics_lock") =>
             {
                 Self::conflict(
-                    "catalog unit and tracking mode are locked while a reorder policy exists",
+                    "This item's unit and tracking cannot change while a reorder rule exists for it.",
                 )
             }
             sqlx::Error::Database(db)
                 if db.constraint() == Some("inventory_locations_current_active")
                     || db.constraint() == Some("shop_settings_current_location_active") =>
             {
-                Self::conflict("the current shop location must remain active")
+                Self::conflict("The main location must stay active.")
             }
             sqlx::Error::Database(db)
                 if db.constraint() == Some("shop_settings_location_change_after_stock_history") =>
             {
-                Self::conflict("current location cannot change after stock history exists")
+                Self::conflict("The main location cannot change once stock has moved.")
             }
             sqlx::Error::Database(db) if db.code().as_deref() == Some("23514") => {
-                Self::validation("stored values violate a data constraint")
+                Self::validation("A value is not valid. Check what you entered and try again.")
             }
             sqlx::Error::Database(db) if db.code().as_deref() == Some("22003") => {
-                Self::validation("an amount or quantity is too large")
+                Self::validation("An amount or quantity is too large.")
             }
             sqlx::Error::Database(db)
                 if matches!(db.code().as_deref(), Some("40P01" | "40001")) =>
@@ -238,9 +242,9 @@ impl From<sqlx::Error> for AppError {
             sqlx::Error::Database(db) if db.code().as_deref() == Some("57014") => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "statement_timeout",
-                "report took too long; narrow the date range",
+                "The report took too long. Choose a shorter date range.",
             ),
-            sqlx::Error::RowNotFound => Self::not_found("not found"),
+            sqlx::Error::RowNotFound => Self::not_found("Not found."),
             sqlx::Error::PoolTimedOut => Self::saturated(),
             _ => {
                 tracing::error!(error = %error, "database operation failed");
@@ -255,7 +259,33 @@ fn unique_conflict_message(constraint: Option<&str>) -> &'static str {
         Some("cash_sessions_one_open") => {
             "A till is already open. Ask the owner or accountant to review and close it before opening another."
         }
-        _ => "duplicate value",
+        _ => "This value is already used.",
+    }
+}
+
+/// Plain words for a snake_case request field name, for use inside a message
+/// shown to staff ("unit_cost" becomes "unit cost").
+pub fn field_label(field: &str) -> String {
+    field
+        .split('_')
+        .filter(|word| !word.is_empty() && *word != "id")
+        .map(|word| match word {
+            "party" => "customer or supplier",
+            "variant" => "item",
+            "qar" => "QAR",
+            other => other,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Plain message for a document-delivery validation failure. The delivery
+/// layer reports short internal reasons; staff see a sentence instead.
+pub fn delivery_validation_message(reason: &str) -> &'static str {
+    match reason {
+        "recipient email" => "Enter a valid email address for the recipient.",
+        "recipient name" => "The recipient name is not valid.",
+        _ => "This could not be sent. Reload the page and try again.",
     }
 }
 
@@ -272,7 +302,10 @@ mod tests {
         assert!(error.message.contains("owner or accountant"));
         assert!(error.message.contains("before opening another"));
         for other_constraint in [None, Some("users_username_key"), Some("other_unique_key")] {
-            assert_eq!(unique_conflict_message(other_constraint), "duplicate value");
+            assert_eq!(
+                unique_conflict_message(other_constraint),
+                "This value is already used."
+            );
         }
     }
 }

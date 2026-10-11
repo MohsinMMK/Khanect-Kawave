@@ -28,9 +28,11 @@ pub async fn original_stock_location(
     .await?;
     match locations.as_slice() {
         [location_id] => Ok(location_id.clone()),
-        [] => Err(AppError::conflict("original stock location is missing")),
+        [] => Err(AppError::conflict(
+            "The location the stock came from is missing.",
+        )),
         _ => Err(AppError::conflict(
-            "original stock spans multiple locations and needs an explicit allocation policy",
+            "The original stock is spread over several locations, so it cannot be returned automatically. Contact support.",
         )),
     }
 }
@@ -64,7 +66,7 @@ pub async fn lock_variant(
     .bind(variant_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::validation("variant not found"))?;
+    .ok_or_else(|| AppError::validation("Item not found."))?;
     Ok((
         row.try_get("tracking_mode")?,
         row.try_get::<Option<String>, _>("required_identifier_kind")?
@@ -185,7 +187,7 @@ pub async fn receive_accessory(
 ) -> Result<(Decimal, Decimal, Decimal), AppError> {
     let (qty, value, _) = accessory_on_hand(tx, variant_id, location_id).await?;
     let (new_qty, new_value, new_avg) = moving_weighted_average(qty, value, quantity, unit_cost)
-        .map_err(|_| AppError::validation("invalid accessory quantity or cost"))?;
+        .map_err(|_| AppError::validation("The accessory quantity or cost is not valid."))?;
     insert_stock_event(
         tx,
         occurred_at,
@@ -262,7 +264,7 @@ pub async fn receive_accessory_with_value(
     let (qty, value, _) = accessory_on_hand(tx, variant_id, location_id).await?;
     let (new_qty, new_value, new_avg) =
         moving_weighted_average_with_value(qty, value, quantity, value_amount)
-            .map_err(|_| AppError::validation("invalid accessory quantity or cost"))?;
+            .map_err(|_| AppError::validation("The accessory quantity or cost is not valid."))?;
     insert_stock_event_with_value(
         tx,
         occurred_at,
@@ -300,7 +302,7 @@ pub async fn receive_accessory_value_no_doc(
     let (qty, value, _) = accessory_on_hand(tx, variant_id, location_id).await?;
     let (new_qty, new_value, new_avg) =
         moving_weighted_average_with_value(qty, value, quantity, value_amount)
-            .map_err(|_| AppError::validation("invalid accessory quantity or cost"))?;
+            .map_err(|_| AppError::validation("The accessory quantity or cost is not valid."))?;
     insert_stock_event_no_doc(
         tx,
         occurred_at,
@@ -334,13 +336,13 @@ pub async fn issue_accessory(
 ) -> Result<Decimal, AppError> {
     let (qty, value, avg) = accessory_on_hand(tx, variant_id, location_id).await?;
     if quantity > qty {
-        return Err(AppError::conflict("insufficient accessory quantity"));
+        return Err(AppError::conflict("Not enough stock of this accessory."));
     }
     if qty <= Decimal::ZERO {
-        return Err(AppError::conflict("accessory has no on-hand quantity"));
+        return Err(AppError::conflict("This accessory has no stock."));
     }
     let expected = accessory_issue_value(quantity, qty, value, avg)
-        .map_err(|_| AppError::conflict("insufficient accessory quantity"))?;
+        .map_err(|_| AppError::conflict("Not enough stock of this accessory."))?;
     if expected != value_amount {
         return Err(AppError::internal());
     }

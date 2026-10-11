@@ -97,9 +97,9 @@ pub async fn balances(
         .bind(&id)
         .fetch_optional(&mut *tx)
         .await?;
-    let kind = kind.ok_or_else(|| AppError::not_found("document not found"))?;
+    let kind = kind.ok_or_else(|| AppError::not_found("Document not found."))?;
     if user.role == Role::Cashier && !super::business::cashier_may_view_doc(&kind) {
-        return Err(AppError::not_found("document not found"));
+        return Err(AppError::not_found("Document not found."));
     }
     let mut balances = crate::domain::subledger::document_balances(&mut tx, &id).await?;
     let mut partial = false;

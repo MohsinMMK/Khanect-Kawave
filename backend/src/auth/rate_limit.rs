@@ -107,7 +107,7 @@ pub async fn check_public_route_rate(pool: &PgPool, ip: Option<IpAddr>) -> Resul
         Err(AppError::new(
             axum::http::StatusCode::TOO_MANY_REQUESTS,
             "rate_limited",
-            "too many requests, try again in a minute",
+            "Too many requests. Try again in a minute.",
         ))
     }
 }
