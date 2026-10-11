@@ -8,6 +8,7 @@ import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import type { DocumentTemplate } from "@/lib/render-document"
 import { saveBrowserDocumentPrintPreference } from "@/lib/document-print-preferences"
+import { PDF_NOT_READY_MESSAGE } from "@/lib/plain-messages"
 import {
   Dialog,
   DialogContent,
@@ -207,7 +208,7 @@ function InvoicePrintDialog({
                   )
                   setPreferenceMessage(
                     saved
-                      ? "Print defaults saved for this business in this browser."
+                      ? "Print defaults saved for this shop in this browser."
                       : "Browser storage is unavailable. Your current print choices still apply."
                   )
                 }}
@@ -306,7 +307,7 @@ function PdfDownloadStatus({ download }: { download: DocumentPdfDownload }) {
           error={download.error}
           recovery={
             download.uncertain
-              ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
+              ? PDF_NOT_READY_MESSAGE
               : download.needsReview
                 ? "Reload the document and check it before continuing."
                 : undefined

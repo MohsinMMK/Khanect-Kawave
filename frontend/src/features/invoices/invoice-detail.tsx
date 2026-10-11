@@ -61,10 +61,10 @@ const INLINE_PAPER_MIN_WIDTH = 768
 async function copyDocumentId(id: string) {
   try {
     await navigator.clipboard.writeText(id)
-    toast.success("Document ID copied")
+    toast.success("Support reference copied")
   } catch {
     toast.error(
-      "Could not copy. Open Technical details below to copy the ID manually."
+      "Could not copy. Open Technical details below to copy the reference by hand."
     )
   }
 }
@@ -257,7 +257,7 @@ export function InvoiceDetail({
           ) : null}
           {canSend ? <DeliveryHistory documentId={document.id} /> : null}
           <div className="no-print">
-            <CopyableId value={document.id} label="Document ID" />
+            <CopyableId value={document.id} label="Support reference" />
           </div>
         </div>
         {showPaper ? (

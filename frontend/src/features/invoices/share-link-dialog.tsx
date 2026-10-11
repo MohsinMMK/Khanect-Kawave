@@ -61,10 +61,10 @@ type CreateCommand = { idempotency_key: string; expires_in_days: number }
 
 function createRecovery(error: unknown, uncertain: boolean) {
   if (uncertain)
-    return "We couldn't confirm this was saved. Try again — it won't be saved twice."
+    return "We couldn't confirm the link was made. Try again — it won't make a second link."
   if (!(error instanceof ApiRequestError)) return undefined
   if (error.code === "share_link_not_eligible")
-    return "Only saved invoices that are not cancelled can be shared. Reload the invoice to check."
+    return "Drafts and cancelled invoices can't be shared. Reload the invoice to check."
   if (error.status === 503)
     return "Share links are not set up for this shop yet."
   return undefined

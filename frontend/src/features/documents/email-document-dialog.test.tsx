@@ -227,7 +227,9 @@ describe("DeliveryHistory", () => {
       )
     ).toBeVisible()
     expect(
-      within(history).getByText(/We couldn't confirm this email was sent/)
+      within(history).getByText(
+        "We couldn't confirm this was sent. Check before sending again."
+      )
     ).toBeVisible()
   })
 

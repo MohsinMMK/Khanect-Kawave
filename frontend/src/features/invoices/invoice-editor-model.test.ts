@@ -392,7 +392,7 @@ describe("hydrateInvoiceDraftLines", () => {
     expect(lines[0]).toMatchObject({
       title: "Phone 15",
       identifiers: ["356000000000001"],
-      attention: "Device is sold, not available. Remove the line.",
+      attention: "This device is already sold. Remove the line.",
     })
     expect(lines[1].attention).toMatch(/no longer exists/)
     expect(lines[2]).toMatchObject({

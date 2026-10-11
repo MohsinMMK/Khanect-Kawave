@@ -142,9 +142,10 @@ describe("PostedInvoiceActions", () => {
     expect(
       await screen.findByRole("link", { name: "View invoice SI-1" })
     ).toHaveAttribute("href", "/documents/sale-1")
-    expect(
-      screen.getByRole("link", { name: "Record payment" })
-    ).toHaveAttribute("href", "/money?task=customer-payment&party=customer-1")
+    expect(screen.getByRole("link", { name: "Take payment" })).toHaveAttribute(
+      "href",
+      "/money?task=customer-payment&party=customer-1"
+    )
     expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument()
     await user.click(
       await screen.findByRole("button", { name: "Email invoice" })
@@ -214,7 +215,7 @@ describe("PostedInvoiceActions", () => {
       await screen.findByRole("link", { name: "View invoice SI-1" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Email invoice" })).toBeNull()
-    expect(screen.queryByRole("link", { name: "Record payment" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Take payment" })).toBeNull()
     expect(
       postedOnAccount({ party_id: null, original_on_account: "5.00" })
     ).toBe(false)

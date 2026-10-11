@@ -404,10 +404,9 @@ export function InvoiceReviewSheet({
         <div className="flex min-h-full flex-col gap-5">
           {promotionChanged ? (
             <Alert variant="warning">
-              <AlertTitle>Promotion review changed</AlertTitle>
+              <AlertTitle>Promotion changed. Check the total.</AlertTitle>
               <AlertDescription>
-                The promotion changed. Check the new total and payment before
-                saving again.
+                Check the payment too before saving again.
               </AlertDescription>
               <Button
                 type="button"
@@ -544,7 +543,7 @@ export function InvoiceReviewSheet({
                   <FieldGroup density="form-compact">
                     <Field>
                       <FieldLabel htmlFor="invoice-credit-override">
-                        Credit override reason
+                        Reason for extra credit
                       </FieldLabel>
                       <Input
                         id="invoice-credit-override"
@@ -556,8 +555,8 @@ export function InvoiceReviewSheet({
                         autoComplete="off"
                       />
                       <FieldDescription>
-                        Leave blank normally. Required only when the owner
-                        authorizes an over-limit on-account invoice.
+                        Leave blank normally. Needed only when the owner lets
+                        this customer go over their credit limit.
                       </FieldDescription>
                     </Field>
                   </FieldGroup>

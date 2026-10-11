@@ -1080,7 +1080,7 @@ export function InvoiceEditorPage({
             ) : null}
             <Field>
               <FieldLabel htmlFor="invoice-reference">
-                Customer reference (PO)
+                Customer reference
               </FieldLabel>
               <Input
                 id="invoice-reference"

@@ -228,7 +228,9 @@ describe("SendReminderDialog", () => {
       within(dialog).getByRole("button", { name: "Send reminder" })
     )
     expect(
-      await within(dialog).findByText(/We couldn't confirm this was saved/)
+      await within(dialog).findByText(
+        /We couldn't confirm this was sent. Try again — it won't be sent twice./
+      )
     ).toBeInTheDocument()
     expect(within(dialog).getByLabelText("Recipient email")).toBeDisabled()
     expect(
@@ -562,7 +564,7 @@ describe("ShareLinkDialog", () => {
     )
     expect(
       await within(dialog).findByText(
-        /Only saved invoices that are not cancelled can be shared/
+        /Drafts and cancelled invoices can.t be shared/
       )
     ).toBeInTheDocument()
   })

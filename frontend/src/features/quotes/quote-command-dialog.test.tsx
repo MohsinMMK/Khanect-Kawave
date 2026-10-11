@@ -112,7 +112,7 @@ it("hides the issue price choice when the reviewed totals are equal", async () =
     }
   )
   expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
-  expect(screen.getByText(/Total to issue/)).toHaveTextContent("QAR 24.00")
+  expect(screen.getByText(/Total to send/)).toHaveTextContent("QAR 24.00")
   await user.click(screen.getByRole("button", { name: "Send quote" }))
   expect(run).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -137,6 +137,6 @@ it("offers both issue totals when prices differ", () => {
     screen.getByRole("radio", { name: /Keep saved prices/ })
   ).toBeInTheDocument()
   expect(
-    screen.getByRole("radio", { name: /Use refreshed prices/ })
+    screen.getByRole("radio", { name: /Use current prices/ })
   ).toBeInTheDocument()
 })

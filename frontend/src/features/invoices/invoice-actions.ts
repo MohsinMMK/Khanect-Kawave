@@ -93,7 +93,7 @@ export function allowanceEligibilityReason(
 ): string | null {
   if (reversed) return "Cancelled invoices cannot take credit notes"
   if (document.status !== "posted")
-    return "Only saved invoices take credit notes"
+    return "Drafts can't take credit notes. Save the invoice first."
   if (!document.party_id) return NO_CUSTOMER_ACCOUNT
   const snapshot = document.render_document
   if (
@@ -153,7 +153,8 @@ export function reminderReason(
   if (!context.capabilities?.includes("delivery_request"))
     return "Your role cannot send reminders"
   if (context.reversed) return "Cancelled invoices take no reminders"
-  if (document.status !== "posted") return "Only saved invoices take reminders"
+  if (document.status !== "posted")
+    return "Drafts can't take reminders. Save the invoice first."
   switch (context.paymentState) {
     case "unpaid":
     case "partially_paid":
@@ -178,7 +179,8 @@ export function shareLinkReason(
   if (!context.capabilities?.includes("delivery_request"))
     return "Your role cannot share invoice links"
   if (context.reversed) return "Cancelled invoices cannot be shared"
-  if (document.status !== "posted") return "Only saved invoices can be shared"
+  if (document.status !== "posted")
+    return "Drafts can't be shared. Save the invoice first."
   if (!document.render_document)
     return "This invoice could not be loaded. Reload, then share again."
   return null
@@ -201,7 +203,7 @@ export function invoiceActions(
   const returnReason = reversed
     ? "Cancelled invoices cannot be returned"
     : document.status !== "posted"
-      ? "Only saved invoices can be returned"
+      ? "Drafts can't be returned. Save the invoice first."
       : null
   const allowanceReason = canIssueAllowanceCredits(
     context.role,
@@ -228,7 +230,7 @@ export function invoiceActions(
       actions: [
         {
           id: "record-payment",
-          label: "Record payment",
+          label: "Take payment",
           link: partyId ? recordPaymentLinkElement(partyId) : undefined,
           disabledReason: partyId ? undefined : NO_CUSTOMER_ACCOUNT,
         },
@@ -313,7 +315,7 @@ export function invoiceActions(
         },
         {
           id: "copy-document-id",
-          label: "Copy document ID",
+          label: "Copy support reference",
           onSelect: handlers.copyDocumentId,
         },
       ],

@@ -96,7 +96,7 @@ export function PostedInvoiceActions({
           {...recordPaymentLink(document.party_id)}
           className={cn(buttonVariants({ variant: "outline" }))}
         >
-          Record payment
+          Take payment
         </Link>
       ) : null}
       {children}

@@ -195,7 +195,7 @@ describe("invoiceActions", () => {
     const groups = invoiceActions(sale(), ctx)
     const actions = groups.flatMap((group) => group.actions)
     expect(actions.map((action) => action.label)).toEqual([
-      "Record payment",
+      "Take payment",
       "Start return",
       "Start replacement sale",
       "Record delivery or pickup",
@@ -205,7 +205,7 @@ describe("invoiceActions", () => {
       "Share link",
       "Duplicate as new invoice",
       "View customer",
-      "Copy document ID",
+      "Copy support reference",
       "Cancel invoice",
     ])
     expect(actions.every((action) => !action.disabledReason)).toBe(true)

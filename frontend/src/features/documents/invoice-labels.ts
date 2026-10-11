@@ -2,7 +2,7 @@ import type { DocumentView } from "@/lib/types"
 
 export function invoiceCustomerLabel(document: DocumentView) {
   return document.render_document?.customer?.entity_type === "company"
-    ? "Billed company"
+    ? "Customer company"
     : "Customer"
 }
 
@@ -14,7 +14,7 @@ export function invoiceCustomerName(
     return (
       document.render_document.customer?.name ||
       (document.render_document.party_id
-        ? "Original customer identity unavailable"
+        ? "Original customer name unavailable"
         : "Walk-in customer")
     )
   return (
@@ -25,7 +25,7 @@ export function invoiceCustomerName(
 
 export function invoiceTaxNote(document: DocumentView) {
   if (document.render_document?.tax_status === "legacy_unknown")
-    return "Historical tax setting unavailable; not a tax invoice."
+    return "Older invoice with no tax setting kept; not a tax invoice."
   return (document.render_document?.tax_applied ?? document.tax_applied)
     ? "Not a tax invoice."
     : "No tax applied; not a tax invoice."
@@ -33,15 +33,14 @@ export function invoiceTaxNote(document: DocumentView) {
 
 export function invoiceIssuerName(document: DocumentView, shopName?: string) {
   return document.render_document
-    ? document.render_document.issuer.name ||
-        "Original business identity unavailable"
+    ? document.render_document.issuer.name || "Original shop name unavailable"
     : shopName || "Shop name unavailable"
 }
 
 export function invoiceIdentityNote(document: DocumentView) {
   return document.render_document?.identity_provenance === "recorded_at_issue"
-    ? "Identity recorded at issue."
-    : "Original identity was not recorded. Any profile name shown is current."
+    ? "Shop and customer details as they were when saved."
+    : "Details were not kept when this was saved. Names shown are as they are now."
 }
 
 export function invoiceRecordedAccount(document: DocumentView) {

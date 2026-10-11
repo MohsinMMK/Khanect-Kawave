@@ -83,7 +83,7 @@ describe("labels", () => {
     expect(kindLabel("held_cart")).toBe("Held sale")
     expect(kindLabel("quotation")).toBe("Quote")
     expect(kindLabel("sales_order")).toBe("Sales order")
-    expect(statusLabel("partially_fulfilled")).toBe("Partially fulfilled")
+    expect(statusLabel("partially_fulfilled")).toBe("Partly invoiced")
     expect(statusLabel("draft")).toBe("Draft")
   })
 
@@ -97,7 +97,7 @@ describe("labels", () => {
       "Phone · 356000000000001"
     )
     expect(deviceLabel({ ...device, identifiers: [] }, new Map())).toBe(
-      "Device · abcdef12"
+      "Device · No IMEI or serial number"
     )
   })
 })

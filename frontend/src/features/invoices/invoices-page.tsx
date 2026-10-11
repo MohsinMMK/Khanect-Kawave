@@ -476,7 +476,8 @@ function RegisterEmpty({
 function startReturnReason(row: DocumentSummary): string | undefined {
   if (row.reversed || row.status === "reversed")
     return "Cancelled invoices cannot be returned"
-  if (row.status !== "posted") return "Only saved invoices can be returned"
+  if (row.status !== "posted")
+    return "Drafts can't be returned. Save the invoice first."
   return undefined
 }
 

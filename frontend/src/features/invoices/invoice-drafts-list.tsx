@@ -96,7 +96,7 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
       <div className="no-print grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
         <SearchField
           aria-label="Search drafts"
-          placeholder="Find customer, reference or staff"
+          placeholder="Find customer, customer reference or staff"
           value={search}
           onValueChange={setSearch}
         />
@@ -120,7 +120,7 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
             emptyTitle={debouncedSearch ? "No matching drafts" : "No drafts"}
             emptyDescription={
               debouncedSearch
-                ? "Try another customer, reference or staff name."
+                ? "Try another customer, customer reference or staff name."
                 : "Drafts save automatically while you build an invoice. Any you leave unfinished wait here."
             }
             emptyAction={
@@ -147,7 +147,7 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
               },
               {
                 id: "reference",
-                header: "Reference",
+                header: "Customer reference",
                 wrap: true,
                 cell: (draft) =>
                   draft.customer_reference ? (

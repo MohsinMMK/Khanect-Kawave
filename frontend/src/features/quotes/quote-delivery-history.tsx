@@ -98,8 +98,8 @@ export function QuoteDeliveryHistory({
         <p className="text-sm">No emails have been sent for this quote.</p>
       )}
       <p className="text-sm text-muted-foreground">
-        Shows up to the latest 100 emails for this quote. Queued, accepted and
-        confirmed emails are listed separately.
+        Shows up to the latest 100 emails for this quote. Each shows whether it
+        is waiting to send, handed to the email service or confirmed.
       </p>
       <Button
         variant="outline"

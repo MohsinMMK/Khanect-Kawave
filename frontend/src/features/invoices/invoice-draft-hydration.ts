@@ -8,6 +8,7 @@ import { fetchDevice, resolvePrice } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import type { InvoiceDraftLineContent } from "@/lib/invoice-drafts"
 import { moneyEqual } from "@/lib/money"
+import { deviceStatusPhrase } from "@/lib/staff-labels"
 import type {
   DeviceView,
   ResolvedPrice,
@@ -130,7 +131,9 @@ async function hydrateLine(
       attention:
         device.status === "available"
           ? null
-          : `Device is ${device.status}, not available. Remove the line.`,
+          : device.status === "sold"
+            ? "This device is already sold. Remove the line."
+            : `This device is ${deviceStatusPhrase(device.status)}, so it can't be sold. Remove the line.`,
     }
   }
 
@@ -174,7 +177,7 @@ async function hydrateLine(
     ...base,
     title: catalog.variantTitles?.get(variant.id) ?? variant.name,
     identifiers: [
-      `Product code ${variant.sku}`,
+      `Item code ${variant.sku}`,
       ...(variant.barcode ? [`Barcode ${variant.barcode}`] : []),
     ],
     base_unit_symbol:

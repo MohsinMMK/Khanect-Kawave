@@ -343,7 +343,7 @@ describe("InvoiceDetail", () => {
       within(menu).getByRole("menuitem", { name: "Start return" })
     ).toHaveAttribute("href", "/invoices?returnFor=sale-test")
     expect(
-      within(menu).getByRole("menuitem", { name: "Record payment" })
+      within(menu).getByRole("menuitem", { name: "Take payment" })
     ).toHaveAttribute("href", "/money?task=customer-payment&party=customer-1")
     expect(
       within(menu).getByRole("menuitem", { name: "View customer" })
@@ -390,7 +390,7 @@ describe("InvoiceDetail", () => {
     await screen.findByText("Paid")
     const menu = await openActions(user)
     const payment = within(menu).getByRole("menuitem", {
-      name: /Record payment/,
+      name: /Take payment/,
     })
     expect(payment).toHaveAttribute("aria-disabled", "true")
     expect(payment).toHaveAccessibleDescription(
@@ -537,7 +537,7 @@ describe("InvoiceDetail", () => {
     show()
     const menu = await openActions(user)
     await user.click(
-      within(menu).getByRole("menuitem", { name: "Copy document ID" })
+      within(menu).getByRole("menuitem", { name: "Copy support reference" })
     )
     expect(writeText).toHaveBeenCalledWith("sale-test")
   })

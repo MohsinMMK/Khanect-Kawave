@@ -639,7 +639,7 @@ export function SaleReturnSheet({
                 )
                 const label = identity?.recorded_at_posting
                   ? [
-                      identity.sku || "Product code unavailable",
+                      identity.sku || "Item code unavailable",
                       postedItemName(identity, "Device name unavailable"),
                       [
                         ...(identity.imeis ?? []),
@@ -650,7 +650,7 @@ export function SaleReturnSheet({
                         .filter(Boolean)
                         .join(" / ") || "IMEI or serial number unavailable",
                     ].join(" · ")
-                  : `${[variant ? `${variant.sku} ${variant.name}` : "Device", ident].filter(Boolean).join(" · ")} · Current details (not saved with the sale)`
+                  : `${[variant ? `${variant.sku} ${variant.name}` : "Device", ident].filter(Boolean).join(" · ")} · Details as they are now`
                 const fieldId = `sr-dev-${line.device_id}`
                 const checked = selectedDevices.includes(line.device_id)
                 return (
@@ -680,7 +680,7 @@ export function SaleReturnSheet({
                   (row) => row.id === line.variant_id
                 )
                 const name = identity?.recorded_at_posting
-                  ? `${identity.sku || "Product code unavailable"} ${postedItemName(identity, "Accessory name unavailable")}`
+                  ? `${identity.sku || "Item code unavailable"} ${postedItemName(identity, "Accessory name unavailable")}`
                   : variant
                     ? `${variant.sku} ${variant.name}`
                     : "Accessory"
@@ -703,7 +703,7 @@ export function SaleReturnSheet({
                       {name} remaining {line.remaining}
                       {unit ? ` ${unit}` : ""}
                       {!identity?.recorded_at_posting
-                        ? " · Current details (not saved with the sale)"
+                        ? " · Details as they are now"
                         : ""}
                     </FieldLabel>
                     <Input
@@ -761,7 +761,7 @@ export function SaleReturnSheet({
                         : (service?.name ?? "Service")}{" "}
                       remaining {line.remaining}
                       {!identity?.recorded_at_posting
-                        ? " · Current details (not saved with the sale)"
+                        ? " · Details as they are now"
                         : ""}
                     </FieldLabel>
                   </Field>

@@ -229,7 +229,7 @@ export function SalesInvoice({
                 <HugeiconsIcon icon={ArrowDown01Icon} size={16} />
               </summary>
               <p dir="auto" className="invoice-muted">
-                Costs and journal entries shown for your role.
+                Costs and accounting entries shown for your role.
               </p>
               {document.lines.some((line) => line.unit_cost !== null) && (
                 <div className="invoice-staff-table">
@@ -259,7 +259,7 @@ export function SalesInvoice({
               {document.journal_lines.length > 0 && (
                 <div className="invoice-staff-table">
                   <table>
-                    <caption>Journal entry</caption>
+                    <caption>Accounting entries</caption>
                     <thead>
                       <tr>
                         <th>Account</th>

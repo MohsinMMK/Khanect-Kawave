@@ -143,12 +143,14 @@ describe("useDocumentPdfDownload", () => {
   it("does not expose bytes that fail integrity verification", async () => {
     delivery.createDocumentArtifact.mockResolvedValue(artifact())
     delivery.verifyArtifactBlob.mockRejectedValue(
-      new Error("The PDF failed artifact integrity verification.")
+      new Error("This PDF didn't download correctly. Try again.")
     )
     const hook = renderDownload()
     await act(() => hook.result.current.download(A5_DETAILED))
     expect(delivery.requestPdfDownload).not.toHaveBeenCalled()
-    expect(String(hook.result.current.downloadError)).toMatch(/integrity/)
+    expect(String(hook.result.current.downloadError)).toMatch(
+      /didn.t download correctly/
+    )
   })
 
   it("retries an uncertain request with the identical command and checks the sent selection", async () => {

@@ -15,7 +15,7 @@ import type { DocumentView } from "@/lib/types"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 
 export const PDF_DOWNLOAD_NOTICE =
-  "PDF download requested. It matches the issued document exactly."
+  "PDF download started. It matches the saved document exactly."
 
 /**
  * Verified PDF download of a document's immutable issued snapshot.

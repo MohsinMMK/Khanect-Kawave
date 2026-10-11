@@ -10,6 +10,7 @@ import {
   quantityGreater,
   quantityPositive,
 } from "@/lib/money"
+import { salesWorkStatusLabel } from "@/lib/document-status"
 import {
   hasValidSettlements,
   settlementsDraftTotal,
@@ -65,18 +66,16 @@ export function kindLabel(kind: SalesWorkKind): string {
       : "Sales order"
 }
 
-/** Detail-header status wording, e.g. "Partially fulfilled". */
+/** Detail-header status wording, e.g. "Partly invoiced". */
 export function statusLabel(status: SalesWorkItem["status"]): string {
-  return status
-    .replaceAll("_", " ")
-    .replace(/^./, (value) => value.toUpperCase())
+  return salesWorkStatusLabel(status)
 }
 
 export function deviceLabel(
   device: DeviceView,
   variantNames: ReadonlyMap<string, string>
 ): string {
-  const identifier = device.identifiers[0]?.value ?? device.id.slice(0, 8)
+  const identifier = device.identifiers[0]?.value ?? "No IMEI or serial number"
   return `${variantNames.get(device.variant_id) ?? "Device"} · ${identifier}`
 }
 

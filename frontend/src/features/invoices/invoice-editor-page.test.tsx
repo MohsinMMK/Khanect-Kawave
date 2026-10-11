@@ -933,10 +933,11 @@ describe("InvoiceEditorPage", () => {
     expect(
       screen.getByRole("link", { name: "View invoice SI-77" })
     ).toHaveAttribute("href", "/documents/sale-77")
-    // On account for a customer: Record payment opens Money preselected.
-    expect(
-      screen.getByRole("link", { name: "Record payment" })
-    ).toHaveAttribute("href", "/money?task=customer-payment&party=customer-1")
+    // On account for a customer: Take payment opens Money preselected.
+    expect(screen.getByRole("link", { name: "Take payment" })).toHaveAttribute(
+      "href",
+      "/money?task=customer-payment&party=customer-1"
+    )
     // This role has no delivery capability, so Email is not offered.
     expect(
       screen.queryByRole("button", { name: "Email invoice" })
@@ -1213,7 +1214,7 @@ describe("InvoiceEditorPage", () => {
     })
     renderInvoices("/invoices/drafts/draft-1")
     expect(
-      await screen.findByText("Device is sold, not available. Remove the line.")
+      await screen.findByText("This device is already sold. Remove the line.")
     ).toBeInTheDocument()
     expect(
       screen.getAllByRole("button", { name: "Review invoice" })[0]
@@ -1433,7 +1434,7 @@ describe("InvoiceEditorPage quick wins", () => {
     })
     expect(posts[0].content.lines?.[0].client_line_id).not.toBe("line-1")
     expect(await screen.findByLabelText("Internal memo")).toHaveValue("")
-    expect(screen.getByLabelText("Customer reference (PO)")).toHaveValue("")
+    expect(screen.getByLabelText("Customer reference")).toHaveValue("")
   })
 })
 
@@ -1912,9 +1913,7 @@ describe("InvoiceEditorPage more details", () => {
       await screen.findByRole("button", { name: "More details" })
     ).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByLabelText("Internal memo")).toHaveValue("Theirs")
-    expect(screen.getByLabelText("Customer reference (PO)")).toHaveValue(
-      "PO-77"
-    )
+    expect(screen.getByLabelText("Customer reference")).toHaveValue("PO-77")
   })
 
   it("opens itself when a server error names a held field", async () => {
@@ -2076,6 +2075,6 @@ describe("InvoiceEditorPage more details", () => {
       await screen.findByText("Could not save invoice")
     ).toBeInTheDocument()
     expect(toggle).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByLabelText("Customer reference (PO)")).toBeInTheDocument()
+    expect(screen.getByLabelText("Customer reference")).toBeInTheDocument()
   })
 })

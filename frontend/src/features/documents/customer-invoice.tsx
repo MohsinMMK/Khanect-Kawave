@@ -265,10 +265,10 @@ function InvoiceSnapshotDetails({ document }: { document: DocumentView }) {
   return (
     <section
       className="invoice-paper-meta invoice-paper-details"
-      aria-label="Details when issued"
+      aria-label="Details when saved"
     >
       <div>
-        <strong>Business contact</strong>
+        <strong>Shop contact</strong>
         <IdentityContact identity={snapshot.issuer} />
       </div>
       {snapshot.customer ? (

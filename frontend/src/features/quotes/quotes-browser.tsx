@@ -46,6 +46,7 @@ export type StageFilter =
   | "accepted"
   | "partially_fulfilled"
   | "closed"
+  | "cancelled"
 
 const stages: {
   value: Exclude<StageFilter, "all">
@@ -61,13 +62,20 @@ const stages: {
   },
   {
     value: "partially_fulfilled",
-    label: "Partly fulfilled",
+    label: "Partly invoiced",
     statuses: ["partially_fulfilled"],
   },
+  // "closed" keeps its URL value for saved links; it now holds only
+  // invoiced records, and cancelled records get their own stage.
   {
     value: "closed",
-    label: "Closed",
-    statuses: ["fulfilled", "cancelled"],
+    label: "Invoiced",
+    statuses: ["fulfilled"],
+  },
+  {
+    value: "cancelled",
+    label: "Cancelled",
+    statuses: ["cancelled"],
   },
 ]
 
@@ -93,8 +101,7 @@ function kindLabel(kind: SalesWorkKind): string {
 
 function stageMatches(status: SalesWorkStatus, stage: StageFilter): boolean {
   if (stage === "all") return true
-  if (stage === "closed")
-    return status === "fulfilled" || status === "cancelled"
+  if (stage === "closed") return status === "fulfilled"
   return status === stage
 }
 
@@ -451,6 +458,7 @@ export function QuotesBrowser({
                                   {item.work_number}
                                 </span>
                                 {stage.value === "closed" ||
+                                stage.value === "cancelled" ||
                                 item.quote_state === "declined" ? (
                                   <QuoteStatusBadge
                                     status={item.status}

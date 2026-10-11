@@ -18,6 +18,7 @@ const STAGES = [
   "accepted",
   "partially_fulfilled",
   "closed",
+  "cancelled",
 ] as const satisfies readonly Exclude<StageFilter, "all">[]
 
 export type QuotesSearch = {

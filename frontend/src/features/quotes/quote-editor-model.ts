@@ -110,7 +110,7 @@ export function editorDraftFromWork(work: SalesWorkItem): QuoteEditorDraft {
       // a device's IMEI/serial comes from `withDeviceIdentifiers`.
       title: catalogItemTitle(line.item_name, line.product_name ?? undefined),
       identifiers:
-        line.kind !== "device" && line.sku ? [`Product code ${line.sku}`] : [],
+        line.kind !== "device" && line.sku ? [`Item code ${line.sku}`] : [],
       unit_symbol: line.pack_symbol ?? line.base_unit_symbol,
       // A device follows its model's (variant's) price, like a scanned unit.
       price_ref:

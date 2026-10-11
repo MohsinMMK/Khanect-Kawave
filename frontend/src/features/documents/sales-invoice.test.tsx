@@ -204,7 +204,7 @@ describe("CustomerInvoice", () => {
     }
     const detailed = render(<CustomerInvoice document={document} />)
     const details = screen.getByRole("region", {
-      name: "Details when issued",
+      name: "Details when saved",
     })
     expect(details).toHaveTextContent("Customer referencePO-7781")
     expect(details).toHaveTextContent(
@@ -267,7 +267,9 @@ describe("SalesInvoice", () => {
     expect(facts).toHaveTextContent("Due date and terms")
     expect(facts).toHaveTextContent("Due 27 Sep 2026 · 14-day terms")
     expect(facts).toHaveTextContent("Customer at issue")
-    expect(facts).toHaveTextContent("Identity recorded at issue.")
+    expect(facts).toHaveTextContent(
+      "Shop and customer details as they were when saved."
+    )
     unmount()
     await renderScreen(invoice())
     expect(
@@ -510,7 +512,7 @@ describe("frozen document contract v1", () => {
         else expect(view.container).not.toHaveTextContent(value)
       }
       const details = screen.queryByRole("region", {
-        name: "Details when issued",
+        name: "Details when saved",
       })
       if (template === "detailed") expect(details).toBeInTheDocument()
       else expect(details).not.toBeInTheDocument()
@@ -520,7 +522,7 @@ describe("frozen document contract v1", () => {
         "SI-TEST-42",
         "Original date unavailable",
         formatQatarPostedOn("2026-09-13T09:00:00Z"),
-        "Identity recorded at issue.",
+        "Shop and customer details as they were when saved.",
         "Frozen cable",
         "3 pc × QAR 7.00",
         "QAR 21.00",
@@ -563,7 +565,7 @@ describe("frozen document contract v1", () => {
     expect(screen.getByRole("heading", { name: "Receipt" })).toBeInTheDocument()
     expect(screen.getByText("Walk-in customer")).toBeInTheDocument()
     expect(
-      screen.queryByRole("region", { name: "Details when issued" })
+      screen.queryByRole("region", { name: "Details when saved" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("billing@original.test")).not.toBeInTheDocument()
   })
@@ -584,17 +586,17 @@ describe("frozen document contract v1", () => {
       />
     )
     expect(
-      screen.getByText("Original customer identity unavailable")
+      screen.getByText("Original customer name unavailable")
     ).toBeInTheDocument()
     expect(
       screen.getByRole("heading", {
-        name: "Original business identity unavailable",
+        name: "Original shop name unavailable",
       })
     ).toBeInTheDocument()
     expect(screen.queryByText("Current customer")).not.toBeInTheDocument()
     expect(screen.queryByText("Current shop")).not.toBeInTheDocument()
     expect(
-      screen.getByText(/Original identity was not recorded/)
+      screen.getByText(/Details were not kept when this was saved/)
     ).toBeInTheDocument()
   })
 })
@@ -670,7 +672,7 @@ describe("company billed buyer", () => {
           template="detailed"
         />
       )
-      const buyer = screen.getByText("Billed company").parentElement!
+      const buyer = screen.getByText("Customer company").parentElement!
       expect(buyer).toHaveTextContent("Recorded Demo Company")
       expect(buyer).not.toHaveTextContent("Recorded purchasing contact")
       expect(

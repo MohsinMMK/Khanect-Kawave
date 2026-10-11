@@ -700,13 +700,12 @@ export function QuoteEditorPage({
                       },
                       {
                         id: "reload",
-                        label: "Refresh current conditions",
+                        label: "Check prices and stock again",
                         onSelect: () => void refreshConditions(),
                       },
                       {
                         id: "cancel",
-                        label:
-                          work.kind === "quotation" ? "Cancel quote" : "Cancel",
+                        label: "Discard draft",
                         variant: "destructive",
                         onSelect: () => {
                           transition.reset()
@@ -759,7 +758,7 @@ export function QuoteEditorPage({
       ) : null}
       {work?.has_availability_changes || work?.has_price_changes ? (
         <Alert variant="warning">
-          <AlertTitle>Current catalog differs</AlertTitle>
+          <AlertTitle>Prices or stock changed</AlertTitle>
           <AlertDescription>
             {work.has_availability_changes
               ? "Some lines are not available now. Check them before sending or accepting."
@@ -773,7 +772,7 @@ export function QuoteEditorPage({
               className="mt-3"
               onClick={() => void refreshConditions()}
             >
-              Refresh current conditions
+              Check prices and stock again
             </Button>
           </AlertDescription>
         </Alert>
@@ -1018,9 +1017,9 @@ export function QuoteEditorPage({
           <QuoteConfirmDialog
             open={dialog === "cancel"}
             onOpenChange={(open) => setDialog(open ? "cancel" : null)}
-            title={`Cancel ${conflictWork.work_number}?`}
-            description="Cancelling closes this draft. It cannot be sent, accepted or invoiced afterward."
-            confirmLabel="Cancel draft"
+            title={`Discard draft ${conflictWork.work_number}?`}
+            description="Discarding closes this draft. It can't be sent, accepted or invoiced afterwards."
+            confirmLabel="Discard draft"
             destructive
             transition={transition}
             onConfirm={() =>

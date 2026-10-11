@@ -29,6 +29,7 @@ import {
 } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { UNCERTAIN_SEND_MESSAGE } from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
 import { formatQatar } from "@/lib/qatar"
 import { sessionRuntime } from "@/lib/session-runtime"
@@ -211,11 +212,7 @@ export function SendReminderDialog({
                 ? "We couldn't confirm the reminder was sent"
                 : "Reminder not sent"
             }
-            recovery={
-              command.uncertain
-                ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
-                : refusal
-            }
+            recovery={command.uncertain ? UNCERTAIN_SEND_MESSAGE : refusal}
           />
         ) : null}
         {validation ? (

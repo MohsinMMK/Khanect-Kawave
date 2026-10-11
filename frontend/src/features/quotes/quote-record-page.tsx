@@ -45,6 +45,7 @@ import {
 } from "./use-quote-revision-command"
 import { QuoteDeliveryHistory } from "./quote-delivery-history"
 import {
+  cancelNoun,
   quoteMenuActions,
   quotePath,
   quotePathNotice,
@@ -93,7 +94,7 @@ function QuoteDeclineFacts({
       <AlertDescription>
         {decline ? (
           <dl className="mt-2 grid min-w-0 gap-2">
-            <Fact label="Declined (Qatar)">
+            <Fact label="Declined (Qatar time)">
               {formatQatarPostedOn(decline.declined_at)}
             </Fact>
             <Fact label="Link recipient">
@@ -433,7 +434,7 @@ export function QuoteRecordPage({
             </Fact>
             <Fact label="Type">{kindLabel(work.kind)}</Fact>
             {quote ? (
-              <Fact label="Valid until (Qatar)">
+              <Fact label="Valid until (Qatar time)">
                 {formatQatarPostedOn(quote.expires_at)}
               </Fact>
             ) : null}
@@ -451,8 +452,8 @@ export function QuoteRecordPage({
             <Alert variant={openForChanges ? "destructive" : "warning"}>
               <AlertTitle>
                 {openForChanges
-                  ? "Current catalog differs"
-                  : "Live conditions changed"}
+                  ? "Prices or stock changed"
+                  : "Prices or stock changed since then"}
               </AlertTitle>
               <AlertDescription>
                 {openForChanges
@@ -467,7 +468,7 @@ export function QuoteRecordPage({
                     disabled={busy}
                     onClick={() => void reload()}
                   >
-                    Refresh current conditions
+                    Check prices and stock again
                   </Button>
                 ) : null}
               </AlertDescription>
@@ -486,7 +487,7 @@ export function QuoteRecordPage({
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {displayQuantity(line.remaining_quantity)}{" "}
-                    {line.base_unit_symbol ?? ""} remaining · captured{" "}
+                    {line.base_unit_symbol ?? ""} remaining · saved price{" "}
                     <MoneyText value={line.unit_price} />
                     {line.price_changed ? (
                       <>
@@ -619,8 +620,8 @@ export function QuoteRecordPage({
         open={dialog === "cancel"}
         onOpenChange={(open) => setDialog(open ? "cancel" : null)}
         title={`Cancel ${work.work_number}?`}
-        description="Cancelling closes this record. It cannot be accepted or invoiced afterward; invoices already made stay unchanged."
-        confirmLabel="Cancel record"
+        description={`Cancelling closes this ${cancelNoun(work.kind)}. It can't be accepted or invoiced afterwards; invoices already made stay unchanged.`}
+        confirmLabel={`Cancel ${cancelNoun(work.kind)}`}
         destructive
         transition={transition}
         onConfirm={() =>

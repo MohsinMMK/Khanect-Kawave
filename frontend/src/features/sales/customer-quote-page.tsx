@@ -38,7 +38,17 @@ import { fetchCustomerQuoteLogo } from "@/lib/api"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { ApiRequestError } from "@/lib/http"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { QuoteSnapshotView } from "./quote-snapshot"
+
+/** Why approval is closed, in words a customer understands. */
+function customerQuoteStateText(state: string): string {
+  if (state === "accepted") return "is already accepted"
+  if (state === "superseded") return "was replaced by a newer version"
+  if (state === "cancelled") return "was cancelled"
+  if (state === "declined") return "was declined"
+  return "has expired"
+}
 
 /** True for the uniform "link unavailable" answer (invalid, expired, revoked). */
 function linkUnavailable(failure: unknown): boolean {
@@ -364,17 +374,16 @@ export function CustomerQuotePage({
           <AlertTitle>Quote declined</AlertTitle>
           <AlertDescription>
             You declined this quote on{" "}
-            {new Date(declineReceipt.declined_at).toLocaleString()}. The
-            business can see your decline. Contact them if you would like a new
-            offer.
+            {new Date(declineReceipt.declined_at).toLocaleString()}. The shop
+            can see your decline. Contact them if you would like a new offer.
           </AlertDescription>
         </Alert>
       ) : unavailable ? (
         <Alert>
           <AlertTitle>Quote link unavailable</AlertTitle>
           <AlertDescription>
-            This link is invalid, expired, revoked or no longer current. Ask the
-            business for a new quote link.
+            This link is not valid, has expired or was turned off by the shop.
+            Ask the shop for a new quote link.
           </AlertDescription>
         </Alert>
       ) : loading ? (
@@ -409,7 +418,7 @@ export function CustomerQuotePage({
                     error={command.error}
                     recovery={
                       command.uncertain
-                        ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
+                        ? UNCERTAIN_OUTCOME_MESSAGE
                         : command.needsReview
                           ? "Open this link again and check the latest quote before continuing."
                           : undefined
@@ -501,16 +510,15 @@ export function CustomerQuotePage({
                 {quote.declined_at
                   ? ` on ${new Date(quote.declined_at).toLocaleString()}`
                   : ""}
-                . Ask the business if you would like a new offer.
+                . Ask the shop if you would like a new offer.
               </AlertDescription>
             </Alert>
           ) : (
             <Alert>
               <AlertTitle>Approval unavailable</AlertTitle>
               <AlertDescription>
-                The quote is{" "}
-                {quote.state === "pending" ? "expired" : quote.state}. Ask the
-                business for the next step.
+                This quote {customerQuoteStateText(quote.state)}. Ask the shop
+                for the next step.
               </AlertDescription>
             </Alert>
           )}
@@ -527,7 +535,7 @@ export function CustomerQuotePage({
               <DialogHeader>
                 <DialogTitle>Decline this quote?</DialogTitle>
                 <DialogDescription>
-                  The business will see that you declined this quote. It can no
+                  The shop will see that you declined this quote. It can no
                   longer be accepted afterwards.
                 </DialogDescription>
               </DialogHeader>
@@ -545,7 +553,7 @@ export function CustomerQuotePage({
                     error={declineCommand.error}
                     recovery={
                       declineCommand.uncertain
-                        ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
+                        ? UNCERTAIN_OUTCOME_MESSAGE
                         : declineCommand.needsReview
                           ? "This quote has changed. Reload it to see the latest version."
                           : undefined
@@ -565,7 +573,7 @@ export function CustomerQuotePage({
                     onChange={(event) => setDeclineReason(event.target.value)}
                   />
                   <FieldDescription id="customer-quote-decline-reason-hint">
-                    Shared with the business only. {declineReason.length}/
+                    Shared with the shop only. {declineReason.length}/
                     {QUOTE_DECLINE_REASON_LIMIT} characters.
                   </FieldDescription>
                 </Field>

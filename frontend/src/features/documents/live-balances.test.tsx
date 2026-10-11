@@ -82,14 +82,14 @@ describe("live residual balance", () => {
       screen.getByText("Some payment details are hidden for your role.")
     ).toBeInTheDocument()
     const paymentLink = screen.getByRole("link", {
-      name: "Record customer payment",
+      name: "Take payment",
     })
     expect(paymentLink).toHaveAttribute(
       "href",
       "/money?task=customer-payment&party=party"
     )
     expect(
-      screen.queryByRole("button", { name: "Record customer payment" })
+      screen.queryByRole("button", { name: "Take payment" })
     ).not.toBeInTheDocument()
     paymentLink.focus()
     await userEvent.keyboard("{Enter}")
@@ -120,11 +120,10 @@ describe("live residual balance", () => {
       await screen.findByText("No balance is recorded for this document.")
     ).toBeInTheDocument()
     expect(screen.getByText("Current supplier balance")).toBeInTheDocument()
-    expect(
-      screen.getByRole("link", { name: "Record supplier payment" })
-    ).toHaveAttribute("href", "/money?task=supplier-payment&party=party")
-    expect(
-      screen.queryByText("Record customer payment")
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Pay supplier" })).toHaveAttribute(
+      "href",
+      "/money?task=supplier-payment&party=party"
+    )
+    expect(screen.queryByText("Take payment")).not.toBeInTheDocument()
   })
 })

@@ -11,6 +11,7 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import type { ArtifactSelection } from "@/lib/document-delivery"
+import { PDF_NOT_READY_MESSAGE } from "@/lib/plain-messages"
 import type { QuoteArtifactRevision } from "./quote-delivery-history"
 import { useQuotePdfDownload } from "./use-quote-pdf-download"
 
@@ -69,7 +70,7 @@ export function QuotePdfDialog({
             error={pdf.command.error}
             recovery={
               pdf.command.uncertain
-                ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
+                ? PDF_NOT_READY_MESSAGE
                 : pdf.command.needsReview
                   ? "Reload this quote and check it before trying again."
                   : undefined

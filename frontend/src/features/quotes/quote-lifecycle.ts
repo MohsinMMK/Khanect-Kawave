@@ -63,7 +63,7 @@ type WorkFacts = Pick<
 >
 
 const BOOKS_ONLY = "Owners and accountants mark quotes as accepted."
-const REFRESH_FIRST = "Refresh current conditions first."
+const REFRESH_FIRST = "Check prices and stock again first."
 const REVISE_BOOKS_ONLY = "Owners and accountants edit sent quotes."
 
 export function quotePath(
@@ -216,10 +216,19 @@ export function quoteMenuActions({
   if (work.status !== "fulfilled" && work.status !== "cancelled")
     actions.push({
       id: "cancel",
-      label: work.kind === "quotation" ? "Cancel quote" : "Cancel",
+      label: `Cancel ${cancelNoun(work.kind)}`,
       destructive: true,
     })
   return actions.filter((action) => action.id !== primary?.id)
+}
+
+/** Short noun for the cancel action: "Cancel quote", "Cancel order". */
+export function cancelNoun(kind: SalesWorkItem["kind"]): string {
+  return kind === "quotation"
+    ? "quote"
+    : kind === "held_cart"
+      ? "held sale"
+      : "order"
 }
 
 /** Notice shown instead of a primary action when the path is unknown. */

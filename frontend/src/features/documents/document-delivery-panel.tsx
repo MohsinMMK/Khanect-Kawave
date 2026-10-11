@@ -15,6 +15,10 @@ import {
 } from "@/components/ui/dialog"
 import { ErrorAlert } from "@/components/query-state"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import {
+  PDF_NOT_READY_MESSAGE,
+  UNCERTAIN_SEND_MESSAGE,
+} from "@/lib/plain-messages"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import {
@@ -116,7 +120,7 @@ export function DocumentDeliveryPanel({
       <CardContent>
         <div className="flex min-w-0 flex-col gap-4">
           <p className="text-sm text-muted-foreground">
-            Downloads and emails use the invoice as it was issued. Email is
+            Downloads and emails use the invoice as it was saved. Email is
             optional for walk-in sales. Changing a customer's contact details
             does not change past documents.
           </p>
@@ -124,11 +128,13 @@ export function DocumentDeliveryPanel({
             <ErrorAlert
               error={commandError}
               recovery={
-                pdf.uncertain || delivery.uncertain
-                  ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
-                  : needsReview
-                    ? "Reload the document and check it before continuing."
-                    : undefined
+                delivery.uncertain
+                  ? UNCERTAIN_SEND_MESSAGE
+                  : pdf.uncertain
+                    ? PDF_NOT_READY_MESSAGE
+                    : needsReview
+                      ? "Reload the document and check it before continuing."
+                      : undefined
               }
             />
           ) : null}

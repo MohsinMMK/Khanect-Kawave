@@ -513,13 +513,13 @@ describe("QuoteEditorPage", () => {
       } else {
         await user.click(screen.getByRole("button", { name: "Actions" }))
         await user.click(
-          await screen.findByRole("menuitem", { name: "Cancel quote" })
+          await screen.findByRole("menuitem", { name: "Discard draft" })
         )
       }
       const dialog = await screen.findByRole("dialog")
       await user.click(
         within(dialog).getByRole("button", {
-          name: action === "issue" ? "Send quote" : "Cancel draft",
+          name: action === "issue" ? "Send quote" : "Discard draft",
         })
       )
       await waitFor(() => expect(requests).toHaveLength(1))
@@ -609,12 +609,12 @@ describe("QuoteEditorPage", () => {
     })
     expect(
       within(dialog).getByRole("radio", {
-        name: /Accept saved prices · QAR 18.00/,
+        name: /Keep saved prices · QAR 18.00/,
       })
     ).toBeChecked()
     await user.click(
       within(dialog).getByRole("radio", {
-        name: /Refresh prices and accept · QAR 21.60/,
+        name: /Use current prices · QAR 21.60/,
       })
     )
     await user.click(

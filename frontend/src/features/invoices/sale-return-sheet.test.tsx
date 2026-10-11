@@ -412,7 +412,7 @@ describe("SaleReturnSheet", () => {
     await openReturn(user)
     expect(
       await screen.findByRole("checkbox", {
-        name: "Product code unavailable · Device name unavailable · IMEI or serial number unavailable",
+        name: "Item code unavailable · Device name unavailable · IMEI or serial number unavailable",
       })
     ).toBeInTheDocument()
     expect(
@@ -457,17 +457,17 @@ describe("SaleReturnSheet", () => {
       await openReturn(user)
       expect(
         await screen.findByRole("checkbox", {
-          name: "LIVE-PHONE Current phone · 999999999999999 · Current details (not saved with the sale)",
+          name: "LIVE-PHONE Current phone · 999999999999999 · Details as they are now",
         })
       ).toBeInTheDocument()
       expect(
         await screen.findByLabelText(
-          "LIVE-CASE Current case remaining 2.0000 live-unit · Current details (not saved with the sale)"
+          "LIVE-CASE Current case remaining 2.0000 live-unit · Details as they are now"
         )
       ).toBeInTheDocument()
       expect(
         await screen.findByRole("checkbox", {
-          name: "Current setup remaining 1.0000 · Current details (not saved with the sale)",
+          name: "Current setup remaining 1.0000 · Details as they are now",
         })
       ).toBeInTheDocument()
       expect(

@@ -25,8 +25,13 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
 import { fetchSettings } from "@/lib/api"
+import { deliveryStatusLabel } from "@/lib/document-delivery"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { moneyEqual } from "@/lib/money"
+import {
+  UNCERTAIN_OUTCOME_MESSAGE,
+  UNCERTAIN_SEND_MESSAGE,
+} from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
 import { qatarWallToUtc, utcToQatarWall } from "@/lib/qatar"
 import type { QuoteRevision } from "@/lib/quote-approval"
@@ -192,7 +197,7 @@ function QuoteCommandForm({
     if (!result) return
     if ("delivery_status" in result)
       toast.success(
-        `Email ${result.delivery_status}. That does not prove it reached the customer's inbox.`
+        `${deliveryStatusLabel({ status: result.delivery_status })}. That does not prove it reached the customer's inbox.`
       )
     else if ("accepted_at" in result)
       toast.success("Quote accepted. Next: turn it into an invoice.")
@@ -215,7 +220,7 @@ function QuoteCommandForm({
       }
     } catch {
       onNotice(
-        "The action was saved, but the latest quote could not be refreshed. Reload before another action."
+        "Done, but we couldn't reload the quote. Reload before your next step."
       )
     }
   }
@@ -312,7 +317,9 @@ function QuoteCommandForm({
             command.needsReview
               ? "Reload the quote and check the latest details before another action."
               : command.uncertain
-                ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
+                ? action === "issue" || action === "send"
+                  ? UNCERTAIN_SEND_MESSAGE
+                  : UNCERTAIN_OUTCOME_MESSAGE
                 : undefined
           }
         />
@@ -374,7 +381,7 @@ function QuoteCommandForm({
             <>
               {showPriceChoice ? (
                 <Field>
-                  <Label id="quote-pricing-label">Reviewed prices</Label>
+                  <Label id="quote-pricing-label">Prices</Label>
                   <RadioGroup
                     aria-labelledby="quote-pricing-label"
                     value={priceAction}
@@ -390,19 +397,19 @@ function QuoteCommandForm({
                     />
                     <PriceChoice
                       value="refresh"
-                      label="Use refreshed prices"
+                      label="Use current prices"
                       net={work.refresh_preview?.net ?? work.total}
                     />
                   </RadioGroup>
                 </Field>
               ) : (
                 <p className="text-sm">
-                  Total to issue · <MoneyText value={keepNet} />
+                  Total to send · <MoneyText value={keepNet} />
                 </p>
               )}
               <Field>
                 <FieldLabel htmlFor="quote-reference">
-                  Customer PO / reference (optional)
+                  Customer reference (optional)
                 </FieldLabel>
                 <Input
                   id="quote-reference"
@@ -507,7 +514,7 @@ function QuoteCommandForm({
           {command.pending
             ? "Working…"
             : command.uncertain
-              ? "Retry original request"
+              ? "Try again"
               : action === "issue"
                 ? issueLabel
                 : CONFIRM[action]}

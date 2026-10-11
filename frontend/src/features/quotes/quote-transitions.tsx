@@ -78,14 +78,14 @@ export function QuoteAcceptanceDialog({
             >
               <AcceptanceChoice
                 value="keep"
-                label="Accept saved prices"
+                label="Keep saved prices"
                 preview={work.keep_preview}
                 fallbackNet={keepNet}
               />
               {refreshable ? (
                 <AcceptanceChoice
                   value="refresh"
-                  label="Refresh prices and accept"
+                  label="Use current prices"
                   preview={work.refresh_preview}
                   fallbackNet={null}
                 />

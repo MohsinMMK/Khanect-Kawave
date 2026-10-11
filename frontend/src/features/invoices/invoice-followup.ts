@@ -12,16 +12,16 @@ const DELIVERY_STATUS_TEXT: Record<string, string> = {
   dispatching: "Sending",
   provider_accepted: "Handed to the email service",
   delivered_confirmed: "Delivered",
-  bounced: "Bounced",
+  bounced: "Could not be delivered",
   retry: "Will try again",
   failed: "Failed",
   uncertain: "Not confirmed",
   suppressed: "Not sent (paid or the balance changed)",
 }
 
-/** Reminder delivery state as short text; unknown states read as reported. */
+/** Reminder delivery state as short text; an unknown state is never shown raw. */
 export function deliveryStatusText(status: string): string {
-  return DELIVERY_STATUS_TEXT[status] ?? status
+  return DELIVERY_STATUS_TEXT[status] ?? "Not confirmed"
 }
 
 /** Expiry choices offered when creating a link (server allows 1–90 days). */

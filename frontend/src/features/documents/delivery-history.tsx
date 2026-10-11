@@ -22,6 +22,10 @@ import {
   type DocumentDelivery,
 } from "@/lib/document-delivery"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import {
+  UNCERTAIN_SEND_CHECK_MESSAGE,
+  UNCERTAIN_SEND_MESSAGE,
+} from "@/lib/plain-messages"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { documentDeliveriesQueryKey } from "./document-query-keys"
 
@@ -84,7 +88,8 @@ export function DeliveryHistory({ documentId }: { documentId: string }) {
         Email history
       </h2>
       <p className="text-sm text-muted-foreground">
-        A queued or accepted email does not prove it reached the inbox.
+        Waiting to send or handed to the email service does not mean it reached
+        the inbox. Only Delivered is confirmed.
       </p>
       <div className="flex flex-col items-start gap-3">
         <DeliveryRecords documentId={documentId} />
@@ -123,10 +128,7 @@ function DeliveryRecord({
         {new Date(delivery.updated_at).toLocaleString()}
       </p>
       {delivery.status === "uncertain" ? (
-        <p>
-          We couldn't confirm this email was sent. Check with the customer
-          before sending it again.
-        </p>
+        <p>{UNCERTAIN_SEND_CHECK_MESSAGE}</p>
       ) : null}
       {deliveryCanRetry(delivery) ? (
         <Button variant="outline" onClick={() => setOpen(true)}>
@@ -150,7 +152,11 @@ function DeliveryRecord({
           {command.error ? (
             <ErrorAlert
               error={command.error}
-              recovery="Reload the latest email before another action."
+              recovery={
+                command.uncertain
+                  ? UNCERTAIN_SEND_MESSAGE
+                  : "Reload the latest email before another action."
+              }
             />
           ) : null}
           {command.needsReview ? (

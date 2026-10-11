@@ -332,7 +332,7 @@ export function DocumentPage() {
               />
             ) : null}
             <div className="no-print flex flex-wrap items-center gap-2">
-              <CopyableId value={doc.id} label="Document ID" />
+              <CopyableId value={doc.id} label="Support reference" />
             </div>
             {[
               "sale_return",
@@ -392,7 +392,7 @@ export function DocumentPage() {
                       {reverse.isPending ? (
                         <>
                           <Spinner data-icon="inline-start" />
-                          Saving…
+                          {isInvoice ? "Cancelling…" : "Undoing…"}
                         </>
                       ) : isInvoice ? (
                         "Cancel invoice"

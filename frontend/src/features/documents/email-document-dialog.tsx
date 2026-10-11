@@ -23,6 +23,7 @@ import {
 } from "@/lib/document-delivery"
 import type { DocumentPrintPreference } from "@/lib/document-print-preferences"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { UNCERTAIN_SEND_MESSAGE } from "@/lib/plain-messages"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { DocumentView } from "@/lib/types"
 import { useRetainedCommand } from "@/lib/use-retained-command"
@@ -124,7 +125,7 @@ export function EmailDocumentDialog({
             error={command.error}
             recovery={
               command.uncertain
-                ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
+                ? UNCERTAIN_SEND_MESSAGE
                 : command.needsReview
                   ? "Reload the document and check it before continuing."
                   : undefined

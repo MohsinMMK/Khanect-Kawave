@@ -31,6 +31,7 @@ import { useRetainedCommand } from "@/lib/use-retained-command"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import type { DocumentView } from "@/lib/types"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { allowanceEligibilityReason } from "@/features/invoices/invoice-actions"
 import { creditNotesQueryKey } from "./document-query-keys"
 /**
@@ -215,7 +216,7 @@ export function CreditNotesPanel({
                       command.needsReview
                         ? "Your entries are kept. Refresh the invoice and what is still owed before trying again."
                         : command.uncertain
-                          ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
+                          ? UNCERTAIN_OUTCOME_MESSAGE
                           : undefined
                     }
                   />
@@ -390,7 +391,7 @@ function CreditRecord({
             Review and give
           </Button>
           <Button variant="outline" onClick={() => setAction("cancel")}>
-            Cancel draft
+            Discard draft
           </Button>
         </div>
       ) : null}
@@ -405,12 +406,12 @@ function CreditRecord({
             <DialogTitle>
               {action === "issue"
                 ? "Give a credit note"
-                : "Cancel credit note draft"}
+                : "Discard credit note draft"}
             </DialogTitle>
             <DialogDescription>
               {action === "issue"
                 ? "This gives the customer the credit, either against what they owe or as store credit. It does not return stock or give a cash refund. Once given, a credit note cannot be edited or cancelled."
-                : "Cancelling changes no stock or money. The draft cannot be given afterwards."}
+                : "Discarding changes no stock or money. The draft can't be given afterwards."}
             </DialogDescription>
           </DialogHeader>
           <p>
@@ -426,7 +427,7 @@ function CreditRecord({
                 command.needsReview
                   ? "Close and reload the latest credit note before another action."
                   : command.uncertain
-                    ? "We couldn't confirm this was saved. Try again — it won't be saved twice."
+                    ? UNCERTAIN_OUTCOME_MESSAGE
                     : undefined
               }
             />
@@ -478,7 +479,7 @@ function CreditRecord({
                   ? "Try again"
                   : action === "issue"
                     ? "Give credit"
-                    : "Cancel credit note"}
+                    : "Discard draft"}
             </Button>
           </DialogFooter>
         </DialogContent>

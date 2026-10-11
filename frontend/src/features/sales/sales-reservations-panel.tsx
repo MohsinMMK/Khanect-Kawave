@@ -24,25 +24,37 @@ function statusVariant(status: OrderReservation["status"]) {
   return status === "active" ? "secondary" : "outline"
 }
 
+const RESERVATION_STATUS_LABELS: Record<OrderReservation["status"], string> = {
+  active: "Reserved",
+  consumed: "Invoiced",
+  released: "Released",
+  expired: "Expired",
+}
+
 function HoldRow({
   hold,
+  lines,
   actions,
 }: {
   hold: OrderReservation
+  lines: SalesWorkItem["lines"]
   actions?: ReactNode
 }) {
+  const itemName =
+    lines.find((line) => line.id === hold.work_line_id)?.item_name ??
+    (hold.device_id ? "Device" : "Item")
   return (
     <li className="flex flex-wrap items-center gap-2 border-b py-2 last:border-b-0">
-      <Badge variant={statusVariant(hold.status)}>{hold.status}</Badge>
+      <Badge variant={statusVariant(hold.status)}>
+        {RESERVATION_STATUS_LABELS[hold.status] ?? "Reserved"}
+      </Badge>
       <span>
-        {hold.device_id
-          ? `Device ${hold.device_id.slice(0, 8)}`
-          : `${hold.quantity} units`}
+        {hold.device_id ? itemName : `${itemName} · ${hold.quantity} units`}
       </span>
       <span className="text-muted-foreground">
-        {hold.location_code ?? hold.location_id}
+        {hold.location_code ?? "Location not shown"}
         {hold.expires_at
-          ? ` · expires ${formatQatar(hold.expires_at)} Qatar`
+          ? ` · expires ${formatQatar(hold.expires_at)} (Qatar time)`
           : " · no expiry"}
       </span>
       {hold.status === "released" && hold.release_reason ? (
@@ -194,7 +206,7 @@ export function SalesReservationsPanel({
         ) : (
           <ul className="flex flex-col text-sm">
             {holds.map((hold) => (
-              <HoldRow key={hold.id} hold={hold} />
+              <HoldRow key={hold.id} hold={hold} lines={work.lines} />
             ))}
           </ul>
         )}
@@ -241,6 +253,7 @@ export function SalesReservationsPanel({
                     <HoldRow
                       key={hold.id}
                       hold={hold}
+                      lines={work.lines}
                       actions={
                         <span className="flex gap-2">
                           <Button
@@ -296,7 +309,7 @@ export function SalesReservationsPanel({
             </div>
             <Field>
               <FieldLabel htmlFor="reserve-expires">
-                Optional expiry, Asia/Qatar time (no default)
+                Expiry (optional, Qatar time)
               </FieldLabel>
               <Input
                 id="reserve-expires"

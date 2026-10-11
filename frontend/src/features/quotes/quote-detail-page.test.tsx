@@ -163,7 +163,7 @@ describe("Quote record page", () => {
     expect(
       screen.getByText(/does not reserve stock or move money/)
     ).toBeInTheDocument()
-    expect(screen.getByText("Current catalog differs")).toBeInTheDocument()
+    expect(screen.getByText("Prices or stock changed")).toBeInTheDocument()
     expect(screen.getByText("Not a saved version")).toBeInTheDocument()
     await user.click(
       screen.getAllByRole("button", { name: "Mark as accepted" })[0]
@@ -176,7 +176,7 @@ describe("Quote record page", () => {
     )
     expect(screen.queryByText("Quote sent")).not.toBeInTheDocument()
     await user.click(
-      within(dialog).getByRole("radio", { name: /Refresh prices and accept/ })
+      within(dialog).getByRole("radio", { name: /Use current prices/ })
     )
     await user.click(
       within(dialog).getByRole("button", { name: "Mark as accepted" })
@@ -218,17 +218,17 @@ describe("Quote record page", () => {
       name: "Mark as accepted",
     })
     const keep = within(dialog).getByRole("radio", {
-      name: /Accept saved prices · QAR 18.00/,
+      name: /Keep saved prices · QAR 18.00/,
     })
     expect(keep).toBeChecked()
     expect(
       within(dialog).getByRole("radio", {
-        name: /Refresh prices and accept · QAR 21.60/,
+        name: /Use current prices · QAR 21.60/,
       })
     ).toBeInTheDocument()
     expect(
       within(dialog).getByRole("radio", {
-        name: /Refresh prices and accept · QAR 21.60.*discount QAR 2.40/,
+        name: /Use current prices · QAR 21.60.*discount QAR 2.40/,
       })
     ).toBeInTheDocument()
     await user.click(
@@ -271,12 +271,12 @@ describe("Quote record page", () => {
       screen.getAllByRole("button", { name: "Mark as accepted" })[0]
     ).toBeDisabled()
     expect(
-      screen.getByText(/Mark as accepted: Refresh current conditions first./)
+      screen.getByText(/Mark as accepted: Check prices and stock again first./)
     ).toBeInTheDocument()
     expect(stub.itemReads()).toBe(1)
     expect(screen.getByText("Only 0.0000 available")).toBeInTheDocument()
     await user.click(
-      screen.getByRole("button", { name: "Refresh current conditions" })
+      screen.getByRole("button", { name: "Check prices and stock again" })
     )
     await waitFor(() => expect(stub.itemReads()).toBe(2))
   })
@@ -382,9 +382,11 @@ describe("Quote record page", () => {
     expect(
       await screen.findByText("Reserved stock (optional)")
     ).toBeInTheDocument()
-    expect(await screen.findByText("1.0000 units")).toBeInTheDocument()
+    expect(
+      await screen.findByText("USB-C Cable · 1.0000 units")
+    ).toBeInTheDocument()
     // 2026-10-01T20:00Z renders as 23:00 Qatar time.
-    expect(screen.getByText(/expires .* Qatar/)).toBeInTheDocument()
+    expect(screen.getByText(/expires .* \(Qatar time\)/)).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Reserve stock…" }))
     const sheet = await screen.findByRole("dialog", { name: "Reserve stock" })
     await user.type(
@@ -393,7 +395,7 @@ describe("Quote record page", () => {
     )
     // Wall time entered as Asia/Qatar: 23:00 Qatar submits 20:00Z.
     await user.type(
-      within(sheet).getByLabelText(/Optional expiry, Asia\/Qatar time/),
+      within(sheet).getByLabelText(/Expiry \(optional, Qatar time\)/),
       "2026-10-01T23:00"
     )
     await user.click(within(sheet).getByRole("button", { name: "Reserve" }))
@@ -946,7 +948,9 @@ describe("Quote record page", () => {
           name: "Quote QT-000001 version 1",
         })
       ).toBeInTheDocument()
-      expect(screen.queryByText("Live conditions changed")).toBeNull()
+      expect(
+        screen.queryByText("Prices or stock changed since then")
+      ).toBeNull()
       expect(screen.queryByText("Device is no longer available")).toBeNull()
       expect(
         screen.queryByRole("button", { name: "Convert to invoice" })

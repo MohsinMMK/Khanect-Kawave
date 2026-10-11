@@ -107,7 +107,7 @@ describe("quotePrimaryAction", () => {
         revision,
         caps: cashier,
       })?.disabledReason
-    ).toBe("Refresh current conditions first.")
+    ).toBe("Check prices and stock again first.")
   })
 
   it("accepts a draft sales order for books roles and leaves held carts alone", () => {
@@ -209,7 +209,7 @@ describe("quotePrimaryAction", () => {
         revision,
         caps: owner,
       })?.disabledReason
-    ).toBe("Refresh current conditions first.")
+    ).toBe("Check prices and stock again first.")
     expect(
       quotePrimaryAction({
         work: issued,

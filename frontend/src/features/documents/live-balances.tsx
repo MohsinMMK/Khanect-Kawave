@@ -83,8 +83,8 @@ export function LiveBalances({
                         </Link>{" "}
                         · <MoneyText value={allocation.amount} /> ·{" "}
                         {allocation.direction === "source"
-                          ? "Paid from this entry"
-                          : "Paid to this entry"}
+                          ? "Paid with this"
+                          : "Paid toward this"}
                       </li>
                     ))}
                   </ul>
@@ -127,9 +127,7 @@ export function LiveBalances({
                   />
                 }
               >
-                {customerSide
-                  ? "Record customer payment"
-                  : "Record supplier payment"}
+                {customerSide ? "Take payment" : "Pay supplier"}
               </Button>
             ) : null}
           </div>

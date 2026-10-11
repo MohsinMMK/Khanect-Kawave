@@ -282,8 +282,8 @@ export function PublicInvoicePage({
         <Alert>
           <AlertTitle>Invoice link unavailable</AlertTitle>
           <AlertDescription>
-            This link is invalid, expired or no longer available. Ask the
-            business for a new invoice link.
+            This link is not valid, has expired or is no longer available. Ask
+            the shop for a new invoice link.
           </AlertDescription>
         </Alert>
       ) : loading ? (
