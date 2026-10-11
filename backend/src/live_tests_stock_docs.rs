@@ -369,7 +369,7 @@ async fn posting_caps_transfer_keys_holds_qatar_dates_and_lock_scope() {
         json_body(held)
             .await
             .to_string()
-            .contains("Release the hold first")
+            .contains("Release it for sale first")
     );
     let (status, location): (String, Option<String>) =
         sqlx::query_as("SELECT status, location_id FROM devices WHERE id = $1")
