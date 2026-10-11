@@ -4797,6 +4797,8 @@ describe("Sell simplified checkout", () => {
     expect(help.querySelectorAll('[data-slot="kbd"]').length).toBeGreaterThan(5)
     fireEvent.keyDown(window, { code: "Enter", altKey: true })
     expect(commands).toHaveLength(0)
+    // Escape goes to the focused control, so wait for the help to take focus.
+    await waitFor(() => expect(help).toContainElement(document.activeElement))
     await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(
