@@ -28,7 +28,8 @@ const tabsListVariants = cva(
         default: "bg-muted",
         line: "gap-1 bg-transparent",
         "status-filter": "w-fit bg-muted p-0 max-xl:h-11 xl:p-1",
-        "scroll-filter": "gap-1 bg-muted",
+        "scroll-filter":
+          "scroll-fade-x [scrollbar-width:none] gap-1 bg-muted [&>button]:min-w-max [&>button]:flex-none",
         narrow: "bg-muted max-[360px]:[&>button]:px-1",
       },
     },
