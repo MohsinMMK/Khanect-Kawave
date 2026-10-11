@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` at `dbb5405` (12 October 2026) plus the docs commit that records it, built by GitHub Actions "Verify and package main" |
+| Source | `main` at `58a090c` (12 October 2026) plus the docs commit that records it, built by GitHub Actions "Verify and package main" |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within about 5 minutes |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0082_pos_held_carts` (control plane at `0006_business_access`) |
@@ -56,7 +56,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | ID | Item |
 | --- | --- |
 | O1 | One scan-or-search field in Sell instead of Device/Accessory/Service tabs |
-| O2 | Sell payment step behind "More details", defaulting to "Today (Qatar)": built in `dbb5405` (date, accounting period and memo fold away; the closed row still shows the date and period, per D2). Owner to confirm or ask to revert |
+| O2 | Sell payment step behind "More details", defaulting to "Today (Qatar)": built in `58a090c` (date, accounting period and memo fold away; the closed row still shows the date and period, per D2). Owner to confirm or ask to revert |
 | O3 | One payment model (Sell's running list) for invoice review, quote conversion and Money |
 | O4 | Print receipt as the primary action after a sale |
 | O5 | Blind till count at close |
@@ -107,7 +107,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
-| 2026-10-12 | `dbb5405` | none | Release review fixes: deadlock-safe money lock order and plain "try again" answers, saved reorder rule race, throttle sweep, safer automatic deployer (rollback re-check, permanent errors, install-time pruning), browser-check fixes (New sale "More details" fold, stock count review, period preselect, Cancel invoice wording, plain setup checklist and location names) |
+| 2026-10-12 | `58a090c` | none | Release review fixes: deadlock-safe money lock order and plain "try again" answers, saved reorder rule race, throttle sweep, safer automatic deployer (rollback re-check, permanent errors, install-time pruning), browser-check fixes (New sale "More details" fold, stock count review, period preselect, Cancel invoice wording, plain setup checklist, location names and invoice activity) |
 | 2026-10-11 | `9deac7b` | none | Review fixes (money, stock, login limits, client IP behind Caddy, shutdown drain, autodeploy safety), plain shop wording on every staff screen and in error messages; automatic deploys enabled |
 | 2026-10-10 | `c7709e9` | 0082 | UX simplification: setup wizard and Home checklist, inline Settings, held sales, guided till, command palette, plain wording, review fixes, cashier till attribution |
 | 2026-10-09 | `f205f6b` | 0075–0081 | Invoice and quote redesign (drafts, decline, presentation, follow-up, terms override, line discounts), review fixes, cashier pricing |
