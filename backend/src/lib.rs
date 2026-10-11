@@ -76,6 +76,8 @@ mod live_tests_sales_work;
 #[cfg(test)]
 mod live_tests_sales_work_paging;
 #[cfg(test)]
+mod live_tests_stock_docs;
+#[cfg(test)]
 mod live_tests_stocktakes;
 #[cfg(test)]
 mod live_tests_tenancy;

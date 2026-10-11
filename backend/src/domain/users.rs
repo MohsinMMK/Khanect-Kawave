@@ -35,9 +35,7 @@ pub async fn create_owner(
     validate_username(username)?;
     validate_new_password(password)?;
     let mut tx = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('khanect-bootstrap-owner'))")
-        .execute(&mut *tx)
-        .await?;
+    super::business_lock::lock_business_key(&mut tx, "khanect-bootstrap-owner").await?;
     let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
         .fetch_one(&mut *tx)
         .await?;

@@ -111,7 +111,12 @@ pub async fn preview_sale_return(
     request: SaleReturnPreviewRequest,
 ) -> Result<SaleReturnPreview, AppError> {
     let mut tx = pool.begin().await?;
-    sqlx::query("SELECT id FROM documents WHERE id = $1 FOR UPDATE")
+    // A preview never writes, so it reads one consistent snapshot and takes
+    // no row lock that could stall a posting in progress.
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SELECT id FROM documents WHERE id = $1")
         .bind(&request.original_sale_id)
         .fetch_optional(&mut *tx)
         .await?
@@ -741,6 +746,7 @@ pub async fn post_sale_return(
     if doc_lines.is_empty() {
         return Err(AppError::validation("return has no lines"));
     }
+    super::ledger::document_snapshot::ensure_document_line_count(doc_lines.len())?;
     if prior_returned + returned_gross > original_gross {
         return Err(AppError::conflict("return exceeds original invoice"));
     }
@@ -1433,6 +1439,7 @@ pub async fn post_purchase_return(
     if doc_lines.is_empty() {
         return Err(AppError::validation("purchase return has no lines"));
     }
+    super::ledger::document_snapshot::ensure_document_line_count(doc_lines.len())?;
     if settlements_total(&settlements) != total {
         return Err(AppError::validation(
             "settlements must equal purchase return total",

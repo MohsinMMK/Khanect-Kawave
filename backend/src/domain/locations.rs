@@ -5,6 +5,10 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use crate::error::AppError;
 use crate::ids::new_id;
 
+/// Stays database-wide on purpose: the stock-location triggers in migrations
+/// 0018 and 0019 take this exact single-key lock inside the same transaction.
+/// Scoping only the Rust call would add a second lock order without removing
+/// the trigger's global wait. Scoping it needs a trigger migration.
 pub(crate) const LOCATION_STATE_LOCK_KEY: i64 = 740_017;
 
 #[derive(Debug, Clone, Serialize)]

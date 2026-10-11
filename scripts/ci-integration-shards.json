@@ -855,7 +855,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 265.107,
+      "estimated_seconds": 267.707,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1136,6 +1136,10 @@
         {
           "name": "email::live_tests::concurrent_claims_have_single_winner",
           "estimated_seconds": 1.738
+        },
+        {
+          "name": "live_tests_stock_docs::posting_caps_transfer_keys_holds_qatar_dates_and_lock_scope",
+          "estimated_seconds": 2.6
         }
       ]
     }

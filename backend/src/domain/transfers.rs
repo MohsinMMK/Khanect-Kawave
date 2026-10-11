@@ -26,6 +26,9 @@ use super::ledger::{
 // Lock order everywhere: location state -> transfer row -> variants sorted
 // -> devices -> open period (loss leg only, inside post_ledger).
 
+/// Same cap as every other idempotency key (`require_idempotency_key`).
+const MAX_IDEMPOTENCY_KEY_LEN: usize = 80;
+
 #[derive(Debug, Serialize)]
 pub struct TransferLineView {
     pub id: String,
@@ -138,19 +141,24 @@ pub async fn create_transfer(
         .map(str::trim)
         .filter(|k| !k.is_empty())
     {
-        if key.len() > 128 {
+        if key.len() > MAX_IDEMPOTENCY_KEY_LEN {
             return Err(AppError::validation(
-                "idempotency key must be 128 characters or fewer",
+                "idempotency key must be 80 characters or fewer",
             ));
         }
-        let existing: Option<(String, String, String, String)> = sqlx::query_as(
-            "SELECT id, source_location_id, dest_location_id, note
+        let existing: Option<(String, String, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT id, source_location_id, dest_location_id, note, created_by_user_id
              FROM inventory_transfers WHERE idempotency_key = $1",
         )
         .bind(key)
         .fetch_optional(&mut *tx)
         .await?;
-        if let Some((id, stored_source, stored_dest, stored_note)) = existing {
+        if let Some((id, stored_source, stored_dest, stored_note, stored_actor)) = existing {
+            // The key column is unique across users, so a replay by someone
+            // else must not return (or reveal) another person's transfer.
+            if stored_actor.as_deref() != Some(actor_id) {
+                return Err(AppError::conflict("transfer idempotency key already used"));
+            }
             // Same key with a different route or note is a payload mismatch.
             // Line-level comparison happens below after normalization; the
             // route/note fast path rejects the common mismatch early.
@@ -262,7 +270,12 @@ pub async fn create_transfer(
     .bind(actor_id)
     .execute(&mut *tx)
     .await
-    .map_err(|_| AppError::conflict("transfer idempotency key already used"))?;
+    .map_err(|error| match &error {
+        sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
+            AppError::conflict("transfer idempotency key already used")
+        }
+        _ => AppError::from(error),
+    })?;
     for (variant_id, device_id, qty) in &normalized {
         sqlx::query(
             "INSERT INTO inventory_transfer_lines (
@@ -510,7 +523,14 @@ pub async fn dispatch_transfer(
                 .await?
                 .ok_or_else(|| AppError::validation("device not found"))?;
                 let status: String = device.try_get("status")?;
-                if status != "available" && status != "return_hold" {
+                // Receipt and return restore `available`, which would silently
+                // clear a quality hold. Staff must release the hold first.
+                if status == "return_hold" {
+                    return Err(AppError::conflict(
+                        "This device is on hold after a return. Release the hold first, then move it.",
+                    ));
+                }
+                if status != "available" {
                     return Err(AppError::conflict("device is not in stock to dispatch"));
                 }
                 if device

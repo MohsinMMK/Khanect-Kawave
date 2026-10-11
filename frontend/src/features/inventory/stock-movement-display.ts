@@ -11,6 +11,14 @@ const EVENT_KINDS = [
 
 export { EVENT_KINDS }
 
+// Transfer legs are stored as adjustments; the location source tells them apart.
+const TRANSFER_LABELS: Record<string, string> = {
+  transfer_dispatch: "Transfer out",
+  transfer_receipt: "Transfer in",
+  transfer_return: "Transfer returned",
+  transfer_loss: "Transfer lost",
+}
+
 export function movementLabel(row: StockMovement) {
   if (row.document_type === "reversal") {
     return row.event_kind === "return_in"
@@ -21,6 +29,8 @@ export function movementLabel(row: StockMovement) {
   }
   if (row.document_type === "sale_return") return "Customer return in"
   if (row.document_type === "purchase_return") return "Supplier return out"
+  const transferLabel = TRANSFER_LABELS[row.location_provenance]
+  if (transferLabel) return transferLabel
   return (
     EVENT_KINDS.find((item) => item.value === row.event_kind)?.label ??
     row.event_kind
@@ -42,8 +52,7 @@ export function formatOccurredAt(value: string) {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-    timeZone: "UTC",
-    timeZoneName: "short",
+    timeZone: "Asia/Qatar",
   }).format(new Date(value))
 }
 

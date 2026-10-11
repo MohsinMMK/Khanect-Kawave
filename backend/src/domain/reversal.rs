@@ -92,9 +92,7 @@ pub async fn reverse_document(
     .fetch_one(&mut *tx)
     .await?;
     if has_terminal_settlement {
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('card_clearing'))")
-            .execute(&mut *tx)
-            .await?;
+        super::business_lock::lock_business_key(&mut tx, "card_clearing").await?;
         let has_card_allocation: bool = sqlx::query_scalar(
             "SELECT EXISTS(
                 SELECT 1 FROM recorded_settlements rs

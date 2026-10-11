@@ -144,7 +144,7 @@ impl RenderSnapshot {
         if self.currency != "QAR"
             || self.document_number.is_empty()
             || self.business_name.is_empty()
-            || self.lines.len() > 1000
+            || self.lines.len() > crate::domain::ledger::document_snapshot::MAX_DOCUMENT_LINES
         {
             return Err(DeliveryError::Validation("snapshot scope"));
         }

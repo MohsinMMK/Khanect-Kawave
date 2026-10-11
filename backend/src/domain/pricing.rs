@@ -32,10 +32,7 @@ async fn write_audit(
 /// Serializes every mutation that can change resolved customer pricing with
 /// acceptance-time snapshot capture. Keep this outermost in pricing writers.
 pub async fn lock_pricing_truth(tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('khanect.pricing.truth'))")
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+    super::business_lock::lock_business_key(tx, "khanect.pricing.truth").await
 }
 
 fn price_group_payload(group: &PriceGroup) -> serde_json::Value {
@@ -66,9 +63,7 @@ fn item_pricing_payload(pricing: &ItemPricingView) -> serde_json::Value {
 async fn lock_default_price_groups(
     tx: &mut Transaction<'_, Postgres>,
 ) -> Result<Vec<PriceGroup>, AppError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('khanect.price_group.default'))")
-        .execute(&mut **tx)
-        .await?;
+    super::business_lock::lock_business_key(tx, "khanect.price_group.default").await?;
     let rows = sqlx::query(
         "SELECT id, name, is_default, is_active
          FROM price_groups WHERE is_default FOR UPDATE",

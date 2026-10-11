@@ -148,14 +148,14 @@ function FilterFields({
       ) : null}
       <DatePickerField
         id={`${idPrefix}-from`}
-        label="From date (UTC)"
+        label="From date"
         value={draft.from_date ?? ""}
         onChange={(value) => onUpdate("from_date", value)}
         aria-invalid={dateRangeInvalid}
       />
       <DatePickerField
         id={`${idPrefix}-to`}
-        label="To date (UTC)"
+        label="To date"
         value={draft.to_date ?? ""}
         onChange={(value) => onUpdate("to_date", value)}
         aria-invalid={dateRangeInvalid}

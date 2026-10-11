@@ -135,10 +135,7 @@ struct PromotionRule {
 }
 
 pub async fn lock_promotion_truth(tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('khanect.promotion.truth'))")
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+    super::business_lock::lock_business_key(tx, "khanect.promotion.truth").await
 }
 
 fn qatar_utc(value: &str, field: &str) -> Result<DateTime<Utc>, AppError> {

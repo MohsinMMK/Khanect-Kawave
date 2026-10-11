@@ -1031,8 +1031,7 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
     )
     .await;
     let mut pricing_blocker = pool.begin().await.expect("pricing blocker");
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('khanect.pricing.truth'))")
-        .execute(&mut *pricing_blocker)
+    crate::domain::business_lock::lock_business_key(&mut pricing_blocker, "khanect.pricing.truth")
         .await
         .unwrap();
     let (accept_first_pool, accept_first_pid) = single_backend_pool(&postgres.url).await;

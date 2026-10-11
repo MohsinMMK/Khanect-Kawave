@@ -546,7 +546,7 @@ Pack lines: `quantity`/`unit_cost` are transaction-unit values; response `quanti
 | POST | `/api/trade-ins` | Owner/accountant; nested `purchase` and `sale` (below) |
 | GET | `/api/documents/{id}/returns` | Staff; every posted return of a sale/purchase origin, newest first (cashiers: sale origins only) |
 
-- Sale returns take lines from the original invoice only, capped by quantity and remaining gross. Returned net is cumulative rounded entitlement minus prior entitlement. On-account settlement cannot exceed remaining open AR (`conflict`); the rest is cash/card refund. Devices go to `return_hold`; inventory/COGS reverse at original line cost. Duplicate IDs are `validation_failed`. Use `GET /api/documents/{id}/returns` for remaining-quantity previews, never a capped register page.
+- Sale returns take lines from the original invoice only, capped by quantity and remaining gross. Returned net is cumulative rounded entitlement minus prior entitlement. On-account settlement cannot exceed remaining open AR (`conflict`); the rest is cash/card refund. Devices go to `return_hold`; inventory/COGS reverse at original line cost. Duplicate IDs are `validation_failed`. Use `GET /api/documents/{id}/returns` for remaining-quantity previews, never a capped register page. `POST /api/sales/returns/preview` runs in a `REPEATABLE READ`, read-only transaction and takes no row lock, so it never stalls a posting. Sales, purchases and returns with more than 1000 lines are `400 validation_failed`.
 - Purchase returns need devices still `available`; accessories cannot exceed on-hand. Inventory is relieved at current pooled value; supplier settlement stays the original entitlement and the difference posts to `cogs_accessory`. On-account return cannot exceed the open payable.
 - Trade-ins: party must be customer and supplier. `purchase` (individual buyback) and `sale` keep separate valuations; `offset_amount` must be covered by on-account AP on the purchase and AR on the sale and posts Dr AP Cr AR. Sale revenue is not netted. The replay key is on the sale; `linked_document_id` points at the purchase.
 
@@ -720,7 +720,7 @@ Financial reports (owner/accountant), from posted journals only; date filters ar
 - `GET /api/reports/balance-sheet?as_of=&format=csv` (`current_result` is unclosed P&L so the sheet balances)
 - `GET /api/reports/stock-valuation?format=csv` (available, return-hold and in-transit devices at current cost, in-transit rows on the TRANSIT location; accessory quantity/value plus an exact active-pack equivalent when exactly one active pack exists)
 - `GET /api/reports/ar?format=csv`, `GET /api/reports/ap?format=csv`
-- `GET /api/inventory/stock-movements` (filtered, cursor-paged, CSV)
+- `GET /api/inventory/stock-movements` (filtered, cursor-paged, CSV). `from_date`/`to_date` are Asia/Qatar business dates (inclusive). `occurred_at` stays a UTC instant in JSON (it is the paging cursor); the CSV prints it in Qatar time (`+03:00`). Transfer legs carry `event_kind: adjustment` with `location_provenance` `transfer_dispatch`, `transfer_receipt`, `transfer_return` or `transfer_loss`.
 
 Operational reports (staff, role-filtered): `GET /api/reports/operational/{kind}?from_date=&to_date=&location_id=&entry_kind=&cursor=&limit=&format=` with `kind` `sales`, `purchases`, `returns`, `dues`, `shifts`, `audit` or `stock_age`.
 
@@ -742,10 +742,10 @@ CSV uses RFC 4180 quoting and prefixes formula-like text (`=`, `+`, `-`, `@`, ta
 | POST | `/api/stocktakes/{id}/approve` | Owner; `{expected_version, period_id, reason_code, note?, idempotency_key, surplus_costs?}` |
 | GET | `/api/inventory/adjustments` | Owner/accountant |
 | POST | `/api/inventory/adjustments` | Owner; reason codes `count_correction`, `damage`, `loss`, `found_stock`, `other` (note required) |
-| GET/POST | `/api/inventory/transfers` | Owner/accountant; create `{source_location_id, dest_location_id, note?, idempotency_key?, lines}` |
+| GET/POST | `/api/inventory/transfers` | Owner/accountant; create `{source_location_id, dest_location_id, note?, idempotency_key?, lines}`. The key is at most 80 characters and belongs to its creator: the same user replaying it gets the original transfer, another user gets `409 conflict`. Only a unique-key collision maps to that conflict; other database errors surface as themselves |
 | GET | `/api/inventory/transfers/{id}` | Owner/accountant |
 | POST | `/api/inventory/transfers/{id}/cancel` | Owner/accountant; drafts only |
-| POST | `/api/inventory/transfers/{id}/dispatch` | Owner/accountant; `{idempotency_key, lines?}` |
+| POST | `/api/inventory/transfers/{id}/dispatch` | Owner/accountant; `{idempotency_key, lines?}`. A device in `return_hold` is refused with `409`; release the hold first |
 | POST | `/api/inventory/transfers/{id}/receive` | Owner/accountant; `{idempotency_key, lines?}` |
 | POST | `/api/inventory/transfers/{id}/return` | Owner/accountant; `{idempotency_key, lines?}` |
 | POST | `/api/inventory/transfers/{id}/loss` | Owner; `{idempotency_key, period_id, reason_code, note?, lines?}` |

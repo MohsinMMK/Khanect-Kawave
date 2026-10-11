@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use sqlx::{PgPool, Row};
@@ -8,6 +8,7 @@ use crate::money::{money_string, quantity_string};
 
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 100;
+const QATAR_UTC_OFFSET_SECONDS: i32 = 3 * 60 * 60;
 
 #[derive(Debug, Clone)]
 pub struct StockMovementFilter {
@@ -63,15 +64,6 @@ pub async fn list_stock_movements(
 ) -> Result<StockMovementPage, AppError> {
     validate_filter(&filter)?;
     let limit = filter.limit.unwrap_or(DEFAULT_LIMIT);
-    let from_time = filter
-        .from_date
-        .and_then(|date| date.and_hms_opt(0, 0, 0))
-        .map(|value| value.and_utc());
-    let to_time = filter
-        .to_date
-        .and_then(|date| date.succ_opt())
-        .and_then(|date| date.and_hms_opt(0, 0, 0))
-        .map(|value| value.and_utc());
     let cursor = filter.cursor.as_deref().map(parse_cursor).transpose()?;
     let cursor_time = cursor.as_ref().map(|value| value.0);
     let cursor_id = cursor.as_ref().map(|value| value.1.as_str());
@@ -101,8 +93,10 @@ pub async fn list_stock_movements(
             HAVING COUNT(*) = 1
          ) line ON TRUE
          LEFT JOIN users u ON u.id = e.created_by_user_id
-         WHERE ($1::timestamptz IS NULL OR e.occurred_at >= $1)
-           AND ($2::timestamptz IS NULL OR e.occurred_at < $2)
+         WHERE ($1::date IS NULL
+                OR e.occurred_at >= ($1::date)::timestamp AT TIME ZONE 'Asia/Qatar')
+           AND ($2::date IS NULL
+                OR e.occurred_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Qatar'))
            AND ($3::text IS NULL OR e.location_id = $3)
            AND ($4::text IS NULL OR e.variant_id = $4)
            AND ($5::text IS NULL OR e.device_id = $5)
@@ -111,8 +105,8 @@ pub async fn list_stock_movements(
          ORDER BY e.occurred_at DESC, e.id DESC
          LIMIT $9",
     )
-    .bind(from_time)
-    .bind(to_time)
+    .bind(filter.from_date)
+    .bind(filter.to_date)
     .bind(filter.location_id.as_deref())
     .bind(filter.variant_id.as_deref())
     .bind(filter.device_id.as_deref())
@@ -210,7 +204,7 @@ pub fn stock_movements_csv(page: &StockMovementPage) -> String {
     );
     for row in &page.rows {
         let fields = vec![
-            csv_text(&row.occurred_at),
+            csv_text(&qatar_time(&row.occurred_at)),
             csv_text(&row.event_kind),
             csv_number(&row.quantity),
             csv_text(row.base_unit_symbol.as_deref().unwrap_or("")),
@@ -235,6 +229,19 @@ pub fn stock_movements_csv(page: &StockMovementPage) -> String {
         output.push('\n');
     }
     output
+}
+
+/// Shop time (Asia/Qatar, fixed UTC+3, no daylight saving) for exports, so a
+/// row dated by its business day matches the date filters. Falls back to the
+/// stored text if it cannot be parsed.
+fn qatar_time(value: &str) -> String {
+    match (
+        DateTime::parse_from_rfc3339(value),
+        FixedOffset::east_opt(QATAR_UTC_OFFSET_SECONDS),
+    ) {
+        (Ok(instant), Some(offset)) => instant.with_timezone(&offset).to_rfc3339(),
+        _ => value.to_string(),
+    }
 }
 
 fn csv_number(value: &str) -> String {
@@ -319,6 +326,7 @@ mod tests {
         };
 
         let csv = stock_movements_csv(&page);
+        assert!(csv.contains("2026-02-02T13:00:00+03:00,sale"));
         assert!(csv.contains("sale,-1.0000,pc,,,,5.00,-5.00,MAIN"));
         assert!(csv.contains("'\t=1+1"));
         assert!(csv.contains("'+SUM(A1:A2)"));

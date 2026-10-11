@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod adjustments;
 pub mod business_access;
+pub(crate) mod business_lock;
 pub mod business_setup;
 pub mod card;
 pub mod cash;
