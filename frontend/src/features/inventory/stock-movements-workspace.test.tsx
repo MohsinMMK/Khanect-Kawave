@@ -123,6 +123,17 @@ function mockDependencies(movementResponse: Response | (() => Response)) {
             ],
           },
         ])
+      // Exact lookups for numbers beyond the loaded device list.
+      if (input.endsWith("/api/devices?imei=356938035643809"))
+        return json([
+          {
+            id: "dev-900",
+            identifiers: [
+              { identifier_type: "imei", value: "356938035643809" },
+            ],
+          },
+        ])
+      if (input.includes("/api/devices?")) return json([])
       if (input.includes("/api/inventory/stock-movements")) {
         return typeof movementResponse === "function"
           ? movementResponse()
@@ -131,6 +142,18 @@ function mockDependencies(movementResponse: Response | (() => Response)) {
       return json({ error: { code: "not_found", message: input } }, 404)
     })
   )
+}
+
+function requestedUrls() {
+  return vi
+    .mocked(fetch)
+    .mock.calls.map(([input]) =>
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url
+    )
 }
 
 describe("StockMovementsWorkspace", () => {
@@ -173,6 +196,9 @@ describe("StockMovementsWorkspace", () => {
     expect(
       screen.getByText(/original location was not recorded/i)
     ).toBeInTheDocument()
+    // Times are Qatar time, named as on documents: the register column and
+    // the details row.
+    expect(screen.getAllByText("Date (Qatar time)")).toHaveLength(2)
     await user.click(screen.getByRole("button", { name: "Close details" }))
 
     await user.click(screen.getByRole("button", { name: "Next page" }))
@@ -242,6 +268,54 @@ describe("StockMovementsWorkspace", () => {
             : input.url
       )
     expect(urls.some((url) => url.includes("device_id="))).toBe(false)
+  })
+
+  it("finds a device beyond the loaded list by its exact IMEI", async () => {
+    mockDependencies(json({ rows: [], next_cursor: null, limit: 50 }))
+    const user = userEvent.setup()
+    renderWorkspace()
+    expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: /Filters/ }))
+    await user.type(
+      await screen.findByLabelText("IMEI or serial number"),
+      "356938035643809"
+    )
+    await user.click(screen.getByRole("button", { name: "Apply filters" }))
+    await waitFor(() =>
+      expect(
+        requestedUrls().some((url) => url.includes("device_id=dev-900"))
+      ).toBe(true)
+    )
+    expect(
+      screen.queryByText("No device has this IMEI or serial number.")
+    ).not.toBeInTheDocument()
+  })
+
+  it("says when the IMEI or serial number could not be checked", async () => {
+    mockDependencies(json({ rows: [], next_cursor: null, limit: 50 }))
+    const base = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      typeof input === "string" && input.includes("/api/devices?")
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : base(input, init)
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: /Filters/ }))
+    await user.type(
+      await screen.findByLabelText("IMEI or serial number"),
+      "111111111111111"
+    )
+    await user.click(screen.getByRole("button", { name: "Apply filters" }))
+    expect(
+      await screen.findByText(
+        "We couldn't check this IMEI or serial number. Try again."
+      )
+    ).toBeInTheDocument()
+    expect(requestedUrls().some((url) => url.includes("device_id="))).toBe(
+      false
+    )
   })
 
   it("does not expose values to cashiers", async () => {

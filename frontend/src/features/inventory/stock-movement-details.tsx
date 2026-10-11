@@ -67,7 +67,7 @@ function DetailsBody({
         </div>
         <dl>
           <DetailRow label="Type">{movementLabel(movement)}</DetailRow>
-          <DetailRow label="Date">
+          <DetailRow label="Date (Qatar time)">
             <span className="tabular-nums" dir="ltr">
               {formatOccurredAt(movement.occurred_at)}
             </span>

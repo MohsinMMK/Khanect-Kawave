@@ -11,7 +11,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import { AppSelect } from "@/components/app-select"
 import { DatePickerField } from "@/components/date-picker-field"
@@ -288,7 +288,7 @@ function MovementRegister({
       className="min-w-0"
     >
       <div className="hidden grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_5.5rem] gap-2 border-b px-3 py-3 text-xs font-medium text-muted-foreground xl:grid 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_5.5rem]">
-        <span>Date</span>
+        <span>Date (Qatar time)</span>
         <span>Type</span>
         <span>Item</span>
         <span className="hidden 2xl:block">Location</span>
@@ -429,9 +429,12 @@ export function StockMovementsWorkspace() {
   const [exportError, setExportError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   // Staff filter by IMEI or serial number; the request still sends the
-  // matching device's record (device_id), found among the loaded devices.
+  // matching device's record (device_id). The loaded device list holds at
+  // most 200 devices, so a number not found there is looked up exactly.
   const [deviceQuery, setDeviceQuery] = useState("")
   const [deviceError, setDeviceError] = useState<string | null>(null)
+  const [deviceLookupPending, setDeviceLookupPending] = useState(false)
+  const deviceLookupSequence = useRef(0)
   const dateRangeInvalid = Boolean(
     draft.from_date && draft.to_date && draft.from_date > draft.to_date
   )
@@ -524,34 +527,61 @@ export function StockMovementsWorkspace() {
     },
   }
 
-  const findDeviceId = (): string | undefined | null => {
-    const wanted = deviceQuery.replace(/\s+/g, "").toLowerCase()
-    if (!wanted) return undefined
-    if (!devices.data) {
-      setDeviceError(
-        devices.isError
-          ? "Devices could not be loaded. Reload the page and try again."
-          : "Devices are still loading. Try again in a moment."
-      )
-      return null
-    }
-    const match = devices.data.find((device) =>
+  /**
+   * The device record for the entered IMEI or serial number: undefined when
+   * none is entered, null (with a plain message shown) when it cannot be
+   * used.
+   */
+  const findDeviceId = async (): Promise<string | undefined | null> => {
+    const entered = deviceQuery.replace(/\s+/g, "")
+    if (!entered) return undefined
+    const wanted = entered.toLowerCase()
+    const loaded = devices.data?.find((device) =>
       device.identifiers.some(
         (identifier) =>
           identifier.value.replace(/\s+/g, "").toLowerCase() === wanted
       )
     )
+    if (loaded) return loaded.id
+    const [byImei, bySerial] = await Promise.all([
+      fetchDevices({ imei: entered }),
+      fetchDevices({ serial: entered }),
+    ])
+    const matches = new Set([...byImei, ...bySerial].map((device) => device.id))
+    if (matches.size > 1) {
+      setDeviceError(
+        "More than one device has this serial number. Use its IMEI."
+      )
+      return null
+    }
+    const [match] = matches
     if (!match) {
       setDeviceError("No device has this IMEI or serial number.")
       return null
     }
-    return match.id
+    return match
   }
 
-  const applyFilters = () => {
-    if (dateRangeInvalid) return
-    const deviceId = findDeviceId()
-    if (deviceId === null) return
+  const applyFilters = async () => {
+    if (dateRangeInvalid || deviceLookupPending) return
+    const sequence = deviceLookupSequence.current + 1
+    deviceLookupSequence.current = sequence
+    let deviceId: string | undefined | null
+    setDeviceLookupPending(true)
+    try {
+      deviceId = await findDeviceId()
+    } catch {
+      if (deviceLookupSequence.current === sequence)
+        setDeviceError(
+          "We couldn't check this IMEI or serial number. Try again."
+        )
+      return
+    } finally {
+      if (deviceLookupSequence.current === sequence)
+        setDeviceLookupPending(false)
+    }
+    // Clear filters while the lookup ran wins over the lookup.
+    if (deviceLookupSequence.current !== sequence || deviceId === null) return
     setCursor(undefined)
     setApplied({ ...draft, device_id: deviceId })
     setSelectedMovementId(null)
@@ -560,6 +590,8 @@ export function StockMovementsWorkspace() {
   }
 
   const clearFilters = () => {
+    deviceLookupSequence.current += 1
+    setDeviceLookupPending(false)
     setDraft(emptyFilters)
     setDeviceQuery("")
     setDeviceError(null)
@@ -639,8 +671,8 @@ export function StockMovementsWorkspace() {
           <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
             <Button
               type="button"
-              onClick={applyFilters}
-              disabled={dateRangeInvalid}
+              onClick={() => void applyFilters()}
+              disabled={dateRangeInvalid || deviceLookupPending}
             >
               Apply filters
             </Button>
@@ -689,8 +721,8 @@ export function StockMovementsWorkspace() {
               <Button
                 type="button"
                 className="flex-1"
-                onClick={applyFilters}
-                disabled={dateRangeInvalid}
+                onClick={() => void applyFilters()}
+                disabled={dateRangeInvalid || deviceLookupPending}
               >
                 Apply filters
               </Button>
