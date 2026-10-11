@@ -563,7 +563,7 @@ function registerColumns(
           </span>
           {reversed(row) ? (
             <span className="text-xs text-muted-foreground xl:hidden">
-              Reversed
+              Cancelled
             </span>
           ) : invoices && row.has_returns ? (
             <span className="text-xs text-muted-foreground xl:hidden">

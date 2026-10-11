@@ -9,7 +9,7 @@ Browser-based staff POS, inventory and accounting for independent Qatar shops se
 - Catalog with serialized devices (IMEI/serial) and quantity stock, packs, pricing, barcodes.
 - Sales: counter sales, held sales, invoices with drafts, quotes with customer approve/decline links, returns, credit notes, reservations.
 - Purchasing: purchases, purchase orders, receiving, supplier returns, trade-ins.
-- Inventory: stocktakes, adjustments, transfers, lots and expiry.
+- Inventory: stock counts, stock corrections, transfers, batches and expiry.
 - Money and accounting: tills, payments, deposits, card reconciliation, journals, periods, AR/AP, reports.
 - Multi-business accounts with owner, accountant and cashier roles.
 

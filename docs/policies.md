@@ -22,26 +22,26 @@ Owner decisions of 8 October 2026:
 
 - Invoice drafts are server-saved, non-posting and carry no authority. Owner and accountant see and edit every open draft; a cashier sees and edits only drafts they created. Drafts are discarded, never deleted. Posting fully revalidates the submitted sale and consumes the draft atomically; a failed post leaves it open.
 - A direct invoice may carry an optional customer reference (PO) and customer-visible notes. They are frozen into the issued invoice and shown on its PDF. The memo stays internal.
-- A customer may decline a pending quotation from their link with an optional reason. The decline is immutable evidence; the quotation stays issued until staff revise or cancel it. The reason is visible to staff only.
+- A customer may decline a pending quote from their link with an optional reason. The decline is immutable evidence; the quote stays sent until staff edit or cancel it. The reason is visible to staff only.
 
 ## Cash tills
 
 Only one till may be open per shop. Any staff member may record cash against that open till, whoever opened it; those cash sales count in its expected cash at close. Cash posted without a till is attached to the open till by the server, so it is counted at close and never shows as a phantom overage; with no open till it stays unattributed. Cashiers see the open till and their own past tills, but cannot read another person's till detail or reconciliation, move cash on it, or close it. Owners and accountants keep the shop-wide view and controls.
 
-Home's "Till is closed" alert appears only when the shop has no open till, for every staff role. The Shifts report includes the currently open till for cashiers, while closed rows remain limited to tills they opened; the report's date filters and pagination still apply.
+Home's "Till is closed" alert appears only when the shop has no open till, for every staff role. The Till history report includes the currently open till for cashiers, while closed rows remain limited to tills they opened; the report's date filters and pagination still apply.
 
-## POS held carts
+## POS held sales
 
 Owner decision D4 of 9 October 2026 (UX simplification program):
 
-- POS held carts are server-saved working state without authority. Cashiers access their own; owner/accountant access all. Hold, edit, resume and discard create no stock, ledger, receivable, settlement or reservation effect. Discard never deletes history. Optional tender intent is not payment evidence; PAN is never stored. Posting fully revalidates the submitted sale and consumes the cart atomically once; failure leaves it open. Legacy sales-work carts retain their existing contract.
+- POS held sales (held carts in the API) are server-saved working state without authority. Cashiers access their own; owner/accountant access all. Hold, edit, resume and discard create no stock, ledger, receivable, settlement or reservation effect. Discard never deletes history. Optional payment-method intent is not payment evidence; PAN is never stored. Posting fully revalidates the submitted sale and consumes the cart atomically once; failure leaves it open. Legacy sales-work carts retain their existing contract.
 
 ## Invoices & quotes settings
 
 Owner decisions of 8 October 2026 (round 2):
 
 - Owner and accountant manage the Invoices & quotes settings (defaults, payment details, footer, return policy, receipt option, numbering prefixes, logo); every staff role may read them. Changes are versioned and audited.
-- Numbering prefixes apply only to new sale invoices and new quotations. Existing numbers never change, sequences continue across prefix changes and numbers stay unique. Returns, credit notes, receipts, purchases and other documents keep their existing series.
+- Numbering prefixes apply only to new sale invoices and new quotes. Existing numbers never change, sequences continue across prefix changes and numbers stay unique. Returns, credit notes, receipts, purchases and other documents keep their existing series.
 - Payment details, footer, return policy, logo and the Simple-receipt reference/notes option are frozen into each invoice when it is posted and into each quote revision when it is issued. Later settings changes or logo removal never alter an issued document.
 - Logos are PNG, JPEG or WebP up to 256 KiB; SVG is not accepted. Logo files are immutable once uploaded; removing the logo only stops it being used for new documents.
 
@@ -103,7 +103,7 @@ Owner decisions of 8 October 2026 (round 2, lane R2-BC):
 - Same-business transfers only; ownership continues in transit. Transit cannot be sold or reserved.
 - Drafts are cancellable. Dispatch removes source availability and carries exact source issue value into transit.
 - A device in `return_hold` cannot be dispatched: receipt and return would silently restore `available` and clear the hold. Staff release the hold first.
-- Transfer legs appear in stock movements labelled by their source (Transfer out, Transfer in, Transfer returned), not as Adjustments.
+- Transfer legs appear in Stock history labelled by their source (Transfer out, Transfer in, Transfer returned), not as stock corrections.
 - Partial receipt adds carried value to destination average. Undelivered remainder may return to source at carried value.
 - Received legs cannot be generically cancelled/reversed; use a new reverse-direction transfer.
 - Owner/accountant may dispatch/receive. Only owner may approve reasoned transit loss to dedicated inventory-loss expense.
@@ -111,10 +111,10 @@ Owner decisions of 8 October 2026 (round 2, lane R2-BC):
 - Transit is an explicit inventory location/subpool under existing inventory control accounts. Normal transfer legs create no revenue or automatic P&L; no separate transit-control-account policy is introduced.
 - Location selection belongs to transfers; ordinary sales/receipts remain current-shop operations.
 
-## Stocktakes and adjustments
+## Stock counts and corrections
 
 - No operational stock freeze. Capture expected stock; intervening relevant mutation makes posting stale and requires rebase plus explicit recount confirmation.
-- Owner/accountant may create/count. Owner alone approves with mandatory reason. Self-approval is allowed but audited. Cashier has no stocktake access.
+- Owner/accountant may create/count. Owner alone approves with mandatory reason. Self-approval is allowed but audited. Cashier has no stock count access.
 - Draft/count/preview is nonposting. Approval/posting is atomic in an open period.
 - Shortages debit stock-loss expense; surpluses credit inventory-gain income, with corresponding inventory effects.
 - Quantity shortages use current pool issue value. Surplus uses current average; without a positive pool, owner supplies documented unit cost.
@@ -138,7 +138,7 @@ Owner decisions of 8 October 2026 (round 2, lane R2-BC):
 - Eligible order cancellation atomically releases only that order's holds. Cashier cancellation authority does not grant general release authority.
 - No customer messages.
 
-## Lots, expiry and quarantine
+## Batches, expiry and quarantine
 
 - Opt-in for quantity variants only. Enabled variants require supplier lot identifier on intake; expiry is mandatory only when expiry tracking is enabled.
 - Existing stock remains legacy-unattributed. Never fabricate lots or dates.

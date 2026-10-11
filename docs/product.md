@@ -31,11 +31,11 @@ Contract: [platform spec](specs/platform.md).
 
 ## How staff work
 
-- **Sales** (sidebar): Invoices (posted sale invoices, drafts, returns), Quotes (quotations, sales orders and held carts; all types shown by default with a Type filter) and Warranties. **New sale** is the fast counter flow, opened over any page (Alt+N).
-- **First run:** a managed owner is routed to the setup wizard (shop name prefilled from signup → what you sell → contact details, skippable → documents look → done), then Home. Owners see a "Get ready to sell" card on Home (add your first product, open an accounting period, add starting stock or record a purchase) driven only by server readiness.
+- **Sales** (sidebar): Invoices (posted sale invoices, drafts, returns), Quotes (quotes, sales orders and held sales; all types shown by default with a Type filter) and Warranties. **New sale** is the fast counter flow, opened over any page (Alt+N).
+- **First run:** a managed owner is routed to the setup wizard (shop name prefilled from signup → what you sell → contact details, skippable → invoice style → done), then Home. Owners see a "Get ready to sell" card on Home (add your first product, open an accounting period, add starting stock or record a purchase) driven only by server readiness.
 - **Settings** opens as a dialog over the current page: You (Appearance, Printer and scanner) and Shop (Shop, Locations, Invoices & quotes, Warranty, Team, Features, About & checks, Setup checklist). Single values edit inline with a per-card Save.
-- **Sell:** attaching a customer shows their open receivable; payments are a removable list prefilled to the balance due with QAR quick-cash buttons; Hold (Alt+H) parks the cart on the server. The till opens with one starting-cash field and closes as Count cash → Check the difference → Close and print.
-- **Search & actions (command palette):** Ctrl/Cmd+K everywhere; role-filtered create actions, then invoice, quote, party, product and device search; `g` + letter jumps to a workspace; `/` focuses page search.
+- **Sell:** attaching a customer shows “Customer owes”; payments are a removable list prefilled to the balance due with QAR quick-cash buttons; Hold sale (Alt+H) parks the cart on the server. The till opens with one starting-cash field and closes as Count cash → Check the difference → Close and print.
+- **Search & actions:** Ctrl/Cmd+K everywhere; role-filtered create actions, then invoice, quote, customer or supplier, product and device search; `g` + letter jumps to a workspace; `/` focuses page search.
 
 Screen-level rules: [DESIGN.md](../DESIGN.md).
 
@@ -47,7 +47,7 @@ Settled; do not re-ask. New decisions are added here.
 | --- | --- |
 | 8 Oct 2026 | Sales sidebar is Invoices · Quotes · Warranties; `/sales` and `/sales-planning` redirect. New sale overlay stays for walk-in sales |
 | 8 Oct 2026 | Invoice drafts are server-saved; owner/accountant see all open drafts, a cashier sees only their own |
-| 8 Oct 2026 | Customers may decline a pending quotation from their link with an optional reason; staff can revise |
+| 8 Oct 2026 | Customers may decline a pending quote from their link with an optional reason; staff can edit the quote |
 | 8 Oct 2026 | Direct invoices have an optional customer reference (PO) and customer-visible notes, frozen and printed; memo stays internal |
 | 8 Oct 2026 | Invoices & quotes settings: defaults, numbering prefixes (existing numbers never change), logo, receipt options |
 | 8 Oct 2026 | Duplicate invoice/quote, activity timeline, payment reminder emails, summary cards, public invoice link with PDF |
@@ -55,7 +55,7 @@ Settled; do not re-ask. New decisions are added here.
 | 9 Oct 2026 | D1: setup wizard, then a server-backed "Get ready to sell" checklist on Home for owners |
 | 9 Oct 2026 | D2: auto-select the accounting period when exactly one open period contains the date (Sell, Purchases receive, invoice review, Money); still visible and changeable |
 | 9 Oct 2026 | D3: Settings edits simple values inline with one save model; sheets only for multi-step tasks; Settings in the sidebar |
-| 9 Oct 2026 | D4: command palette, server-saved held sales, guided till open/close |
+| 9 Oct 2026 | D4: Search & actions, server-saved held sales, guided till open/close |
 | 10 Oct 2026 | Cashier till attribution: staff may attribute cash to the single open till of the business |
 
 Anything that changes a financial or stock invariant, a migration contract or a DESIGN.md rule not listed here needs an owner decision first.
@@ -87,19 +87,19 @@ The backend is the authority for roles, prices, stock, accounting and posting; c
 1. Search **Customers & suppliers** by name, phone or email before adding. Choose Customer, Supplier or both (a trade-in needs both).
 2. Contact details, groups, terms and credit controls live on the profile; terms and credit are owner/accountant only. Editing identity later does not change earlier documents.
 3. Quick create (Add customer, Add supplier, Add seller, Add trade-in customer) inside New sale, Quotes, New purchase, Purchase order and Trade-in checks for matches first and keeps the draft.
-4. The profile shows linked sales, purchases, returns and payments; owner/accountant also see separate receivable/deposit and payable/advance statements.
-5. **Archive** (owner, with a reason and typed name) removes a profile from active choices but keeps history; **Restore** from Inactive. Parties are never deleted.
+4. The profile shows linked sales, purchases, returns and payments; owner/accountant also see the separate Customer account (unpaid invoices and deposits) and Supplier account (unpaid purchases and advances).
+5. **Archive** (owner, with a reason and typed name) removes a profile from active choices but keeps history; **Restore** from Inactive. Customers and suppliers are never deleted.
 
-### Products, variants and accessories
+### Products, items and accessories
 
-1. **Catalog** model: Brand → model or accessory → optional edition → sellable option (unique SKU, optional barcode). Services are immediate fees, not stock. IMEI/serial belongs to a received device, not the catalog option.
-2. **Add item** for one product and variant, or **More → Add model family** for a guided model, editions, options and prices. Choose **Serialized device** or **Quantity accessory**; base units and packs govern accessory quantities.
-3. Creating a variant adds no stock. Use **New purchase** for received stock or **Purchase order** then receiving.
-4. Set prices in **More → Manage pricing** or variant details.
+1. **Catalog** model: Brand → model or accessory → optional edition → item (unique product code, optional barcode). Services are immediate fees, not stock. IMEI/serial belongs to a received device, not the catalog item.
+2. **Add item** for one product, or **More → Add model and options** for a guided model, editions, options and prices. Choose **Device (IMEI or serial)** or **Accessory (counted by quantity)**; base units and packs govern accessory quantities.
+3. Creating an item adds no stock. Use **New purchase** for received stock or **Purchase order** then receiving.
+4. Set prices in **More → Manage pricing** or item details.
 5. Catalog and party imports (CSV or one-sheet XLSX, up to 500 rows and 5 MB) preview, report row errors and commit atomically. Imports never create stock or balances.
 
 **Model suggestions:** `frontend/src/features/catalog/market-models.ts` holds a small reviewed offline list of manufacturer models (Apple iPhone 16, iPad Air M3, MacBook Air M4; Samsung Galaxy S25; Xiaomi Redmi Note 14 Pro 5G; vivo X200 Pro), checked against manufacturer pages on 28 September 2026. It is not a live feed or proof of regional availability. Update it only after checking the manufacturer page; the app never generates every combination or guesses a price.
 
 ### Quick verification path
 
-In a disposable environment: create a customer; create a product and variant; receive stock (New purchase, or confirm and receive an order); check Devices or Stock movements; set a price; make a sale; open the posted document and the customer's history.
+In a disposable environment: create a customer; create a product and item; receive stock (New purchase, or confirm and receive an order); check Devices or Stock history; set a price; make a sale; open the posted document and the customer's history.

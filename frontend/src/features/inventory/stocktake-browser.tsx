@@ -20,18 +20,12 @@ import {
 import { Progress } from "@/components/ui/progress"
 import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { formatOccurredAt } from "./stock-movement-display"
 import { isStocktakeApproved } from "./stocktake-state"
 
-function formatUtc(value: string) {
-  const formatted = new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "UTC",
-  }).format(new Date(value))
-  return `${formatted} UTC`
+/** Stock count times in Qatar time, like the rest of the shop screens. */
+function formatQatarTime(value: string) {
+  return `${formatOccurredAt(value)} (Qatar time)`
 }
 
 function sessionState(session: StocktakeSummary | StocktakeSession) {
@@ -310,13 +304,13 @@ function SessionPreview({
           <div className="flex justify-between gap-4 py-2.5">
             <dt className="text-muted-foreground">Count started</dt>
             <dd className="text-end font-medium tabular-nums" dir="ltr">
-              {formatUtc(session.snapshot_at)}
+              {formatQatarTime(session.snapshot_at)}
             </dd>
           </div>
           <div className="flex justify-between gap-4 py-2.5">
             <dt className="text-muted-foreground">Updated</dt>
             <dd className="text-end font-medium tabular-nums" dir="ltr">
-              {formatUtc(session.updated_at)}
+              {formatQatarTime(session.updated_at)}
             </dd>
           </div>
         </dl>
@@ -498,7 +492,7 @@ export function StocktakeBrowser({
                       className="text-end text-xs leading-snug text-muted-foreground tabular-nums"
                       dir="ltr"
                     >
-                      {formatUtc(row.updated_at)}
+                      {formatQatarTime(row.updated_at)}
                     </time>
                     <Button
                       type="button"
@@ -520,7 +514,7 @@ export function StocktakeBrowser({
                       className="ms-auto min-w-0 text-end text-xs leading-snug text-muted-foreground tabular-nums"
                       dir="ltr"
                     >
-                      {formatUtc(row.updated_at)}
+                      {formatQatarTime(row.updated_at)}
                     </time>
                   </div>
                   <HugeiconsIcon

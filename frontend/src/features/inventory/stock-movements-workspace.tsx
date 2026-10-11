@@ -271,7 +271,7 @@ function MovementRegister({
       className="min-w-0"
     >
       <div className="hidden grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_5.5rem] gap-2 border-b px-3 py-3 text-xs font-medium text-muted-foreground xl:grid 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_5.5rem]">
-        <span>Occurred</span>
+        <span>Date</span>
         <span>Movement</span>
         <span>Item</span>
         <span className="hidden 2xl:block">Location</span>

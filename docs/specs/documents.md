@@ -126,7 +126,7 @@ type RenderDocument = {
 - Deserialization rejects anything but strict calendar `YYYY-MM-DD`. Sources: `explicit` (entered by staff) or `server_today` (server Qatar date at posting).
 - Both fields are absent on legacy (version 0) snapshots, old sealed headers without a recorded date, and all quote snapshots. A fulfilled invoice records its own date, never the quote's.
 - Live `DocumentView` fallbacks (`COALESCE(transaction_date, posted_at in Asia/Qatar)` with source `legacy_recorded`) are never written into `RenderDocument`. Rules for choosing dates: [transaction dates](transaction-dates.md).
-- Display: "Transaction date" is shown separately from "Recorded at". Missing dates show as unavailable; no midnight timestamps are invented.
+- Display: "Date" (the transaction date) is shown separately from "Saved at". Missing dates show as unavailable; no midnight timestamps are invented.
 
 ### Sale presentation (0077)
 
@@ -174,7 +174,7 @@ Template choice (`simple` | `detailed`) changes presentation only. It never chan
 | Issuer/customer display name, document number, dates | Show (walk-in and unavailable fallbacks) | Show |
 | Identity provenance and non-tax disclosure | Show | Show |
 | Line identity, quantity, unit price, net amount, line discount | Show | Show |
-| Subtotal/discount/total, recorded tenders, original on-account amount | Show with "recorded at sale" note | Show; never current AR |
+| Subtotal/discount/total, recorded payments, original on-account amount | Show with "recorded at sale" note | Show; never current AR |
 | Issuer/customer legal name, contact, address, phone, email | Omit | Show facts present in the snapshot |
 | Payment terms days and due date | Omit | Show recorded values |
 | Accepted offer reference and terms | Omit | Show recorded values |

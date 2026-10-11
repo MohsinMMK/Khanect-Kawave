@@ -60,7 +60,7 @@ function DetailsBody({ movement }: { movement: StockMovement }) {
         </div>
         <dl>
           <DetailRow label="Movement">{movementLabel(movement)}</DetailRow>
-          <DetailRow label="Occurred">
+          <DetailRow label="Date">
             <span className="tabular-nums" dir="ltr">
               {formatOccurredAt(movement.occurred_at)}
             </span>
