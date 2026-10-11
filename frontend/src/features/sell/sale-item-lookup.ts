@@ -11,6 +11,7 @@ import {
 } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import {
+  addQuantity,
   isQuantityString,
   isWholeQuantity,
   moneyEqual,
@@ -547,5 +548,61 @@ export async function editPricedLine<
       ok: false,
       message: error instanceof Error ? error.message : "Could not apply price",
     }
+  }
+}
+
+/** Plain message when a service is already in the cart. */
+export function repeatedServiceMessage(title: string): string {
+  return `${title} is already in the cart. A service can be sold once per sale.`
+}
+
+/** What a repeated accessory does in the cart. */
+export type AccessoryRepeat =
+  | { kind: "new" }
+  | { kind: "refused"; message: string }
+  | { kind: "merge"; line: AccessoryCartLine; quantity: string }
+
+/**
+ * A sale carries each accessory once, so the same accessory in the same unit,
+ * with no discount and the same price joins the existing line as extra
+ * quantity. Any other repeat is refused with a plain message rather than
+ * silently changing the line that is already in the cart.
+ */
+export function planAccessoryRepeat({
+  lines,
+  variantId,
+  packVersionId,
+  quantity,
+  unitPrice,
+  title,
+}: {
+  lines: readonly CartLine[]
+  variantId: string
+  packVersionId: string | undefined
+  quantity: string
+  unitPrice: string
+  title: string
+}): AccessoryRepeat {
+  const existing = lines.find(
+    (line): line is AccessoryCartLine =>
+      line.kind === "accessory" && line.variant_id === variantId
+  )
+  if (!existing) return { kind: "new" }
+  const adjust = `${title} is already in the cart. Change its quantity or price in the cart.`
+  if (
+    (existing.pack_version_id ?? "") !== (packVersionId ?? "") ||
+    existing.discount_amount ||
+    existing.discount_percent ||
+    existing.price_needs_confirmation ||
+    existing.attention ||
+    !isQuantityString(existing.quantity.trim()) ||
+    !moneyEqual(existing.unit_price, unitPrice)
+  )
+    return { kind: "refused", message: adjust }
+  const added = addQuantity(existing.quantity.trim(), quantity)
+  return {
+    kind: "merge",
+    line: existing,
+    quantity: added.includes(".") ? added.replace(/\.?0+$/, "") : added,
   }
 }

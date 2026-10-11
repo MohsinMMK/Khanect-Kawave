@@ -13,7 +13,7 @@ pub enum CostError {
 }
 
 /// Moving weighted average for quantity-tracked accessories.
-/// Provisional implementation policy: review before real business use.
+/// Approved policy: per-(location, variant) moving weighted average.
 /// Does not recost historical layers.
 pub fn moving_weighted_average(
     qty_on_hand: Decimal,

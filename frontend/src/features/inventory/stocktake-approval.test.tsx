@@ -10,6 +10,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { businessQueryKey } from "@/lib/session-runtime"
 import type { AuthUser, StocktakeSession, StocktakeSummary } from "@/lib/types"
 import { StocktakesWorkspace } from "./stocktakes-workspace"
 
@@ -123,7 +124,7 @@ function renderWorkspace() {
     routeTree: rootRoute.addChildren([pageRoute]),
     history: createMemoryHistory({ initialEntries: ["/stocktakes"] }),
   })
-  return render(<RouterProvider router={router} />)
+  return { queryClient, ...render(<RouterProvider router={router} />) }
 }
 
 describe("Stocktake approval", () => {
@@ -266,5 +267,126 @@ describe("Stocktake approval", () => {
     expect(typeof body.idempotency_key).toBe("string")
     expect(body.idempotency_key.length).toBeGreaterThan(0)
     expect(await screen.findByText(/no undo through/)).toBeInTheDocument()
+  })
+
+  function stubApproval(
+    respond: (attempt: number) => Response,
+    counters: { detailReads: number }
+  ) {
+    const keys: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) {
+          counters.detailReads += 1
+          return json(detail())
+        }
+        if (input.endsWith("/api/periods/open")) {
+          return json([
+            { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
+          ])
+        }
+        if (
+          input.endsWith("/api/stocktakes/stocktake-1/approve") &&
+          init?.method === "POST"
+        ) {
+          const body = JSON.parse(init.body as string) as {
+            idempotency_key: string
+          }
+          keys.push(body.idempotency_key)
+          return respond(keys.length)
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    return keys
+  }
+
+  async function openAndChoosePeriod(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await screen.findByText("Draft at MAIN · Current shop")
+    await user.click(await screen.findByRole("combobox", { name: "Period" }))
+    await user.click(await screen.findByRole("option", { name: /2026-09/ }))
+  }
+
+  it("retries an approval with an unknown outcome under the same key and refreshes the session", async () => {
+    const counters = { detailReads: 0 }
+    const keys = stubApproval(
+      (attempt) =>
+        attempt === 1
+          ? json({ error: { code: "internal", message: "lost" } }, 500)
+          : json(
+              detail({
+                posted_document_id: "doc-1",
+                posted_at: "2026-09-20T11:00:00Z",
+              })
+            ),
+      counters
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openAndChoosePeriod(user)
+    const readsBefore = counters.detailReads
+    await user.click(screen.getByRole("button", { name: "Approve and post" }))
+    await waitFor(() => expect(keys).toHaveLength(1))
+    // The failed attempt refreshes the session instead of leaving it stale.
+    await waitFor(() =>
+      expect(counters.detailReads).toBeGreaterThan(readsBefore)
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Approve and post" })
+    )
+    await waitFor(() => expect(keys).toHaveLength(2))
+    expect(keys[1]).toBe(keys[0])
+  })
+
+  it("uses a new key after a definite rejection", async () => {
+    const counters = { detailReads: 0 }
+    const keys = stubApproval(
+      (attempt) =>
+        attempt === 1
+          ? json(
+              { error: { code: "version_conflict", message: "changed" } },
+              409
+            )
+          : json({ error: { code: "internal", message: "lost" } }, 500),
+      counters
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openAndChoosePeriod(user)
+    await user.click(screen.getByRole("button", { name: "Approve and post" }))
+    await waitFor(() => expect(keys).toHaveLength(1))
+    await user.click(
+      await screen.findByRole("button", { name: "Approve and post" })
+    )
+    await waitFor(() => expect(keys).toHaveLength(2))
+    expect(keys[1]).not.toBe(keys[0])
+  })
+
+  it("refreshes stock, ledger and reports after approval", async () => {
+    const counters = { detailReads: 0 }
+    stubApproval(
+      () =>
+        json(
+          detail({
+            posted_document_id: "doc-1",
+            posted_at: "2026-09-20T11:00:00Z",
+          })
+        ),
+      counters
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderWorkspace()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    await openAndChoosePeriod(user)
+    await user.click(screen.getByRole("button", { name: "Approve and post" }))
+    await waitFor(() => {
+      const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+      expect(keys).toContainEqual(businessQueryKey(["inventory"]))
+      expect(keys).toContainEqual(businessQueryKey(["reports"]))
+      expect(keys).toContainEqual(businessQueryKey(["documents"]))
+    })
   })
 })

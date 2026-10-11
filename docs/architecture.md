@@ -70,7 +70,7 @@ Paths are relative to `frontend/src/`.
 | `lib/` | Typed API client (`api.ts`), session and business-context fencing, transaction dates, money, documents |
 | `qa/plain-copy.test.ts`, `../qa/` | Copy guard; design-token check and synthetic preview harnesses (not business logic) |
 
-TanStack Query owns server state; mutations invalidate affected queries. Local form and cart state is a draft, never proof that something posted. Business switching retires the session generation and clears business-scoped queries and drafts.
+TanStack Query owns server state; mutations invalidate affected queries. Every posting (sale, return, purchase, journal, opening balances, stocktake approval, transfer movement) refreshes through `postingRefreshKeys()`/`refreshAfterPosting()` in `lib/query-keys.ts`: business-scoped prefixes matched by TanStack Query's prefix rule (`inventory` covers lots and transfers), so a new query under an existing prefix is refreshed without editing the helper. Build every key with `businessQueryKey` once; never wrap an existing `keys.*` value again. Local form and cart state is a draft, never proof that something posted. Business switching retires the session generation and clears business-scoped queries and drafts.
 
 ## Frontend routes
 

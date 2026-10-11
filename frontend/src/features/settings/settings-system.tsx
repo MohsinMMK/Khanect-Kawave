@@ -13,6 +13,24 @@ function formatStatusLabel(value: string): string {
   return readableValue.charAt(0).toUpperCase() + readableValue.slice(1)
 }
 
+/**
+ * The stored cost policy status is an internal marker, so staff read the cost
+ * method instead. Per-location moving average is the approved quantity policy.
+ */
+function accessoryValuation(settings: ShopSettings): {
+  label: string
+  description: string
+} {
+  if (settings.accessory_cost_method === "moving_average")
+    return {
+      label: "Moving average cost",
+      description:
+        "Accessory stock is valued at the average cost of what is on hand in each location.",
+    }
+  const method = formatStatusLabel(settings.accessory_cost_method)
+  return { label: method, description: `Accessory cost method: ${method}.` }
+}
+
 export function SystemSection({ settings }: { settings: ShopSettings }) {
   const taxLabel = settings.tax_applied
     ? "Applied"
@@ -24,9 +42,7 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
     : settings.tax_configured
       ? "Tax is configured, but sales currently post without applied tax."
       : "Tax is not configured. Sales currently post without tax."
-  const valuationLabel = formatStatusLabel(
-    settings.accessory_cost_policy_status
-  )
+  const valuation = accessoryValuation(settings)
 
   return (
     <section
@@ -72,14 +88,10 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
           </h3>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Badge variant="secondary" className="whitespace-normal">
-              {valuationLabel}
+              {valuation.label}
             </Badge>
             <p dir="ltr" className="text-sm text-muted-foreground">
-              {settings.accessory_cost_policy_status === "provisional"
-                ? "Accessory average cost applies. Accountant review still required."
-                : "Accessory cost method: " +
-                  settings.accessory_cost_method.replaceAll("_", " ") +
-                  "."}
+              {valuation.description}
             </p>
           </div>
         </section>

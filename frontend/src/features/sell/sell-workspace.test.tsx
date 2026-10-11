@@ -2280,6 +2280,131 @@ describe("cart line editing", () => {
     await openCart(user, 1)
   }
 
+  function stubRepeatCatalog() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              base_unit_symbol: "ea",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/services"))
+          return json([{ id: "service", name: "Setup", is_active: true }])
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/pricing/resolve")) {
+          return json({
+            price: "20.00",
+            source_type: "base",
+            source_label: "Base selling price",
+            price_group_id: null,
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+  }
+
+  async function chooseAccessory(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
+    await user.click(await screen.findByRole("option", { name: /CASE Case/ }))
+    await waitFor(() =>
+      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
+    )
+  }
+
+  it("adds a repeated accessory to its cart line instead of a second line", async () => {
+    stubRepeatCatalog()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await chooseAccessory(user)
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    expect(
+      await screen.findByRole("button", { name: "Open cart, 1 item" })
+    ).toBeInTheDocument()
+    await chooseAccessory(user)
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await waitFor(() =>
+      expect(vi.mocked(previewPromotions)).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          lines: [
+            { item_kind: "variant", item_id: "accessory", gross: "40.00" },
+          ],
+        })
+      )
+    )
+    // Still one cart line, now with quantity 2.
+    expect(
+      screen.getByRole("button", { name: "Open cart, 1 item" })
+    ).toBeInTheDocument()
+    await openCart(user, 1)
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    expect(screen.getByLabelText("Quantity for CASE Case")).toHaveValue("2")
+  })
+
+  it("refuses a repeated accessory at a different price with a plain message", async () => {
+    stubRepeatCatalog()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await chooseAccessory(user)
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    await chooseAccessory(user)
+    const price = screen.getByLabelText("Unit price (QAR)")
+    await user.clear(price)
+    await user.type(price, "25.00")
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    expect(
+      await screen.findByText(
+        "CASE Case is already in the cart. Change its quantity or price in the cart."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open cart, 1 item" })
+    ).toBeInTheDocument()
+  })
+
+  it("refuses a repeated service with a plain message", async () => {
+    stubRepeatCatalog()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    const chooseService = async () => {
+      await user.click(await screen.findByRole("tab", { name: "Service" }))
+      await user.click(screen.getByRole("combobox", { name: "Service" }))
+      await user.click(await screen.findByRole("option", { name: "Setup" }))
+      await waitFor(() =>
+        expect(screen.getByLabelText("Fee (QAR)")).toHaveValue("20.00")
+      )
+    }
+    await chooseService()
+    await user.click(screen.getByRole("button", { name: "Add service" }))
+    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    await chooseService()
+    await user.click(screen.getByRole("button", { name: "Add service" }))
+    expect(
+      await screen.findByText(
+        "Setup is already in the cart. A service can be sold once per sale."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open cart, 1 item" })
+    ).toBeInTheDocument()
+  })
+
   it("edits accessory quantity and refreshes the promotion preview", async () => {
     vi.stubGlobal(
       "fetch",

@@ -13,6 +13,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SaleReturnSheet } from "@/features/invoices/sale-return-sheet"
+import { businessQueryKey } from "@/lib/session-runtime"
 import {
   unrecordedLineIdentity,
   type DocumentLineView,
@@ -1410,8 +1411,8 @@ describe("SaleReturnSheet", () => {
           keys.push(body.idempotency_key)
           if (posts === 1) {
             return json(
-              { error: { code: "internal", message: "write failed" } },
-              500
+              { error: { code: "validation_failed", message: "write failed" } },
+              400
             )
           }
           return json({
@@ -1456,6 +1457,51 @@ describe("SaleReturnSheet", () => {
     expect(keys[0]).toBe(keys[1])
     expect(await screen.findByText("Document page")).toBeInTheDocument()
   })
+  it("freezes the command after an unknown outcome and refreshes stock and balances after success", async () => {
+    let postAttempts = 0
+    const { posts } = stubReturnFlow(frozenReturnSale(), undefined, () => {
+      postAttempts += 1
+      return postAttempts === 1
+        ? json({ error: { code: "internal", message: "write failed" } }, 500)
+        : json({
+            ...sale,
+            id: "sr1",
+            doc_type: "sale_return",
+            doc_number: "SR-1",
+          })
+    })
+    const user = userEvent.setup()
+    const { queryClient } = renderReturn()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    await openReturn(user)
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: "Original setup remaining 1.0000",
+      })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(await screen.findByLabelText("Cash QAR"), "37.51")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(await screen.findByRole("button", { name: "Post return" }))
+    const retry = await screen.findByRole("button", { name: "Retry return" })
+    expect(
+      screen.getByText(/We could not confirm this return/)
+    ).toBeInTheDocument()
+    // The retained command cannot be edited or abandoned.
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    await user.click(retry)
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(posts[1]).toEqual(posts[0])
+    expect(await screen.findByText("Document page")).toBeInTheDocument()
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+    expect(keys).toContainEqual(businessQueryKey(["inventory"]))
+    expect(keys).toContainEqual(businessQueryKey(["reports"]))
+    expect(keys).toContainEqual(businessQueryKey(["devices"]))
+  })
+
   it("opens the guided return for returnFor and clears it when closed", async () => {
     const original = frozenReturnSale()
     stubReturnFlow(original)

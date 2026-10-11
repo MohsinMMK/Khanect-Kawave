@@ -17,6 +17,7 @@ import type {
 } from "@/lib/types"
 import { addMoney, moneyPositive, parseStaffMoney } from "@/lib/money"
 import type { CartLine } from "./sell-cart"
+import { flagRepeatedLines } from "./sale-lines"
 import type { SaleAppliedPayment, SalePaymentMethod } from "./sale-payments"
 
 const METHODS = {
@@ -255,7 +256,7 @@ export async function resumeHeldCart(
   queryClient.setQueryData(keys.sellServices, services)
   queryClient.setQueryData(keys.catalogUnitProfiles, profiles)
   return {
-    lines,
+    lines: flagRepeatedLines(lines),
     settlement,
     payments,
     tillNeedsSelection,

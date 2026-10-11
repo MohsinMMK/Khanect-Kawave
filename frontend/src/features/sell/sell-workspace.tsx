@@ -147,7 +147,9 @@ import {
   lookupSellableDevice,
   lookupVariantByBarcode,
   PACK_PRICE_DENIED_MESSAGE,
+  planAccessoryRepeat,
   prepareAccessoryLine,
+  repeatedServiceMessage,
   prepareServiceLine,
   repriceLinesForCustomer,
   validateAccessoryDraft,
@@ -157,6 +159,7 @@ import { useSalePosting } from "./use-sale-posting"
 import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
 import {
   buildSaleCommand,
+  clearResolvedRepeats,
   isStalePromotionPreview,
   lineAmount,
   saleCanPost,
@@ -848,12 +851,53 @@ export function SellWorkspace({
       return
     }
     const selectedPack = accessoryPackId || undefined
+    const selectedVariant = variants.data?.find(
+      (item) => item.id === accessoryId
+    )
+    // A sale carries each accessory once: the same accessory joins its line.
+    const repeat = planAccessoryRepeat({
+      lines,
+      variantId: accessoryId,
+      packVersionId: selectedPack,
+      quantity: checked.value.quantity,
+      unitPrice: checked.value.unitPrice,
+      title: selectedVariant
+        ? `${selectedVariant.sku} ${selectedVariant.name}`
+        : "This accessory",
+    })
+    if (repeat.kind === "refused") {
+      setAccessoryQuantityError(repeat.message)
+      return
+    }
     accessoryAddInFlight.current = true
     const restoreFocus = retainItemEntryFocus("sell-acc")
     setAccessoryAddPending(true)
     setAccessoryQuantityError(null)
     setAccessoryPriceError(null)
     try {
+      if (repeat.kind === "merge") {
+        const merged = await editAccessoryLine({
+          line: repeat.line,
+          quantity: repeat.quantity,
+          unitPrice: repeat.line.unit_price,
+          customerId: partyId,
+          canOverridePrice,
+        })
+        if (!merged.ok) {
+          setAccessoryQuantityError(merged.message)
+          return
+        }
+        setLines((current) =>
+          current.map((item) =>
+            item.key === repeat.line.key && item.kind === "accessory"
+              ? { ...item, ...merged.patch }
+              : item
+          )
+        )
+        clearAccessoryDraft()
+        setAddedItemMessage("Added to cart")
+        return
+      }
       const prepared = await prepareAccessoryLine({
         variantId: accessoryId,
         packVersionId: selectedPack,
@@ -906,6 +950,18 @@ export function SellWorkspace({
     const checked = validateServiceDraft(servicePrice)
     if (!checked.ok) {
       setServicePriceError(checked.message)
+      return
+    }
+    const repeatedService = lines.some(
+      (line) => line.kind === "service" && line.service_id === serviceId
+    )
+    if (repeatedService) {
+      setServicePriceError(
+        repeatedServiceMessage(
+          services.data?.find((item) => item.id === serviceId)?.name ??
+            "This service"
+        )
+      )
       return
     }
     serviceAddInFlight.current = true
@@ -1001,7 +1057,9 @@ export function SellWorkspace({
 
   const removeLine = useCallback(
     (key: string) => {
-      setLines((current) => current.filter((item) => item.key !== key))
+      setLines((current) =>
+        clearResolvedRepeats(current.filter((item) => item.key !== key))
+      )
       if (lines.length === 1) {
         itemEntryRef.current
           ?.querySelector<HTMLElement>('input, [role="combobox"]')

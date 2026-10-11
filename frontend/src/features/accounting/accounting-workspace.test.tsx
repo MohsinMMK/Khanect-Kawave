@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { AccountingWorkspace } from "./accounting-workspace"
-import { sessionRuntime } from "@/lib/session-runtime"
+import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import { SessionWorkspaceBoundary } from "@/lib/session-workspace"
 import { keys } from "@/lib/query-keys"
 
@@ -458,7 +458,8 @@ describe("AccountingWorkspace", () => {
       return null
     })
     const user = userEvent.setup()
-    renderAccounting()
+    const { queryClient } = renderAccounting()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     await user.click(
       await screen.findByRole("button", { name: "Manual journal" })
     )
@@ -482,6 +483,12 @@ describe("AccountingWorkspace", () => {
     await user.click(post)
     await waitFor(() => expect(keys).toHaveLength(2))
     expect(await screen.findByText("Journal posted")).toBeInTheDocument()
+    // Reports and balances are refreshed by the posted journal.
+    await waitFor(() =>
+      expect(
+        invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+      ).toContainEqual(businessQueryKey(["reports"]))
+    )
     await user.click(
       screen.getByRole("button", { name: "Post another journal" })
     )
@@ -613,6 +620,56 @@ describe("AccountingWorkspace", () => {
       ],
     })
     expect(await screen.findByText("Opening balances posted")).toBeVisible()
+  })
+
+  it("freezes the opening after an unknown outcome and resends it unchanged", async () => {
+    const openings: Record<string, unknown>[] = []
+    mockBooksApi((url, init) => {
+      if (url.endsWith("/api/opening-balances") && init?.method === "POST") {
+        openings.push(
+          (typeof init.body === "string"
+            ? JSON.parse(init.body)
+            : {}) as Record<string, unknown>
+        )
+        return openings.length === 1
+          ? json({ error: { code: "internal", message: "write failed" } }, 500)
+          : json({ doc_number: "OB-7" })
+      }
+      return null
+    })
+    const user = userEvent.setup()
+    const { queryClient } = renderAccounting()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    await user.click(
+      await screen.findByRole("button", { name: "Opening balances" })
+    )
+    await user.click(await screen.findByLabelText("Period"))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByLabelText("Account 1"))
+    await user.click(
+      await screen.findByRole("option", { name: /6100 Operating expense/ })
+    )
+    await user.clear(screen.getByLabelText("Credit 1"))
+    await user.type(screen.getByLabelText("Credit 1"), "200")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Post opening" }))
+    await waitFor(() => expect(openings).toHaveLength(1))
+    const retry = await screen.findByRole("button", { name: "Retry opening" })
+    expect(
+      screen.getByText(/We could not confirm this opening/)
+    ).toBeInTheDocument()
+    // The attempt cannot be abandoned or edited while its outcome is unknown.
+    expect(
+      screen.getByRole("button", { name: "Back to accounting actions" })
+    ).toBeDisabled()
+    await user.click(retry)
+    await waitFor(() => expect(openings).toHaveLength(2))
+    expect(openings[1]).toEqual(openings[0])
+    expect(await screen.findByText("Opening balances posted")).toBeVisible()
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+    expect(keys).toContainEqual(businessQueryKey(["inventory"]))
+    expect(keys).toContainEqual(businessQueryKey(["reports"]))
   })
 
   it("filters GL by selected account id from labeled picker", async () => {

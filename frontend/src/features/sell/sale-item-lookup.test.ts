@@ -14,7 +14,9 @@ import {
   editPricedLine,
   lookupSellableDevice,
   lookupVariantByBarcode,
+  planAccessoryRepeat,
   prepareAccessoryLine,
+  repeatedServiceMessage,
   prepareServiceLine,
   repriceLinesForCustomer,
   resolveLinePrice,
@@ -483,5 +485,76 @@ describe("line edits", () => {
         canOverridePrice: false,
       })
     ).resolves.toMatchObject({ ok: false })
+  })
+})
+
+describe("repeated accessories and services", () => {
+  const existing: CartLine = {
+    key: "line-1",
+    kind: "accessory",
+    variant_id: "variant-case",
+    label: "CASE Case",
+    quantity: "2",
+    base_unit_symbol: "pc",
+    stock_precision_class: "whole",
+    unit_price: "15.50",
+    price_source: saved("15.50"),
+    price_overridden: false,
+    price_needs_confirmation: false,
+  }
+  const plan = (
+    lines: CartLine[],
+    overrides: Partial<Parameters<typeof planAccessoryRepeat>[0]> = {}
+  ) =>
+    planAccessoryRepeat({
+      lines,
+      variantId: "variant-case",
+      packVersionId: undefined,
+      quantity: "1",
+      unitPrice: "15.50",
+      title: "CASE Case",
+      ...overrides,
+    })
+
+  it("treats an accessory not in the cart as new", () => {
+    expect(plan([])).toEqual({ kind: "new" })
+    expect(plan([existing], { variantId: "variant-other" })).toEqual({
+      kind: "new",
+    })
+  })
+
+  it("merges the same unit and price into the existing line quantity", () => {
+    expect(plan([existing])).toEqual({
+      kind: "merge",
+      line: existing,
+      quantity: "3",
+    })
+    expect(plan([existing], { quantity: "0.5" })).toMatchObject({
+      kind: "merge",
+      quantity: "2.5",
+    })
+  })
+
+  it.each([
+    ["a different unit", { packVersionId: "pack-1" }, {}],
+    ["a different price", { unitPrice: "20.00" }, {}],
+    ["a discounted line", {}, { discount_percent: "10" }],
+    ["an unconfirmed price", {}, { price_needs_confirmation: true }],
+    ["a flagged line", {}, { attention: "Remove the line." }],
+  ])(
+    "refuses a repeat against %s with a plain message",
+    (_name, draft, patch) => {
+      expect(plan([{ ...existing, ...patch } as CartLine], draft)).toEqual({
+        kind: "refused",
+        message:
+          "CASE Case is already in the cart. Change its quantity or price in the cart.",
+      })
+    }
+  )
+
+  it("explains that a service can be sold once per sale", () => {
+    expect(repeatedServiceMessage("Setup")).toBe(
+      "Setup is already in the cart. A service can be sold once per sale."
+    )
   })
 })

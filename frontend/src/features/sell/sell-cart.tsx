@@ -36,6 +36,8 @@ export type CartLineDiscount = {
 export type CartLine = CartLineDiscount & {
   attention?: string | null
   held_conversion_attention?: boolean
+  /** Set on a restored held-cart line whose item appears more than once. */
+  repeated_attention?: boolean
 } & (
     | {
         key: string
