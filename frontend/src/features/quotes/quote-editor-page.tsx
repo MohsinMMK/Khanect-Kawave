@@ -700,7 +700,7 @@ export function QuoteEditorPage({
                       },
                       {
                         id: "reload",
-                        label: "Check prices and stock again",
+                        label: "Check current prices and stock",
                         onSelect: () => void refreshConditions(),
                       },
                       {
@@ -772,7 +772,7 @@ export function QuoteEditorPage({
               className="mt-3"
               onClick={() => void refreshConditions()}
             >
-              Check prices and stock again
+              Check current prices and stock
             </Button>
           </AlertDescription>
         </Alert>
@@ -920,6 +920,7 @@ export function QuoteEditorPage({
     <PaperPreview label="Quote preview">
       <DraftDocumentPaper
         kind="quotation"
+        draftNumber={work?.work_number}
         issuerName={settings.data?.shop_name || "Your shop"}
         customer={customer ? { name: customer.display_name } : null}
         lines={editorPaperRows(displayLines)}

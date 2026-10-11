@@ -63,7 +63,7 @@ type WorkFacts = Pick<
 >
 
 const BOOKS_ONLY = "Owners and accountants mark quotes as accepted."
-const REFRESH_FIRST = "Check prices and stock again first."
+const REFRESH_FIRST = "Check current prices and stock first."
 const REVISE_BOOKS_ONLY = "Owners and accountants edit sent quotes."
 
 export function quotePath(

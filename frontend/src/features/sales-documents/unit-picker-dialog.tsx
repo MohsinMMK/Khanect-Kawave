@@ -32,6 +32,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { ApiRequestError } from "@/lib/http"
+import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DeviceView } from "@/lib/types"
@@ -49,7 +50,13 @@ function unitIdentifiers(device: DeviceView): string {
 function unitDetails(device: DeviceView): string {
   return [
     staffLabel(device.condition_at_acquisition),
-    device.location_name ?? device.location_code,
+    device.location_name || device.location_code
+      ? locationLabel({
+          id: device.location_id,
+          code: device.location_code,
+          name: device.location_name,
+        })
+      : null,
   ]
     .filter(Boolean)
     .join(" · ")
@@ -96,7 +103,7 @@ export function UnitPickerDialog({
     : choices
 
   const title = "Choose a device"
-  const description = `${model.title} is sold by IMEI or serial. Choose the device for this document.`
+  const description = `${model.title} is sold by IMEI or serial. Choose the device to add.`
 
   let body
   if (available.isPending) {

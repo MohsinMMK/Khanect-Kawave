@@ -86,7 +86,7 @@ describe("QuotesPage", () => {
         screen.getByRole("combobox", { name: "Filter by type" })
       ).toHaveTextContent("Held sales")
       expect(screen.getByRole("status")).toHaveTextContent(
-        "New held sales live in Sell › Held."
+        "New ones are in New sale › Held."
       )
     }
   )
@@ -181,9 +181,9 @@ describe("QuotesPage", () => {
     expect(
       await screen.findByRole("heading", { name: "Create your first quote" })
     ).toBeInTheDocument()
-    expect(
-      screen.getByText(/Quotes and sales orders you save appear here/)
-    ).toHaveTextContent("New held sales live in Sell › Held.")
+    expect(screen.getByText(/Quotes you save appear here/)).toHaveTextContent(
+      "Held sales are in New sale › Held."
+    )
     await user.click(screen.getByRole("button", { name: "Board" }))
     expect(
       screen.getByRole("heading", { name: "Create your first quote" })
@@ -285,8 +285,8 @@ describe("QuotesPage", () => {
       screen.getByRole("combobox", { name: "Filter by type" })
     ).toHaveTextContent("Held sales")
     expect(
-      await screen.findByText(/Try another number, customer, type, or stage/)
-    ).toHaveTextContent("New held sales live in Sell › Held.")
+      await screen.findByText(/Try another number, customer, type or stage/)
+    ).toHaveTextContent("Held sales are in New sale › Held.")
     expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute(
       "aria-pressed",
       "true"

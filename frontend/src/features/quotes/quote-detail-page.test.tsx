@@ -271,12 +271,14 @@ describe("Quote record page", () => {
       screen.getAllByRole("button", { name: "Mark as accepted" })[0]
     ).toBeDisabled()
     expect(
-      screen.getByText(/Mark as accepted: Check prices and stock again first./)
+      screen.getByText(
+        /Mark as accepted: Check current prices and stock first./
+      )
     ).toBeInTheDocument()
     expect(stub.itemReads()).toBe(1)
     expect(screen.getByText("Only 0.0000 available")).toBeInTheDocument()
     await user.click(
-      screen.getByRole("button", { name: "Check prices and stock again" })
+      screen.getByRole("button", { name: "Check current prices and stock" })
     )
     await waitFor(() => expect(stub.itemReads()).toBe(2))
   })

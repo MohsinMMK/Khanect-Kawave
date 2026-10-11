@@ -78,6 +78,22 @@ describe("DraftDocumentPaper", () => {
     expect(lines[0].quantityLabel).toBe("1.0000 pc")
   })
 
+  it("shows a saved quote draft's number and that sending keeps it", () => {
+    render(
+      <DraftDocumentPaper
+        kind="quotation"
+        issuerName="Kawave shop"
+        customer={null}
+        lines={[]}
+        totals={null}
+        draftNumber="QT-000001"
+      />
+    )
+    expect(screen.getByText("QT-000001")).toBeInTheDocument()
+    expect(screen.getByText("Kept when the quote is sent")).toBeInTheDocument()
+    expect(screen.getByText("Draft — not final")).toBeInTheDocument()
+  })
+
   it("shows a walk-in quotation and withholds incomplete totals", () => {
     render(
       <DraftDocumentPaper
@@ -90,7 +106,7 @@ describe("DraftDocumentPaper", () => {
     )
     expect(screen.getByText("Walk-in customer")).toBeInTheDocument()
     expect(
-      screen.getByText("Number given when the quote is sent")
+      screen.getByText("Number given when the draft is first saved")
     ).toBeInTheDocument()
     expect(screen.getByText("Items you add appear here.")).toBeInTheDocument()
     expect(

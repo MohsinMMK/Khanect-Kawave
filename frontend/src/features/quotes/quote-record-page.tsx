@@ -468,7 +468,7 @@ export function QuoteRecordPage({
                     disabled={busy}
                     onClick={() => void reload()}
                   >
-                    Check prices and stock again
+                    Check current prices and stock
                   </Button>
                 ) : null}
               </AlertDescription>

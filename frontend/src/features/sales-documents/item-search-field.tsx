@@ -273,13 +273,13 @@ export function ItemSearchField({
         <FieldError id={errorId}>{error}</FieldError>
       ) : (
         <FieldDescription>
-          Scanners using the configured Enter or Tab suffix add the exact item.
+          Scan a barcode, IMEI or serial to add it straight away.
         </FieldDescription>
       )}
       {scannerOpen ? (
         <IdentifierCameraScanner
           title="Scan item"
-          description="Point the camera at an IMEI, serial or product barcode. A found item is added to the document."
+          description="Point the camera at an IMEI, serial or product barcode. The item is added straight away."
           onOpenChange={setScannerOpen}
           onScan={acceptCameraScan}
         />

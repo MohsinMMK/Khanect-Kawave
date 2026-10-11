@@ -33,7 +33,7 @@ const KIND_TEXT: Record<
   quotation: {
     title: "Quote",
     numberLabel: "Quote number",
-    numberNote: "Number given when the quote is sent",
+    numberNote: "Number given when the draft is first saved",
   },
 }
 
@@ -55,6 +55,7 @@ export function DraftDocumentPaper({
   expectedDueOn = null,
   title,
   record,
+  draftNumber,
   footnote,
   presentation,
 }: {
@@ -83,6 +84,11 @@ export function DraftDocumentPaper({
    * (for example "Not a frozen revision") replace the draft wording.
    */
   record?: { number: string; state: string }
+  /**
+   * The number a saved draft already has (quotes are numbered when first
+   * saved and keep it when sent); the paper stays marked as a draft.
+   */
+  draftNumber?: string
   /** Overrides the closing note under the lines. */
   footnote?: string
   /**
@@ -127,6 +133,12 @@ export function DraftDocumentPaper({
             label={text.numberLabel}
             value={record.number}
             note={record.state}
+          />
+        ) : draftNumber ? (
+          <PaperMetaFact
+            label={text.numberLabel}
+            value={draftNumber}
+            note="Kept when the quote is sent"
           />
         ) : (
           <PaperMetaFact label={text.numberLabel} value={text.numberNote} />

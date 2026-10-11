@@ -127,8 +127,8 @@ function PlanningEmpty({
         </EmptyTitle>
         <EmptyDescription>
           {hasItems
-            ? "Try another number, customer, type, or stage. New held sales live in Sell › Held."
-            : "Quotes and sales orders you save appear here. Start one with New quote; nothing is reserved or recorded until you invoice. Held sales from before stay here. New held sales live in Sell › Held."}
+            ? "Try another number, customer, type or stage. Held sales are in New sale › Held."
+            : "Quotes you save appear here. Nothing is reserved or recorded until you invoice. Held sales are in New sale › Held."}
         </EmptyDescription>
       </EmptyHeader>
       {hasItems ? (
@@ -323,7 +323,7 @@ export function QuotesBrowser({
       </div>
       {kindFilter === "held_cart" ? (
         <p className="text-sm text-muted-foreground" role="status">
-          Older held sales are kept here. New held sales live in Sell › Held.
+          Older held sales are kept here. New ones are in New sale › Held.
         </p>
       ) : null}
       <QueryGate isPending={pending} error={error} onRetry={onRetry}>
