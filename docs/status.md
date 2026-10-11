@@ -76,17 +76,23 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | ID | Item |
 | --- | --- |
 | FU-01 | Period auto-select for the ~15 other period selectors (adjustments, stocktakes, transfers, journals, returns, credit notes, conversions, trade-in, Money till/expense/card) |
-| FU-02 | Zero-variance till close does not validate the period (`backend/src/domain/cash.rs`); posts nothing, behavior change needs a decision |
 | FU-03 | Partial IMEI/serial and server-side product/party search (needs new endpoints) |
 | FU-06 | Warranties › Policies deep link and link back to Settings › Warranty |
 | FU-07 | More registers on `Empty` kinds; extra success next-actions; bare "Retry" labels in brand manager, Home figures and onboarding |
 | FU-08 | `useRetainedPostingGuard` callers pass inline predicates, so the guard re-registers every render |
 | FU-09 | Plain-copy guard (`frontend/src/qa/plain-copy.test.ts`) uses `typescript/unstable/ast`; may move on a TypeScript upgrade |
-| FU-12 | `settings-system.tsx` still calls quantity valuation "provisional"; policy is per-location moving average |
 | INV-1 | Invoices/quotes deferred: full vs partial return state, draft retention/purge, staff alerts for declined quotes, customer reference in register search, recurring invoices |
 | POS-1 | Multiple eligible tills: one open till per business is enforced by `cash_sessions_one_open`; decide whether multi-till is in scope |
 | OPS-1 | `khanect-migrate-business` always rejects port 55432, where production PostgreSQL is published, so there is no approved production upgrade path for ready managed businesses (none exist yet). See [operations](operations.md#managed-business-upgrade-runbook) |
 | OPS-2 | Install the [automatic deployer](operations.md#automatic-deploys) on the VPS (needs a read-only GitHub token) and record its first deploy here |
+| REV-1 | Card refunds after the card batch was paid out are refused (staff refund as cash or bank). Full fix: signed or netted card payouts so a refund can reduce a later payout, and refunds before payout stop the refunded receipt from being paid out first. Needs a migration |
+| REV-2 | Location-state advisory lock `740_017` is still database-wide: migrations 0018/0019 trigger functions take it. Scope it per business with a trigger migration, then use `lock_business_key` |
+| REV-3 | Transfer stock events are stored as `adjustment`, so the Stock history "Stock correction" filter still includes transfer legs. Needs a `transfer_id` link or a new event kind (migration plus owner approval) |
+| REV-4 | One purchase cannot hold two batches of the same item: purchase return and reversal match one original line per item. Needs line-level return keys first |
+| REV-5 | Optional database exclusion constraint for overlapping accounting periods (creation is now serialized by a lock) |
+| REV-6 | Optional login limit per client address independent of username, now that the real client address is available behind the proxy |
+| REV-7 | `login_throttle` rows for public-link and redemption limits are never swept; they reset by window but accumulate one row per client address |
+| REV-8 | Stock report empty state (`accounting-reports.tsx`) still says "Accountant review still required" about average cost |
 | TEST-1 | `invoice-editor-page.test.tsx` terms/date case can time out under heavy parallel CPU load |
 | TEST-2 | `provider_transport::live_tests::required_pdf_shared_quota_and_provider_timeout_boundaries` loopback stub read can time out (3 s) under heavy parallel load; passes alone |
 
