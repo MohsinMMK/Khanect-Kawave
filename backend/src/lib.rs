@@ -97,6 +97,7 @@ use std::time::Duration;
 use axum::Router;
 
 pub use auth::lifecycle;
+pub use auth::rate_limit::sweep_expired_login_throttle;
 pub use domain::cost::{device_specific_cost, moving_weighted_average};
 pub use domain::posting::journal_is_immutable;
 pub use domain::reservations;
@@ -104,6 +105,7 @@ pub use money::{Money, QUANTITY_SCALE, parse_money, parse_quantity, quantity_str
 
 pub use config::{
     DotenvError, NumericAmount, load_dotenv, load_dotenv_from_path, parse_bind_addr, parse_numeric,
+    trust_loopback_proxy_value_recognised,
 };
 pub use db::{
     CONTROL_SCHEMA, DatabaseState, DbUrlError, connect_database, connect_pool_with_max,

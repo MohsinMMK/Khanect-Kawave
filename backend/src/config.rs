@@ -110,6 +110,16 @@ pub fn parse_trust_loopback_proxy(value: Option<&str>) -> bool {
     matches!(value.map(str::trim), Some("1" | "true" | "TRUE" | "yes"))
 }
 
+/// Whether a `KHANECT_TRUST_LOOPBACK_PROXY` value is one the parser knows: unset,
+/// empty, a documented on value, or a plain off value (`0`, `false`, `FALSE`, `no`).
+/// Anything else, such as `True` or `on`, is treated as off; startup warns about it.
+pub fn trust_loopback_proxy_value_recognised(value: Option<&str>) -> bool {
+    match value.map(str::trim) {
+        None | Some("" | "0" | "false" | "FALSE" | "no") => true,
+        other => parse_trust_loopback_proxy(other),
+    }
+}
+
 pub fn parse_session_ttl(value: Option<&str>) -> Duration {
     value
         .and_then(|raw| raw.parse::<u64>().ok())
@@ -132,6 +142,32 @@ mod tests {
     use std::collections::HashMap;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn trust_loopback_proxy_reads_only_documented_on_values() {
+        for on in ["1", "true", "TRUE", "yes", " true "] {
+            assert!(parse_trust_loopback_proxy(Some(on)), "{on}");
+            assert!(trust_loopback_proxy_value_recognised(Some(on)), "{on}");
+        }
+        for off in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("false"),
+            Some("FALSE"),
+            Some("no"),
+        ] {
+            assert!(!parse_trust_loopback_proxy(off), "{off:?}");
+            assert!(trust_loopback_proxy_value_recognised(off), "{off:?}");
+        }
+        for unknown in ["True", "on", "Yes", "2"] {
+            assert!(!parse_trust_loopback_proxy(Some(unknown)), "{unknown}");
+            assert!(
+                !trust_loopback_proxy_value_recognised(Some(unknown)),
+                "{unknown}"
+            );
+        }
+    }
 
     #[test]
     fn parse_bind_addr_defaults_to_loopback_8080() {
