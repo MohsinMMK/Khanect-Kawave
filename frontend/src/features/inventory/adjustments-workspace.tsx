@@ -63,10 +63,13 @@ import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
+import { locationLabel } from "@/lib/location-label"
+import { utcToQatarWall } from "@/lib/qatar"
+import { useDefaultPeriod } from "@/lib/use-default-period"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
 
 const REASONS = [
-  { value: "count_correction", label: "Stock count correction" },
+  { value: "count_correction", label: "Counted stock was wrong" },
   { value: "damage", label: "Damage" },
   { value: "loss", label: "Loss" },
   { value: "found_stock", label: "Found stock" },
@@ -202,6 +205,16 @@ export function AdjustmentsWorkspace({
     queryFn: fetchOpenPeriods,
     enabled: user?.role === "owner" && open,
   })
+  // Corrections post at today's Qatar date: preselect the one open period
+  // that contains it, and keep it changeable.
+  const [today] = useState(() => utcToQatarWall(new Date()).slice(0, 10))
+  const { markTouched: markPeriodTouched } = useDefaultPeriod({
+    periods: periods.data,
+    effectiveDate: today,
+    value: periodId,
+    onChange: setPeriodId,
+    locked: step > 0 || uncertain,
+  })
   const buildPayload = () =>
     buildAdjustmentPayload({
       periodId,
@@ -227,6 +240,9 @@ export function AdjustmentsWorkspace({
   }
   const detailsValid =
     Boolean(periodId) && (reason !== "other" || note.trim() !== "")
+  const detailsHint = !periodId
+    ? "Choose an accounting period."
+    : "Add a note for the Other reason."
   let linesValid = true
   try {
     buildPayload()
@@ -306,13 +322,22 @@ export function AdjustmentsWorkspace({
     .filter((location) => location.id !== "loc_transit")
     .map((location) => ({
       value: location.id,
-      label: `${location.code} · ${location.name}`,
+      label: locationLabel(location),
     }))
+  const currentLocation = locations.data?.find(
+    (location) => location.is_current
+  )
+  // An empty choice means the shop's current location.
+  const currentLocationName = currentLocation
+    ? locationLabel(currentLocation)
+    : "This shop"
 
   const reasonName = (code: string) =>
     REASONS.find((item) => item.value === code)?.label ?? code
-  const locationName = (id: string) =>
-    locations.data?.find((item) => item.id === id)?.name ?? "Unknown location"
+  const locationName = (id: string) => {
+    const found = locations.data?.find((item) => item.id === id)
+    return found ? locationLabel(found) : "Unknown location"
+  }
   const supplierName = (id: string) =>
     parties.data?.find((item) => item.id === id)?.display_name ?? id
   const deviceLabel = (id: string) =>
@@ -427,7 +452,7 @@ export function AdjustmentsWorkspace({
                   title: "Location and reason",
                   description: "Choose where and why stock changes.",
                   valid: create.isPending || uncertain || detailsValid,
-                  hint: "Choose an open accounting period. The Other reason needs a note.",
+                  hint: detailsHint,
                   inlineNavigation: true,
                 },
                 {
@@ -476,7 +501,7 @@ export function AdjustmentsWorkspace({
                     <dd>
                       {locationId
                         ? locationName(locationId)
-                        : "Current location"}
+                        : currentLocationName}
                     </dd>
                     <dt className="text-muted-foreground">Reason</dt>
                     <dd>{reasonName(reason)}</dd>
@@ -506,7 +531,7 @@ export function AdjustmentsWorkspace({
                         )}
                         {line.unit_cost && <p>Unit cost: {line.unit_cost}</p>}
                         {line.supplier_lot_code && (
-                          <p>Lot: {line.supplier_lot_code}</p>
+                          <p>Batch: {line.supplier_lot_code}</p>
                         )}
                         {line.expiry_date && <p>Expiry: {line.expiry_date}</p>}
                         {line.supplier_id && (
@@ -537,7 +562,10 @@ export function AdjustmentsWorkspace({
                     <PeriodField
                       id="adjust-period"
                       value={periodId}
-                      onChange={setPeriodId}
+                      onChange={(value) => {
+                        markPeriodTouched()
+                        setPeriodId(value)
+                      }}
                     />
                     {periods.isSuccess && periods.data.length === 0 && (
                       <p className="text-xs text-muted-foreground">
@@ -572,8 +600,8 @@ export function AdjustmentsWorkspace({
                             }))
                           )
                         }}
-                        clearLabel="Current location"
-                        placeholder="Current location"
+                        clearLabel={currentLocationName}
+                        placeholder={currentLocationName}
                         options={locationOptions}
                       />
                     </Field>
@@ -623,9 +651,9 @@ export function AdjustmentsWorkspace({
                       key={index}
                       className="grid gap-3 border-t pt-4 md:gap-4 md:pt-5"
                     >
-                      <h2 className="font-semibold">
-                        {lines.length === 1 ? "Item" : `Item ${index + 1}`}
-                      </h2>
+                      {lines.length > 1 ? (
+                        <h2 className="font-semibold">Item {index + 1}</h2>
+                      ) : null}
                       <Field>
                         <FieldLabel htmlFor={`variant-${index}`}>
                           Item

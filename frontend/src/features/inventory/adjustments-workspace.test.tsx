@@ -906,7 +906,7 @@ describe("adjustment review safeguards", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     await user.type(
       screen.getByLabelText("Note (required)"),
-      "Stock count correction"
+      "Counted stock was wrong"
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(await screen.findByRole("combobox", { name: "Item" }))
@@ -920,5 +920,57 @@ describe("adjustment review safeguards", () => {
     expect(
       screen.queryByRole("button", { name: "Save stock correction" })
     ).toBeNull()
+  })
+
+  it("preselects the single open period, names the location and hints only what is missing", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/inventory/adjustments")) return json([])
+        if (input.endsWith("/api/periods/open")) {
+          return json([
+            {
+              id: "period-now",
+              name: "This year",
+              starts_on: "2000-01-01",
+              ends_on: "2999-12-31",
+              status: "open",
+            },
+          ])
+        }
+        if (input.endsWith("/api/inventory/locations")) {
+          return json([
+            {
+              id: "loc_current_shop",
+              code: "MAIN",
+              name: "Current shop",
+              is_current: true,
+            },
+          ])
+        }
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", { name: "New stock correction" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "Accounting period" })
+      ).toHaveTextContent("This year")
+    )
+    expect(
+      screen.getByRole("combobox", { name: /Location/ })
+    ).toHaveTextContent("Main shop")
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    await user.click(screen.getByRole("combobox", { name: "Reason" }))
+    await user.click(await screen.findByRole("option", { name: /Other/ }))
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(
+      screen.getByText("Add a note for the Other reason.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Choose an accounting period/)).toBeNull()
   })
 })
