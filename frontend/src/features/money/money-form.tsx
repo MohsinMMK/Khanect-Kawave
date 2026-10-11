@@ -46,7 +46,7 @@ import { useIdempotencyKey } from "@/lib/idempotency"
 import { isDefiniteRejection } from "@/lib/http"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
-import { moneyAtLeast, parseStaffMoney } from "@/lib/money"
+import { formatQar, moneyAtLeast, parseStaffMoney } from "@/lib/money"
 import type { OpenPartyDocument, Party } from "@/lib/types"
 import type {
   HistoricalMoneyOperation,
@@ -362,7 +362,7 @@ function useMoneyFormTask({
   const allocationSummary =
     allowAllocations && allocDoc && allocAmt.trim()
       ? selectedOpenDoc
-        ? `${allocAmt.trim()} to ${selectedOpenDoc.doc_number}`
+        ? `${formatQar(parseStaffMoney(allocAmt) ?? allocAmt.trim())} to ${selectedOpenDoc.doc_number}`
         : openDocs.isError
           ? "Not checked — unpaid invoices and purchases could not be loaded"
           : openDocs.isPending
@@ -454,7 +454,7 @@ function useMoneyFormTask({
             backdateReason: command.backdate_reason ?? null,
             tenderTotal: tenderTotal!,
             allocationSummary: command.allocations.length
-              ? `${command.allocations[0].amount} to ${selectedOpenDoc?.doc_number ?? "the chosen invoice or purchase"}`
+              ? `${formatQar(command.allocations[0].amount)} to ${selectedOpenDoc?.doc_number ?? "the chosen invoice or purchase"}`
               : allocationSummary,
           })
         )

@@ -243,7 +243,7 @@ describe("MoneyWorkspace session generation retirement", () => {
       await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
     expect(screen.getByText(date)).toBeInTheDocument()
   }
 
@@ -264,7 +264,7 @@ describe("MoneyWorkspace session generation retirement", () => {
       await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
   }
 
   async function expectFreshEntry(user: ReturnType<typeof userEvent.setup>) {
@@ -365,7 +365,7 @@ describe("MoneyWorkspace session generation retirement", () => {
       await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save payment" }))
     expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(receiptPosts).toHaveLength(2))
@@ -466,7 +466,7 @@ describe("MoneyWorkspace session generation retirement", () => {
       await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save payment" }))
     expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(receiptPosts).toHaveLength(2))
@@ -536,7 +536,7 @@ describe("MoneyWorkspace session generation retirement", () => {
         screen.getByRole("region", { name: "Check before saving" })
       )
       expect(review.getByText("QA Customer")).toBeVisible()
-      expect(review.getByText("550.00 to SI-1")).toBeVisible()
+      expect(review.getByText("QAR 550.00 to SI-1")).toBeVisible()
       expect(review.getByText("2026-01-10")).toBeVisible()
       expect(review.getByText("January 2026-01-01")).toBeVisible()
       expect(review.getByText("Exact historical bank record")).toBeVisible()

@@ -218,7 +218,7 @@ describe("MoneyWorkspace responsive task lifetime", () => {
         await screen.findByRole("heading", { name: "Review payment" })
       ).toBeInTheDocument()
       expect(screen.getByText("2026-01-10")).toBeInTheDocument()
-      expect(screen.getByText("550.00 to SI-1")).toBeInTheDocument()
+      expect(screen.getByText("QAR 550.00 to SI-1")).toBeInTheDocument()
     }
     await expectReviewRetained()
     await resizeViewport(390)
@@ -298,9 +298,9 @@ describe("MoneyWorkspace responsive task lifetime", () => {
       await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
     await resizeViewport(390)
-    expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
     expect(
       await screen.findByRole("heading", { name: "Review payment" })
     ).toBeInTheDocument()
@@ -409,13 +409,13 @@ describe("MoneyWorkspace responsive task lifetime", () => {
       await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
 
     await resizeViewport(390)
     expect(
       screen.getByRole("dialog", { name: "Take customer payment" })
     ).toBeInTheDocument()
-    expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save payment" }))
     expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
     await waitFor(() => expect(receiptPosts).toHaveLength(1))
@@ -452,7 +452,7 @@ describe("MoneyWorkspace responsive task lifetime", () => {
       expect(review.getByText("QA Customer")).toBeVisible()
       expect(review.getByText("January 2026-01-01")).toBeVisible()
       expect(review.getByText("Today (Qatar time)")).toBeVisible()
-      expect(review.getByText("550.00 to SI-1")).toBeVisible()
+      expect(review.getByText("QAR 550.00 to SI-1")).toBeVisible()
       expect(review.getByText("Payment").parentElement).toBeVisible()
       expect(review.getByText("Payment").parentElement).toHaveTextContent(
         "550.00"
@@ -585,7 +585,7 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     expect(
       await screen.findByRole("heading", { name: "Review payment" })
     ).toBeInTheDocument()
-    expect(screen.getByText("300.00 to BILL-1")).toBeInTheDocument()
+    expect(screen.getByText("QAR 300.00 to BILL-1")).toBeInTheDocument()
 
     await resizeViewport(390)
     expect(
@@ -594,7 +594,7 @@ describe("MoneyWorkspace responsive task lifetime", () => {
     expect(
       await screen.findByRole("heading", { name: "Review payment" })
     ).toBeInTheDocument()
-    expect(screen.getByText("300.00 to BILL-1")).toBeInTheDocument()
+    expect(screen.getByText("QAR 300.00 to BILL-1")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Save payment" }))
     expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()

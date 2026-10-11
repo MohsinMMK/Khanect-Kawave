@@ -375,7 +375,7 @@ describe("MoneyForm allocation", () => {
     )
     expect(allocation).not.toHaveAttribute("aria-describedby")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("5 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 5.00 to SI-1")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     expect(recovered).toMatchObject({
@@ -442,7 +442,7 @@ describe("MoneyForm allocation", () => {
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByText("12345678901234567890.55 to SI-BIG")
+      await screen.findByText("QAR 12,345,678,901,234,567,890.55 to SI-BIG")
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
@@ -690,7 +690,7 @@ describe("MoneyForm allocation", () => {
     await user.clear(recovery)
     await user.type(recovery, "5")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("5 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 5.00 to SI-1")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
     expect(refetched).toMatchObject({
@@ -842,7 +842,7 @@ describe("MoneyForm hosted task lifetime", () => {
       await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
   }
 
   it("keeps draft, step and key across presentation replacement and posts once", async () => {
@@ -873,7 +873,7 @@ describe("MoneyForm hosted task lifetime", () => {
     await user.click(
       screen.getByRole("button", { name: "Toggle presentation" })
     )
-    expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Save payment" }))
     expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
@@ -930,7 +930,7 @@ describe("MoneyForm hosted task lifetime", () => {
     firstGate.reject(new Error("write failed"))
     expect(await screen.findByText("write failed")).toBeInTheDocument()
     // Same editable task: step, full tender/allocation and values retained.
-    expect(await screen.findByText("550.00 to SI-1")).toBeInTheDocument()
+    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Save payment" })).toBeEnabled()
 
     await user.click(screen.getByRole("button", { name: "Save payment" }))
