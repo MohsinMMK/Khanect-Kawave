@@ -32,10 +32,10 @@ Contract: [platform spec](specs/platform.md).
 ## How staff work
 
 - **Sales** (sidebar): Invoices (posted sale invoices, drafts, returns), Quotes (quotations, sales orders and held carts; all types shown by default with a Type filter) and Warranties. **New sale** is the fast counter flow, opened over any page (Alt+N).
-- **First run:** a managed owner is routed to the setup wizard (shop name prefilled from signup → what you sell → contact details, skippable → documents look → done), then Home. Owners see a "Get ready to sell" card on Home (add items, open a period, record opening stock or a purchase) driven only by server readiness.
-- **Settings** opens as a dialog over the current page: You (Appearance, Printer and scanner) and Shop (Business, Locations, Invoices & quotes, Warranty, Team, Capabilities, System, Readiness). Single values edit inline with a per-card Save.
-- **Sell:** attaching a customer shows their open receivable; payments are a removable list prefilled to the balance due with QAR quick-cash buttons; Hold (Alt+H) parks the cart on the server. The till opens with one opening-float field and closes as Count cash → Review differences → Close and print.
-- **Command palette:** Ctrl/Cmd+K everywhere; role-filtered create actions, then invoice, quote, party, product and device search; `g` + letter jumps to a workspace; `/` focuses page search.
+- **First run:** a managed owner is routed to the setup wizard (shop name prefilled from signup → what you sell → contact details, skippable → documents look → done), then Home. Owners see a "Get ready to sell" card on Home (add your first product, open an accounting period, add starting stock or record a purchase) driven only by server readiness.
+- **Settings** opens as a dialog over the current page: You (Appearance, Printer and scanner) and Shop (Shop, Locations, Invoices & quotes, Warranty, Team, Features, About & checks, Setup checklist). Single values edit inline with a per-card Save.
+- **Sell:** attaching a customer shows their open receivable; payments are a removable list prefilled to the balance due with QAR quick-cash buttons; Hold (Alt+H) parks the cart on the server. The till opens with one starting-cash field and closes as Count cash → Check the difference → Close and print.
+- **Search & actions (command palette):** Ctrl/Cmd+K everywhere; role-filtered create actions, then invoice, quote, party, product and device search; `g` + letter jumps to a workspace; `/` focuses page search.
 
 Screen-level rules: [DESIGN.md](../DESIGN.md).
 

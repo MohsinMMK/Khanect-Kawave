@@ -235,7 +235,7 @@ No printer, scanner, drawer, terminal, scale, carrier, SMS or email integration 
 
 ### Readiness
 
-Owner-only `GET /api/readiness` (Settings → Readiness and the Home setup checklist) reads existing facts and writes nothing. There is no automatic pilot certification.
+Owner-only `GET /api/readiness` (Settings → Setup checklist and the Home checklist) reads existing facts and writes nothing. There is no automatic pilot certification.
 
 | Step | Observed when |
 | --- | --- |
