@@ -895,3 +895,306 @@ async fn cash_shared_open_till_lists_preserve_cashier_handler_boundaries() {
     assert!(rows.iter().all(|row| row["opened_by"] == "cashier"));
     assert!(report["next_cursor"].as_str().is_some());
 }
+
+async fn wait_for_row_lock_waiters(pool: &sqlx::PgPool, expected: i64) {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting >= expected {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "expected {expected} lock waiters, observed {waiting}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+async fn hold_period(
+    pool: &sqlx::PgPool,
+    period_id: &str,
+) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM accounting_periods WHERE id = $1 FOR UPDATE")
+        .bind(period_id)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    holder
+}
+
+async fn assert_till_unlocked(pool: &sqlx::PgPool, till_id: &str, step: &str) {
+    let mut probe = pool.begin().await.unwrap();
+    let locked = sqlx::query("SELECT id FROM cash_sessions WHERE id = $1 FOR UPDATE NOWAIT")
+        .bind(till_id)
+        .fetch_optional(&mut *probe)
+        .await;
+    assert!(
+        locked.is_ok(),
+        "{step} must not hold the till while it waits for the period: {locked:?}"
+    );
+    probe.rollback().await.unwrap();
+}
+
+async fn assert_card_clearing_unlocked(pool: &sqlx::PgPool, step: &str) {
+    let mut probe = pool.begin().await.unwrap();
+    let free: bool = sqlx::query_scalar(
+        "SELECT pg_try_advisory_xact_lock(hashtext(current_schema()), hashtext('card_clearing'))",
+    )
+    .fetch_one(&mut *probe)
+    .await
+    .unwrap();
+    assert!(
+        free,
+        "{step} must not hold card clearing while it waits for the period"
+    );
+    probe.rollback().await.unwrap();
+}
+
+/// Lock order for money postings: period, then card clearing, then till. Sales,
+/// payments and returns already take them in that order; a till movement, a till
+/// close, a card payout or a cancellation that took the till or card clearing first
+/// could deadlock with them. While another transaction holds the period row, each of
+/// those paths must wait on the period holding neither the till nor card clearing,
+/// and then finish normally.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn money_postings_lock_the_period_before_till_and_card_clearing() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    bootstrap_owner(&pool, "owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    let owner_id: String = sqlx::query_scalar("SELECT id FROM users WHERE username='owner'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let period = create_period(
+        &pool,
+        &owner_id,
+        PeriodWrite {
+            name: "Lock order".into(),
+            starts_on: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+            ends_on: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+        },
+    )
+    .await
+    .unwrap();
+    let till = open_session(
+        &pool,
+        &owner_id,
+        OpenSessionRequest {
+            opening_cash: "50.00".into(),
+            notes: None,
+        },
+    )
+    .await
+    .unwrap();
+    let service_id = "lock-order-service";
+    sqlx::query(
+        "INSERT INTO services (id,name,is_active,created_by_user_id)
+         VALUES ($1,'Lock order service',TRUE,$2)",
+    )
+    .bind(service_id)
+    .bind(&owner_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let sale = |key: &str, settlements: Vec<SettlementInput>| SaleRequest {
+        customer_reference: None,
+        customer_notes: None,
+        idempotency_key: key.into(),
+        period_id: period.id.clone(),
+        party_id: None,
+        memo: None,
+        discount_amount: None,
+        warranty_policy_id: None,
+        credit_override_reason: None,
+        manual_discount_reason: None,
+        promotion_preview_token: None,
+        lines: vec![SaleLineInput {
+            kind: "service".into(),
+            device_id: None,
+            variant_id: None,
+            service_id: Some(service_id.into()),
+            quantity: Some("2".into()),
+            unit_price: "5.00".into(),
+            pack_version_id: None,
+            line_amount_override: None,
+            discount_amount: None,
+            discount_percent: None,
+        }],
+        settlements,
+        due_on: None,
+        payment_terms_days: None,
+    };
+    let card = |amount: &str, reference: &str| SettlementInput {
+        method: "card_terminal".into(),
+        amount: amount.into(),
+        terminal_reference: Some(reference.into()),
+        cash_session_id: None,
+    };
+    post_sale(
+        &pool,
+        &owner_id,
+        true,
+        sale(
+            "lock-order-card-sale",
+            vec![card("10.00", "lock-order-paid-out")],
+        ),
+    )
+    .await
+    .unwrap();
+    let cancelled_sale = post_sale(
+        &pool,
+        &owner_id,
+        true,
+        sale(
+            "lock-order-mixed-sale",
+            vec![
+                card("6.00", "lock-order-cancelled"),
+                SettlementInput {
+                    method: "cash".into(),
+                    amount: "4.00".into(),
+                    terminal_reference: None,
+                    cash_session_id: Some(till.id.clone()),
+                },
+            ],
+        ),
+    )
+    .await
+    .unwrap();
+
+    // Cash movement: period before till.
+    let holder = hold_period(&pool, &period.id).await;
+    let (move_pool, move_actor, move_till, move_period) = (
+        pool.clone(),
+        owner_id.clone(),
+        till.id.clone(),
+        period.id.clone(),
+    );
+    let movement = tokio::spawn(async move {
+        move_cash(
+            &move_pool,
+            &move_actor,
+            &move_till,
+            MovementRequest {
+                idempotency_key: "lock-order-move".into(),
+                period_id: move_period,
+                kind: "in".into(),
+                amount: "1.00".into(),
+                memo: None,
+            },
+        )
+        .await
+    });
+    wait_for_row_lock_waiters(&pool, 1).await;
+    assert_till_unlocked(&pool, &till.id, "cash movement").await;
+    holder.commit().await.unwrap();
+    movement.await.unwrap().unwrap();
+
+    // Card payout: period before card clearing.
+    let holder = hold_period(&pool, &period.id).await;
+    let (payout_pool, payout_actor, payout_period) =
+        (pool.clone(), owner_id.clone(), period.id.clone());
+    let payout = tokio::spawn(async move {
+        post_card_settlement(
+            &payout_pool,
+            &payout_actor,
+            CardSettlementRequest {
+                idempotency_key: "lock-order-payout".into(),
+                period_id: payout_period,
+                clearing_amount: "10.00".into(),
+                fee_amount: "0.00".into(),
+                bank_amount: "10.00".into(),
+                terminal_reference: Some("lock-order-paid-out".into()),
+                memo: None,
+            },
+        )
+        .await
+    });
+    wait_for_row_lock_waiters(&pool, 1).await;
+    assert_card_clearing_unlocked(&pool, "card payout").await;
+    holder.commit().await.unwrap();
+    payout.await.unwrap().unwrap();
+
+    // Cancelling a card and till sale: period before card clearing and the till.
+    let holder = hold_period(&pool, &period.id).await;
+    let (reverse_pool, reverse_actor, reverse_period, reverse_id) = (
+        pool.clone(),
+        owner_id.clone(),
+        period.id.clone(),
+        cancelled_sale.id.clone(),
+    );
+    let reversal = tokio::spawn(async move {
+        reverse_document(
+            &reverse_pool,
+            &reverse_actor,
+            &reverse_id,
+            ReverseRequest {
+                idempotency_key: "lock-order-reverse".into(),
+                period_id: reverse_period,
+                memo: None,
+            },
+        )
+        .await
+    });
+    wait_for_row_lock_waiters(&pool, 1).await;
+    assert_card_clearing_unlocked(&pool, "cancellation").await;
+    assert_till_unlocked(&pool, &till.id, "cancellation").await;
+    holder.commit().await.unwrap();
+    reversal.await.unwrap().unwrap();
+
+    // Till close: period before till; the period itself is still checked after the till.
+    let holder = hold_period(&pool, &period.id).await;
+    let (close_pool, close_actor, close_till, close_period) = (
+        pool.clone(),
+        owner_id.clone(),
+        till.id.clone(),
+        period.id.clone(),
+    );
+    let close = tokio::spawn(async move {
+        close_session(
+            &close_pool,
+            &close_actor,
+            &close_till,
+            CloseSessionRequest {
+                idempotency_key: "lock-order-close".into(),
+                period_id: close_period,
+                counted_cash: "51.00".into(),
+                notes: None,
+            },
+        )
+        .await
+    });
+    wait_for_row_lock_waiters(&pool, 1).await;
+    assert_till_unlocked(&pool, &till.id, "till close").await;
+    holder.commit().await.unwrap();
+    let closed = close.await.unwrap().unwrap();
+    assert_eq!(closed.status, "closed");
+    assert_eq!(closed.variance_amount.as_deref(), Some("0.00"));
+
+    // The checks keep their order: a closed till still answers before the period.
+    let closed_till = close_session(
+        &pool,
+        &owner_id,
+        &till.id,
+        CloseSessionRequest {
+            idempotency_key: "lock-order-close-again".into(),
+            period_id: "no-such-period".into(),
+            counted_cash: "0.00".into(),
+            notes: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(closed_till.message, "This till is already closed.");
+}

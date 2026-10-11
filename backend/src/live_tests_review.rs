@@ -3251,4 +3251,44 @@ async fn public_route_throttle_caps_per_ip_and_resets() {
         .await
         .unwrap();
     check_public_route_rate(&pool, Some(ip)).await.unwrap();
+
+    // The periodic sweep deletes only rows whose window and block both expired,
+    // in bounded batches, and keeps every row that still decides an attempt.
+    sqlx::query(
+        "INSERT INTO login_throttle (throttle_key, failure_count, window_started_at, blocked_until)
+         VALUES
+           ('sweep-expired-window', 3, now() - interval '16 minutes', NULL),
+           ('sweep-expired-block', 8, now() - interval '20 minutes', now() - interval '1 second'),
+           ('sweep-active-block', 8, now() - interval '20 minutes', now() + interval '10 minutes'),
+           ('sweep-open-window', 2, now() - interval '1 minute', NULL)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO login_throttle (throttle_key, failure_count, window_started_at, blocked_until)
+         SELECT 'sweep-bulk-' || n, 1, now() - interval '1 hour', NULL
+         FROM generate_series(1, 1200) AS n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let deleted = crate::auth::rate_limit::sweep_expired_login_throttle(&pool)
+        .await
+        .unwrap();
+    assert_eq!(deleted, 1202);
+    let mut left: Vec<String> =
+        sqlx::query_scalar("SELECT throttle_key FROM login_throttle ORDER BY throttle_key")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    left.sort();
+    let mut expected = vec![
+        "sweep-active-block".to_string(),
+        "sweep-open-window".to_string(),
+        format!("public-route\n{ip}"),
+        format!("public-route\n{other}"),
+    ];
+    expected.sort();
+    assert_eq!(left, expected);
 }

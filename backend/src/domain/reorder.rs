@@ -217,13 +217,16 @@ pub async fn upsert_policy(
         }),
     )
     .await?;
-    tx.commit().await?;
-
-    list_suggestions(pool)
+    // Read the answer inside the transaction, while the policy lock is held. Reading
+    // it after commit let a queued delete (or update) of the same item land in
+    // between, so the row was gone and a saved change answered 500.
+    let view = load_suggestions(&mut *tx, Some(variant_id))
         .await?
         .into_iter()
-        .find(|suggestion| suggestion.variant_id == variant_id)
-        .ok_or_else(AppError::internal)
+        .next()
+        .ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(view)
 }
 
 pub async fn delete_policy(
@@ -282,6 +285,17 @@ fn exact_transaction_quantity(
 }
 
 pub async fn list_suggestions(pool: &PgPool) -> Result<Vec<ReorderSuggestion>, AppError> {
+    load_suggestions(pool, None).await
+}
+
+/// Suggestions for every reorder rule, or only for `variant_id` when given.
+async fn load_suggestions<'e, E>(
+    executor: E,
+    variant_id: Option<&str>,
+) -> Result<Vec<ReorderSuggestion>, AppError>
+where
+    E: sqlx::PgExecutor<'e>,
+{
     let rows = sqlx::query(
         "WITH current_shop AS (
              SELECT current_location_id FROM shop_settings WHERE id = 1
@@ -353,9 +367,11 @@ pub async fn list_suggestions(pool: &PgPool) -> Result<Vec<ReorderSuggestion>, A
          LEFT JOIN outstanding os ON os.variant_id = rp.variant_id
          LEFT JOIN active_pack ap ON ap.variant_id = rp.variant_id
          LEFT JOIN parties supplier ON supplier.id = rp.preferred_supplier_id
+         WHERE ($1::text IS NULL OR rp.variant_id = $1)
          ORDER BY p.name, v.name, v.sku",
     )
-    .fetch_all(pool)
+    .bind(variant_id)
+    .fetch_all(executor)
     .await?;
 
     rows.into_iter()

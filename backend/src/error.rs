@@ -118,6 +118,16 @@ impl AppError {
         )
     }
 
+    /// Short per-address cooldown on invitation links (open and accept). Not a
+    /// sign-in limit, so it does not mention signing in.
+    pub fn cooldown_limited() -> Self {
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "Too many attempts. Wait a moment and try again.",
+        )
+    }
+
     pub fn saturated() -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -232,11 +242,23 @@ impl From<sqlx::Error> for AppError {
                 Self::validation("A value is not valid. Check what you entered and try again.")
             }
             sqlx::Error::Database(db) if db.code().as_deref() == Some("22003") => {
+                // Numeric overflow reached the database: input validation let a value
+                // through that the column cannot hold. Log codes only, never values.
+                tracing::warn!(
+                    sqlstate = "22003",
+                    constraint = db.constraint().unwrap_or(""),
+                    "database numeric overflow answered as validation_failed"
+                );
                 Self::validation("An amount or quantity is too large.")
             }
             sqlx::Error::Database(db)
                 if matches!(db.code().as_deref(), Some("40P01" | "40001")) =>
             {
+                tracing::warn!(
+                    sqlstate = db.code().as_deref().unwrap_or(""),
+                    constraint = db.constraint().unwrap_or(""),
+                    "database rolled back a deadlock or serialization failure; answered try_again"
+                );
                 Self::try_again()
             }
             sqlx::Error::Database(db) if db.code().as_deref() == Some("57014") => Self::new(
@@ -266,6 +288,9 @@ fn unique_conflict_message(constraint: Option<&str>) -> &'static str {
 /// Plain words for a snake_case request field name, for use inside a message
 /// shown to staff ("unit_cost" becomes "unit cost").
 pub fn field_label(field: &str) -> String {
+    if field == "idempotency_key" {
+        return "request".to_string();
+    }
     field
         .split('_')
         .filter(|word| !word.is_empty() && *word != "id")

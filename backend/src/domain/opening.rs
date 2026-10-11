@@ -98,7 +98,7 @@ pub async fn post_opening_dated(
             return Err(AppError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "transaction_date_unsupported",
-                "Opening balances cannot be entered for cash or card. Use the bank account instead.",
+                "A cash opening balance can't use an earlier date. Enter it with today's date.",
             ));
         }
         if matches!(purpose.as_str(), "inventory_device" | "inventory_accessory") {

@@ -28,7 +28,6 @@ pub fn max_quantity() -> Decimal {
     Decimal::from_i128_with_scale(999_999_999_999, 4)
 }
 
-/// Parse money from a decimal string. Rejects extra fractional digits instead of silent rounding.
 /// Largest value the `NUMERIC(20, 2)` money columns can hold.
 fn max_column_money() -> Decimal {
     Decimal::from_i128_with_scale(99_999_999_999_999_999_999, 2)
@@ -62,6 +61,7 @@ pub fn parse_quantity_uncapped(value: &str) -> Result<Decimal, MoneyError> {
     parse_decimal_scale(value, QUANTITY_SCALE)
 }
 
+/// Parse money from a decimal string. Rejects extra fractional digits instead of silent rounding.
 pub fn parse_money(value: &str) -> Result<Decimal, MoneyError> {
     let parsed = parse_decimal_scale(value, MONEY_SCALE)?;
     if parsed.abs() > max_money() {
