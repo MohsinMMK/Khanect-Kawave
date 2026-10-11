@@ -422,7 +422,7 @@ export function HomePage() {
                 aria-label="New sale"
                 onClick={() => openSale()}
               >
-                <HeaderActionContent label="New sale" shortLabel="Sale" />
+                <HeaderActionContent label="New sale" shortLabel="New sale" />
               </Button>
             ) : (
               <Button
@@ -619,20 +619,20 @@ export function HomePage() {
             {books ? (
               <>
                 <TaskLink
-                  title={catalogEmpty ? "Add items" : "Receive stock"}
+                  title="Record a purchase"
+                  description="Add stock you bought from a supplier, and what you paid"
+                  icon={ShoppingBag01Icon}
+                  to="/purchases"
+                />
+                <TaskLink
+                  title={catalogEmpty ? "Add items" : "Browse catalog"}
                   description={
                     catalogEmpty
                       ? "Add your first product"
-                      : "Add new stock to your inventory"
+                      : "Find products, accessories and services"
                   }
-                  icon={ShoppingBag01Icon}
-                  to={catalogEmpty ? "/catalog" : "/purchases"}
-                />
-                <TaskLink
-                  title="Record stock from a supplier"
-                  description="Record devices and accessories you bought, and what you paid"
                   icon={Package01Icon}
-                  to="/purchases"
+                  to="/catalog"
                 />
               </>
             ) : (

@@ -485,7 +485,7 @@ describe("HomePage", () => {
       screen.queryByRole("link", { name: "Open a period" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("link", { name: /Receive stock/ })
+      screen.queryByRole("link", { name: /Record a purchase/ })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("link", { name: /Customer balances/ })
