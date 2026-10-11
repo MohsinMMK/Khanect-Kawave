@@ -151,7 +151,7 @@ pub async fn invoice_activity(
         posted_at.unwrap_or(invoice.try_get("created_at")?),
         "posted",
         format!(
-            "Invoice {} posted",
+            "Invoice {} saved",
             invoice.try_get::<String, _>("doc_number")?
         ),
         invoice.try_get("actor_name")?,
@@ -366,9 +366,9 @@ pub async fn invoice_activity(
         let number: String = row.try_get("doc_number")?;
         let applied: Decimal = row.try_get("applied")?;
         let (kind, label) = match doc_type.as_str() {
-            "sale_return" => ("return_posted", format!("Return {number} posted")),
+            "sale_return" => ("return_posted", format!("Return {number} saved")),
             "sale_credit_note" => ("credit_note_issued", format!("Credit note {number} issued")),
-            _ => ("reversed", format!("Invoice reversed by {number}")),
+            _ => ("reversed", format!("Invoice cancelled by {number}")),
         };
         let mut detail = Vec::new();
         if let Some(amount) = row.try_get::<Option<Decimal>, _>("credit_amount")? {

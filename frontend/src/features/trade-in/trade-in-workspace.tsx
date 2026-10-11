@@ -964,7 +964,7 @@ export function TradeInWorkspace({
                 <AlertTitle>Trade-in saved</AlertTitle>
                 <AlertDescription>
                   Sale {posted.sale.doc_number} and purchase{" "}
-                  {posted.purchase.doc_number} posted separately.
+                  {posted.purchase.doc_number} saved separately.
                 </AlertDescription>
                 <div className="flex flex-wrap gap-2">
                   <Button
