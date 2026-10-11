@@ -27,6 +27,10 @@ class PackageReleaseTests(unittest.TestCase):
         binaries.mkdir(parents=True)
         for binary in ["khanect-api", "khanect-bootstrap", "khanect-migrate-business"]:
             (binaries / binary).write_bytes(b"compiled test fixture")
+        for folder, name in (("migrations", "0082_pos_held_carts.sql"),
+                             ("control_migrations", "0006_business_access.sql")):
+            (self.root / "backend" / folder).mkdir()
+            (self.root / "backend" / folder / name).write_text(f"-- {name}\n")
         (self.root / "backend" / ".env").write_text("private fixture configuration")
         (self.root / "local-backups").mkdir()
         (self.root / "local-backups" / "business.sql").write_text("private fixture data")
@@ -51,6 +55,25 @@ class PackageReleaseTests(unittest.TestCase):
                 asset = archive.extractfile(name)
                 assert asset is not None
                 self.assertEqual(hashlib.sha256(asset.read()).hexdigest(), expected_hash)
+
+    def test_manifest_lists_migrations_with_sqlx_checksums(self) -> None:
+        self.package()
+        with tarfile.open(self.destination) as archive:
+            manifest_file = archive.extractfile("manifest.json")
+            assert manifest_file is not None
+            migrations = json.load(manifest_file)["migrations"]
+        self.assertEqual(migrations["business"], [{
+            "version": 82, "name": "0082_pos_held_carts.sql",
+            "sha384": hashlib.sha384(b"-- 0082_pos_held_carts.sql\n").hexdigest(),
+        }])
+        self.assertEqual([m["version"] for m in migrations["control"]], [6])
+
+    def test_missing_migrations_refuse_packaging(self) -> None:
+        for path in (self.root / "backend" / "control_migrations").iterdir():
+            path.unlink()
+        with self.assertRaisesRegex(FileNotFoundError, "control_migrations"):
+            self.package()
+        self.assertFalse(self.destination.exists())
 
     def test_symlink_cannot_copy_private_configuration_into_release(self) -> None:
         (self.root / "frontend" / "dist" / "leaked.txt").symlink_to(

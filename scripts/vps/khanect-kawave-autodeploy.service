@@ -1,0 +1,14 @@
+[Unit]
+Description=Install new verified Khanect Kawave releases from GitHub (no migrations)
+Documentation=https://github.com/MohsinMMK/khanect-kawave/blob/main/docs/operations.md#automatic-deploys
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/khanect-kawave-autodeploy
+EnvironmentFile=-/etc/khanect/kawave-autodeploy.env
+UMask=0022
+Nice=10
+TimeoutStartSec=20min
+PrivateTmp=yes

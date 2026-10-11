@@ -165,7 +165,8 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 | `scripts/ci-gate.py` | Aggregate `verify` gate: rejects failed classifiers, failed checks and unexpected skips. |
 | `scripts/ci-shards.py prepare\|run` | Compiles the library test executable once, validates the shard manifest, runs one shard's exact ignored tests serially. |
 | `scripts/ci-integration-shards.json` | Manifest assigning every ignored library test to exactly one shard, with timing estimates. |
-| `scripts/package-release.py <dest.tar.gz>` | Packages `frontend/dist` and the three release binaries with a source-commit SHA-256 manifest. |
+| `scripts/package-release.py <dest.tar.gz>` | Packages `frontend/dist` and the three release binaries with a manifest: source commit, per-file SHA-256 and the embedded migration inventory (version, sqlx SHA-384) used by automatic deploys. |
+| `scripts/vps/` | VPS auto-deployer (`kawave-autodeploy.py`), its systemd service/timer and one-time installer. Runs only on the production VPS; see [automatic deploys](operations.md#automatic-deploys). |
 | `scripts/backup-rehearsal-db.sh`, `scripts/restore-rehearsal-db.sh` | Guarded rehearsal backup/restore; not production backup tools. |
 | `scripts/rehearsal-db-validate.py` | URL/name/port guard used by the rehearsal scripts; never connects. |
 | `scripts/load_sample_data.py`, `scripts/load_reference_catalog.py`, `scripts/seed-brand-logos.sh` | Isolated-runtime data loaders (above). |
@@ -270,7 +271,7 @@ Any full-fallback path overrides narrow selection; combined narrow changes selec
 - Runs only when `verify` succeeded and the plan allows release: `push` or `workflow_dispatch` on `refs/heads/main` or `refs/tags/v*`. PRs and merge groups never package. Manual dispatch on other branches validates fully without packaging.
 - Tags must be ancestors of `origin/main` (`git merge-base --is-ancestor`).
 - Builds `cargo build --locked --release --manifest-path backend/Cargo.toml --bins`, reuses the same run's `frontend-dist-<sha>` artifact, runs `scripts/package-release.py`, and uploads `kawave-linux-<sha>` (14-day retention).
-- No workflow step deploys or receives production credentials. Caches hold toolchain/dependency output only, never dotenv files, credentials, backups or shop data. Deployment is in [operations](operations.md#release-procedure).
+- No workflow step deploys or receives production credentials; the VPS pulls verified artifacts itself. Caches hold toolchain/dependency output only, never dotenv files, credentials, backups or shop data. Deployment is in [operations](operations.md#release-procedure).
 
 ## Dependency maintenance
 

@@ -11,6 +11,25 @@ import tarfile
 import tempfile
 
 
+def migration_inventory(repository: Path) -> dict[str, list[dict[str, object]]]:
+    """List embedded migrations with their sqlx checksums (SHA-384 of the file).
+
+    The VPS auto-deployer compares these with the production ledgers and only
+    installs releases whose migrations are all already applied.
+    """
+    inventory: dict[str, list[dict[str, object]]] = {}
+    for ledger, folder in (("business", "migrations"), ("control", "control_migrations")):
+        files = sorted((repository / "backend" / folder).glob("*.sql"))
+        if not files:
+            raise FileNotFoundError(f"No migrations found in backend/{folder}")
+        inventory[ledger] = [
+            {"version": int(path.name.split("_", 1)[0]), "name": path.name,
+             "sha384": hashlib.sha384(path.read_bytes()).hexdigest()}
+            for path in files
+        ]
+    return inventory
+
+
 def package_release(repository: Path, destination: Path) -> None:
     source_commit = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repository, text=True
@@ -22,6 +41,7 @@ def package_release(repository: Path, destination: Path) -> None:
         raise FileNotFoundError("Build the frontend before packaging a release")
     if frontend.is_symlink() or any(path.is_symlink() for path in frontend.rglob("*")):
         raise ValueError("Frontend release assets must not be symlinks")
+    migrations = migration_inventory(repository)
     binaries = ["khanect-api", "khanect-bootstrap", "khanect-migrate-business"]
     for binary in binaries:
         if not (repository / "backend" / "target" / "release" / binary).is_file():
@@ -44,7 +64,8 @@ def package_release(repository: Path, destination: Path) -> None:
                     path.read_bytes()
                 ).hexdigest()
         (staging / "manifest.json").write_text(
-            json.dumps({"source_commit": source_commit, "files": files}, indent=2)
+            json.dumps({"source_commit": source_commit, "files": files,
+                        "migrations": migrations}, indent=2)
             + "\n", encoding="utf-8"
         )
         destination.parent.mkdir(parents=True, exist_ok=True)

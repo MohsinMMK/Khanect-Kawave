@@ -12,7 +12,7 @@ Khanect Kawave is a browser-based staff POS and accounting product for independe
 | Setup, isolated runtime, env vars, scripts, verification and CI | [docs/development.md](docs/development.md) |
 | HTTP routes, payloads, auth, permissions, errors | [docs/api.md](docs/api.md) |
 | Binding business, accounting and stock rules | [docs/policies.md](docs/policies.md) |
-| Production topology, release, backups, managed-business upgrade, hardware | [docs/operations.md](docs/operations.md) |
+| Production topology, automatic and manual release, backups, managed-business upgrade, hardware | [docs/operations.md](docs/operations.md) |
 | UI tokens, components, calm-flow rules, per-workspace directions | [DESIGN.md](DESIGN.md) |
 | Feature contracts | [docs/specs/](docs/specs/), listed below |
 

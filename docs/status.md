@@ -86,7 +86,9 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | INV-1 | Invoices/quotes deferred: full vs partial return state, draft retention/purge, staff alerts for declined quotes, customer reference in register search, recurring invoices |
 | POS-1 | Multiple eligible tills: one open till per business is enforced by `cash_sessions_one_open`; decide whether multi-till is in scope |
 | OPS-1 | `khanect-migrate-business` always rejects port 55432, where production PostgreSQL is published, so there is no approved production upgrade path for ready managed businesses (none exist yet). See [operations](operations.md#managed-business-upgrade-runbook) |
+| OPS-2 | Install the [automatic deployer](operations.md#automatic-deploys) on the VPS (needs a read-only GitHub token) and record its first deploy here |
 | TEST-1 | `invoice-editor-page.test.tsx` terms/date case can time out under heavy parallel CPU load |
+| TEST-2 | `provider_transport::live_tests::required_pdf_shared_quota_and_provider_timeout_boundaries` loopback stub read can time out (3 s) under heavy parallel load; passes alone |
 
 ## Release history
 
