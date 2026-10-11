@@ -313,6 +313,33 @@ describe("held content boundaries and fresh resume", () => {
     expect(result.payments).toHaveLength(2)
     expect(result.settlement).not.toHaveProperty("received")
   })
+  it("flags a service saved twice so it cannot reach posting", async () => {
+    vi.mocked(fetchVariants).mockResolvedValue([])
+    vi.mocked(fetchVariantUnitProfiles).mockResolvedValue([])
+    vi.mocked(fetchCashSessions).mockResolvedValue([])
+    vi.mocked(fetchServices).mockResolvedValue([
+      {
+        id: "setup",
+        name: "Setup",
+        is_active: true,
+        notes: "",
+        base_selling_price: "50.00",
+      },
+    ])
+    vi.mocked(resolvePrice).mockResolvedValue(line.price_source)
+    const content = heldCartContent(fields)
+    content.lines.push({ ...content.lines[0]!, client_line_id: "service-2" })
+    const result = await resumeHeldCart(
+      { content } as PosHeldCartView,
+      new QueryClient()
+    )
+    expect(result.lines).toHaveLength(2)
+    expect(result.lines[0]?.attention).toBeFalsy()
+    expect(result.lines[1]).toMatchObject({
+      attention: expect.stringContaining("more than once"),
+      repeated_attention: true,
+    })
+  })
   it("restores zero and absent intent as unapplied payments and keeps the intended method", async () => {
     vi.mocked(fetchVariants).mockResolvedValue([])
     vi.mocked(fetchVariantUnitProfiles).mockResolvedValue([])

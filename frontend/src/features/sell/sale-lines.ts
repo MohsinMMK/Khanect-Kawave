@@ -79,6 +79,57 @@ export type SaleCommand = TransactionDateInput & {
 /** Invoice draft linked to a posting; the server consumes it atomically. */
 export type SaleDraftLink = { id: string; version: number }
 
+export const REPEATED_LINE_ATTENTION =
+  "This item is in the sale more than once. Remove this line and raise the quantity on the other."
+
+/** Same sellable thing: a device, an accessory variant or a service. */
+function repeatedItemKey(line: CartLine): string {
+  return line.kind === "device"
+    ? `device:${line.device_id}`
+    : line.kind === "service"
+      ? `service:${line.service_id}`
+      : `variant:${line.variant_id}`
+}
+
+/**
+ * The server rejects a sale that carries one device, accessory or service
+ * twice. Older held carts may hold such a pair, so restoring flags every
+ * repeat after the first; staff remove it before posting.
+ */
+export function flagRepeatedLines(lines: readonly CartLine[]): CartLine[] {
+  const seen = new Set<string>()
+  return lines.map((line) => {
+    const itemKey = repeatedItemKey(line)
+    if (!seen.has(itemKey)) {
+      seen.add(itemKey)
+      return line
+    }
+    return {
+      ...line,
+      attention: line.attention ?? REPEATED_LINE_ATTENTION,
+      repeated_attention: true,
+    }
+  })
+}
+
+/** Clears a repeat flag once no other line carries the same item. */
+export function clearResolvedRepeats(lines: readonly CartLine[]): CartLine[] {
+  return lines.map((line) => {
+    if (!line.repeated_attention) return line
+    const itemKey = repeatedItemKey(line)
+    const stillRepeated = lines.some(
+      (other) => other !== line && repeatedItemKey(other) === itemKey
+    )
+    if (stillRepeated) return line
+    return {
+      ...line,
+      attention:
+        line.attention === REPEATED_LINE_ATTENTION ? null : line.attention,
+      repeated_attention: false,
+    }
+  })
+}
+
 /** Line gross in QAR, or null when the stored amount cannot be computed. */
 export function lineAmount(line: CartLine): string | null {
   try {

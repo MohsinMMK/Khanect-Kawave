@@ -4,6 +4,9 @@ import { EMPTY_SETTLEMENT } from "@/lib/settlement"
 import type { ResolvedPrice } from "@/lib/types"
 import {
   buildSaleCommand,
+  clearResolvedRepeats,
+  flagRepeatedLines,
+  REPEATED_LINE_ATTENTION,
   cartPreviewKey,
   editedLinePrice,
   hasLineDiscounts,
@@ -624,5 +627,60 @@ describe("isStalePromotionPreview", () => {
       isStalePromotionPreview(new ApiRequestError("other", 409, "conflict"))
     ).toBe(false)
     expect(isStalePromotionPreview(new Error("x"))).toBe(false)
+  })
+})
+
+describe("repeated items in a restored cart", () => {
+  it("flags every repeat after the first and leaves unique lines alone", () => {
+    const repeat: CartLine = { ...accessory, key: "a-repeat" }
+    const repeatedService: CartLine = { ...service, key: "s-repeat" }
+    const flagged = flagRepeatedLines([
+      device,
+      accessory,
+      service,
+      repeat,
+      repeatedService,
+    ])
+    expect(flagged[0]).toBe(device)
+    expect(flagged[1]).toBe(accessory)
+    expect(flagged[2]).toBe(service)
+    expect(flagged[3]).toMatchObject({
+      key: "a-repeat",
+      attention: REPEATED_LINE_ATTENTION,
+      repeated_attention: true,
+    })
+    expect(flagged[4]).toMatchObject({
+      key: "s-repeat",
+      repeated_attention: true,
+    })
+  })
+
+  it("clears the flag once the other line is removed", () => {
+    const flagged = flagRepeatedLines([
+      accessory,
+      { ...accessory, key: "a-repeat" },
+    ])
+    const afterRemoval = clearResolvedRepeats([flagged[1]])
+    expect(afterRemoval[0]).toMatchObject({
+      key: "a-repeat",
+      attention: null,
+      repeated_attention: false,
+    })
+    // Still repeated: the flag stays.
+    expect(clearResolvedRepeats(flagged)[1]).toMatchObject({
+      repeated_attention: true,
+    })
+  })
+
+  it("keeps an unrelated attention message when clearing", () => {
+    const line: CartLine = {
+      ...accessory,
+      attention: "This item's variant is inactive. Remove the line.",
+      repeated_attention: true,
+    }
+    expect(clearResolvedRepeats([line])[0]).toMatchObject({
+      attention: "This item's variant is inactive. Remove the line.",
+      repeated_attention: false,
+    })
   })
 })
