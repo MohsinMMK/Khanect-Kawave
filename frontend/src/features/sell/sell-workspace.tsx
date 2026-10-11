@@ -18,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -149,6 +150,7 @@ import {
   lookupVariantByBarcode,
   PACK_PRICE_DENIED_MESSAGE,
   planAccessoryRepeat,
+  CART_CHANGED_DURING_ADD_MESSAGE,
   prepareAccessoryLine,
   repeatedServiceMessage,
   prepareServiceLine,
@@ -344,6 +346,12 @@ export function SellWorkspace({
   const [servicePriceSource, setServicePriceSource] =
     useState<ResolvedPrice | null>(null)
   const [lines, setLines] = useState<CartLine[]>([])
+  // The committed cart, read after an await so a slow add never works from
+  // the cart as it was when the add started.
+  const committedLines = useRef<CartLine[]>(lines)
+  useLayoutEffect(() => {
+    committedLines.current = lines
+  }, [lines])
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
   const selectAutomaticTill = useCallback(
@@ -831,6 +839,8 @@ export function SellWorkspace({
   async function addAccessory() {
     if (
       accessoryAddInFlight.current ||
+      // A cart line save in flight could change the line this add joins.
+      cartEditPending ||
       accessoryPricingPending ||
       accessoryPricingError ||
       !accessoryPriceSource
@@ -888,11 +898,18 @@ export function SellWorkspace({
           setAccessoryQuantityError(merged.message)
           return
         }
+        // The merged quantity was worked out from the line as it was. If the
+        // line was edited or removed meanwhile, add nothing and say so.
+        const unchanged = committedLines.current.some(
+          (item) => item === repeat.line
+        )
+        if (!unchanged) {
+          setAccessoryQuantityError(CART_CHANGED_DURING_ADD_MESSAGE)
+          return
+        }
         setLines((current) =>
           current.map((item) =>
-            item.key === repeat.line.key && item.kind === "accessory"
-              ? { ...item, ...merged.patch }
-              : item
+            item === repeat.line ? { ...item, ...merged.patch } : item
           )
         )
         clearAccessoryDraft()
@@ -911,7 +928,6 @@ export function SellWorkspace({
           selectedAccessoryProfile?.stock_precision_class ?? null,
         packSymbol: selectedAccessoryPack?.symbol,
       })
-      setAccessoryConversion(prepared.conversion)
       setLines((current) => [...current, prepared.line])
       clearAccessoryDraft()
       setAddedItemMessage("Added to cart")
@@ -2488,6 +2504,7 @@ export function SellWorkspace({
                       disabled={
                         accessoryPricingPending ||
                         accessoryAddPending ||
+                        cartEditPending ||
                         Boolean(accessoryPricingError) ||
                         !accessoryPriceSource ||
                         !accessoryPrice.trim()

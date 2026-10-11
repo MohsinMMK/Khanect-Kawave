@@ -2282,7 +2282,7 @@ describe("cart line editing", () => {
     await openCart(user, 1)
   }
 
-  function stubRepeatCatalog() {
+  function stubRepeatCatalog(pricingGate?: () => Promise<void> | undefined) {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -2306,6 +2306,7 @@ describe("cart line editing", () => {
           return json([{ id: "service", name: "Setup", is_active: true }])
         if (input.endsWith("/api/catalog/unit-profiles")) return json([])
         if (input.includes("/api/pricing/resolve")) {
+          await pricingGate?.()
           return json({
             price: "20.00",
             source_type: "base",
@@ -2356,6 +2357,66 @@ describe("cart line editing", () => {
     await openCart(user, 1)
     await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
     expect(screen.getByLabelText("Quantity for CASE Case")).toHaveValue("2")
+  })
+
+  it("joins a repeated accessory to the quantity saved in the cart meanwhile", async () => {
+    let gate: Promise<void> | undefined
+    stubRepeatCatalog(() => gate)
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await chooseAccessory(user)
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    await chooseAccessory(user)
+    await openCart(user, 1)
+    // Save a new quantity in the cart while its price check is slow.
+    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    await user.clear(quantity)
+    await user.type(quantity, "5")
+    const slowPrice = deferred<void>()
+    gate = slowPrice.promise
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    // The add cannot start from the old quantity while the save runs.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Add accessory" })
+      ).toBeDisabled()
+    )
+    gate = undefined
+    slowPrice.resolve()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Add accessory" })
+      ).toBeEnabled()
+    )
+    // While the add runs, the cart line cannot be edited or removed.
+    const slowAdd = deferred<void>()
+    gate = slowAdd.promise
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit CASE Case" })
+      ).toBeDisabled()
+    )
+    expect(
+      screen.getByRole("button", { name: "Remove CASE Case" })
+    ).toBeDisabled()
+    gate = undefined
+    slowAdd.resolve()
+    await waitFor(() =>
+      expect(vi.mocked(previewPromotions)).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          lines: [
+            { item_kind: "variant", item_id: "accessory", gross: "120.00" },
+          ],
+        })
+      )
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Edit CASE Case" })
+    )
+    expect(screen.getByLabelText("Quantity for CASE Case")).toHaveValue("6")
   })
 
   it("refuses a repeated accessory at a different price with a plain message", async () => {

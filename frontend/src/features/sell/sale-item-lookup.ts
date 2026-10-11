@@ -565,6 +565,10 @@ export function repeatedServiceMessage(title: string): string {
   return `${title} is already in the cart. A service can be sold once per sale.`
 }
 
+/** Shown when the cart line an accessory was joining changed during the add. */
+export const CART_CHANGED_DURING_ADD_MESSAGE =
+  "The cart changed while this item was being added, so it was not added. Check the cart and add it again."
+
 /** What a repeated accessory does in the cart. */
 export type AccessoryRepeat =
   | { kind: "new" }
