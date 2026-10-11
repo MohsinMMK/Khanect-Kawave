@@ -965,7 +965,7 @@ pub async fn create_trim(
     .await?;
     if inserted.is_none() {
         return Err(AppError::conflict(
-            "This product already has a trim with this name.",
+            "This product already has an edition with this name.",
         ));
     }
     get_trim(pool, &id).await
@@ -978,7 +978,7 @@ pub async fn get_trim(pool: &PgPool, id: &str) -> Result<ProductTrim, AppError> 
     .bind(id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::not_found("Trim not found."))?;
+    .ok_or_else(|| AppError::not_found("Edition not found."))?;
     map_trim(row)
 }
 
@@ -998,9 +998,9 @@ pub async fn update_trim(
     .bind(write.is_active)
     .execute(pool)
     .await
-    .map_err(|_| AppError::conflict("This product already has a trim with this name."))?;
+    .map_err(|_| AppError::conflict("This product already has an edition with this name."))?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("Trim not found."));
+        return Err(AppError::not_found("Edition not found."));
     }
     get_trim(pool, id).await
 }
@@ -1011,7 +1011,7 @@ pub async fn delete_trim(pool: &PgPool, id: &str) -> Result<(), AppError> {
         .execute(pool)
         .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::not_found("Trim not found."));
+        return Err(AppError::not_found("Edition not found."));
     }
     Ok(())
 }
@@ -1021,13 +1021,13 @@ async fn validate_trim(pool: &PgPool, product_id: &str, trim_id: &str) -> Result
         .bind(trim_id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::validation("Choose a trim of this product."))?;
+        .ok_or_else(|| AppError::validation("Choose an edition of this product."))?;
     use sqlx::Row;
     let owner: String = row.try_get("product_id")?;
     let active: bool = row.try_get("is_active")?;
     if owner != product_id || !active {
         return Err(AppError::validation(
-            "Choose an active trim of this product.",
+            "Choose an active edition of this product.",
         ));
     }
     Ok(())

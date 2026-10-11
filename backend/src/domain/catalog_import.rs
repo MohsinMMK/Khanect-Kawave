@@ -605,7 +605,7 @@ async fn validate_import(
                 &mut issues,
                 row.row_number,
                 "trim",
-                "trim must be 1 to 200 characters",
+                "edition must be 1 to 200 characters",
             );
         }
         let base_selling_price = match row.base_selling_price.trim() {
@@ -675,7 +675,7 @@ async fn validate_import(
                 &mut issues,
                 row.row_number,
                 "trim",
-                "trim is inactive for this product",
+                "edition is not active for this product",
             );
         }
         preview_rows.push(CatalogImportPreviewRow {
@@ -913,7 +913,7 @@ pub async fn commit_import(
         if let Some((id, active)) = existing {
             if !active {
                 return Err(AppError::conflict(
-                    "This trim is not active for the product.",
+                    "This edition is not active for the product.",
                 ));
             }
             trim_ids.insert(key, Some(id));

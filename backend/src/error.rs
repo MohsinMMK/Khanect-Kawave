@@ -266,6 +266,14 @@ fn unique_conflict_message(constraint: Option<&str>) -> &'static str {
 /// Plain words for a snake_case request field name, for use inside a message
 /// shown to staff ("unit_cost" becomes "unit cost").
 pub fn field_label(field: &str) -> String {
+    // Whole names the screens call something else: Cash & payments says
+    // "Amount to apply" for a receipt allocation, and New sale shows each
+    // settlement as a payment.
+    match field.replace('_', " ").trim() {
+        "allocation amount" | "allocation" => return "amount to apply".to_owned(),
+        "settlement amount" | "settlement" => return "payment amount".to_owned(),
+        _ => {}
+    }
     field
         .split('_')
         .filter(|word| !word.is_empty() && *word != "id")
@@ -291,8 +299,18 @@ pub fn delivery_validation_message(reason: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppError, unique_conflict_message};
+    use super::{AppError, field_label, unique_conflict_message};
     use axum::http::StatusCode;
+
+    #[test]
+    fn field_labels_use_the_names_staff_see() {
+        assert_eq!(field_label("allocation amount"), "amount to apply");
+        assert_eq!(field_label("allocation_amount"), "amount to apply");
+        assert_eq!(field_label("settlement amount"), "payment amount");
+        assert_eq!(field_label("party_id"), "customer or supplier");
+        assert_eq!(field_label("variant_id"), "item");
+        assert_eq!(field_label("unit_price"), "unit price");
+    }
 
     #[test]
     fn existing_open_till_conflict_has_scoped_recovery_guidance() {

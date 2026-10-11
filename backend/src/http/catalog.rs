@@ -227,7 +227,7 @@ pub async fn update_product_trim(
     let pool = &__tenant_pool;
     let existing = crate::domain::catalog::get_trim(pool, &trim_id).await?;
     if existing.product_id != product_id {
-        return Err(AppError::not_found("Trim not found."));
+        return Err(AppError::not_found("Edition not found."));
     }
     Ok(Json(update_trim_record(pool, &trim_id, body).await?))
 }
@@ -242,7 +242,7 @@ pub async fn delete_product_trim(
     let pool = &__tenant_pool;
     let trim = crate::domain::catalog::get_trim(pool, &trim_id).await?;
     if trim.product_id != product_id {
-        return Err(AppError::not_found("Trim not found."));
+        return Err(AppError::not_found("Edition not found."));
     }
     delete_trim_record(pool, &trim_id).await?;
     Ok(StatusCode::NO_CONTENT)
