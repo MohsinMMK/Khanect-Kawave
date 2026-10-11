@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { createInventoryLocation, patchInventoryLocation } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
+import { locationLabel } from "@/lib/location-label"
 import type { InventoryLocation } from "@/lib/types"
 
 import {
@@ -33,6 +34,20 @@ import {
   SuccessMessage,
 } from "./settings-chrome"
 import { errorMessage, type EditorStage } from "./settings-model"
+
+/** The system location for stock on the way between locations. */
+const TRANSIT_LOCATION_ID = "loc_transit"
+
+function LocationType({ location }: { location: InventoryLocation }) {
+  if (location.is_current) return <Badge>Main location</Badge>
+  return (
+    <span className="text-sm text-muted-foreground">
+      {location.id === TRANSIT_LOCATION_ID
+        ? "Stock on the way"
+        : "Stock location"}
+    </span>
+  )
+}
 
 function codeError(value: string) {
   const code = value.trim().toUpperCase()
@@ -153,34 +168,40 @@ export function LocationsSection({
               {
                 id: "name",
                 header: "Location",
-                width: "identity",
                 cell: (row) => (
-                  <div>
-                    <span className="font-medium">{row.name}</span>
-                    <span className="mt-0.5 block font-mono text-xs text-muted-foreground">
-                      {row.code}
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="font-medium">{locationLabel(row)}</span>
+                    {/* Phones fold Type and Status into this cell. */}
+                    <span className="flex flex-wrap items-center gap-2 md:hidden">
+                      <LocationType location={row} />
+                      <StatusBadge
+                        value={row.is_active ? "active" : "inactive"}
+                      />
                     </span>
                   </div>
                 ),
               },
               {
+                id: "code",
+                header: "Code",
+                hideOnMobile: true,
+                cell: (row) => (
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {row.code}
+                  </span>
+                ),
+              },
+              {
                 id: "context",
                 header: "Type",
-                cell: (row) =>
-                  row.is_current ? (
-                    <Badge>Main location</Badge>
-                  ) : (
-                    <span className="text-muted-foreground">
-                      {row.id === "loc_transit"
-                        ? "In transit (on the way)"
-                        : "Stock location"}
-                    </span>
-                  ),
+                hideOnMobile: true,
+                cell: (row) => <LocationType location={row} />,
               },
               {
                 id: "status",
                 header: "Status",
                 kind: "status",
+                hideOnMobile: true,
                 cell: (row) => (
                   <StatusBadge value={row.is_active ? "active" : "inactive"} />
                 ),
@@ -208,23 +229,39 @@ export function LocationsSection({
                           Make main location
                         </Button>
                       ) : null}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={row.is_current || actionId === row.id}
-                        onClick={() =>
-                          void updateLocation(
-                            row,
-                            { is_active: !row.is_active },
-                            row.is_active
-                              ? "Location deactivated"
-                              : "Location activated"
-                          )
-                        }
-                      >
-                        {row.is_active ? "Deactivate" : "Activate"}
-                      </Button>
+                      {row.id === TRANSIT_LOCATION_ID ? null : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={row.is_current || actionId === row.id}
+                          aria-describedby={
+                            row.is_current
+                              ? `location-${row.id}-main-reason`
+                              : undefined
+                          }
+                          onClick={() =>
+                            void updateLocation(
+                              row,
+                              { is_active: !row.is_active },
+                              row.is_active
+                                ? "Location deactivated"
+                                : "Location activated"
+                            )
+                          }
+                        >
+                          {row.is_active ? "Deactivate" : "Activate"}
+                        </Button>
+                      )}
+                      {row.is_current ? (
+                        <p
+                          id={`location-${row.id}-main-reason`}
+                          className="w-full text-end text-xs text-muted-foreground"
+                        >
+                          Make another location main before you deactivate this
+                          one.
+                        </p>
+                      ) : null}
                     </div>
                   )
                 : undefined
