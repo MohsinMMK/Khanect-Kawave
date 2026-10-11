@@ -73,7 +73,7 @@ type RenderDocument = {
 
 - Money is an exact scale-2 decimal string. Quantities have scale ≤ 4.
 - `amounts.discount` is the single document discount total (line discounts included). For returns, `total` is recorded refund settlements plus the absolute original AR/AP credit.
-- `terms.provenance` values: `captured_at_posting`, `legacy_unknown`, `accepted_quote_revision`, `invoice_override`, or `not_applicable` when no AR/AP entry exists.
+- `terms.provenance` values: `captured_at_posting`, `legacy_unknown`, `accepted_quote_revision`, `invoice_override`, `recorded_at_quote_issue` (quote documents, whose terms were recorded when the revision was issued), or `not_applicable` when no AR/AP entry exists.
 - The frontend type in `frontend/src/lib/render-document.ts` mirrors this. It reads optional members as `?: … | null` for old responses.
 
 ## Identity capture
@@ -109,7 +109,7 @@ type RenderDocument = {
 - Each builder migration replaces `build_document_render_snapshot` with the previous builder plus one trailing optional member.
 - `load_render_document(tx, document_id)` is a pure read: stored `render_document`, or the builder for unsealed/legacy rows. GET never backfills.
 - The loader takes the trusted schema-pinned transaction. No request input selects the business or schema.
-- The seal enqueues one `document.issued` outbox event (document ID, snapshot version, contract version). It is durable internal work, not permission to send email.
+- The seal enqueues one `document.issued` outbox event (document ID, snapshot version, contract version). It is durable internal work, not permission to send email. No consumer reads it yet; it is reserved for future delivery work and is kept at one small row per issued document.
 - Triggers protect against ordinary SQL. Table owners, superusers and migration roles can still disable them; this is not cryptographic tamper evidence.
 
 ## Extensions
@@ -137,7 +137,7 @@ type RenderDocument = {
 
 - New `sale` issues (direct and fulfillment) freeze current `payment_details_text`, `receipt_footer_text`, `return_policy_text`, the current logo reference and `receipt_shows_reference_notes`. Other document types never capture it.
 - Quote revisions freeze the same object without the receipt flag (`QuotePublicSnapshot.issuer_presentation`) and project it into the quote `RenderDocument`.
-- Limits: payment details and return policy ≤ 2,000 chars, footer ≤ 500 chars; no control characters except newline/tab.
+- Limits: payment details and return policy ≤ 2,000 chars, footer ≤ 500 chars; no control characters except newline, carriage return or tab.
 - Logo: an immutable `business_logo_assets` row by id and SHA-256; PNG/JPEG/WebP only, ≤ 256 KiB, never SVG. Removing the business logo only clears the settings pointer.
 - Renderers load exactly that asset, verify hash and type, and embed it as a data URL. A missing or altered asset fails the render. PDF CSP allows `img-src data:` only for documents with a frozen logo; all others keep `img-src 'none'`.
 - Snapshots never fall back to current settings.
