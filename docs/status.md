@@ -6,7 +6,8 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` at `c7709e9` (10 October 2026), built by GitHub Actions "Verify and package main" |
+| Source | `main` at `9deac7b` (11 October 2026), built by GitHub Actions "Verify and package main" |
+| Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within about 5 minutes |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0082_pos_held_carts` (control plane at `0006_business_access`) |
 | Registration, email, outbound document delivery | Closed in production |
@@ -84,7 +85,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | INV-1 | Invoices/quotes deferred: full vs partial return state, draft retention/purge, staff alerts for declined quotes, customer reference in register search, recurring invoices |
 | POS-1 | Multiple eligible tills: one open till per business is enforced by `cash_sessions_one_open`; decide whether multi-till is in scope |
 | OPS-1 | `khanect-migrate-business` always rejects port 55432, where production PostgreSQL is published, so there is no approved production upgrade path for ready managed businesses (none exist yet). See [operations](operations.md#managed-business-upgrade-runbook) |
-| OPS-2 | Install the [automatic deployer](operations.md#automatic-deploys) on the VPS (needs a read-only GitHub token) and record its first deploy here |
+| OPS-2 | The automatic deployer's read-only GitHub token expires on 2027-10-12; replace it before then (see [operations](operations.md#automatic-deploys), "Replace the token") or deploys stop |
 | REV-1 | Card refunds after the card batch was paid out are refused (staff refund as cash or bank). Full fix: signed or netted card payouts so a refund can reduce a later payout, and refunds before payout stop the refunded receipt from being paid out first. Needs a migration |
 | REV-2 | Location-state advisory lock `740_017` is still database-wide: migrations 0018/0019 trigger functions take it. Scope it per business with a trigger migration, then use `lock_business_key` |
 | REV-3 | Transfer stock events are stored as `adjustment`, so the Stock history "Stock correction" filter still includes transfer legs. Needs a `transfer_id` link or a new event kind (migration plus owner approval) |
@@ -102,6 +103,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-10-11 | `9deac7b` | none | Review fixes (money, stock, login limits, client IP behind Caddy, shutdown drain, autodeploy safety), plain shop wording on every staff screen and in error messages; automatic deploys enabled |
 | 2026-10-10 | `c7709e9` | 0082 | UX simplification: setup wizard and Home checklist, inline Settings, held sales, guided till, command palette, plain wording, review fixes, cashier till attribution |
 | 2026-10-09 | `f205f6b` | 0075–0081 | Invoice and quote redesign (drafts, decline, presentation, follow-up, terms override, line discounts), review fixes, cashier pricing |
 | 2026-10-08 | `7ec3c3e` | none | POS source refinement phases 6–15 and Gate B/C fixes |
