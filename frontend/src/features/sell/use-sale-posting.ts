@@ -104,7 +104,7 @@ export function useSalePosting({
       if (sessionRuntime.getSnapshot().epoch === taskEpoch.current)
         onGuardChange?.(attemptedCommand.current !== null)
     },
-    onSuccess: async (document) => {
+    onSuccess: (document) => {
       authoritativeSuccess.current = true
       attemptedCommand.current = null
       outcomeUnknown.current = false
@@ -113,13 +113,15 @@ export function useSalePosting({
       toast.success(`Sale ${document.doc_number} complete`)
       queryClient.setQueryData(keys.document(document.id), document)
       onPosted(document)
-      // Refresh the page beneath the panel as well as stock, till and balances.
-      const refreshed = await refreshAfterPosting(queryClient)
-      if (
-        sessionRuntime.getSnapshot().epoch === taskEpoch.current &&
-        !refreshed
-      )
-        toast.warning("Sale saved. Reload the page to see the latest totals.")
+      // Refresh the page beneath the panel as well as stock, till and
+      // balances. Not awaited, so the next sale can start meanwhile.
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (
+          sessionRuntime.getSnapshot().epoch === taskEpoch.current &&
+          !refreshed
+        )
+          toast.warning("Sale saved. Reload the page to see the latest totals.")
+      })
     },
   })
 

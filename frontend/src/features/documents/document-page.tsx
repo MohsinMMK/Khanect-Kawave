@@ -1,6 +1,5 @@
 import { DocumentDeliveryPanel } from "./document-delivery-panel"
 import { LiveBalances } from "./live-balances"
-import { businessQueryKey } from "@/lib/session-runtime"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowLeft01Icon,
@@ -42,7 +41,7 @@ import {
 import { useAuth } from "@/lib/auth"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { documentDateFacts } from "@/lib/render-document-dates"
-import { keys } from "@/lib/query-keys"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import { staffLabel } from "@/lib/staff-labels"
 import {
@@ -87,8 +86,13 @@ export function DocumentPage() {
       setReverseOpen(false)
       setPeriodId("")
       queryClient.setQueryData(keys.document(result.id), result)
-      void queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["documents"]),
+      // Cancelling moves stock, balances and reports back, not only the
+      // document registers.
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (!refreshed)
+          toast.warning(
+            `${isInvoice ? "Invoice cancelled" : "Undone"}. Reload the page to see the latest details.`
+          )
       })
     },
   })

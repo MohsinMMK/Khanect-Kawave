@@ -1,5 +1,6 @@
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { businessQueryKey } from "@/lib/session-runtime"
+import { toast } from "sonner"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
   Empty,
@@ -60,7 +61,7 @@ import {
 } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { keys } from "@/lib/query-keys"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
 
@@ -250,17 +251,12 @@ export function AdjustmentsWorkspace({
       setAdjKey(null)
       setLines([emptyLine()])
       setNote("")
-      await queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["inventory"]),
-      })
-      await queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["reports"]),
-      })
-      await queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["devices"]),
-      })
-      await queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["documents"]),
+      // Stock, ledger, Home totals and reports changed, not only the list.
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (!refreshed)
+          toast.warning(
+            "Stock correction saved. Reload the page to see the latest details."
+          )
       })
     },
     onError: (error) => {

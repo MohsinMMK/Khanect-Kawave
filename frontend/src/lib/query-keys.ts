@@ -218,13 +218,16 @@ export const keys = {
 
 /**
  * Registers, stock, lots, till, balances and Home totals to refresh after any
- * posting (sale, return, purchase, journal, opening balances, stocktake
- * approval, transfer movement). Read at call time so each key belongs to the
- * current business. TanStack Query matches keys by prefix, so each entry
- * covers every cached query beneath it (`inventory` includes lots and
- * transfers, `cash` includes the Sell till list, `documents` includes the
- * invoice summary cards); the entries do not overlap, so no query is
- * refetched twice.
+ * posting (sale, return, purchase, payment, credit note, cancelled invoice,
+ * expense, card payout, cash in/out, trade-in, journal, opening balances,
+ * stocktake approval, stock correction, transfer movement). Read at call time
+ * so each key belongs to the current business. TanStack Query matches keys by
+ * prefix, so each entry covers every cached query beneath it (`inventory`
+ * includes lots and transfers, `cash` includes the Sell till list,
+ * `documents` includes the invoice summary cards, `document-balances` and
+ * `credit-notes` cover the invoice header and its sections, `sales-work`
+ * covers quotes and orders, `fulfillments` covers delivery previews); the
+ * entries do not overlap, so no query is refetched twice.
  */
 export function postingRefreshKeys(): QueryKey[] {
   return [
@@ -244,6 +247,10 @@ export function postingRefreshKeys(): QueryKey[] {
     keys.deviceWarranties,
     keys.purchaseOrders,
     keys.reorderPlanning,
+    businessQueryKey(["document-balances"]),
+    businessQueryKey(["credit-notes"]),
+    keys.salesWork,
+    businessQueryKey(["fulfillments"]),
   ]
 }
 

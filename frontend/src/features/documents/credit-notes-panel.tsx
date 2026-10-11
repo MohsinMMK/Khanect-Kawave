@@ -19,7 +19,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog"
-import { businessQueryKey } from "@/lib/session-runtime"
+import { refreshAfterPosting } from "@/lib/query-keys"
 import {
   createCreditDraft,
   listCreditNotes,
@@ -99,11 +99,8 @@ export function CreditNotesPanel({
   async function refresh() {
     const latest = await query.refetch()
     if (latest.error) throw latest.error
-    await client.invalidateQueries({
-      queryKey: businessQueryKey(["document-balances"]),
-    })
-    await client.invalidateQueries({ queryKey: businessQueryKey(["parties"]) })
-    await client.invalidateQueries({ queryKey: businessQueryKey(["reports"]) })
+    // A given credit note changes balances, statements, Home and reports.
+    void refreshAfterPosting(client)
   }
   async function submit(event: FormEvent) {
     event.preventDefault()

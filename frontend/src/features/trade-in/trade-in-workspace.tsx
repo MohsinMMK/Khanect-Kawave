@@ -1,4 +1,3 @@
-import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
   InputGroup,
@@ -56,7 +55,7 @@ import {
   parseStaffMoney,
   subMoney,
 } from "@/lib/money"
-import { keys } from "@/lib/query-keys"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import {
   buildSettlements,
@@ -429,37 +428,13 @@ export function TradeInWorkspace({
       })
       queryClient.setQueryData(keys.document(view.sale.id), view.sale)
       queryClient.setQueryData(keys.document(view.purchase.id), view.purchase)
-      void queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["documents"]),
-      })
-      void queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["devices"]),
-      })
-      void queryClient.invalidateQueries({
-        queryKey: keys.party(
-          view.sale.party_id ?? view.purchase.party_id ?? partyId
-        ),
-      })
-      void queryClient.invalidateQueries({
-        queryKey: keys.partyStatement(
-          view.sale.party_id ?? view.purchase.party_id ?? partyId
-        ),
-      })
-      void queryClient.invalidateQueries({
-        queryKey: keys.partyOpenDocuments(
-          view.sale.party_id ?? view.purchase.party_id ?? partyId,
-          "receivable"
-        ),
-      })
-      void queryClient.invalidateQueries({
-        queryKey: keys.partyOpenDocuments(
-          view.sale.party_id ?? view.purchase.party_id ?? partyId,
-          "payable"
-        ),
-      })
-      void queryClient.invalidateQueries({ queryKey: keys.cash })
-      void queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["reports"]),
+      // Both documents move stock, the till, balances and reports. The parties
+      // prefix covers the customer's statement and open documents.
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (!refreshed)
+          toast.warning(
+            "Trade-in saved. Reload the page to see the latest details."
+          )
       })
     },
   })

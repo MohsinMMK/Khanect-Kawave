@@ -93,7 +93,7 @@ import {
   UNCERTAIN_OUTCOME_MESSAGE,
 } from "@/lib/plain-messages"
 import { sessionRuntime } from "@/lib/session-runtime"
-import { keys } from "@/lib/query-keys"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import type { OpenPeriod } from "@/lib/types"
 import { addMoney, formatQar, parseStaffMoney, subMoney } from "@/lib/money"
 import { formatQatar } from "@/lib/qatar"
@@ -423,9 +423,13 @@ export function MoneyWorkspace({
         })
         toast.success("Till closed")
       }
-      void queryClient.invalidateQueries({ queryKey: keys.cash })
-      void queryClient.invalidateQueries({
-        queryKey: keys.cashReconciliation(command.sessionId),
+      // Cash in, cash out and a till close post to the books, so the till,
+      // reconciliation (under the cash prefix), Home and reports all change.
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (!refreshed && sessionRuntime.getSnapshot().epoch === dispatchEpoch)
+          toast.warning(
+            "The till action is saved. Reload the page to see the latest details."
+          )
       })
     } catch (error) {
       if (sessionRuntime.getSnapshot().epoch !== dispatchEpoch) return
@@ -2180,6 +2184,14 @@ export function MoneyWorkspace({
                                 document,
                               })
                               toast.success("Expense saved")
+                              void refreshAfterPosting(queryClient).then(
+                                (refreshed) => {
+                                  if (!refreshed)
+                                    toast.warning(
+                                      "Expense saved. Reload the page to see the latest details."
+                                    )
+                                }
+                              )
                             } catch (error) {
                               const keepCommand =
                                 retrying || !isDefiniteRejection(error)
@@ -2441,6 +2453,14 @@ export function MoneyWorkspace({
                                 document: settlement.document,
                               })
                               toast.success("Card payout saved")
+                              void refreshAfterPosting(queryClient).then(
+                                (refreshed) => {
+                                  if (!refreshed)
+                                    toast.warning(
+                                      "Card payout saved. Reload the page to see the latest details."
+                                    )
+                                }
+                              )
                             } catch (error) {
                               const keepCommand =
                                 retrying || !isDefiniteRejection(error)

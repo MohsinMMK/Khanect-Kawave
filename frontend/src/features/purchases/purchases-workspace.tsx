@@ -671,7 +671,7 @@ function PurchaseForm() {
       }
       void transactionDate.refresh()
     },
-    onSuccess: async (document) => {
+    onSuccess: (document) => {
       attemptedCommand.current = null
       outcomeUnknown.current = false
       setUncertain(false)
@@ -680,10 +680,13 @@ function PurchaseForm() {
       void transactionDate.refresh()
       purchaseKey.rotate()
       // Stock, balances, payables and reports changed, not only the registers.
-      if (!(await refreshAfterPosting(queryClient)))
-        toast.warning(
-          "Purchase saved. Reload the page to see the latest details."
-        )
+      // Not awaited, so the form unlocks while the screens refresh.
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (!refreshed)
+          toast.warning(
+            "Purchase saved. Reload the page to see the latest details."
+          )
+      })
     },
   })
 

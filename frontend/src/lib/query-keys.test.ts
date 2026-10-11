@@ -58,6 +58,11 @@ describe("posting refresh keys", () => {
     keys.reports.stock,
     keys.dueQueue("receivable"),
     keys.purchaseOrders,
+    businessQueryKey(["document-balances", "invoice-1"]),
+    businessQueryKey(["credit-notes", "invoice-1"]),
+    keys.salesWorkPages("open"),
+    keys.salesWorkItem("work-1"),
+    keys.fulfillmentPreview("invoice-1"),
   ]
 
   it("reach registers, stock, lots, till, balances and reports by prefix", async () => {

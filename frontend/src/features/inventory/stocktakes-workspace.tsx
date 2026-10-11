@@ -425,14 +425,19 @@ export function StocktakesWorkspace({
       }
       return approveStocktake(session.id, { ...body, idempotency_key })
     },
-    onSuccess: async (session) => {
+    onSuccess: (session) => {
       approveAttempt.current = null
+      // Show the applied count at once so Apply count cannot be pressed on
+      // the old version while everything else refreshes.
+      queryClient.setQueryData(keys.stocktake(session.id), session)
       // Stock, ledger and reports changed, not only the stocktake itself.
-      const refreshed = await refreshAfterPosting(queryClient)
-      if (!refreshed)
-        toast.warning(
-          "Stock count applied. Reload the page to see the latest details."
-        )
+      // Not awaited, so controls unlock while the screens refresh.
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (!refreshed)
+          toast.warning(
+            "Stock count applied. Reload the page to see the latest details."
+          )
+      })
       if (selectedIdRef.current !== session.id) return
       setFormError(null)
       setCounts({})

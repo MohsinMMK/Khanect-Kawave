@@ -180,10 +180,14 @@ export function TransfersWorkspace() {
   // touches (including the device picker, which would otherwise show a
   // received device at its old location), not only the transfer registers.
   // The inventory prefix already covers the transfer list and detail.
-  const refreshAfterMovement = async (what: string) => {
-    const refreshed = await refreshAfterPosting(queryClient)
-    if (!refreshed)
-      toast.warning(`${what} Reload the page to see the latest details.`)
+  // The returned transfer is shown at once, so its actions match its new
+  // status; the wider refresh is not awaited, so controls unlock meanwhile.
+  const refreshAfterMovement = (transfer: InventoryTransfer, what: string) => {
+    queryClient.setQueryData(keys.transfer(transfer.id), transfer)
+    void refreshAfterPosting(queryClient).then((refreshed) => {
+      if (!refreshed)
+        toast.warning(`${what} Reload the page to see the latest details.`)
+    })
   }
 
   const fail = (error: unknown, fallback: string) =>
@@ -279,10 +283,10 @@ export function TransfersWorkspace() {
       dispatchTransfer(transfer.id, {
         idempotency_key: opKey(transfer.id, "dispatch", "tr-d"),
       }),
-    onSuccess: async (transfer) => {
+    onSuccess: (transfer) => {
       setFormError(null)
       clearOpKey(transfer.id, "dispatch")
-      await refreshAfterMovement("Transfer sent.")
+      refreshAfterMovement(transfer, "Transfer sent.")
     },
     onError: (error) => fail(error, "Could not send the transfer."),
   })
@@ -297,13 +301,13 @@ export function TransfersWorkspace() {
       if (!transfer?.id) throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
       return transfer
     },
-    onSuccess: async () => {
+    onSuccess: (transfer) => {
       movementCommand.current = null
       setMovementUncertain(false)
       setRetainedAction(null)
       setFormError(null)
       setLegQty({})
-      await refreshAfterMovement("Transfer updated.")
+      refreshAfterMovement(transfer, "Transfer updated.")
     },
     onError: (error) => {
       const command = movementCommand.current

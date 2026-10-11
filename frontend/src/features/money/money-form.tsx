@@ -4,7 +4,7 @@ import {
   PostingDateNotice,
 } from "@/components/posting-date-fields"
 import { useTransactionDate } from "@/lib/use-transaction-date"
-import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
+import { sessionRuntime } from "@/lib/session-runtime"
 import { useStepSheetClose } from "@/hooks/use-step-sheet-close"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import {
@@ -45,7 +45,7 @@ import {
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { isDefiniteRejection } from "@/lib/http"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
-import { keys } from "@/lib/query-keys"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { moneyAtLeast, parseStaffMoney } from "@/lib/money"
 import type { OpenPartyDocument, Party } from "@/lib/types"
 import type {
@@ -486,19 +486,12 @@ function useMoneyFormTask({
       moneyKey.rotate()
       setStep(0)
       queryClient.setQueryData(keys.document(document.id), document)
-      for (const queryKey of [
-        businessQueryKey(["documents"]),
-        keys.party(command.party_id),
-        keys.partyOpenDocuments(command.party_id, allocateKind ?? ""),
-        keys.partyStatement(command.party_id),
-        keys.cash,
-        businessQueryKey(["reports"]),
-        businessQueryKey(["document-balances"]),
-      ]) {
-        void queryClient
-          .invalidateQueries({ queryKey })
-          .catch(reportRefreshFailure)
-      }
+      // Registers, invoice balances, the till, Home and reports changed. The
+      // parties prefix covers this customer or supplier's statement and open
+      // documents.
+      void refreshAfterPosting(queryClient).then((refreshed) => {
+        if (!refreshed) reportRefreshFailure()
+      })
       toast.success(`Saved ${document.doc_number}`)
     } catch (err) {
       if (sessionRuntime.getSnapshot().epoch !== dispatchEpoch) return
