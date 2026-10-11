@@ -472,7 +472,7 @@ function ClaimDetail({
                           <bdi>{identifier.value}</bdi>
                         </dd>
                         <dd className="mt-1 text-xs text-muted-foreground">
-                          Manufacturer scope:{" "}
+                          Brand:{" "}
                           {identifier.manufacturer_scope?.trim() ||
                             "Not recorded"}
                         </dd>
@@ -1114,13 +1114,13 @@ export function WarrantyWorkspace({
       ? {
           id: "claim-search",
           label: "Search claim notes",
-          placeholder: "Search IMEI, serial, scope, note or status…",
+          placeholder: "Search IMEI, serial, brand, note or status…",
         }
       : activeTab === "devices"
         ? {
             id: "device-warranty-search",
             label: "Search device warranties",
-            placeholder: "Search IMEI, serial, scope or coverage…",
+            placeholder: "Search IMEI, serial, brand or coverage…",
           }
         : {
             id: "policy-search",
@@ -1214,28 +1214,18 @@ export function WarrantyWorkspace({
         >
           <TabsList
             aria-label="Warranty workspace"
-            variant="narrow"
+            variant="scroll-filter"
             className="w-full max-w-full lg:w-fit"
           >
-            <TabsTrigger
-              value="claims"
-              aria-label="Claim notes"
-              className="min-w-0 xl:flex-none"
-            >
+            <TabsTrigger value="claims" aria-label="Claim notes">
               <span className="xl:hidden">Claims</span>
               <span className="hidden xl:inline">Claim notes</span>
             </TabsTrigger>
-            <TabsTrigger
-              value="devices"
-              aria-label="Device warranties"
-              className="min-w-0 xl:flex-none"
-            >
+            <TabsTrigger value="devices" aria-label="Device warranties">
               <span className="xl:hidden">Devices</span>
               <span className="hidden xl:inline">Device warranties</span>
             </TabsTrigger>
-            <TabsTrigger value="policies" className="min-w-0 xl:flex-none">
-              Warranty terms
-            </TabsTrigger>
+            <TabsTrigger value="policies">Warranty terms</TabsTrigger>
           </TabsList>
         </Tabs>
         <Field key={activeTab} className="min-w-0">
@@ -1669,7 +1659,7 @@ function ClaimNoteSheet({
             <SearchField
               id="cl-warranty-search"
               label="Search active warranties"
-              placeholder="Search IMEI, serial, scope or coverage…"
+              placeholder="Search IMEI, serial, brand or coverage…"
               value={sheetSearch}
               onChange={setSheetSearch}
             />

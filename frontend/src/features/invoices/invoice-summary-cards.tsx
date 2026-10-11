@@ -22,7 +22,7 @@ const CARDS: readonly {
 }[] = [
   { value: "open", label: "Open", amountCaption: "still owed" },
   { value: "overdue", label: "Overdue", amountCaption: "still owed" },
-  { value: "paid", label: "Paid", amountCaption: "invoiced" },
+  { value: "paid", label: "Paid", amountCaption: "fully paid" },
 ]
 
 function countText(count: number) {

@@ -442,7 +442,7 @@ export function TradeInWorkspace({
   if (!canWrite) {
     return (
       <div className="flex flex-col gap-6">
-        <SimpleWorkspaceHeader title="Trade-in" />
+        <SimpleWorkspaceHeader title="Trade-ins" />
         <PermissionAlert action="post trade-in" />
       </div>
     )
@@ -532,7 +532,7 @@ export function TradeInWorkspace({
           setPartySearch("")
         }}
       />
-      <SimpleWorkspaceHeader title="Trade-in" />
+      <SimpleWorkspaceHeader title="Trade-ins" />
 
       <section
         aria-labelledby="trade-in-question"
@@ -652,24 +652,27 @@ export function TradeInWorkspace({
                     <EmptyDescription>
                       {eligibleParties.length
                         ? "Try a different customer name."
-                        : "A trade-in customer must be active for both buying and selling."}
+                        : "Add a trade-in customer to start, or turn on buying and selling for an existing customer."}
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>
               )}
-              <p
-                dir="auto"
-                className="flex items-start gap-2 text-sm text-muted-foreground"
-              >
-                <HugeiconsIcon
-                  icon={InformationCircleIcon}
-                  size={18}
-                  strokeWidth={1.8}
-                  className="mt-0.5 shrink-0"
-                  aria-hidden="true"
-                />
-                Only customers enabled for buying and selling appear here.
-              </p>
+              {/* With no eligible customer, the empty state already says this. */}
+              {eligibleParties.length ? (
+                <p
+                  dir="auto"
+                  className="flex items-start gap-2 text-sm text-muted-foreground"
+                >
+                  <HugeiconsIcon
+                    icon={InformationCircleIcon}
+                    size={18}
+                    strokeWidth={1.8}
+                    className="mt-0.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  Only customers enabled for buying and selling appear here.
+                </p>
+              ) : null}
             </div>
           ) : null}
 

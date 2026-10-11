@@ -442,7 +442,7 @@ describe("InvoicesPage", () => {
       "QAR 30.00 still owed, 1 invoice"
     )
     expect(paidCard).toHaveAccessibleDescription(
-      "QAR 100.00 invoiced, 1 invoice"
+      "QAR 100.00 fully paid, 1 invoice"
     )
     for (const card of [open, overdueCard, paidCard])
       expect(card).toHaveAttribute("aria-pressed", "false")
