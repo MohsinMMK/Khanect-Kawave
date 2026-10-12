@@ -2,15 +2,24 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
+import { AppSelect } from "@/components/app-select"
 import { LoadMoreRecords } from "@/components/load-more-records"
-import { buttonVariants } from "@/components/ui/button"
-import { SidebarTrigger } from "@/components/ui/sidebar"
-import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  WorkspaceToolbar,
+  type WorkspaceToolbarChip,
+} from "@/components/workspace-toolbar"
 import { fetchSalesWorkPage } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { SalesWorkPage } from "@/lib/types"
 import { useDuplicateQuote } from "./quote-duplicate"
 import { QuotesBrowser } from "./quotes-browser"
+import {
+  STAGE_OPTIONS,
+  TYPE_OPTIONS,
+  type PlanningView,
+} from "./quotes-filters"
 import type { QuotesSearch } from "./quote-search"
 
 /**
@@ -51,6 +60,7 @@ export function QuotesPage({
   const settledSearch = urlQuery.trim()
   const kind = search.type ?? "all"
   const stage = search.stage ?? "all"
+  const view: PlanningView = search.view ?? "table"
   const work = useInfiniteQuery({
     queryKey: keys.salesWorkPages(`${settledSearch}|${kind}|${stage}`),
     initialPageParam: null as string | null,
@@ -69,47 +79,118 @@ export function QuotesPage({
     [work.data]
   )
 
+  const stageLabel = STAGE_OPTIONS.find((option) => option.value === stage)
+  const typeLabel = TYPE_OPTIONS.find((option) => option.value === kind)
+  const chips: WorkspaceToolbarChip[] = [
+    stage !== "all" && stageLabel
+      ? {
+          key: "stage",
+          kind: "Stage",
+          label: stageLabel.label,
+          clearLabel: "Clear stage filter",
+          onClear: () => onSearchChange({ stage: undefined }),
+        }
+      : null,
+    kind !== "all" && typeLabel
+      ? {
+          key: "type",
+          kind: "Type",
+          label: typeLabel.label,
+          clearLabel: "Clear type filter",
+          onClear: () => onSearchChange({ type: undefined }),
+        }
+      : null,
+  ].filter((chip) => chip !== null)
+
   return (
     <div className="flex min-h-[calc(100dvh-3rem)] min-w-0 flex-col gap-6 sm:min-h-[calc(100dvh-4rem)]">
-      <CenteredWorkspaceHeader
-        title="Quotes"
-        leading={<SidebarTrigger className="relative z-10 size-11 shrink-0" />}
-        trailing={
-          <div className="relative z-10 ms-auto shrink-0">
-            <Link
-              to="/quotes/new"
-              search={{}}
-              aria-label="New quote"
-              className={buttonVariants({ size: "header-action" })}
-            >
-              <span className="md:hidden">New</span>
-              <span className="hidden md:inline">New quote</span>
-            </Link>
-          </div>
+      <Tabs
+        value={view}
+        onValueChange={(next) =>
+          onSearchChange({ view: next === "board" ? "board" : undefined })
         }
-      />
-      <QuotesBrowser
-        items={items}
-        pending={work.isPending || text.trim() !== settledSearch}
-        error={work.isFetchNextPageError ? null : work.error}
-        onRetry={() => void work.refetch()}
-        planningView={search.view ?? "table"}
-        onPlanningViewChange={(view) =>
-          onSearchChange({ view: view === "board" ? "board" : undefined })
-        }
-        search={text}
-        onSearchChange={setText}
-        kindFilter={kind}
-        onKindFilterChange={(next) =>
-          onSearchChange({ type: next === "all" ? undefined : next })
-        }
-        stageFilter={stage}
-        onStageFilterChange={(next) =>
-          onSearchChange({ stage: next === "all" ? undefined : next })
-        }
-        onDuplicate={duplicate.duplicate}
-        duplicating={duplicate.pending}
-      />
+        className="flex-1"
+      >
+        <WorkspaceToolbar
+          title="Quotes"
+          view={
+            <TabsList variant="toolbar" aria-label="Quotes view">
+              <TabsTrigger value="table">Table</TabsTrigger>
+              <TabsTrigger value="board">Board</TabsTrigger>
+            </TabsList>
+          }
+          search={{
+            id: "quotes-search",
+            label: "Search quotes",
+            placeholder: "Search numbers or customers",
+            value: text,
+            onValueChange: setText,
+          }}
+          filters={{
+            appliedCount: (stage !== "all" ? 1 : 0) + (kind !== "all" ? 1 : 0),
+            onClear: () =>
+              onSearchChange({ stage: undefined, type: undefined }),
+            children: (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="quotes-stage-filter">Stage</FieldLabel>
+                  <AppSelect
+                    id="quotes-stage-filter"
+                    placeholder="All stages"
+                    clearLabel="All stages"
+                    value={stage === "all" ? "" : stage}
+                    onChange={(value) => {
+                      const next = STAGE_OPTIONS.find(
+                        (option) => option.value === value
+                      )
+                      onSearchChange({ stage: next ? next.value : undefined })
+                    }}
+                    options={[...STAGE_OPTIONS]}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="quotes-type-filter">Type</FieldLabel>
+                  <AppSelect
+                    id="quotes-type-filter"
+                    placeholder="All types"
+                    clearLabel="All types"
+                    value={kind === "all" ? "" : kind}
+                    onChange={(value) => {
+                      const next = TYPE_OPTIONS.find(
+                        (option) => option.value === value
+                      )
+                      onSearchChange({ type: next ? next.value : undefined })
+                    }}
+                    options={[...TYPE_OPTIONS]}
+                  />
+                </Field>
+              </>
+            ),
+          }}
+          chips={chips}
+          primaryAction={{
+            label: "New quote",
+            shortLabel: "New",
+            render: <Link to="/quotes/new" search={{}} />,
+          }}
+        />
+        <QuotesBrowser
+          items={items}
+          pending={work.isPending || text.trim() !== settledSearch}
+          error={work.isFetchNextPageError ? null : work.error}
+          onRetry={() => void work.refetch()}
+          planningView={view}
+          search={text}
+          kindFilter={kind}
+          stageFilter={stage}
+          onClearFilters={() => {
+            setText("")
+            onSearchChange({ q: undefined, type: undefined, stage: undefined })
+          }}
+          onDuplicate={duplicate.duplicate}
+          duplicating={duplicate.pending}
+        />
+      </Tabs>
       <LoadMoreRecords
         hasMore={Boolean(work.hasNextPage)}
         pending={work.isFetchingNextPage}

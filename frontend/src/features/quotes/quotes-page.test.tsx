@@ -23,6 +23,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** Stage and Type live in the header's Filters popover. */
+async function openFilters(user: ReturnType<typeof userEvent.setup>) {
+  if (screen.queryByRole("dialog", { name: "Filters" })) return
+  await user.click(screen.getByRole("button", { name: /^Filters/ }))
+  await screen.findByRole("dialog", { name: "Filters" })
+}
+
 const summaries: SalesWorkSummary[] = [
   {
     id: "held-1",
@@ -83,8 +90,8 @@ describe("QuotesPage", () => {
       expect(link).toHaveAttribute("href", "/quotes/held-1")
       expect(screen.queryByRole("link", { name: /QT-000001/ })).toBeNull()
       expect(
-        screen.getByRole("combobox", { name: "Filter by type" })
-      ).toHaveTextContent("Held sales")
+        screen.getByRole("button", { name: "Clear type filter: Held sales" })
+      ).toBeInTheDocument()
       expect(screen.getByRole("status")).toHaveTextContent(
         "New ones are in New sale › Held."
       )
@@ -161,41 +168,54 @@ describe("QuotesPage", () => {
 
     renderQuotes()
     const user = userEvent.setup()
-    const search = await screen.findByRole("textbox", {
+    // Phone header: the search opens from its button; Stage and Type sit in
+    // the Filters popover on the second row beside the Table / Board switch.
+    const searchButton = await screen.findByRole("button", {
       name: "Search quotes",
     })
-    expect(search).toHaveAttribute("placeholder", "Search numbers or customers")
+    expect(screen.queryByRole("textbox", { name: "Search quotes" })).toBeNull()
     expect(
-      screen.getByRole("combobox", { name: "Filter by stage" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("combobox", { name: "Filter by type" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("group", { name: "Quotes view" })
+      screen.getByRole("tablist", { name: "Quotes view" })
     ).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "New quote" })).toHaveAttribute(
       "href",
       "/quotes/new"
     )
+    await openFilters(user)
+    expect(screen.getByRole("combobox", { name: "Stage" })).toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "Type" })).toBeInTheDocument()
+    await user.keyboard("{Escape}")
     expect(
       await screen.findByRole("heading", { name: "Create your first quote" })
     ).toBeInTheDocument()
     expect(screen.getByText(/Quotes you save appear here/)).toHaveTextContent(
       "Held sales are in New sale › Held."
     )
-    await user.click(screen.getByRole("button", { name: "Board" }))
+    await user.click(screen.getByRole("tab", { name: "Board" }))
     expect(
       screen.getByRole("heading", { name: "Create your first quote" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("region", { name: "Board view" })).toBeNull()
+
+    await user.click(searchButton)
+    const search = screen.getByRole("textbox", { name: "Search quotes" })
+    expect(search).toHaveFocus()
+    expect(search).toHaveAttribute("placeholder", "Search numbers or customers")
     await user.type(search, "Maya")
-    expect(screen.getByRole("textbox", { name: "Search quotes" })).toHaveValue(
-      "Maya"
-    )
+    expect(search).toHaveValue("Maya")
     await user.click(screen.getByRole("button", { name: "Clear search" }))
     expect(search).toHaveValue("")
     expect(search).toHaveFocus()
+    await user.type(search, "Doha{Enter}")
+    // Enter closes the field; the query stays as a chip and on the button.
+    expect(
+      screen.getByRole("button", {
+        name: "Search quotes (searching for Doha)",
+      })
+    ).toHaveFocus()
+    expect(
+      screen.getByRole("button", { name: "Clear search: Doha" })
+    ).toBeInTheDocument()
   })
 
   it("holds search, type, stage and view in the URL across table and board", async () => {
@@ -223,7 +243,7 @@ describe("QuotesPage", () => {
       await screen.findByRole("link", { name: /QT-000001/ })
     ).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: /HC-000001/ })).toBeNull()
-    await user.click(screen.getByRole("button", { name: "Board" }))
+    await user.click(screen.getByRole("tab", { name: "Board" }))
     const board = screen.getByRole("region", { name: "Board view" })
     expect(
       within(board).getByRole("link", { name: /QT-000001/ })
@@ -234,17 +254,16 @@ describe("QuotesPage", () => {
         view: "board",
       })
     )
-    await user.click(screen.getByRole("button", { name: "Table" }))
+    await user.click(screen.getByRole("tab", { name: "Table" }))
     expect(search).toHaveValue("Maya")
 
     await user.clear(search)
-    const stageFilter = screen.getByRole("combobox", {
-      name: "Filter by stage",
-    })
-    expect(stageFilter).toHaveTextContent("Stage:All")
+    await openFilters(user)
+    const stageFilter = screen.getByRole("combobox", { name: "Stage" })
+    expect(stageFilter).toHaveTextContent("All stages")
     await user.click(stageFilter)
     await user.click(await screen.findByRole("option", { name: "Invoiced" }))
-    expect(stageFilter).toHaveTextContent("Stage:Invoiced")
+    expect(stageFilter).toHaveTextContent("Invoiced")
     expect(
       await screen.findByRole("link", { name: /SO-000001/ })
     ).toBeInTheDocument()
@@ -253,7 +272,8 @@ describe("QuotesPage", () => {
       expect(router.state.location.search).toEqual({ stage: "closed" })
     )
 
-    await user.click(screen.getByRole("combobox", { name: "Filter by type" }))
+    await openFilters(user)
+    await user.click(screen.getByRole("combobox", { name: "Type" }))
     await user.click(
       await screen.findByRole("option", { name: "Sales orders" })
     )
@@ -263,6 +283,15 @@ describe("QuotesPage", () => {
         type: "sales_order",
       })
     )
+    expect(
+      screen.getByRole("button", { name: "Filters (2 applied)" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Clear stage filter: Invoiced" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Clear type filter: Sales orders" })
+    ).toBeInTheDocument()
   })
 
   it("restores filters from a shared URL and clears them together", async () => {
@@ -282,13 +311,16 @@ describe("QuotesPage", () => {
       await screen.findByRole("textbox", { name: "Search quotes" })
     ).toHaveValue("nothing-matches")
     expect(
-      screen.getByRole("combobox", { name: "Filter by type" })
-    ).toHaveTextContent("Held sales")
+      screen.getByRole("button", { name: "Clear type filter: Held sales" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Clear stage filter: Draft" })
+    ).toBeInTheDocument()
     expect(
       await screen.findByText(/Try another number, customer, type or stage/)
     ).toHaveTextContent("Held sales are in New sale › Held.")
-    expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute(
-      "aria-pressed",
+    expect(screen.getByRole("tab", { name: "Board" })).toHaveAttribute(
+      "aria-selected",
       "true"
     )
     await user.click(
@@ -327,7 +359,7 @@ describe("QuotesPage", () => {
     expect(within(link).queryByText("Sent")).toBeNull()
     const order = screen.getByRole("link", { name: /Open SO-000001/ })
     expect(within(order).getAllByText("Invoiced").length).toBeGreaterThan(0)
-    await userEvent.setup().click(screen.getByRole("button", { name: "Board" }))
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Board" }))
     const issued = await screen.findByRole("region", { name: "Sent stage" })
     expect(within(issued).getByText("Declined")).toBeInTheDocument()
   })

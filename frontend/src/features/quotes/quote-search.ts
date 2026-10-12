@@ -4,7 +4,7 @@
  */
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 import type { SalesWorkKind } from "@/lib/types"
-import type { StageFilter } from "./quotes-browser"
+import type { StageFilter } from "./quotes-filters"
 
 export const SALES_WORK_KINDS = [
   "quotation",

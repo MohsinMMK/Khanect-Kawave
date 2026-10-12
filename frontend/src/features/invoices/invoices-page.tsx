@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { MoreVerticalIcon, Package01Icon } from "@hugeicons/core-free-icons"
+import { Package01Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { DocumentActionsMenu } from "@/components/document-actions-menu"
@@ -17,15 +17,7 @@ import {
   RecordsTable,
   type RecordsTableColumn,
 } from "@/components/records-table"
-import { SearchField } from "@/components/search-field"
-import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { Button } from "@/components/ui/button"
 import {
   Empty,
   EmptyContent,
@@ -34,10 +26,9 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { Kbd } from "@/components/ui/kbd"
-import { SidebarTrigger } from "@/components/ui/sidebar"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { fetchDocumentPage } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -75,10 +66,8 @@ const INVOICE_REGISTER_TABS: readonly {
   { value: "returns", label: "Returns" },
 ]
 
-const DATE_OPTIONS = [
-  { value: "all", label: "All dates" },
-  { value: "today", label: "Today" },
-]
+/** "All dates" is the select's clear choice, so only Today is an option. */
+const DATE_OPTIONS = [{ value: "today", label: "Today" }]
 
 function qatarToday(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -129,131 +118,138 @@ export function InvoicesPage({
     setPreviousUrlQuery(urlQuery)
     if (urlQuery.trim() !== text.trim()) setText(urlQuery)
   }
+  // Drafts have their own server search; it lives on the page so the shared
+  // header's search field serves every tab.
+  const [draftsText, setDraftsText] = useState("")
 
   function clearFilters() {
     setText("")
     onSearchChange({ q: undefined, date: undefined, payment: undefined })
   }
 
-  const registerTabs = (
-    <Tabs
-      value={tab}
-      onValueChange={(value) => {
-        const next = INVOICE_REGISTER_TABS.find((item) => item.value === value)
-        if (!next) return
-        onSearchChange({
-          tab: next.value === "invoices" ? undefined : next.value,
-          // The payment filter (summary cards) applies to the Invoices tab only.
-          payment: undefined,
-        })
-      }}
-    >
-      <TabsList aria-label="Register">
-        {INVOICE_REGISTER_TABS.map((item) => (
-          <TabsTrigger key={item.value} value={item.value}>
-            {item.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
-  )
-  // Search, tabs and date for the posted-document tabs; the Invoices tab adds
-  // the summary cards (its payment filter) below. Drafts owns its own search
-  // beside the same tabs.
-  const toolbar = (
-    <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
-      <SearchField
-        className="min-w-0 lg:max-w-md lg:flex-1"
-        aria-label="Search invoices or customers"
-        placeholder="Find invoice number or customer"
-        value={text}
-        onValueChange={setText}
-      />
-      <div className="flex min-w-0 flex-wrap items-center gap-2 lg:ms-auto lg:flex-nowrap">
-        {registerTabs}
-        <div className="min-w-32 flex-1 sm:flex-none">
-          <label htmlFor="invoice-date-filter" className="sr-only">
-            Filter by date
-          </label>
-          <AppSelect
-            id="invoice-date-filter"
-            placeholder="All dates"
-            value={search.date ?? "all"}
-            onChange={(value) =>
-              onSearchChange({
-                date: value === "today" ? "today" : undefined,
-              })
-            }
-            options={DATE_OPTIONS}
-          />
-        </div>
-      </div>
-    </div>
-  )
+  const dateApplied = search.date === "today"
+  const drafts = tab === "drafts"
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <CenteredWorkspaceHeader
-        title="Invoices"
-        leading={<SidebarTrigger className="relative z-10 size-11 shrink-0" />}
-        trailing={
-          <div className="relative z-10 ms-auto flex shrink-0 items-center gap-2">
-            <time
-              dir="ltr"
-              className="me-2 hidden text-sm text-foreground/70 xl:inline"
-            >
+      <Tabs
+        value={tab}
+        onValueChange={(value) => {
+          const next = INVOICE_REGISTER_TABS.find(
+            (item) => item.value === value
+          )
+          if (!next) return
+          onSearchChange({
+            tab: next.value === "invoices" ? undefined : next.value,
+            // The payment filter (summary cards) applies to the Invoices tab only.
+            payment: undefined,
+          })
+        }}
+      >
+        <WorkspaceToolbar
+          title="Invoices"
+          meta={
+            <time dir="ltr" className="hidden xl:inline">
               {new Intl.DateTimeFormat("en-GB", {
                 dateStyle: "full",
                 timeZone: "Asia/Qatar",
                 // oxlint-disable-next-line react/purity -- Today's date label; a re-render that moves to a new day should show it.
               }).format(new Date())}
             </time>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    aria-label="More invoice actions"
-                    onPointerEnter={warmSale}
-                    onFocus={warmSale}
-                  />
+          }
+          view={
+            <TabsList variant="toolbar" aria-label="Register">
+              {INVOICE_REGISTER_TABS.map((item) => (
+                <TabsTrigger key={item.value} value={item.value}>
+                  {item.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          }
+          search={
+            drafts
+              ? {
+                  id: "invoice-drafts-search",
+                  label: "Search drafts",
+                  placeholder: "Find customer, customer reference or staff",
+                  value: draftsText,
+                  onValueChange: setDraftsText,
                 }
-              >
-                <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60">
-                <DropdownMenuGroup>
-                  <DropdownMenuItem onClick={() => openSale()}>
-                    New sale
-                    <Kbd className="ms-auto">Alt+N</Kbd>
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Link
-              {...newInvoiceLink()}
-              aria-label="New invoice"
-              className={buttonVariants({ size: "header-action" })}
-            >
-              <span className="md:hidden">New</span>
-              <span className="hidden md:inline">New invoice</span>
-            </Link>
-          </div>
-        }
-      />
-      <RegisterTabContent
-        tab={tab}
-        search={search}
-        settledSearch={urlQuery.trim()}
-        typing={text.trim() !== urlQuery.trim()}
-        onSearchChange={onSearchChange}
-        onClearFilters={clearFilters}
-        onNewSale={() => openSale()}
-        registerTabs={registerTabs}
-        toolbar={toolbar}
-      />
+              : {
+                  id: "invoice-search",
+                  label: "Search invoices or customers",
+                  placeholder: "Find invoice number or customer",
+                  value: text,
+                  onValueChange: setText,
+                }
+          }
+          filters={
+            drafts
+              ? undefined
+              : {
+                  appliedCount: dateApplied ? 1 : 0,
+                  onClear: () => onSearchChange({ date: undefined }),
+                  children: (
+                    <Field>
+                      <FieldLabel htmlFor="invoice-date-filter">
+                        Filter by date
+                      </FieldLabel>
+                      <AppSelect
+                        id="invoice-date-filter"
+                        placeholder="All dates"
+                        clearLabel="All dates"
+                        value={dateApplied ? "today" : ""}
+                        onChange={(value) =>
+                          onSearchChange({
+                            date: value === "today" ? "today" : undefined,
+                          })
+                        }
+                        options={DATE_OPTIONS}
+                      />
+                    </Field>
+                  ),
+                }
+          }
+          chips={
+            dateApplied && !drafts
+              ? [
+                  {
+                    key: "date",
+                    kind: "Date",
+                    label: "Today",
+                    clearLabel: "Clear date filter",
+                    onClear: () => onSearchChange({ date: undefined }),
+                  },
+                ]
+              : []
+          }
+          moreLabel="More invoice actions"
+          onMorePrefetch={warmSale}
+          moreActions={[
+            {
+              label: "New sale",
+              shortcut: "Alt+N",
+              onSelect: () => openSale(),
+            },
+          ]}
+          primaryAction={{
+            label: "New invoice",
+            shortLabel: "New",
+            render: <Link {...newInvoiceLink()} />,
+          }}
+        />
+        <RegisterTabContent
+          tab={tab}
+          search={search}
+          settledSearch={urlQuery.trim()}
+          typing={text.trim() !== urlQuery.trim()}
+          onSearchChange={onSearchChange}
+          onClearFilters={clearFilters}
+          onNewSale={() => openSale()}
+          draftsSearch={draftsText}
+          onDraftsSearchChange={setDraftsText}
+        />
+      </Tabs>
       <SaleReturnSheet
         originalId={canReturn ? search.returnFor : undefined}
         onClose={() => onSearchChange({ returnFor: undefined })}
@@ -262,29 +258,27 @@ export function InvoicesPage({
   )
 }
 
-/** Renders the active tab's controls and records; one case per tab. */
+/** Renders the active tab's records; one case per tab. */
 function RegisterTabContent({
-  registerTabs,
-  toolbar,
+  draftsSearch,
+  onDraftsSearchChange,
   ...props
-}: RegisterListProps & { registerTabs: ReactNode; toolbar: ReactNode }) {
+}: RegisterListProps & {
+  draftsSearch: string
+  onDraftsSearchChange: (value: string) => void
+}) {
   switch (props.tab) {
     case "invoices":
-      return (
-        <>
-          {toolbar}
-          <RegisterList {...props} scope="sale" />
-        </>
-      )
+      return <RegisterList {...props} scope="sale" />
     case "drafts":
-      return <InvoiceDraftsList tabs={registerTabs} />
-    case "returns":
       return (
-        <>
-          {toolbar}
-          <RegisterList {...props} scope="sale_return" />
-        </>
+        <InvoiceDraftsList
+          search={draftsSearch}
+          onSearchChange={onDraftsSearchChange}
+        />
       )
+    case "returns":
+      return <RegisterList {...props} scope="sale_return" />
   }
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState } from "react"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -47,11 +47,20 @@ function updatedLabel(value: string): string {
  * Open invoice drafts, newest save first: search by customer, reference or
  * creator, cursor paging, and a guarded discard. Owner and accountant see
  * every open draft; a cashier sees only their own (the server decides).
- * Rows open the draft in the invoice editor.
+ * Rows open the draft in the invoice editor. The Invoices page passes the
+ * search from its shared header; alone, the list shows its own field.
  */
-export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
+export function InvoiceDraftsList({
+  search: controlledSearch,
+  onSearchChange,
+}: {
+  search?: string
+  onSearchChange?: (value: string) => void
+}) {
   const queryClient = useQueryClient()
-  const [search, setSearch] = useState("")
+  const [ownSearch, setOwnSearch] = useState("")
+  const search = controlledSearch ?? ownSearch
+  const setSearch = onSearchChange ?? setOwnSearch
   const [debouncedSearch, setDebouncedSearch] = useState("")
   const [discarding, setDiscarding] = useState<InvoiceDraftSummary | null>(null)
   useEffect(() => {
@@ -93,15 +102,16 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <div className="no-print grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
-        <SearchField
-          aria-label="Search drafts"
-          placeholder="Find customer, customer reference or staff"
-          value={search}
-          onValueChange={setSearch}
-        />
-        {tabs}
-      </div>
+      {controlledSearch === undefined ? (
+        <div className="no-print">
+          <SearchField
+            aria-label="Search drafts"
+            placeholder="Find customer, customer reference or staff"
+            value={search}
+            onValueChange={setSearch}
+          />
+        </div>
+      ) : null}
       <QueryGate
         isPending={drafts.isPending}
         error={rows.length ? null : drafts.error}
