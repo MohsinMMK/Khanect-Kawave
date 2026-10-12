@@ -56,7 +56,6 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | ID | Item |
 | --- | --- |
 | O1 | One scan-or-search field in Sell instead of Device/Accessory/Service tabs |
-| O2 | Sell payment step behind "More details", defaulting to "Today (Qatar)": built in `6a5261a` (date, accounting period and memo fold away; the closed row still shows the date and period, per D2). Owner to confirm or ask to revert |
 | O3 | One payment model (Sell's running list) for invoice review, quote conversion and Money |
 | O4 | Print receipt as the primary action after a sale |
 | O5 | Blind till count at close |

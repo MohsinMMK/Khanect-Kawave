@@ -57,6 +57,7 @@ Settled; do not re-ask. New decisions are added here.
 | 9 Oct 2026 | D3: Settings edits simple values inline with one save model; sheets only for multi-step tasks; Settings in the sidebar |
 | 9 Oct 2026 | D4: Search & actions, server-saved held sales, guided till open/close |
 | 10 Oct 2026 | Cashier till attribution: staff may attribute cash to the single open till of the business |
+| 12 Oct 2026 | New sale payment step keeps date, accounting period and memo behind "More details", defaulting to today in Qatar time; the closed row shows the date and period (D2) and the fold opens itself when something there needs attention |
 
 Anything that changes a financial or stock invariant, a migration contract or a DESIGN.md rule not listed here needs an owner decision first.
 
