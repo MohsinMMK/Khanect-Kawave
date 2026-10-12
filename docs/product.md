@@ -37,7 +37,7 @@ Contract: [platform spec](specs/platform.md).
 - **Sell:** attaching a customer shows “Customer owes”; payments are a removable list prefilled to the balance due with QAR quick-cash buttons; Hold sale (Alt+H) parks the cart on the server. The till opens with one starting-cash field and closes as Count cash → Check the difference → Close and print.
 - **Search & actions:** Ctrl/Cmd+K everywhere; role-filtered create actions, then invoice, quote, customer or supplier, product and device search; `g` + letter jumps to a workspace; `/` focuses page search.
 
-Screen-level rules: [DESIGN.md](../DESIGN.md).
+Design system: [DESIGN.md](../DESIGN.md). Screen-level rules: [Workspace directions](workspaces.md).
 
 ## Owner decisions
 

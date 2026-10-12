@@ -52,7 +52,7 @@ const BANNED_PHRASES: readonly string[] = [
 ]
 
 /**
- * Shop words from the plain-language glossary (DESIGN.md "Words on screen").
+ * Shop words from the plain-language glossary (DESIGN.md "Words we use").
  * Staff screens use the new name; Accounting screens (`features/accounting/`)
  * are exempt because accountants work in these terms.
  */

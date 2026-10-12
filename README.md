@@ -21,8 +21,8 @@ Not delivered: tax calculation, payment-provider charging, offline mode, hardwar
 backend/       Rust API (one crate, 3 binaries), domain logic, business + control-plane migrations, tests
 frontend/      React app, feature tests, Vite+ config
 scripts/       Local verification, CI planning, release packaging, backup/restore rehearsal, sample data
-docs/          Product, architecture, development, API, policies, operations, status, specs/
-DESIGN.md      Design tokens, UI rules and per-workspace directions (linted)
+docs/          Product, architecture, development, API, policies, operations, status, workspaces, specs/
+DESIGN.md      Design system: shadcn preset tokens and UI rules (linted)
 local-backups/ Ignored safety copies; never seed data
 ```
 

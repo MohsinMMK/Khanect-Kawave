@@ -13,7 +13,8 @@ Khanect Kawave is a browser-based staff POS and accounting product for independe
 | HTTP routes, payloads, auth, permissions, errors | [docs/api.md](docs/api.md) |
 | Binding business, accounting and stock rules | [docs/policies.md](docs/policies.md) |
 | Production topology, automatic and manual release, backups, managed-business upgrade, hardware | [docs/operations.md](docs/operations.md) |
-| UI tokens, components, calm-flow rules, per-workspace directions | [DESIGN.md](DESIGN.md) |
+| UI tokens, typography, shapes, component choice, calm-flow rules, words | [DESIGN.md](DESIGN.md) |
+| Shell, navigation dock, shared compositions, per-workspace screen rules | [docs/workspaces.md](docs/workspaces.md) |
 | Feature contracts | [docs/specs/](docs/specs/), listed below |
 
 | Spec | Governs |
@@ -39,7 +40,7 @@ Khanect Kawave is a browser-based staff POS and accounting product for independe
 ## Working rules
 
 - Inspect relevant source, types, tests and the matching doc first. Keep changes scoped; preserve unrelated work.
-- Frontend UI work: read [DESIGN.md](DESIGN.md) and the affected workspace direction, classify the page family, inspect `frontend/components.json` and the installed primitive, and follow the calm-flow rules. Add a named shared variant instead of repeating feature-level restyling; document intentional exceptions. Retest the changed control at desktop and phone sizes.
+- Frontend UI work: read [DESIGN.md](DESIGN.md) and the affected [workspace direction](docs/workspaces.md), classify the page family, inspect `frontend/components.json` and the installed primitive, and follow the calm-flow rules. Add a named shared variant instead of repeating feature-level restyling; document intentional exceptions. Retest the changed control at desktop and phone sizes.
 - Use explicit types, descriptive names and meaningful error handling. Keep secrets in environment configuration.
 - Preserve migrations (see [Migrations](docs/architecture.md#migrations) before adding one), generated files (`routeTree.gen.ts`) and the financial/stock invariants in [architecture](docs/architecture.md#data-invariants) and [policies](docs/policies.md).
 - Changes to financial or stock invariants, migration contracts or DESIGN.md rules not covered by an [owner decision](docs/product.md#owner-decisions) need the owner's approval first.
