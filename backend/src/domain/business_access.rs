@@ -724,10 +724,11 @@ pub async fn accept_invitation(
         sqlx::query("UPDATE kawave_control.signup_intents SET status='expired',updated_at=clock_timestamp() WHERE email_normalized=$1 AND status='pending'")
             .bind(&email).execute(&mut *tx).await?;
     }
-    crate::tenancy::project_actor_tx(&mut tx, &recipient, CanonicalRole::parse(&role)?).await?;
+    let actor_id =
+        crate::tenancy::project_actor_tx(&mut tx, &recipient, CanonicalRole::parse(&role)?).await?;
     // An accepted invitation is a fresh membership: it starts from the
     // invited role's defaults even when the person held adjustments before.
-    crate::domain::staff_permissions::reset_for_role_change_tx(&mut tx, &recipient).await?;
+    crate::domain::staff_permissions::reset_for_role_change_tx(&mut tx, &actor_id).await?;
     sqlx::query("INSERT INTO kawave_control.memberships(business_id,identity_id,canonical_role,status,actor_user_id) VALUES($1,$2,$3,'active',$2) ON CONFLICT(business_id,identity_id) DO UPDATE SET canonical_role=$3,status='active',membership_version=kawave_control.memberships.membership_version+1,updated_at=clock_timestamp()")
         .bind(&business).bind(&recipient).bind(&role).execute(&mut *tx).await?;
     crate::tenancy::revoke_managed_sessions_for_member_tx(&mut tx, &business, &recipient).await?;

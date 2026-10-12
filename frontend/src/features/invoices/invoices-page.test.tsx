@@ -311,6 +311,13 @@ function renderInvoices(path = "/invoices") {
   return { ...render(<RouterProvider router={router} />), router }
 }
 
+/** The date filter lives in the header's Filters popover. */
+async function openFilters(user: ReturnType<typeof userEvent.setup>) {
+  if (screen.queryByRole("dialog", { name: "Filters" })) return
+  await user.click(screen.getByRole("button", { name: /^Filters/ }))
+  await screen.findByRole("dialog", { name: "Filters" })
+}
+
 function rowFor(number: string) {
   const link = screen.getByRole("link", { name: number })
   const row = link.closest("tr")
@@ -495,6 +502,7 @@ describe("InvoicesPage", () => {
         "Totals for all dates; search does not narrow them. Cancelled invoices are not counted."
       )
     ).toBeInTheDocument()
+    await openFilters(user)
     await user.click(screen.getByRole("combobox", { name: "Filter by date" }))
     await user.click(await screen.findByRole("option", { name: "Today" }))
     await waitFor(() => expect(summaryRequests.length).toBe(2))
@@ -631,6 +639,7 @@ describe("InvoicesPage", () => {
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ q: "SI-4" })
     )
+    await openFilters(user)
     await user.click(screen.getByRole("combobox", { name: "Filter by date" }))
     await user.click(await screen.findByRole("option", { name: "Today" }))
     await waitFor(() =>
@@ -639,6 +648,13 @@ describe("InvoicesPage", () => {
         date: "today",
       })
     )
+    // The applied date shows on the Filters button and as a removable chip.
+    expect(
+      screen.getByRole("button", { name: "Filters (1 applied)" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Clear date filter: Today" })
+    ).toBeInTheDocument()
     await waitFor(() =>
       expect(pageRequests.at(-1)).toMatchObject({
         scope: "sale",
@@ -650,6 +666,11 @@ describe("InvoicesPage", () => {
       await router.navigate({ to: "/invoices", search: {} })
     })
     await waitFor(() => expect(search).toHaveValue(""))
+    expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Clear date filter: Today" })
+    ).toBeNull()
+    await openFilters(user)
     expect(
       screen.getByRole("combobox", { name: "Filter by date" })
     ).toHaveTextContent("All dates")
@@ -674,9 +695,8 @@ describe("InvoicesPage", () => {
       screen.queryByRole("textbox", { name: "Search invoices or customers" })
     ).toBeNull()
     expect(screen.queryByRole("region", { name: "Invoice totals" })).toBeNull()
-    expect(
-      screen.queryByRole("combobox", { name: "Filter by date" })
-    ).toBeNull()
+    // Drafts have no date filter, so the header shows no Filters button.
+    expect(screen.queryByRole("button", { name: /^Filters/ })).toBeNull()
     const requestsBefore = pageRequests.length
     await user.click(screen.getByRole("tab", { name: "Returns" }))
     await waitFor(() =>

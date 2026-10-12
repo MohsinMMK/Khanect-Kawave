@@ -339,19 +339,25 @@ async fn may_backdate(
 }
 
 pub async fn readiness(pool: &PgPool, actor: &str) -> Result<DateReadiness, AppError> {
+    // One snapshot, so the role and the person's adjustments always agree.
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
     let (today, last): (NaiveDate, Option<NaiveDate>) = sqlx::query_as(
         "SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date, last_date FROM transaction_date_cursor WHERE singleton",
-    ).fetch_one(pool).await?;
+    ).fetch_one(&mut *tx).await?;
     let (role, active): (String, bool) =
         sqlx::query_as("SELECT role,is_active FROM users WHERE id=$1")
             .bind(actor)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await?
             .ok_or_else(AppError::unauthenticated)?;
     if !active {
         return Err(AppError::unauthenticated());
     }
-    let can_post_historical = may_backdate(pool, actor, &role).await?;
+    let can_post_historical = may_backdate(&mut *tx, actor, &role).await?;
+    tx.commit().await?;
     Ok(DateReadiness {
         can_post_historical,
         historical_posting_enabled: true,

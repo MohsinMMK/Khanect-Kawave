@@ -835,6 +835,7 @@ export function PurchaseBillBrowser({
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement("a")
     anchor.href = url
+    // oxlint-disable-next-line react/purity -- Runs on click to stamp the export file name, not during render.
     anchor.download = `${kind}-${qatarDay(new Date().toISOString())}.csv`
     anchor.click()
     URL.revokeObjectURL(url)

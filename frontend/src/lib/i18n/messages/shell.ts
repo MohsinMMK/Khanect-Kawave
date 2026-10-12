@@ -77,6 +77,15 @@ export const shellEn = {
   "shell.money.expense": "Record expense",
   "shell.skipToMain": "Skip to main content",
   "shell.sidebarToggle": "Toggle Sidebar",
+  "toolbar.search": "Search",
+  "toolbar.searchingFor": "{label} (searching for {query})",
+  "toolbar.clearSearch": "Clear search",
+  "toolbar.done": "Done",
+  "toolbar.filters": "Filters",
+  "toolbar.filtersApplied": "Filters ({count} applied)",
+  "toolbar.clearFilters": "Clear filters",
+  "toolbar.appliedFilters": "Applied filters",
+  "toolbar.more": "More",
 } satisfies Record<string, string>
 
 export const shellAr: Record<keyof typeof shellEn, string> = {
@@ -157,4 +166,13 @@ export const shellAr: Record<keyof typeof shellEn, string> = {
   "shell.money.expense": "تسجيل مصروف",
   "shell.skipToMain": "الانتقال إلى المحتوى الرئيسي",
   "shell.sidebarToggle": "إظهار الشريط الجانبي أو إخفاؤه",
+  "toolbar.search": "بحث",
+  "toolbar.searchingFor": "{label} (البحث عن {query})",
+  "toolbar.clearSearch": "مسح البحث",
+  "toolbar.done": "تم",
+  "toolbar.filters": "عوامل التصفية",
+  "toolbar.filtersApplied": "عوامل التصفية ({count} مطبّقة)",
+  "toolbar.clearFilters": "مسح عوامل التصفية",
+  "toolbar.appliedFilters": "عوامل التصفية المطبّقة",
+  "toolbar.more": "المزيد",
 }
