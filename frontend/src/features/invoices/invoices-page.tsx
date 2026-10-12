@@ -205,6 +205,7 @@ export function InvoicesPage({
               {new Intl.DateTimeFormat("en-GB", {
                 dateStyle: "full",
                 timeZone: "Asia/Qatar",
+                // oxlint-disable-next-line react/purity -- Today's date label; a re-render that moves to a new day should show it.
               }).format(new Date())}
             </time>
             <DropdownMenu>

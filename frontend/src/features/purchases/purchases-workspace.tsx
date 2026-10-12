@@ -188,6 +188,7 @@ export function PurchasesWorkspace({
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
+    // oxlint-disable-next-line react/purity -- Today's Qatar date bounds the default date range on each render.
   }).format(new Date())
   const daysBack =
     readerDateRange === "last-7" ? 6 : readerDateRange === "last-30" ? 29 : 0

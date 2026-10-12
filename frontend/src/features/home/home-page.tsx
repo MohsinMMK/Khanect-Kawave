@@ -182,6 +182,7 @@ export function HomePage() {
   const canAddItems = can(user, "catalog_write")
   const catalogEmpty = products.isSuccess && products.data.length === 0
   const partiesEmpty = parties.isSuccess && parties.data.length === 0
+  // oxlint-disable-next-line react/purity -- Today's date label; a re-render that moves to a new day should show it.
   const today = new Date()
   const dateLabel = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
