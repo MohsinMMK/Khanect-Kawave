@@ -15,10 +15,44 @@ export function WorkspaceTitle({
     <h1
       data-slot="workspace-title"
       className={cn(
-        "min-w-0 font-heading text-xl font-semibold tracking-tight md:text-3xl",
+        "min-w-0 font-heading text-xl font-medium tracking-tight md:text-3xl",
         compact && !wrapOnPhone
           ? "truncate text-nowrap md:text-balance md:break-words md:whitespace-normal"
           : "text-balance break-words",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+const sectionTitleSizes = {
+  default: "text-lg",
+  sm: "text-base",
+} as const
+
+/**
+ * Section heading below the page title: DESIGN.md `title-section` (default)
+ * or `title-card` (`sm`). Feature headings use this instead of their own
+ * font, size and weight classes.
+ */
+export function SectionTitle({
+  className,
+  level = 2,
+  size = "default",
+  ...props
+}: ComponentProps<"h2"> & {
+  level?: 2 | 3 | 4
+  size?: keyof typeof sectionTitleSizes
+}) {
+  const Heading = `h${level}` as const
+  return (
+    <Heading
+      data-slot="section-title"
+      data-size={size}
+      className={cn(
+        "min-w-0 font-heading font-medium",
+        sectionTitleSizes[size],
         className
       )}
       {...props}

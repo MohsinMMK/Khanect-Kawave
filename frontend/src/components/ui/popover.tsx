@@ -73,7 +73,7 @@ function PopoverTitle({
       data-variant={variant}
       className={cn(
         "text-base font-medium",
-        variant === "compact" && "truncate font-heading text-sm font-semibold",
+        variant === "compact" && "truncate font-heading text-sm font-medium",
         className
       )}
       {...props}

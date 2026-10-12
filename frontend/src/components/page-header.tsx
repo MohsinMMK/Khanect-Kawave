@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { WorkspaceTitle } from "@/components/workspace-heading"
+import { SectionTitle, WorkspaceTitle } from "@/components/workspace-heading"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -24,7 +24,7 @@ export function PageHeader({
   level?: 1 | 2
 }) {
   const hasToolbar = Boolean(primaryAction || secondaryActions?.length)
-  const Heading = level === 1 ? WorkspaceTitle : "h2"
+  const Heading = level === 1 ? WorkspaceTitle : SectionTitle
 
   return (
     <header
@@ -33,13 +33,7 @@ export function PageHeader({
       className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between"
     >
       <div className="max-w-prose min-w-0">
-        <Heading
-          className={
-            level === 1
-              ? undefined
-              : "font-heading text-xl font-semibold tracking-tight"
-          }
-        >
+        <Heading>
           {title}
         </Heading>
         {description ? (

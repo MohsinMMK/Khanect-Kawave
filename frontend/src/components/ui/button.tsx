@@ -24,10 +24,10 @@ const buttonVariants = cva(
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
         "menu-row":
-          "justify-start rounded-lg bg-transparent text-foreground hover:bg-accent focus-visible:bg-accent",
+          "justify-start rounded-2xl bg-transparent text-foreground hover:bg-accent focus-visible:bg-accent",
         // Register summary card that doubles as a pressed filter (aria-pressed).
         "summary-card":
-          "flex-col items-stretch justify-start rounded-lg border-border bg-background text-start whitespace-normal hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary dark:bg-transparent dark:hover:bg-input/30 dark:aria-pressed:bg-primary/15",
+          "flex-col items-stretch justify-start rounded-2xl border-border bg-background text-start whitespace-normal hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary dark:bg-transparent dark:hover:bg-input/30 dark:aria-pressed:bg-primary/15",
       },
       size: {
         "receipt-code": "size-20 p-2",

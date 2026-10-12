@@ -63,7 +63,7 @@ export function HelpPopper({
         side="top"
         align={align}
         sideOffset={10}
-        className="w-60 gap-1 rounded-xl p-1.5"
+        className="w-60 gap-1 rounded-3xl p-1.5"
       >
         <PopoverTitle className="px-2.5 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">
           Help & shortcuts
@@ -76,7 +76,7 @@ export function HelpPopper({
               setOpen(false)
               item.onSelect()
             }}
-            className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-start text-sm font-medium outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground"
+            className="flex min-h-9 w-full items-center gap-2 rounded-2xl px-2.5 text-start text-sm font-medium outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground"
           >
             {item.icon ? (
               <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-4">

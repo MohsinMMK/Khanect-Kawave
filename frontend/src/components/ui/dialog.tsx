@@ -165,7 +165,7 @@ function DialogTitle({
       data-variant={variant}
       className={cn(
         "font-heading text-base leading-none font-medium",
-        variant === "workspace" && "text-lg font-semibold outline-none",
+        variant === "workspace" && "text-lg font-medium outline-none",
         className
       )}
       {...props}

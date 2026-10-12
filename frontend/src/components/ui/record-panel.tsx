@@ -6,8 +6,8 @@ import { cn } from "cn"
 const recordPanelVariants = cva("min-w-0 text-sm", {
   variants: {
     variant: {
-      outline: "rounded-lg border border-border bg-background",
-      muted: "rounded-lg border border-transparent bg-muted/50",
+      outline: "rounded-2xl border border-border bg-background",
+      muted: "rounded-2xl border border-transparent bg-muted/50",
       plain: "",
     },
     padding: {
