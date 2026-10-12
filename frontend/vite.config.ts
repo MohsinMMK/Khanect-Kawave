@@ -106,6 +106,10 @@ export default defineConfig({
           "typescript/triple-slash-reference": "error",
           "react/rules-of-hooks": "error",
           "react/exhaustive-deps": "warn",
+          // Oxlint 1.87 added React Compiler purity checks. The React
+          // Compiler runs in annotation mode only, so reading the clock
+          // during render here is intentional and not a compiler input.
+          "react/purity": "off",
           "react/only-export-components": [
             "error",
             {

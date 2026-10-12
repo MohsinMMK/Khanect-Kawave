@@ -230,8 +230,9 @@
   }
 }
 
-@supports not
-((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
   @media screen and (max-width: 767px) {
     .mobile-section-dock__glass,
     [data-slot="task-action-bar"][data-mobile-presentation="dock"] {
