@@ -145,7 +145,8 @@ export const settingsDeviceEn = {
   "settings.capabilities.generalRetailOption":
     "General retail — items counted by quantity, and services.",
   "settings.capabilities.shopTypeHelp":
-    "Choosing a shop type suggests matching features. You can change them below before saving. Currently saved: {profile}.",
+    "Choosing a shop type suggests matching features. You can change them below before saving.",
+  "settings.capabilities.shopTypeSaved": "Currently saved: {profile}.",
   "settings.capabilities.features": "Features",
   "settings.capabilities.deviceIdentity": "Track phones by IMEI",
   "settings.capabilities.deviceIdentityHelp":
@@ -327,7 +328,8 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.capabilities.generalRetailOption":
     "بيع بالتجزئة عام — أصناف تُحسب بالكمية، والخدمات.",
   "settings.capabilities.shopTypeHelp":
-    "اختيار نوع المتجر يقترح الميزات المناسبة. يمكنك تغييرها أدناه قبل الحفظ. المحفوظ حاليًا: {profile}.",
+    "اختيار نوع المتجر يقترح الميزات المناسبة. يمكنك تغييرها أدناه قبل الحفظ.",
+  "settings.capabilities.shopTypeSaved": "المحفوظ حاليًا: {profile}.",
   "settings.capabilities.features": "الميزات",
   "settings.capabilities.deviceIdentity": "تتبع الهواتف برقم IMEI",
   "settings.capabilities.deviceIdentityHelp":

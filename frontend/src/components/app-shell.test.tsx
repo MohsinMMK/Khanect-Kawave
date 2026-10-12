@@ -866,6 +866,44 @@ describe("AppShell rail and panel", () => {
     ).toHaveAttribute("aria-current", "page")
   })
 
+  it("opens Profile with the Settings panel when Settings is chosen on the rail", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    const { history } = renderShell({ role: "cashier", path: "/invoices" })
+    await user.click(await screen.findByRole("button", { name: "Settings" }))
+    expect(await screen.findByText("profile settings page")).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/settings/profile")
+    const panel = screen.getByRole("navigation", { name: "Settings" })
+    expect(
+      within(panel).getByRole("link", { name: "Profile" })
+    ).toHaveAttribute("aria-current", "page")
+
+    // Choosing Settings again while a Settings page is open keeps that page.
+    await user.click(within(panel).getByRole("link", { name: "Appearance" }))
+    expect(
+      await screen.findByText("appearance settings page")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Settings" }))
+    expect(history.location.pathname).toBe("/settings/appearance")
+  })
+
+  it("keeps the phone sheet on the Settings list instead of leaving the page", async () => {
+    setViewport(390)
+    const user = userEvent.setup()
+    const { history } = renderShell({ role: "cashier", path: "/invoices" })
+    await user.click(
+      await screen.findByRole("button", { name: "Toggle Sidebar" })
+    )
+    const sidebar = await screen.findByRole("dialog", { name: "Sidebar" })
+    await user.click(within(sidebar).getByRole("button", { name: "Settings" }))
+    expect(history.location.pathname).toBe("/invoices")
+    expect(sidebar).toHaveAttribute("data-open")
+    const panel = within(sidebar).getByRole("navigation", { name: "Settings" })
+    await user.click(within(panel).getByRole("link", { name: "Profile" }))
+    expect(await screen.findByText("profile settings page")).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/settings/profile")
+  })
+
   it("opens a Settings section from the Settings panel", async () => {
     setViewport(1024)
     const user = userEvent.setup()

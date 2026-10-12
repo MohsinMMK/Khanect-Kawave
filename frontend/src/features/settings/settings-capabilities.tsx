@@ -208,7 +208,8 @@ export function CapabilitiesSection({
       <SettingsGroup title={t("settings.capabilities.shopType")}>
         <SettingsRow
           label={t("settings.capabilities.shopTypeRow")}
-          description={t("settings.capabilities.shopTypeHelp", {
+          description={t("settings.capabilities.shopTypeHelp")}
+          note={t("settings.capabilities.shopTypeSaved", {
             profile: t(profileLabel[settings.business_profile]),
           })}
           control="wide"
@@ -251,7 +252,7 @@ export function CapabilitiesSection({
       </SettingsGroup>
       <SettingsGroup
         title={t("settings.capabilities.features")}
-        description={t("settings.capabilities.note")}
+        note={t("settings.capabilities.note")}
       >
         {capabilityRows.map((capability) => {
           const disabled =

@@ -198,9 +198,8 @@ export function ShopLogoRow({
   return (
     <SettingsRow
       label={t("settings.shop.logo.title")}
-      description={`${t("settings.shop.logo.description")}${
-        editable ? ` ${t("settings.shop.logo.hint")}` : ""
-      }`}
+      description={t("settings.shop.logo.description")}
+      note={editable ? t("settings.shop.logo.hint") : undefined}
       control="wide"
       highlight="header"
       error={fileError}

@@ -168,7 +168,7 @@ export function ProfileSection() {
       <SettingsGroup title={t("settings.profile.signIn")}>
         <SettingsRow
           label={t("settings.profile.password")}
-          description={t("settings.profile.passwordHelp")}
+          note={t("settings.profile.passwordHelp")}
         >
           <div>
             <Button
@@ -537,7 +537,7 @@ function ProfileShops({
       ) : null}
       <SettingsRow
         label={t("settings.profile.leave")}
-        description={t("settings.profile.leaveHelp", { shop: shopName })}
+        note={t("settings.profile.leaveHelp", { shop: shopName })}
       >
         <div>
           <Button

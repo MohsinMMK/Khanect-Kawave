@@ -38,6 +38,11 @@ export const settingsEn = {
   "settings.saveBar.save": "Save",
   "settings.saveBar.saving": "Saving…",
   "settings.saveBar.discard": "Discard",
+
+  // SettingsRow and SettingsGroup: the info button beside a label is named
+  // "About <label>" and opens the explanation in a tooltip.
+  "settings.row.about": "About {label}",
+  "settings.row.aboutSetting": "About this setting",
 } satisfies Record<string, string>
 
 export const settingsAr: Record<keyof typeof settingsEn, string> = {
@@ -77,4 +82,6 @@ export const settingsAr: Record<keyof typeof settingsEn, string> = {
   "settings.saveBar.save": "حفظ",
   "settings.saveBar.saving": "جارٍ الحفظ…",
   "settings.saveBar.discard": "تجاهل",
+  "settings.row.about": "حول {label}",
+  "settings.row.aboutSetting": "حول هذا الإعداد",
 }

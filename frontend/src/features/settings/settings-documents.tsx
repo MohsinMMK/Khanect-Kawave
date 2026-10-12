@@ -338,13 +338,11 @@ export function DocumentSettingsSection({
         control="wide"
         highlight={highlight}
         error={errors[field]}
-        description={`${t(description)} ${t(
-          "settings.documents.characterCount",
-          {
-            count: characterCount(draft[field].trim()).toLocaleString(),
-            limit: limit.toLocaleString(),
-          }
-        )}`}
+        description={t(description)}
+        note={t("settings.documents.characterCount", {
+          count: characterCount(draft[field].trim()).toLocaleString(),
+          limit: limit.toLocaleString(),
+        })}
       >
         {(control) => (
           <>
@@ -383,7 +381,7 @@ export function DocumentSettingsSection({
         htmlFor={`documents-${field}`}
         highlight={kind === "invoice" ? "invoice-number" : "quote-number"}
         error={error}
-        description={
+        note={
           <>
             {t(
               kind === "invoice"

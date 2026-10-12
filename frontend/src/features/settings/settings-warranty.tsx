@@ -134,7 +134,7 @@ export function WarrantySection({
       ) : null}
       <SettingsGroup
         title={t("settings.warranty.defaultsGroup")}
-        description={
+        note={
           <>
             {t("settings.warranty.policiesBefore")}{" "}
             <Link
@@ -172,7 +172,7 @@ export function WarrantySection({
         </SettingsRow>
         <SettingsRow
           label={t("settings.warranty.termsLabel")}
-          description={t("settings.warranty.termsCount", {
+          note={t("settings.warranty.termsCount", {
             count: terms.length.toLocaleString(),
           })}
           htmlFor="warranty-terms"

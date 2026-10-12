@@ -453,7 +453,11 @@ describe("Shop profile (legacy shop)", () => {
     )
     expect(screen.queryByLabelText("Replace with another image")).toBeNull()
     expect(screen.queryByRole("button", { name: /Save/ })).toBeNull()
-    expect(screen.queryByRole("button", { name: /logo/i })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /(upload|replace|remove) logo/i })
+    ).toBeNull()
+    // The explanation stays reachable through its info button.
+    expect(screen.getByRole("button", { name: "About Logo" })).toBeVisible()
     expect(fetch).not.toHaveBeenCalled()
   })
 })

@@ -534,7 +534,7 @@ describe("Settings page sections", () => {
     renderSettings({ path: "/settings/capabilities" })
 
     expect(
-      await screen.findByRole("heading", { name: "Features" })
+      await screen.findByRole("heading", { name: "Features", level: 1 })
     ).toBeVisible()
     expect(
       screen.queryByRole("button", { name: "Edit capabilities" })
@@ -1492,7 +1492,7 @@ describe("Settings visibility and guards", () => {
     expect(history.location.pathname).toBe("/settings")
     await user.click(within(list).getByRole("link", { name: "Features" }))
     expect(
-      await screen.findByRole("heading", { name: "Features" })
+      await screen.findByRole("heading", { name: "Features", level: 1 })
     ).toBeVisible()
     expect(history.location.pathname).toBe("/settings/capabilities")
   })
@@ -1517,7 +1517,7 @@ describe("Settings visibility and guards", () => {
       ).getByRole("button", { name: "Discard changes" })
     )
     expect(
-      await screen.findByRole("heading", { name: "Features" })
+      await screen.findByRole("heading", { name: "Features", level: 1 })
     ).toBeVisible()
     expect(history.location.pathname).toBe("/settings/capabilities")
     // The discarded edit is gone when the shop page opens again.

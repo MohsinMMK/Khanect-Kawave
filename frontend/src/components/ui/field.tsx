@@ -49,8 +49,9 @@ function FieldLegend({
 type FieldGroupProps = React.ComponentProps<"div"> & {
   density?: "default" | "compact" | "comfortable" | "form" | "form-compact"
   /**
-   * `rows`: Settings rows, divided by hairlines with no gap; each `Field`
-   * row pads its own block space.
+   * `rows`: Settings rows under a group heading, separated by spacing (no
+   * hairlines between rows); one hairline above the first row closes the
+   * group heading (owner decision, 13 Oct 2026).
    */
   layout?: "stack" | "responsive-two-column" | "rows"
 }
@@ -74,7 +75,7 @@ function FieldGroup({
         density === "form-compact" && "gap-4 md:gap-5",
         layout === "responsive-two-column" && "grid sm:grid-cols-2",
         layout === "rows" &&
-          "gap-0 divide-y divide-border border-y border-border *:data-[slot=field]:py-4",
+          "gap-6 border-t border-border pt-4 @md/field-group:gap-5",
         className
       )}
       {...props}

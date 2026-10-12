@@ -927,7 +927,10 @@ function AppSidebar({
   const foldItems = unpinnedItems(groupItems)
   const hasPinnedPages =
     pinnedPanelItems.length > 0 || pinnedGroupItems.length > 0
-  const { groups: settingsGroups } = useSettingsSections()
+  const { groups: settingsGroups, visible: visibleSettingsSections } =
+    useSettingsSections()
+  // Profile, first under You for every role.
+  const firstSettingsSection = visibleSettingsSections[0]?.value
   const railPanels = visiblePanels.filter((panel) => panel.id !== "settings")
   const settingsPanel = visiblePanels.find((panel) => panel.id === "settings")
 
@@ -1113,6 +1116,21 @@ function AppSidebar({
             if (panel.id === "home" && pathname !== "/") {
               closeMobile()
               void navigate({ to: "/" })
+            }
+            // Settings opens its first page (Profile) with the panel, so a
+            // Settings page is always showing (owner decision, 13 Oct 2026).
+            // On phones the panel in the sheet is the Settings list itself,
+            // so it stays the way to pick a page.
+            if (
+              panel.id === "settings" &&
+              !isMobile &&
+              firstSettingsSection &&
+              !pathname.startsWith("/settings/")
+            ) {
+              void navigate({
+                to: "/settings/$section",
+                params: { section: firstSettingsSection },
+              })
             }
           }}
         >

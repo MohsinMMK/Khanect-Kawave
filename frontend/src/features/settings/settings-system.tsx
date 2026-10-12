@@ -65,10 +65,7 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
         description={t("settings.system.description")}
       />
       <SettingsGroup title={t("settings.system.aboutGroup")}>
-        <SettingsRow
-          label={t("settings.system.tax")}
-          description={taxDescription}
-        >
+        <SettingsRow label={t("settings.system.tax")} note={taxDescription}>
           <Collapsible>
             <div className="flex flex-col items-start gap-1">
               <Badge variant="outline">{taxLabel}</Badge>

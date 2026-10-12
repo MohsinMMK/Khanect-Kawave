@@ -87,7 +87,8 @@ const PERSONAL_SECTIONS: ReadonlySet<SettingsSection> = new Set([
 
 /**
  * Pages that use the full content width (a settings column beside a live
- * preview). Every other page keeps one readable `max-w-3xl` column.
+ * preview). Every other page fills the content width up to `max-w-5xl`, so
+ * its rows use the page in a balanced 2:3 label/control proportion.
  */
 const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(["documents"])
 
@@ -327,7 +328,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
           data-settings-width={WIDE_SECTIONS.has(section) ? "wide" : "column"}
           className={cn(
             "@container/settings flex min-w-0 flex-col gap-4",
-            WIDE_SECTIONS.has(section) ? "w-full" : "max-w-3xl"
+            WIDE_SECTIONS.has(section) ? "w-full" : "max-w-5xl"
           )}
         >
           {/* Each section titles the page; this covers loading and errors. */}

@@ -401,7 +401,7 @@ export function RolesOverview() {
         <SettingsRow
           key={role}
           label={t(ROLE_LABELS[role])}
-          description={t(ROLE_DESCRIPTIONS[role])}
+          note={t(ROLE_DESCRIPTIONS[role])}
         >
           {null}
         </SettingsRow>
@@ -942,25 +942,25 @@ export function StaffPermissionsSheet({
                             ) : null}
                           </span>
                         }
-                        description={
-                          <>
-                            <span className="block">
-                              {t(definition.description)}
-                            </span>
-                            {reason ? (
-                              <span className="block">{reason}</span>
-                            ) : null}
-                            {differs ? (
-                              <span className="block">
-                                {t(
-                                  entry.default
-                                    ? "settings.team.permissions.defaultOn"
-                                    : "settings.team.permissions.defaultOff",
-                                  { role: roleLabel }
-                                )}
-                              </span>
-                            ) : null}
-                          </>
+                        description={t(definition.description)}
+                        note={
+                          reason || differs ? (
+                            <>
+                              {reason ? (
+                                <span className="block">{reason}</span>
+                              ) : null}
+                              {differs ? (
+                                <span className="block">
+                                  {t(
+                                    entry.default
+                                      ? "settings.team.permissions.defaultOn"
+                                      : "settings.team.permissions.defaultOff",
+                                    { role: roleLabel }
+                                  )}
+                                </span>
+                              ) : null}
+                            </>
+                          ) : undefined
                         }
                       >
                         {(control) => (
